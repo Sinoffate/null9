@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../direct/direct_messages.dart';
+import '../screens/channel_list.dart' show CountBadge;
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'app_interface.dart';
@@ -11,11 +13,15 @@ class InterfaceBar extends StatelessWidget {
     required this.session,
     required this.onSettings,
     required this.onNormal,
+    this.onDirect,
     this.isPhone = false,
   });
 
   final Session session;
   final VoidCallback onSettings;
+
+  /// Leads to the private conversations. Null where there are none.
+  final VoidCallback? onDirect;
   final bool isPhone;
 
   /// Null where the interface has a button of its own for that.
@@ -91,6 +97,17 @@ class InterfaceBar extends StatelessWidget {
                       ),
               ),
             ),
+            if (onDirect != null)
+              if (session.direct case final direct?)
+                ListenableBuilder(
+                  listenable: direct,
+                  builder: (context, _) => _direct(
+                    palette,
+                    direct.chats
+                        .where((chat) => chat.state == DirectState.open)
+                        .fold(0, (sum, chat) => sum + chat.unread),
+                  ),
+                ),
             if (isPhone)
               IconButton(
                 tooltip: 'Null9 settings',
@@ -123,6 +140,23 @@ class InterfaceBar extends StatelessWidget {
       ),
     );
   }
+
+  Widget _direct(Palette palette, int unread) => IconButton(
+    tooltip: unread == 0
+        ? 'Direct messages'
+        : 'Direct messages, $unread unread',
+    color: palette.listText,
+    constraints: BoxConstraints(minWidth: 48, minHeight: isPhone ? 48 : 32),
+    onPressed: onDirect,
+    icon: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(Icons.mail_outline, size: isPhone ? null : 18),
+        if (unread > 0) ExcludeSemantics(child: CountBadge(unread)),
+      ],
+    ),
+  );
 }
 
 /// Stands above the normal view while that is open in place of [interface].
@@ -164,7 +198,7 @@ class NormalForNow extends StatelessWidget {
                   child: Text(
                     problem ??
                         (fits
-                            ? 'This page is from the normal view.'
+                            ? 'This page has the layout of the normal view.'
                             : 'The window is too small for $name.'),
                     style: TextStyle(fontSize: 14, color: palette.listMuted),
                   ),

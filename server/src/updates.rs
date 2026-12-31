@@ -13,13 +13,12 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    App,
+    App, accounts,
     auth::Caller,
     challenges::Purpose,
     error::{Error, Result},
     extract::Json,
     two_factor::{self, Change},
-    version,
 };
 
 type State = axum::extract::State<App>;
@@ -69,7 +68,7 @@ pub async fn status(app: &App) -> Option<Status> {
 /// Asks for an update. It ends every call, so it takes the password again, and the second step
 /// of an account that has one.
 pub async fn start(app: State, caller: Caller, Json(body): Json<Change>) -> Result<StatusCode> {
-    version::require_admin(&app, caller).await?;
+    accounts::require_admin(&app.db, caller.user_id).await?;
     let folder = app.config.update_dir.as_deref();
     let (Some(folder), Some(status)) = (folder, status(&app).await) else {
         return Err(Error::Conflict("Updating from the app is off on this server."));

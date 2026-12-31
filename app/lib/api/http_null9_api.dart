@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
@@ -166,6 +168,7 @@ class HttpNull9Api implements Null9Api {
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
+          'unavailable' => ApiProblem.notReady,
           _ => ApiProblem.refused,
         },
         message,
@@ -208,6 +211,27 @@ class HttpNull9Api implements Null9Api {
     'android' => 'Android',
     final other => other,
   };
+
+  @override
+  Future<bool> hasInvitePage() async {
+    HttpClientRequest? request;
+    try {
+      return await () async {
+        final opened = request = await _client.getUrl(address.invitePage);
+        opened.followRedirects = false;
+        final response = await opened.close();
+        final isPage =
+            response.statusCode == HttpStatus.ok &&
+            response.headers.contentType?.mimeType == ContentType.html.mimeType;
+        // What it says does not matter.
+        await response.listen((_) {}).cancel();
+        return isPage;
+      }().timeout(timeout);
+    } on Exception {
+      request?.abort();
+      return false;
+    }
+  }
 
   @override
   Future<HostInfo> about() async {
@@ -343,6 +367,20 @@ class HttpNull9Api implements Null9Api {
       rethrow;
     }
   }
+
+  @override
+  Future<MachineHealth?> machineHealth() async {
+    try {
+      return await readAnswer(_ask('GET', '/health'), MachineHealth.fromJson);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<HealthRow>> healthHistory() =>
+      readAnswers(_ask('GET', '/health/history'), HealthRow.fromJson);
 
   @override
   Future<void> updateServer(String password, {Proof? proof}) =>
@@ -517,6 +555,76 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> removeServerTheme(String serverId, String themeId) =>
       _ask('DELETE', '/servers/$serverId/themes/$themeId');
+
+  @override
+  Future<EmojiList?> serverEmoji(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/emoji'),
+        EmojiList.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerEmoji> addEmoji(
+    String serverId,
+    String name,
+    Uint8List picture,
+  ) => readAnswer(
+    _send(
+      'POST',
+      '/servers/$serverId/emoji',
+      utf8.encode(jsonEncode({'name': name, 'image': base64.encode(picture)})),
+    ),
+    ServerEmoji.fromJson,
+  );
+
+  @override
+  Future<void> renameEmoji(String serverId, String emojiId, String name) =>
+      _ask('PATCH', '/servers/$serverId/emoji/$emojiId', body: {'name': name});
+
+  @override
+  Future<void> removeEmoji(String serverId, String emojiId) =>
+      _ask('DELETE', '/servers/$serverId/emoji/$emojiId');
+
+  @override
+  Future<Uint8List> readEmoji(String emojiId) =>
+      _readAll('/emoji/$emojiId', maxEmojiBytes);
+
+  @override
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {
+    try {
+      return await readAnswers(
+        _ask('GET', '/servers/$serverId/sound-packs'),
+        ServerSoundPack.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack) =>
+      readAnswer(
+        _send('POST', '/servers/$serverId/sound-packs', pack),
+        ServerSoundPack.fromJson,
+      );
+
+  @override
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  }) => _readAll('/servers/$serverId/sound-packs/$packId', limit);
+
+  @override
+  Future<void> removeServerSoundPack(String serverId, String packId) =>
+      _ask('DELETE', '/servers/$serverId/sound-packs/$packId');
 
   @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
@@ -768,12 +876,18 @@ class HttpNull9Api implements Null9Api {
     String messageId,
     String emoji, {
     required bool reacted,
+    String? customId,
     String? userId,
   }) => readAnswer(
     _ask(
       'PUT',
       '/messages/$messageId/reactions',
-      body: {'emoji': emoji, 'reacted': reacted, 'user_id': ?userId},
+      body: {
+        'emoji': emoji,
+        'custom_id': ?customId,
+        'reacted': reacted,
+        'user_id': ?userId,
+      },
     ),
     Message.fromJson,
   );
@@ -782,6 +896,18 @@ class HttpNull9Api implements Null9Api {
   Future<List<Reaction>> reactions(String messageId) => readAnswers(
     _ask('GET', '/messages/$messageId/reactions'),
     Reaction.fromJson,
+  );
+
+  @override
+  Future<List<Pin>> pins(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/pins'),
+    (json) => listOf(json['pins'], Pin.fromJson),
+  );
+
+  @override
+  Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
+    _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
+    Message.fromJson,
   );
 
   @override
@@ -969,6 +1095,17 @@ class HttpNull9Api implements Null9Api {
       _ask(blocked ? 'PUT' : 'DELETE', '/me/whispers/blocked/$userId');
 
   @override
+  Future<FriendLists> friends() =>
+      readAnswer(_ask('GET', '/me/friends'), FriendLists.fromJson);
+
+  @override
+  Future<void> addFriend(String userId) => _ask('PUT', '/me/friends/$userId');
+
+  @override
+  Future<void> removeFriend(String userId) =>
+      _ask('DELETE', '/me/friends/$userId');
+
+  @override
   Future<WhisperGrant> whisperTo(String channelId) => readAnswer(
     _ask('POST', '/channels/$channelId/whisper'),
     WhisperGrant.fromJson,
@@ -1055,6 +1192,14 @@ class HttpNull9Api implements Null9Api {
         '/channels/$channelId/notifications',
         body: {'level': level?.name},
       );
+
+  @override
+  Future<void> muteServer(String serverId, bool on) =>
+      _ask('PUT', '/servers/$serverId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) =>
+      _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
 
   @override
   void close() => _client.close(force: true);

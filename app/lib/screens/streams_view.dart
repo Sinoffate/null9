@@ -51,8 +51,8 @@ Future<Message?> startStream(
       builder: (_) => StatefulBuilder(
         builder: (context, setState) => ShareDialog(
           calls: session.calls,
-          limits: Session.shareLimitsOf(server.screenLimits),
-          limitsInWords: limitsInWords(server.screenLimits),
+          limits: Session.shareLimitsOf(server.myScreenLimits),
+          limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),
@@ -258,10 +258,7 @@ class _StreamsViewState extends State<StreamsView> {
                         streamTitle(stream),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: context.palette.heading(18),
                       ),
                     ),
                     Text(
@@ -446,9 +443,9 @@ class _StreamsViewState extends State<StreamsView> {
               padding: const EdgeInsets.fromLTRB(0, 32, 0, 12),
               child: Semantics(
                 header: true,
-                child: const Text(
+                child: Text(
                   'Ended streams',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  style: context.palette.heading(18),
                 ),
               ),
             ),

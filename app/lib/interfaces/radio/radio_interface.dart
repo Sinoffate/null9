@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/call_bar.dart';
@@ -30,6 +31,9 @@ final radioInterface = AppInterface(
     call: (_) => RadioLook.plate,
     page: (_) => RadioLook.paper,
   ),
+  pages: RadioLook.pages.of,
+  trim: radioTrim,
+  fonts: const [SceneFont.limelight, SceneFont.josefinSans],
 );
 
 Widget _withFonts(Widget child) => SceneFonts(

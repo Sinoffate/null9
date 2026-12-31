@@ -4,9 +4,9 @@
 set -eu
 cd "$(dirname "$0")"
 
-# restore.sh puts files on the disk before the database knows them.
+# restore.sh and backup.sh lock this too. The first puts files on the disk before the database knows them.
 exec 9< files
-flock -n 9 || { echo "Error: restore.sh or this script is already running." >&2; exit 1; }
+flock -n 9 || { echo "Error: restore.sh, a backup or this script is running. Try again in a few minutes." >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

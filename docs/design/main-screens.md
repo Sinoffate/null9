@@ -19,6 +19,8 @@ interface: the service's own documentation decides the shape.
 - No colour, size or spacing is fixed in a screen's code. All of them come from the
   theme.
 
+A new feature gets its place from [where things go](where-things-go.md).
+
 ## Using the room
 
 ![A channel in the tighter layout](desktop-tight-chat.png)
@@ -152,6 +154,23 @@ Screen readers have the same actions on each channel and heading.
   them without the menu, still say it, as in "Rename netcode".
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
+
+### Muting notifications
+
+Everyone can mute text channels for themselves. Nobody else can see it.
+
+- **One channel:** "Mute notifications" in its menu, behind a right click or a long press, and
+  behind the bell at the top of the open channel.
+- **All text channels of a server at once:** "Mute all text channels" behind the same bell, in the
+  menu of the "Text" heading and of the empty part of the list, and in the settings under
+  Notifications.
+- **A muted channel notifies about nothing,** not even mentions. It still shows what is unread,
+  and a bell with a line through it at the end of its row. A count of mentions takes that place
+  while there is one.
+- **Unmuting brings back** what was chosen before, such as "All messages" for one channel. While
+  all are muted, each channel's menu offers "Unmute all text channels" in place of its own mute.
+- It follows the person to their other devices. An older server knows no mutes, and the app then
+  leaves these entries out.
 
 ### Channel settings
 
@@ -775,6 +794,29 @@ corners, which are square and give buttons a light and a dark edge, as if they s
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
 
+## Title bar
+
+![Twelve title bars: three themes in the normal view, and one for each interface](desktop-title-bars.png)
+
+On Windows and Linux, the app draws the title bar of its window itself: in the colours of the
+theme, or in the look of the chosen interface. It has the app's name at the left, and the usual
+buttons to minimize, maximize and close at the right, in their usual shapes.
+
+- It works as in any other window: drag it to move or snap the window, press it twice to
+  maximize, and right click it for the window's menu, if the desktop has one. The edges resize the window. "Minimize to
+  tray" and "Close to tray" count for its buttons too.
+- On Windows, the system still treats it as the title bar. So it does the moving and snapping,
+  and Windows 11 offers its layouts at the button to maximize. On Linux, the app hands the mouse
+  to the desktop when someone grabs the title bar or an edge.
+- "Use the system's title bar" in the settings, under Window, brings the other one back. That
+  choice stays on the device.
+- The edge bar has none. A stream in its own window keeps the title bar of the system.
+- Under Linux the window has a thin line around it, but no shadow. Some desktops, such as those
+  that tile all windows, may show their own title bar as well.
+
+An interface can draw on it with `trim` in its `AppInterface`. Only quiet things belong there,
+and nothing behind the name or the buttons that makes them hard to see.
+
 ## Other interfaces
 
 An interface is another way to lay out the whole app. The normal view, which the rest of this
@@ -786,8 +828,14 @@ These rules hold for every interface, and the app keeps the first five itself:
 
 - "Normal view" stands above every interface, so the way back never depends on one.
 - Every notice and warning shows above it, such as a failed encryption check or a recording.
-- Settings, and pages that an interface does not draw itself, open in the normal view, with a
-  way back above them.
+- Settings, and pages that an interface does not draw itself, open in the layout of the normal
+  view, with a way back above them.
+- Those pages, and every menu and window, wear the look of the interface: its colours, its
+  letters for headings and buttons, and its backdrop. They keep the text size, the spacing and
+  the side of the list that the person chose. The command line and the edge bar use the
+  person's theme, so their pages do too.
+- The theme editor shows the person's own theme all the same, because that is what it changes.
+  It says so while an interface has colours of its own.
 - If an interface can't be drawn, or the window is too small for it, the normal view takes its
   place and says why.
 - Changing the interface never touches the call. It joins nothing and opens no microphone.
@@ -795,9 +843,13 @@ These rules hold for every interface, and the app keeps the first five itself:
   shape or a word as a sign, not only a colour.
 - It draws only what the app already has, and calls the same actions as the normal view.
 
+![The same settings page with nine interfaces chosen, each in its own look](desktop-interface-pages.png)
+
 To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the list in
 `app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
-`app/test/interfaces/every_interface_test.dart` then run for it too.
+`app/test/interfaces/every_interface_test.dart` then run for it too. If it has colours of its
+own, give it `pages`, a `PageLook` for the pages that the app draws. The tests in
+`page_look_test.dart` check that their text is easy to read.
 
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
@@ -812,7 +864,7 @@ rest while Null9 is not in front and for people who want less motion.
 On Android, an interface takes the place of the list of channels.
 
 - A text channel opens over it as the usual page, in colours that go with the interface. "Back"
-  leads back to it. So do the other pages, which keep the person's own theme. The command line
+  leads back to it. So do the other pages, which wear its look as on a computer. The command line
   shows the channel itself, because its line belongs to both.
 - The usual panel about the call stays at the bottom, in the interface's colours, with the
   encryption and the buttons to mute, deafen and leave. The app draws it below the interface, not
@@ -1144,6 +1196,15 @@ window, in every view, have a button "More below" while there is more to read.
   review (`app/lib/interfaces/power/power_words.dart`).
 - Mouths, eyelids, the wave and the fan move only while someone in the call talks, as the fish of
   the dive.
+
+On a phone the tags hang on their wires, up to three people stand below them, and the monitors
+slide sideways under the street, beside the light switch. Lines that do not fit are in a menu,
+which joins none. There is no reflection, fan or line of words. A narrow phone has one wave, on the
+free part of the red wire, for whoever talks. Names on the wires of other calls show only where at
+least eight letters fit, because the tag has their number. The sign of a warning stays. Where
+little height is left, the monitors are only names at the top, and the street scrolls.
+
+![Power lines on a phone, during a call](android-power-lines.png)
 
 ## When something is missing or wrong
 

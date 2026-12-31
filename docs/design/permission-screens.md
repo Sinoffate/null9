@@ -202,7 +202,7 @@ The parts, the search and copying are in the app since
 
 ![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
 
-There are 46 permissions, and the closed page has 22 rows, one more than before. All but
+There are 47 permissions, and the closed page has 22 rows, one more than before. All but
 "Extras in calls" can be ticked without opening them. Opening one shows, in this order: its
 parts if it has any, or else the choices, the limits and who may hand it on.
 
@@ -217,7 +217,7 @@ parts if it has any, or else the choices, the limits and who may hand it on.
 | Ban people and undo bans | Ban people, See the bans, Undo bans |
 | Make, change and delete channels | Change channels, Make channels, Delete channels, Arrange channels, Change the voice quality |
 | Change roles and permissions | Make and change roles, Give and take roles, Change the permissions of a channel, See why someone can do something |
-| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites |
+| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites, The server's own emoji |
 
 - The box of a row with parts has a tick when all are allowed, nothing when none is, and a
   dash when it is some of them. The line below then says how many, such as "3 of 5 allowed,
@@ -270,7 +270,7 @@ New, [#460](https://github.com/Sinoffate/null9/issues/460).
 
 ### Limits
 
-New, [#459](https://github.com/Sinoffate/null9/issues/459). A limit is in the row of the
+Built in [#459](https://github.com/Sinoffate/null9/issues/459). A limit is in the row of the
 permission it belongs to, and the closed row names it, such as "1 hour at most".
 
 | Row | Limits |
@@ -291,6 +291,9 @@ permission it belongs to, and the closed row names it, such as "1 hour at most".
   sets a limit without allowing it.
 - Under the limits for a share: "Each app applies this by itself, because the server can't
   look inside encrypted video".
+- When someone with a limit of their own allows something, the role gets that same limit at
+  once, because the server refuses more. "Copy from…" copies limits too, except those above
+  the viewer's own.
 - Whoever reaches a limit is told at the place where it happens. The windows for a timeout, a
   ban or an invite offer only what is possible and say "Your roles allow 1 hour at most".
   Banning gets "For how long", which starts at "For good" when the person's roles allow that,

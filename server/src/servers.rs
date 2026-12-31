@@ -112,6 +112,20 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Older servers know no tournaments.
+    has_tournaments: bool,
+    /// The same, for events that people plan.
+    has_events: bool,
+    /// Whether messages can be pinned here, for the same reason.
+    has_pins: bool,
+    /// The same for polls.
+    has_polls: bool,
+    /// The same, for tasks.
+    has_tasks: bool,
+    /// Whether this server rolls dice, in calls and in messages.
+    has_dice: bool,
+    /// The same for counters.
+    has_counters: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -237,6 +251,13 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_tournaments: true,
+        has_events: true,
+        has_pins: true,
+        has_polls: true,
+        has_tasks: true,
+        has_dice: true,
+        has_counters: true,
         away,
     })
 }

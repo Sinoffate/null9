@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../app_interface.dart';
 import 'front_page_view.dart';
 import 'paper.dart';
@@ -18,6 +19,9 @@ final frontPageInterface = AppInterface(
     call: (_) => Paper.night.palette,
     page: (settings) => Paper.of(settings).palette,
   ),
+  pages: Paper.pages.of,
+  trim: paperTrim,
+  fonts: const [headlineFont, labelFont],
 );
 
 /// The page from far away.

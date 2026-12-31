@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../emoji/emoji_page.dart';
+import '../health/health_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -20,8 +22,10 @@ const _parts = <(String, IconData, ServerPlace)>[
   ('Roles', Icons.shield_outlined, RolesPlace()),
   ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
   ('People', Icons.people_outline, PeoplePlace()),
+  ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
   ('Invites', Icons.person_add_alt, InvitesPlace()),
   ('Log', Icons.history, LogPlace()),
+  ('Health', Icons.monitor_heart_outlined, HealthPlace()),
   ('Updates', Icons.download_outlined, UpdatesPlace()),
 ];
 
@@ -59,11 +63,7 @@ class ServerSettingsList extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
             child: Text(
               '${session.server?.name ?? 'Server'} settings',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: palette.listText,
-              ),
+              style: palette.heading(20, colour: palette.listText),
             ),
           ),
         ),
@@ -96,7 +96,14 @@ class ServerSettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     // Another part starts at its top.
-    key: ValueKey((session.serverId, place.runtimeType)),
+    key: ValueKey((
+      session.serverId,
+      place.runtimeType,
+      switch (place) {
+        HealthPlace(:final showsWeek) => showsWeek,
+        _ => false,
+      },
+    )),
     padding: context.palette.page(top: 8),
     child: Material(
       type: MaterialType.transparency,
@@ -127,8 +134,13 @@ class ServerSettingsView extends StatelessWidget {
                 subject: subject,
               ),
               PeoplePlace() => PeoplePage(session: session),
+              EmojiPlace() => EmojiPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
               LogPlace() => LogView(session: session),
+              HealthPlace(:final showsWeek) => HealthPage(
+                session: session,
+                showsWeek: showsWeek,
+              ),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },
     ),

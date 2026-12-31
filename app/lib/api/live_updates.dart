@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../health/machine_health.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -158,6 +159,8 @@ sealed class LiveUpdate {
     ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
+    'call_camera_stopped' => _moderated(json, CallModeration.cameraStopped),
+    'call_camera_allowed' => _moderated(json, CallModeration.cameraAllowed),
     'call_removed' => _moderated(json, CallModeration.takenOut),
     'call_let_in' => _moderated(json, CallModeration.letIn),
     'call_moved' => _moderated(json, CallModeration.moved),
@@ -168,8 +171,10 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
+    'friends_changed' => const LiveFriendsChanged(),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -232,7 +237,15 @@ class LiveConnections extends LiveUpdate {
   final Map<String, Map<String, CallDetails>> channels;
 }
 
-enum CallModeration { muted, unmuted, takenOut, letIn, moved }
+enum CallModeration {
+  muted,
+  unmuted,
+  cameraStopped,
+  cameraAllowed,
+  takenOut,
+  letIn,
+  moved,
+}
 
 /// A moderator did something to this person in a call.
 class LiveCallModeration extends LiveUpdate {
@@ -261,6 +274,12 @@ class LiveCall extends LiveUpdate {
 class LiveWatch extends LiveUpdate {
   const LiveWatch(this.message);
   final Json message;
+}
+
+/// Everything that the server warns the people about who run it.
+class LiveHealth extends LiveUpdate {
+  const LiveHealth(this.warnings);
+  final List<HealthWarning> warnings;
 }
 
 class LiveReady extends LiveUpdate {
@@ -367,6 +386,11 @@ class LiveNotificationsChanged extends LiveUpdate {
 /// Another device of this person changed whose whispers they accept.
 class LiveWhispersChanged extends LiveUpdate {
   const LiveWhispersChanged();
+}
+
+/// A friend or a request came or went.
+class LiveFriendsChanged extends LiveUpdate {
+  const LiveFriendsChanged();
 }
 
 @immutable

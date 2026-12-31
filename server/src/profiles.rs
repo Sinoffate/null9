@@ -1,16 +1,13 @@
 //! What people show about themselves: their name, a few words and a picture. Only people
 //! who share a server with them can see it.
 
-use std::time::Duration;
-
 use axum::{
-    body::{self, Bytes, HttpBody},
+    body::Bytes,
     extract::Request,
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::{
@@ -19,8 +16,10 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path},
-    files, members, png,
+    extract::{Json, Path, Upload},
+    files,
+    looks::{Frame, NameEffect},
+    members, png,
     statuses::Status,
     text,
 };
@@ -29,7 +28,6 @@ type State = axum::extract::State<App>;
 
 /// In bytes. Many web proxies refuse more than this unless told otherwise.
 const LARGEST_PICTURE: usize = 1_000_000;
-const SLOWEST_UPLOAD: Duration = Duration::from_secs(30);
 
 const CHANGED: Error = Error::Conflict("Your account was just changed. Try again.");
 
@@ -46,13 +44,22 @@ pub struct Profile {
     display_name: String,
     about: String,
     picture: Option<Uuid>,
+    name_effect: Option<NameEffect>,
+    frame: Option<Frame>,
+    /// None too if a moderator turned it off on every server that both are in.
+    banner: Option<Uuid>,
     status: Option<sqlx::types::Json<Status>>,
 }
 
 pub async fn show(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Result<Json<Profile>> {
     let profile = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.about, p.id AS picture, st.status
+        "SELECT u.id, u.username, u.display_name, u.about, p.id AS picture, st.status,
+             u.name_effect, u.frame, CASE WHEN u.id = $2 OR EXISTS (
+                 SELECT FROM members a JOIN members b USING (server_id)
+                 WHERE a.user_id = u.id AND b.user_id = $2 AND NOT a.banner_off)
+             THEN bn.id END AS banner
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
+         LEFT JOIN banners bn ON bn.user_id = u.id
          LEFT JOIN shown_statuses st ON st.user_id = u.id
          WHERE u.id = $1 AND NOT u.being_deleted AND (u.id = $2 OR EXISTS (
              SELECT FROM members a JOIN members b USING (server_id)
@@ -96,16 +103,9 @@ pub async fn receive(
     what: &str,
     largest: usize,
 ) -> Result<Bytes> {
-    let body = request.into_body();
-    // From `Content-Length`, which the web server then holds the app to.
-    if body.size_hint().exact().is_none_or(|size| size > largest as u64) {
-        return invalid(format!("A {what} can have at most {largest} bytes."));
-    }
+    let upload = Upload::new(request, what, largest)?;
     app.limits.profile_change(caller.user_id)?;
-    timeout(SLOWEST_UPLOAD, body::to_bytes(body, largest))
-        .await
-        .map_err(|_| Error::Invalid("The upload took too long.".into()))?
-        .map_err(|_| Error::Invalid("The upload was cut off.".into()))
+    upload.read().await
 }
 
 /// Takes the picture itself, not JSON.
@@ -154,9 +154,13 @@ pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result
     .bind(caller.user_id)
     .fetch_one(&app.db)
     .await?;
+    Ok(show_picture(image))
+}
+
+pub fn show_picture(image: Vec<u8>) -> Response {
     let mut response = image.into_response();
     files::only_save(response.headers_mut());
-    Ok(response)
+    response
 }
 
 /// A change to what others see of someone.

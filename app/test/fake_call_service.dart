@@ -15,6 +15,8 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 
+import 'fake_cameras.dart';
+
 /// Remembers what the person asked for, and shows what a test says.
 class FakeWatching implements Watching {
   @override
@@ -162,6 +164,8 @@ class FakeCallService implements CallService {
 
   @override
   final FakeStreaming streaming = FakeStreaming();
+  @override
+  final FakeCameras cameras = FakeCameras();
 
   @override
   final FakeViewerVoice viewerVoice = FakeViewerVoice();
@@ -309,8 +313,16 @@ class FakeCallService implements CallService {
     );
   }
 
+  /// Whether the call is closing, so that muting has no effect.
+  bool muteDoesNothing = false;
+
+  /// Whether muting ends in an error.
+  bool muteFails = false;
+
   @override
   Future<void> setMuted(bool muted) async {
+    if (muteDoesNothing) return;
+    if (muted && muteFails) throw const CallException('It did not work.');
     if (microphoneProblem case final problem? when !muted) {
       throw CallException(problem.message);
     }

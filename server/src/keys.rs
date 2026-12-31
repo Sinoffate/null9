@@ -3,7 +3,7 @@
 //! group, but it never holds a key that decrypts a call.
 
 mod call;
-mod group;
+pub mod group;
 mod recording;
 mod watch;
 mod whisper;
@@ -38,6 +38,7 @@ use crate::{
     App,
     access::Access,
     error::{Error, Result},
+    guests,
     limits::Limits,
     permissions::Permissions,
     streams,
@@ -53,9 +54,9 @@ type Loaded = Arc<tokio::sync::Mutex<Option<Call>>>;
 
 #[derive(Default)]
 pub struct Calls {
-    server: Option<Arc<ServerKey>>,
+    pub server: Option<Arc<ServerKey>>,
     calls: Mutex<HashMap<Uuid, Loaded>>,
-    lines: Mutex<HashMap<u64, mpsc::Sender<String>>>,
+    lines: Mutex<HashMap<u64, Outgoing>>,
     /// The people in each call who have to go, but who still have its keys.
     removing: Mutex<HashMap<Uuid, HashSet<Uuid>>>,
     whispers: Option<Mutex<Whispers>>,
@@ -69,10 +70,17 @@ pub struct Calls {
     is_complete: AtomicBool,
 }
 
+/// Where the messages for one live connection go.
+struct Outgoing {
+    sender: mpsc::Sender<String>,
+    is_guest: bool,
+}
+
 /// One live connection, as the calls see it.
 pub struct Line {
     id: u64,
     device: Device,
+    is_guest: bool,
     /// The calls it has said something about.
     calls: HashSet<Uuid>,
 }
@@ -88,10 +96,19 @@ impl Calls {
     /// The other half gives the messages to send. It ends when the app is too slow, and
     /// then the connection has to be closed.
     pub fn connect(&self, user: Uuid, session: Uuid) -> (Line, mpsc::Receiver<String>) {
+        self.open_line(Device { user, session }, false)
+    }
+
+    /// The same for a guest, who hears nothing of whispers.
+    pub fn connect_guest(&self, user: Uuid, session: Uuid) -> (Line, mpsc::Receiver<String>) {
+        self.open_line(Device { user, session }, true)
+    }
+
+    fn open_line(&self, device: Device, is_guest: bool) -> (Line, mpsc::Receiver<String>) {
         let id = self.next_line.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel(QUEUE);
-        lock(&self.lines).insert(id, sender);
-        (Line { id, device: Device { user, session }, calls: HashSet::new() }, receiver)
+        lock(&self.lines).insert(id, Outgoing { sender, is_guest });
+        (Line { id, device, is_guest, calls: HashSet::new() }, receiver)
     }
 
     /// The channel and user of everyone who has to go, but who still has a call's keys.
@@ -115,6 +132,12 @@ impl Calls {
     pub fn is_in_call(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
         self.whispers.as_ref().is_some_and(|all| lock(all).is_in_call(device, channel_id))
+    }
+
+    /// Everyone with a device in that call.
+    pub fn people_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        places.unwrap_or_default().keys().map(|device| device.user).collect()
     }
 
     /// True if this device is in the group of that call, and not only on its way in.
@@ -174,7 +197,9 @@ impl Calls {
         let mut whispers = lock(self.whispers.as_ref()?);
         let done = change(&mut whispers);
         for (line, group_id, say) in whispers.take_outbox() {
-            self.send_any(line, &WhisperToApp { group_id, say });
+            if !self.is_guest(line) {
+                self.send_any(line, &WhisperToApp { group_id, say });
+            }
         }
         Some(done)
     }
@@ -184,19 +209,27 @@ impl Calls {
         let mut watching = lock(self.watching.as_ref()?);
         let done = change(&mut watching);
         for (line, group_id, say) in watching.take_outbox() {
-            self.send_any(line, &WatchToApp { group_id, say });
+            if say.is_for_guests() || !self.is_guest(line) {
+                self.send_any(line, &WatchToApp { group_id, say });
+            }
         }
         Some(done)
     }
 
     fn send(&self, line: u64, channel_id: Uuid, say: Say) {
-        self.send_any(line, &ToApp { channel_id, say });
+        if say.is_for_guests() || !self.is_guest(line) {
+            self.send_any(line, &ToApp { channel_id, say });
+        }
+    }
+
+    fn is_guest(&self, line: u64) -> bool {
+        lock(&self.lines).get(&line).is_some_and(|to| to.is_guest)
     }
 
     fn send_any(&self, line: u64, message: &impl Serialize) {
         let Ok(text) = serde_json::to_string(message) else { return };
         let mut lines = lock(&self.lines);
-        if lines.get(&line).is_some_and(|sender| sender.try_send(text).is_err()) {
+        if lines.get(&line).is_some_and(|to| to.sender.try_send(text).is_err()) {
             lines.remove(&line);
         }
     }
@@ -227,6 +260,27 @@ pub async fn receive(app: &App, line: &mut Line, text: &str) {
     let (channel_id, about) = (message.channel_id, message.ask.name());
     if let Err(code) = handle(app, line, message).await {
         app.keys.send(line.id, channel_id, Say::CallRefused { about, code });
+    }
+}
+
+/// The same for a guest, who may say only some of it. Everything else is ignored, as if this
+/// server did not know it.
+pub async fn receive_from_guest(app: &App, line: &mut Line, text: &str) {
+    if let Ok(message) = serde_json::from_str::<FromApp>(text) {
+        let (channel_id, about) = (message.channel_id, message.ask.name());
+        if message.ask.is_for_guests()
+            && let Err(code) = handle(app, line, message).await
+        {
+            app.keys.send(line.id, channel_id, Say::CallRefused { about, code });
+        }
+    } else if let Ok(message) = serde_json::from_str::<WatchFromApp>(text) {
+        let (group_id, about) = (message.group_id, message.ask.name());
+        if message.ask.is_for_guests()
+            && let Err(code) = handle_watch(app, line, message).await
+        {
+            let say = WatchSay::WatchRefused { about, code };
+            app.keys.send_any(line.id, &WatchToApp { group_id, say });
+        }
     }
 }
 
@@ -335,6 +389,9 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
         Ask::CallLeave => line.calls.remove(&channel_id),
         _ => line.calls.insert(channel_id),
     };
+    if line.is_guest {
+        current.note_guest(device.user);
+    }
     let done = match ask {
         Ask::CallJoin { key_package } => current.join(from, device, key_package, now),
         Ask::CallLeave => current.leave(from, device, now),
@@ -494,6 +551,12 @@ async fn ask_to_watch(
     let device = line.device;
     let channel_id = app.keys.watch(|all| all.channel_of(group_id)).ok_or(Code::Unavailable)?;
     let mut rights = None;
+    if line.is_guest
+        && !channel_id.is_some_and(|id| app.keys.is_in_call((device.user, device.session), id))
+    {
+        // They may watch only as someone in the call, whom everyone sees there.
+        return Err(Code::NotInCall);
+    }
     if let Some(channel_id) = channel_id {
         rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
     }
@@ -721,6 +784,8 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
+    app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
+    app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
@@ -841,7 +906,8 @@ async fn permitted(
 
 /// What some devices may do in one voice channel at this moment.
 struct Rights {
-    /// Those that are signed in, and whose owner is a member of the server.
+    /// Those that are signed in, and whose owner is a member of the server. Those of guests too,
+    /// while their pass lasts.
     devices: HashMap<Device, Permissions>,
     max_viewers: usize,
 }
@@ -870,7 +936,13 @@ async fn find_rights(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<
     .fetch_all(&mut *db)
     .await?;
     let mut people = HashMap::new();
+    let known: HashSet<Uuid> = sessions.iter().map(|(_, session)| *session).collect();
+    let others: Vec<Uuid> =
+        devices.iter().map(|d| d.session).filter(|session| !known.contains(session)).collect();
     let mut devices = HashMap::new();
+    for ((user, session), guest) in guests::rights(app, &mut db, &others).await? {
+        devices.insert(Device { user, session }, guest.in_channel(channel_id));
+    }
     for (user, session) in sessions {
         if let Entry::Vacant(empty) = people.entry(user) {
             let access = Access::find(&mut db, server_id, user).await?;
@@ -905,11 +977,14 @@ mod tests {
             trusted_proxies: Vec::new(),
             calls: Some(calls),
             files: None,
+            max_emoji_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            guests: true,
+            machine: crate::health::Machine::real(None, None, None),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

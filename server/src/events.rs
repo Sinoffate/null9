@@ -7,10 +7,15 @@ use sqlx::{PgConnection, PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::{
+    direct::{self, News},
+    error::{Error, Result},
+};
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
+pub const TASK_CHANGED: &str = "task_changed";
+pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +25,10 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// The counters of a channel changed: its server, and the channel.
+    Counters(Uuid, Uuid),
+    /// Something about private messages, for one person's devices that can take part.
+    Direct(Uuid, News),
     /// This server now listens for changes. Look for any from just before.
     Everyone,
     /// The database connection was lost, and with it any changes sent meanwhile.
@@ -67,6 +76,11 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    /// Not `call_…`, which apps from before take for news about its keys.
+    HandLowered {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallLetIn {
         channel_id: Uuid,
         by: Uuid,
@@ -82,6 +96,45 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Someone else gave the person a task.
+    TaskGiven {
+        server_id: Uuid,
+        channel_id: Uuid,
+        task_id: Uuid,
+    },
+    /// Such a task is not new to the person any more: they saw it, or it is done or was given
+    /// to someone else.
+    TaskSeen {
+        task_id: Uuid,
+    },
+    /// A match of the person's can be played now.
+    MatchReady {
+        channel_id: Uuid,
+        tournament_id: Uuid,
+        number: usize,
+    },
+    /// The person turned the reminder of one event on or off.
+    EventReminderChanged {
+        event_id: Uuid,
+    },
+    /// There is something new to tell about events. The live connections take it from here,
+    /// and it never reaches an app: see `planned::tell_devices`.
+    EventNews,
+    /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
+    /// person may see it.
+    EventNotice {
+        notice_id: Uuid,
+    },
+    /// Someone whom the person follows started to stream.
+    StreamStarted {
+        server_id: Uuid,
+        channel_id: Uuid,
+        message_id: Uuid,
+    },
+    /// The person was given a badge, lost one, or answered on another device.
+    BadgesChanged {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -90,9 +143,12 @@ pub enum Event {
     /// Roles, or who holds them, or channel permissions changed.
     AccessChanged,
     ChannelsChanged,
+    /// Emoji were added, renamed or removed.
+    EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound, status or text about themselves.
+    /// A new display name, look, picture, banner, join sound, status, text about themselves
+    /// or badge that they show.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,
@@ -104,6 +160,21 @@ pub enum Event {
         channel: Uuid,
         message: Uuid,
     },
+    /// Made or changed.
+    TaskChanged {
+        channel: Uuid,
+        task: Uuid,
+    },
+    /// Made, changed or deleted.
+    TournamentChanged {
+        channel: Uuid,
+        tournament: Uuid,
+    },
+    /// Something about the events that people planned for this channel. Says no more, so apps
+    /// load them again.
+    PlansChanged {
+        channel: Uuid,
+    },
 }
 
 impl Event {
@@ -112,6 +183,7 @@ impl Event {
             Event::ServerUpdated => ("server_updated", None, None),
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::EmojiChanged => ("emoji_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -122,6 +194,11 @@ impl Event {
             Event::MessageUpdated { channel, message } => {
                 ("message_updated", Some(channel), Some(message))
             }
+            Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::TournamentChanged { channel, tournament } => {
+                (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
+            }
+            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
         }
     }
 }
@@ -176,6 +253,27 @@ pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal)
     notify(db, format!("personal:{user_id}:{change}")).await
 }
 
+/// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,
+/// because it would be a record of when people counted.
+pub async fn counters_changed(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+) -> Result<()> {
+    notify(db, format!("counters:{server_id}:{channel_id}")).await
+}
+
+pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
+    let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
+    sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
+        .bind(CHANNEL)
+        .bind(people)
+        .bind(news)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// PostgreSQL sends this only once the transaction commits.
 async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
     sqlx::query("SELECT pg_notify($1, $2)").bind(CHANNEL).bind(payload).execute(db).await?;
@@ -187,6 +285,12 @@ fn parse(payload: &str) -> Option<Wake> {
         ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
         ["personal", id, change] => {
             Some(Wake::Personal(id.parse().ok()?, serde_json::from_str(change).ok()?))
+        }
+        ["counters", server, channel] => {
+            Some(Wake::Counters(server.parse().ok()?, channel.parse().ok()?))
+        }
+        ["direct", id, news] => {
+            Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
         }
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,
@@ -250,14 +354,26 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        // The longest that slow mode can be.
+        "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        // They left the page before, at the latest a day after they were called off.
+        "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM planned_events
+             WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
+                 < now() - interval '1 day' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM files WHERE message_id IS NULL
+             SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
                  AND created_at < now() - interval '1 day' LIMIT 5000))",
+        // Removed ones whose name no reaction needs any more.
+        "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM emoji e WHERE image IS NULL
+                 AND NOT EXISTS (SELECT FROM reactions WHERE custom_id = e.id) LIMIT 5000))",
     ] {
         while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
     }
-    Ok(())
+    direct::clean_up(db).await
 }

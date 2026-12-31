@@ -49,6 +49,9 @@ fn ports() -> [u16; 3] {
     addresses.map(|address| address.unwrap().port())
 }
 
+/// The only codecs that the media server takes, if a file of tests sets this first.
+pub static ONLY_CODECS: OnceLock<&[&str]> = OnceLock::new();
+
 /// One media server for all tests of a file, each with its own room. It ends after the tests.
 #[allow(clippy::zombie_processes)]
 pub fn server() -> &'static str {
@@ -77,9 +80,14 @@ pub fn server() -> &'static str {
 fn start_server() -> Option<(Child, String)> {
     let program = std::env::var("LIVEKIT_SERVER").unwrap_or("livekit-server".into());
     let [port, tcp, udp] = ports().map(|port| port.to_string());
+    let codecs = ONLY_CODECS.get().map(|codecs| {
+        let codecs: Vec<_> = codecs.iter().map(|codec| json!({ "mime": codec })).collect();
+        json!({ "room": { "enabled_codecs": codecs } }).to_string()
+    });
     let mut server = Command::new(program)
         .args(["--dev", "--bind", "127.0.0.1", "--port", &port])
         .args(["--rtc.tcp_port", &tcp, "--udp-port", &udp])
+        .args(codecs.iter().flat_map(|codecs| ["--config-body", codecs]))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -275,6 +283,25 @@ impl App {
         self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
         self.join(room);
+    }
+
+    /// Connects with a graphics card that makes this format, with the first key in slot 0 but
+    /// not in use.
+    pub fn connect_as(room: &str, format: &str) -> Self {
+        let mut app = Self::start_with(|part| part.env("ENCODED_FOR", "600"));
+        app.choose_as(format);
+        app.join(room);
+        app
+    }
+
+    /// The same without the connection.
+    pub fn choose_as(&mut self, format: &str) {
+        self.say(json!({ "start":
+            { "name": NAME, "cursor": true, "limits": limits(180), "format": format } }));
+        // The made-up card begins with H.264, and changes with the second picture.
+        self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
+        self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+        self.expect(json!({ "is": "encoded_by", "encoder": "nvenc", "format": format }));
     }
 
     fn say_what(&mut self) {

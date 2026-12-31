@@ -1,7 +1,9 @@
-import 'dart:io';
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../files/file_source.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
@@ -14,7 +16,7 @@ import 'models.dart';
 /// Everything the app asks of a Null9 server.
 ///
 /// Each call throws an [ApiException] when it does not work out.
-abstract interface class Null9Api {
+abstract interface class Null9Api implements FileSource {
   /// Sent with every request once it is set.
   abstract String? token;
 
@@ -75,6 +77,13 @@ abstract interface class Null9Api {
 
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
+
+  /// How the machine of the server does. Only for an administrator. Null from a server that
+  /// is too old to say.
+  Future<MachineHealth?> machineHealth();
+
+  /// How it did in the last 7 days, oldest first.
+  Future<List<HealthRow>> healthHistory();
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.
@@ -147,6 +156,32 @@ abstract interface class Null9Api {
   });
   Future<void> removeServerTheme(String serverId, String themeId);
 
+  /// The sound packs that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId);
+
+  /// Takes the file of a sound pack.
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  });
+  Future<void> removeServerSoundPack(String serverId, String packId);
+
+  /// The emoji of a server. Null from a server that is too old to have any.
+  Future<EmojiList?> serverEmoji(String serverId);
+
+  /// Takes a picture that [isEmojiPicture] accepts.
+  Future<ServerEmoji> addEmoji(String serverId, String name, Uint8List picture);
+  Future<void> renameEmoji(String serverId, String emojiId, String name);
+  Future<void> removeEmoji(String serverId, String emojiId);
+
+  /// The picture of one. It is untrusted.
+  Future<Uint8List> readEmoji(String emojiId);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
   Future<ServerSummary> createServer(String name);
@@ -162,6 +197,9 @@ abstract interface class Null9Api {
     required int expiresInHours,
     String? roleId,
   });
+
+  /// Whether the server has the page that the link of an invite opens. Older ones don't.
+  Future<bool> hasInvitePage();
 
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
@@ -234,16 +272,25 @@ abstract interface class Null9Api {
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
-  /// Adds or takes back a reaction. With [userId], removes that person's.
+  /// Adds or takes back a reaction. With [userId], removes that person's. An emoji of the
+  /// server goes by its [customId], and [emoji] is then its name between colons.
   Future<Message> react(
     String messageId,
     String emoji, {
     required bool reacted,
+    String? customId,
     String? userId,
   });
 
   /// The reactions to a message, with everyone who reacted.
   Future<List<Reaction>> reactions(String messageId);
+
+  /// What is pinned in a channel, the newest pin first.
+  Future<List<Pin>> pins(String channelId);
+
+  /// Pins a message to its channel, or takes that back. With as many pins as a channel can
+  /// have, one more gives [ApiProblem.conflict].
+  Future<Message> pin(String messageId, {required bool pinned});
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -261,19 +308,6 @@ abstract interface class Null9Api {
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
 
-  /// The content of a shared file. Fails when it is larger than [limit] bytes,
-  /// because all of it is held in memory.
-  Future<Uint8List> readFile(String fileId, {required int limit});
-
-  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
-  /// bytes have arrived.
-  Future<void> downloadFile(
-    String fileId,
-    File target, {
-    required int size,
-    void Function(int received)? onProgress,
-  });
-
   Future<CallGrant> joinCall(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
@@ -285,6 +319,14 @@ abstract interface class Null9Api {
 
   /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
+  Future<FriendLists> friends();
+
+  /// Asks someone to be friends, or accepts their request.
+  Future<void> addFriend(String userId);
+
+  /// Ends a friendship, deletes a request or takes one back.
+  Future<void> removeFriend(String userId);
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
@@ -322,6 +364,8 @@ abstract interface class Null9Api {
 
   /// A [level] of null makes the channel follow its server.
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
+  Future<void> muteServer(String serverId, bool on);
+  Future<void> muteChannel(String channelId, bool on);
 
   void close();
 }
@@ -351,6 +395,9 @@ enum ApiProblem {
 
   /// The same for a smart card.
   cardWrong,
+
+  /// The server can't answer yet, such as right after it started.
+  notReady,
 
   /// Anything else that the server refused or could not do.
   refused,
