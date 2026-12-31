@@ -28,6 +28,7 @@ use crate::{
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
+    game_votes,
     health::{self, Warning},
     live::{self, End, RESTARTING, Wire},
     messages::Message,
@@ -73,6 +74,9 @@ struct Notices {
     /// About games that the person is in for. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     players: Vec<players::Notice>,
+    /// About votes on game nights. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    game_votes: Vec<game_votes::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
@@ -249,6 +253,9 @@ impl Phone {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
             })
+            // The person may come now, or the event was called off.
+            || (!self.shown.game_votes.is_empty()
+                && batch.rows.iter().any(|row| row.kind == events::PLANS_CHANGED))
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 
@@ -260,6 +267,7 @@ impl Phone {
         let shown = &self.shown;
         if shown.notices.iter().any(|notice| notice.message_id == message.id)
             || shown.players.iter().any(|notice| notice.message_id == message.id)
+            || shown.game_votes.iter().any(|notice| notice.message_id == message.id)
         {
             return true;
         }
@@ -307,6 +315,7 @@ impl Phone {
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
             | Personal::PlayersNotice { .. }
+            | Personal::GameVoteNotice { .. }
             | Personal::BadgesChanged { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
@@ -349,6 +358,10 @@ impl Phone {
             players: match self.settings.silences() {
                 true => vec![],
                 false => players::notices(&mut db, user_id, None).await?,
+            },
+            game_votes: match self.settings.silences() {
+                true => vec![],
+                false => game_votes::notices(&mut db, user_id, None).await?,
             },
         })
     }
@@ -408,7 +421,10 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
              w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
              CASE WHEN EXISTS (SELECT FROM player_asks a WHERE a.message_id = msg.id)
-                 THEN 'Who''s up for ' || msg.body || '?' ELSE left(msg.body, 500) END AS body,
+                 THEN 'Who''s up for ' || msg.body || '?'
+                 WHEN EXISTS (SELECT FROM game_votes v WHERE v.message_id = msg.id)
+                 THEN 'Game night vote: ' || left(msg.body, 480)
+                 ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,

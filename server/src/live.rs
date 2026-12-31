@@ -30,7 +30,7 @@ use crate::{
     direct::{self, News},
     error::{Error, Result},
     events::{self, Personal, Wake},
-    health, keys,
+    game_votes, health, keys,
     messages::Message,
     planned, players, pokes,
     presence::Present,
@@ -133,6 +133,11 @@ enum ToApp {
     PlayersNotice {
         #[serde(flatten)]
         notice: players::Notice,
+    },
+    /// The result of a vote on a game night, or a tie that this person has to decide.
+    GameVoteNotice {
+        #[serde(flatten)]
+        notice: game_votes::Notice,
     },
 }
 
@@ -469,6 +474,16 @@ impl Feed {
                 }
                 Ok(())
             }
+            Personal::GameVoteNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = game_votes::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::GameVoteNotice { notice }).await?;
+                }
+                Ok(())
+            }
             change => self.wire.send(&change).await,
         }
     }
@@ -476,7 +491,8 @@ impl Feed {
     async fn tell_devices(&self) -> Result<(), End> {
         let (app, user_id) = (&self.app, self.wire.caller.user_id);
         planned::tell_devices(&app.db, &app.wakes, user_id).await?;
-        Ok(players::tell_devices(&app.db, &app.wakes, user_id).await?)
+        players::tell_devices(&app.db, &app.wakes, user_id).await?;
+        Ok(game_votes::tell_devices(&app.db, &app.wakes, user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.

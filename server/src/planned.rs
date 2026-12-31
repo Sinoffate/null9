@@ -35,7 +35,7 @@ type State = axum::extract::State<App>;
 const TITLE_CHARS: usize = 100;
 /// Those of one server that are not over.
 const MOST: i64 = 100;
-const FURTHEST: time::Duration = time::Duration::days(366);
+pub const FURTHEST: time::Duration = time::Duration::days(366);
 const LONGEST: time::Duration = time::Duration::days(7);
 /// How often to look for people to remind.
 const EVERY: Duration = Duration::from_secs(5);
@@ -296,19 +296,7 @@ pub async fn create(
     // After the check for one sent twice: its time may have passed meanwhile.
     let plan = body.plan.checked(OffsetDateTime::now_utc(), None)?;
     check_channel(&mut tx, &access, plan.channel_id).await?;
-    // Says nothing about whether there are hidden ones, because it counts only what they see.
-    let channels = access.visible_channels(&mut tx).await?;
-    let count: i64 = sqlx::query_scalar(concat!(
-        "SELECT count(*) FROM planned_events e
-         WHERE channel_id = ANY($1) AND called_off_at IS NULL AND NOT ",
-        is_over!(),
-    ))
-    .bind(channels)
-    .fetch_one(&mut *tx)
-    .await?;
-    if count >= MOST {
-        return Err(Error::Conflict("This server has too many events."));
-    }
+    require_room(&mut tx, &access).await?;
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
         "INSERT INTO planned_events
@@ -335,6 +323,63 @@ pub async fn create(
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, shown))
+}
+
+async fn require_room(db: &mut PgConnection, access: &Access) -> Result<()> {
+    // Says nothing about whether there are hidden ones, because it counts only what they see.
+    let channels = access.visible_channels(db).await?;
+    let count: i64 = sqlx::query_scalar(concat!(
+        "SELECT count(*) FROM planned_events e
+         WHERE channel_id = ANY($1) AND called_off_at IS NULL AND NOT ",
+        is_over!(),
+    ))
+    .bind(channels)
+    .fetch_one(db)
+    .await?;
+    if count >= MOST {
+        return Err(Error::Conflict("This server has too many events."));
+    }
+    Ok(())
+}
+
+/// Whether someone could plan an event in this channel now.
+pub async fn check_may_plan(
+    db: &mut PgConnection,
+    access: &Access,
+    channel_id: Uuid,
+) -> Result<()> {
+    access.require(Permissions::MAKE_EVENTS)?;
+    check_channel(db, access, channel_id).await
+}
+
+/// Plans what won a vote, for whoever made the vote. Nobody comes yet. The time has to be later
+/// than now. Lock the server first. Everything that can be refused is, before anything is written.
+pub async fn from_vote(
+    db: &mut PgConnection,
+    access: &Access,
+    channel_id: Uuid,
+    title: &str,
+    starts_at: OffsetDateTime,
+) -> Result<Uuid> {
+    check_may_plan(db, access, channel_id).await?;
+    require_room(db, access).await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO planned_events
+             (id, server_id, channel_id, made_by, nonce, title, words, starts_at)
+         VALUES ($1, $2, $3, $4, $5, $6, '', $7)",
+    )
+    .bind(id)
+    .bind(access.server_id)
+    .bind(channel_id)
+    .bind(access.user_id)
+    .bind(Uuid::new_v4())
+    .bind(title)
+    .bind(starts_at)
+    .execute(&mut *db)
+    .await?;
+    events::emit(db, access.server_id, Event::PlansChanged { channel: channel_id }).await?;
+    Ok(id)
 }
 
 /// Replaces everything that was planned.

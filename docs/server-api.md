@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -1074,7 +1074,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`players`](#asking-for-players)? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`players`](#asking-for-players)?, [`game_vote`](#votes-on-a-game-night)? | `send_messages`. With files, also `attach_files`, and with a `game_vote`, also `make_events` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1087,6 +1087,10 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/players` | `in` | `view_channel`. To be in, also `connect` where people will meet, and no timeout |
 | `POST /messages/{message}/players/start` | `channel_id`? | Having asked |
 | `POST /messages/{message}/players/take-back` | | Having asked |
+| `PUT /messages/{message}/game-vote` | `games`, `times` | `view_channel`, and no timeout |
+| `GET /messages/{message}/game-vote` | | `view_channel` |
+| `POST /messages/{message}/game-vote/end` | | Having made the vote |
+| `POST /messages/{message}/game-vote/decide` | `game`?, `time`? | Having made the vote, and `make_events` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1167,7 +1171,7 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin, [poll](#polls) and who was in for [a game](#asking-for-players) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions, pin, [poll](#polls), who was in for [a game](#asking-for-players) and [votes on a game night](#votes-on-a-game-night) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1289,6 +1293,102 @@ get one, or else the first that connects, and an app remembers the `id`. A newer
 message replaces one that was not told yet. The server checks what the person may see when it tells
 them, so nobody hears of a voice channel that is hidden from them. A muted channel or server does
 not hold them back, because the person asked for them by being in.
+
+### Votes on a game night
+
+A message can ask what to play, and when. When the vote ends, the game and the time with the most
+votes become an [event](#events). Send it like any other message, without a `body` and with
+`game_vote`:
+
+| In `game_vote` | |
+| --- | --- |
+| `games` | 1 to 10 names, each with up to 100 characters on one line |
+| `times` | 1 to 10 moments, within a year. The server cuts off parts of a second |
+| `channel_id` | The voice channel of the event, by the [rules for events](#events) |
+| `ends_at` | When the vote ends: later than now, within 14 days, and before the first time |
+
+There are at least two games or two times, and none is there twice. Such a message holds nothing
+else, is not in a thread, and can't be edited, which answers `409`. It counts as unread, and the
+games are searched like other text. Whoever sends it needs `make_events`, because it ends in an
+event. One person has up to 10 without a result in a server.
+
+A message with a vote has this in `game_vote`, and `null` stands there in any other:
+
+```json
+{
+  "games": [
+    { "name": "Valheim", "votes": 1, "mine": true, "people": [{ "user_id": "<user id>", "name": "Ann" }] },
+    { "name": "Rust", "votes": 1, "mine": false, "people": [{ "user_id": "<user id>", "name": "Bob" }] }
+  ],
+  "times": [
+    { "starts_at": "2027-01-02T19:00:00Z", "votes": 1, "mine": true, "people": [{ "user_id": "<user id>", "name": "Ann" }] }
+  ],
+  "ends_at": "2027-01-01T17:00:00Z",
+  "state": "tie",
+  "reason": null,
+  "voters": 2,
+  "tie": { "games": [0, 1], "times": [0], "until": "2027-01-02T19:00:00Z" },
+  "game": null,
+  "time": null,
+  "channel_id": "<channel id>",
+  "event_id": null
+}
+```
+
+- **Voting** works as in a poll with several choices. `PUT` replaces everything that the person chose,
+  by the places in `games` and `times`, and two empty lists take the vote back. During a timeout
+  only that works. A game or a time that is the only one has won already, and takes no votes.
+- `people` names the first 10 for each. `GET` gives the same object with all of them.
+- **The end** is at `ends_at`, also if the server was off then. From then on votes answer `409`.
+  Whoever made the vote can end it early.
+
+| `state` | |
+| --- | --- |
+| `open` | People vote |
+| `ended` | For a few seconds, until the server has counted |
+| `tie` | Whoever made the vote decides, until `until` in `tie` |
+| `won` | `game` and `time` are the places of what won, and the event is planned |
+| `no_event` | `reason` says why |
+
+| `reason` | |
+| --- | --- |
+| `no_votes` | Nobody chose a game, or nobody chose a time |
+| `too_late` | Nobody decided the tie before the first of its times, or the server was off until after the time that won |
+| `cannot_plan` | Whoever made the vote may not plan the event any more or has left, the voice channel is gone, or the server has too many events. `game` and `time` still say what won, if there was no tie |
+
+- **A tie.** `tie` has the places of those with the most votes. `decide` takes a `game` and a `time`
+  from it. One that is alone in its list can be left out. If the event can't be planned at that
+  moment, the answer says why and the tie stays.
+- **The event** belongs to whoever made the vote, and is planned with the permissions that they
+  have at that moment. Nobody is put down as coming because of a vote. Changing the event does not
+  change the vote, so show the event's own title and time to whoever can see it. Deleting the
+  message leaves the event alone.
+- **Hidden channels.** `channel_id` and `event_id` are `null` for whoever can't see the voice
+  channel. They can vote, and read what won, but nothing of the event. `channel_id` is where the
+  event is now. `event_id` is also `null` once the event is gone, a day after it is over.
+- **Older apps** only know `body`. In such a message it is the games, the times in UTC and the
+  result as text. Never show it instead of the card.
+- Every change arrives live as `message_updated`. It leaves `edited_at` alone and makes nothing
+  unread.
+
+### Notices about votes on a game night
+
+People are told these things, on `/live` as a `game_vote_notice` and on
+[the quiet connection](#the-quiet-connection-for-phones):
+
+| `kind` | When | Who is told |
+| --- | --- | --- |
+| `won` | The event is planned. Waits up to 7 days for a device, until the event starts or the person comes to it | Everyone who voted and can see the event |
+| `tie` | There is a tie. Waits until it is too late to decide | Whoever made the vote |
+
+Whoever ended or decided the vote is not told of what they just did. Each notice has `id`,
+`server_id`, `server_name`, `message_id`, `channel_id` and `channel_name` of the message. With `tie`
+it has `decide_by`, and with `won` the event as it is now, in `event_id`, `game`, `starts_at`,
+`voice_channel_id` and `voice_channel_name`. The others are `null`.
+
+They work as [notices about events](#notices-about-events) do: all devices with a live connection
+get one, or else the first that connects, and an app remembers the `id`. The server checks what the
+person may see when it tells them. A muted channel or server does not hold them back.
 
 ### Tasks
 
@@ -1632,6 +1732,9 @@ kind of message, at the start and whenever it changes:
   once the event starts, and a day after it was called off. Do not disturb holds them back.
 - `players` is there only if there is something to tell about [a game](#notices-about-players) that
   the person is in for. It has the same notices as `players_notice`, by the same rules as `events`.
+- `game_votes` is there only if there is something to tell about
+  [a vote on a game night](#notices-about-votes-on-a-game-night). It has the same notices as
+  `game_vote_notice`, by the same rules.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -2188,6 +2291,7 @@ start from now. The server then sends:
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
 | `players_notice` | Something about a game that the person is in for | Tell them, with a button to join when it started. See [Notices about players](#notices-about-players) |
+| `game_vote_notice` | The result of a vote on a game night, or a tie that the person decides | Tell them. See [Notices about votes on a game night](#notices-about-votes-on-a-game-night) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |

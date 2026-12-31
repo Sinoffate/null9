@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
+    game_votes,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
@@ -311,6 +312,7 @@ pub async fn remove_member(
     .await?;
     // While they are still among those who are in.
     players::forget_member(db, server_id, user_id).await?;
+    game_votes::forget_member(db, server_id, user_id).await?;
     let joined_at: Option<OffsetDateTime> = sqlx::query_scalar(
         "DELETE FROM members WHERE server_id = $1 AND user_id = $2 RETURNING joined_at",
     )

@@ -18,6 +18,7 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::{self, File},
+    game_votes::{self, GameVote},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -70,6 +71,11 @@ pub struct Message {
     /// The same for asking who is up for a game.
     #[sqlx(skip)]
     pub players: Option<players::Players>,
+    #[serde(skip)]
+    pub has_game_vote: bool,
+    /// The same for a vote on a game night.
+    #[sqlx(skip)]
+    pub game_vote: Option<GameVote>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -87,7 +93,10 @@ pub struct Message {
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some() || self.players.is_some()
+        !self.reactions.is_empty()
+            || self.poll.is_some()
+            || self.players.is_some()
+            || self.game_vote.is_some()
     }
 
     /// Turns a copy that people share into the one for this person.
@@ -98,6 +107,9 @@ impl Message {
         }
         if let Some(players) = &mut self.players {
             players.seen_by(viewer);
+        }
+        if let Some(vote) = &mut self.game_vote {
+            vote.seen_by(viewer);
         }
     }
 }
@@ -118,6 +130,7 @@ macro_rules! select_messages {
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  EXISTS (SELECT FROM player_asks pa WHERE pa.message_id = m.id)
                      AS asks_for_players,
+                 EXISTS (SELECT FROM game_votes gv WHERE gv.message_id = m.id) AS has_game_vote,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -166,6 +179,8 @@ pub struct Create {
     poll: Option<polls::Create>,
     /// With the body as the game.
     players: Option<players::Create>,
+    /// Without a body: the server fills it in.
+    game_vote: Option<game_votes::Create>,
 }
 
 #[derive(Deserialize)]
@@ -279,7 +294,8 @@ async fn load_page(
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
     polls::fill(db, messages, viewer).await?;
-    players::fill(db, messages, viewer).await
+    players::fill(db, messages, viewer).await?;
+    game_votes::fill(db, messages, viewer).await
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -345,6 +361,14 @@ pub async fn create(
             return invalid("Ask for players in the channel itself, without a poll or files.");
         }
         body.body.clone_from(&players.game);
+    }
+    let game_vote = body.game_vote.take().map(game_votes::Create::check).transpose()?;
+    if let Some(vote) = &game_vote {
+        let has_more = !body.body.is_empty() || !body.file_ids.is_empty() || body.roll.is_some();
+        if has_more || poll.is_some() || body.thread_root_id.is_some() {
+            return invalid("A vote on a game night is in the channel itself, with nothing else.");
+        }
+        body.body = vote.body();
     }
     let roll = match &body.roll {
         None => None,
@@ -441,6 +465,9 @@ pub async fn create(
     if let Some(players) = &players {
         players.add(&app, &mut tx, &access, id, channel_id).await?;
     }
+    if let Some(vote) = &game_vote {
+        vote.add(&mut tx, &access, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -472,6 +499,7 @@ pub async fn update(
     }
     polls::refuse_edit(&message)?;
     players::refuse_edit(&message)?;
+    game_votes::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -510,9 +538,9 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files, reactions, pin and poll at once, who was in for a game, and what tasks
-/// copied from it. An empty record stays so that threads hold together and apps that were offline
-/// learn of it.
+/// Erases the text, files, reactions, pin and poll at once, who was in for a game, every vote on a
+/// game night, and what tasks copied from it. An empty record stays so that threads hold together
+/// and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -546,6 +574,7 @@ pub async fn delete(
         pins::remove(&mut tx, message_id).await?;
         polls::remove(&mut tx, message_id).await?;
         players::remove(&mut tx, message_id).await?;
+        game_votes::remove(&mut tx, message_id).await?;
         for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
             events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
         }

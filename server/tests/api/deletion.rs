@@ -5,6 +5,7 @@ use std::{collections::BTreeSet, time::Duration};
 use null9_server::deletion;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
 use crate::{
@@ -58,6 +59,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("friend_requests.to_id", "goes with the row"),
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
+    ("game_vote_choices.user_id", "goes with the row"),
+    ("game_vote_notices.user_id", "goes with the row, as soon as they leave the server"),
+    ("game_vote_options.game", "goes with their vote"),
     ("files.uploader_id", "goes with the row, and the file with it"),
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
@@ -162,6 +166,10 @@ const OTHERS: &str = "
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     friend_requests: created_at declined withdrawn
     friends: since
+    game_vote_choices: message_id is_time position created_at
+    game_vote_notices: message_id server_id id kind made_at told
+    game_vote_options: message_id is_time position starts_at
+    game_votes: message_id channel_id ends_at state reason decide_by game time event_id
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
         alone_since
     guests: id session_id pass_id token_hash name muted joined_at
@@ -287,6 +295,11 @@ async fn every_column_is_on_a_list(db: PgPool) {
     assert_eq!(listed, columns(&db).await, "say what deleting an account does to a new column");
 }
 
+fn in_hours(hours: i64) -> String {
+    let at = OffsetDateTime::now_utc() + time::Duration::hours(hours);
+    at.format(&Rfc3339).unwrap()
+}
+
 /// Gives the person something in every column about people.
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
@@ -330,6 +343,24 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "body": "a game", "players": { "places": 3, "channel_id": voice } });
         let ask = text(&asker.post_message(channel, body).await.ok(201)["id"]);
         player.put(&format!("/messages/{ask}/players"), json!({ "in": true })).await.ok(200);
+    }
+    // Two votes on a game night. Theirs is a tie that they have to decide.
+    for (maker, voter) in [(zan, ann), (ann, zan)] {
+        let games = json!([format!("a game of {}", maker.id), "Rust"]);
+        let vote = json!({ "games": games, "times": [in_hours(48)], "channel_id": voice,
+            "ends_at": in_hours(24) });
+        let vote = maker.post_message(channel, json!({ "game_vote": vote })).await.ok(201);
+        let vote = text(&vote["id"]);
+        let choice = json!({ "games": [0, 1], "times": [] });
+        voter.put(&format!("/messages/{vote}/game-vote"), choice).await.ok(200);
+    }
+    sqlx::query("UPDATE game_votes SET ends_at = now()").execute(&server.db).await.unwrap();
+    for _ in 0..100 {
+        let left = "SELECT count(*) FROM game_votes WHERE state = 'open'";
+        if sqlx::query_scalar::<_, i64>(left).fetch_one(&server.db).await.unwrap() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
@@ -474,7 +505,17 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll", "a game"]);
+    let anns_vote = format!("a game of {}, Rust", ann.id);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "a game", &anns_vote]);
+    // Their vote went with everything in it, and what they chose went from the other one.
+    let left: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_votes), (SELECT count(*) FROM game_vote_options),
+             (SELECT count(*) FROM game_vote_choices)",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, (1, 3, 0));
     // They are in for nothing any more, and what they asked for went with everyone in it.
     let left: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM player_ask_people").fetch_all(&db).await.unwrap();
