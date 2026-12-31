@@ -18,6 +18,7 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::{self, File},
+    free_times::{self, FreeTimes},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -68,6 +69,11 @@ pub struct Message {
     /// Filled in with the reactions. `body` is the poll as text then, for older apps.
     #[sqlx(skip)]
     pub poll: Option<polls::Poll>,
+    #[serde(skip)]
+    pub has_free_times: bool,
+    /// The same for a question about when people are free.
+    #[sqlx(skip)]
+    pub free_times: Option<FreeTimes>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -85,7 +91,7 @@ pub struct Message {
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some()
+        !self.reactions.is_empty() || self.poll.is_some() || self.free_times.is_some()
     }
 
     /// Turns a copy that people share into the one for this person.
@@ -93,6 +99,9 @@ impl Message {
         reactions::seen_by(&mut self.reactions, viewer);
         if let Some(poll) = &mut self.poll {
             poll.seen_by(viewer);
+        }
+        if let Some(question) = &mut self.free_times {
+            question.seen_by(viewer);
         }
     }
 }
@@ -117,6 +126,7 @@ macro_rules! select_messages {
                      FROM decisions d LEFT JOIN users marker ON marker.id = d.marked_by
                      WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
+                 EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -163,6 +173,8 @@ pub struct Create {
     file_ids: Vec<Uuid>,
     /// With the body as its question.
     poll: Option<polls::Create>,
+    /// The same, with the body as what it is for.
+    free_times: Option<free_times::Create>,
 }
 
 #[derive(Deserialize)]
@@ -275,7 +287,8 @@ async fn load_page(
 /// `Message::seen_by` then has to follow for each of them.
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
-    polls::fill(db, messages, viewer).await
+    polls::fill(db, messages, viewer).await?;
+    free_times::fill(db, messages, viewer).await
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -334,6 +347,14 @@ pub async fn create(
             return invalid("A poll holds no files.");
         }
         body.body.clone_from(&poll.question);
+    }
+    let now = OffsetDateTime::now_utc();
+    let question = body.free_times.take().map(|asked| asked.check(&body.body, now)).transpose()?;
+    if let Some(question) = &question {
+        if poll.is_some() || !body.file_ids.is_empty() {
+            return invalid("A message that asks when people are free holds no poll and no files.");
+        }
+        body.body.clone_from(&question.title);
     }
     let roll = match &body.roll {
         None => None,
@@ -427,6 +448,9 @@ pub async fn create(
     if let Some(poll) = &poll {
         poll.add(&mut tx, id).await?;
     }
+    if let Some(question) = &question {
+        question.add(&mut tx, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -457,6 +481,7 @@ pub async fn update(
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
     polls::refuse_edit(&message)?;
+    free_times::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -495,9 +520,9 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files, reactions, pin and poll at once, and what tasks and decisions
-/// copied from it. An empty record stays so that threads hold together and apps that were
-/// offline learn of it.
+/// Erases the text, files, reactions, pin, poll and question about free times at once, and what
+/// tasks and decisions copied from it. An empty record stays so that threads hold together and
+/// apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -530,6 +555,7 @@ pub async fn delete(
             .await?;
         pins::remove(&mut tx, message_id).await?;
         polls::remove(&mut tx, message_id).await?;
+        free_times::remove(&mut tx, message_id).await?;
         for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
             events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
         }

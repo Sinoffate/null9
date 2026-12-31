@@ -24,7 +24,7 @@ use crate::{
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal, Wake},
     extract::{Json, Path},
-    log,
+    free_times, log,
     overrides::Place,
     permissions::Permissions,
     text,
@@ -75,6 +75,8 @@ pub struct Create {
     plan: Plan,
     /// As for a message.
     nonce: Uuid,
+    /// The message that asked when people are free. Whoever is comes to the event.
+    from_message: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -331,6 +333,11 @@ pub async fn create(
         Err(e) if is_duplicate(&e) => return Err(USED),
         other => other?,
     };
+    if let Some(message) = body.from_message {
+        let times = (plan.starts_at, plan.ends_at);
+        free_times::plan(&mut tx, &access, message, id, plan.channel_id, times).await?;
+        no_late_reminder(&mut tx, id, None).await?;
+    }
     events::emit(&mut tx, server_id, Event::PlansChanged { channel: plan.channel_id }).await?;
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;
@@ -378,6 +385,7 @@ pub async fn update(
     if has_moved {
         no_late_reminder(&mut tx, id, None).await?;
         tell_everyone(&mut tx, id, caller.user_id, "moved", Some(old.starts_at)).await?;
+        free_times::event_changed(&mut tx, old.server_id, id).await?;
     }
     note(&mut tx, "event_changed", &access, &old).await?;
     // People who see only one of the two channels have to hear of it as well.
@@ -406,6 +414,7 @@ pub async fn call_off(app: State, caller: Caller, Path(id): Path<Uuid>) -> Resul
     .await?;
     tell_everyone(&mut tx, id, caller.user_id, "called_off", None).await?;
     note(&mut tx, "event_called_off", &access, &event).await?;
+    free_times::event_changed(&mut tx, event.server_id, id).await?;
     events::emit(&mut tx, event.server_id, Event::PlansChanged { channel: event.channel_id })
         .await?;
     tx.commit().await?;

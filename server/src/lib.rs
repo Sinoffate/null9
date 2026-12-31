@@ -52,6 +52,7 @@ mod extract;
 mod files;
 #[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod four;
+mod free_times;
 mod friends;
 mod guests;
 pub mod health;
@@ -509,6 +510,7 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
         .route("/channels/{channel}/decisions", get(decisions::list))
         .route("/messages/{message}/decision", put(decisions::set))
         .route("/decisions/{decision}", delete(decisions::remove))

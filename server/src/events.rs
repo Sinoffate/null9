@@ -371,6 +371,10 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM planned_events
              WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
                  < now() - interval '1 day' LIMIT 5000))",
+        // A week after the last day that the question was about.
+        "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
+             SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
+             WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct

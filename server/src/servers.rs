@@ -121,6 +121,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// The same for messages that ask when people are free.
+    has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
     /// The same, for messages that are marked as decisions.
@@ -270,6 +272,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_events: true,
         has_pins: true,
         has_polls: true,
+        has_free_times: true,
         has_tasks: true,
         has_decisions: true,
         has_dice: true,
