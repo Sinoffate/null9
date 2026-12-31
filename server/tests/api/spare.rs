@@ -15,7 +15,7 @@ use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use null9_server::{
     config::Config,
-    spare::{Settings, Spare},
+    spare::{Settings, Spare, take_over},
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -270,7 +270,8 @@ impl Machine {
             }
             let seconds = started.elapsed().as_secs();
             assert!(seconds < 50, "machine {} is not {state}: {status}", self.number);
-            sleep(Duration::from_millis(100)).await;
+            // Asking all the time would run into the limit for strangers.
+            sleep(Duration::from_millis(if seconds < 5 { 100 } else { 1000 })).await;
         }
     }
 
@@ -574,7 +575,13 @@ async fn a_main_goes_on_if_the_spare_never_signs(db: PgPool) {
     assert_eq!(said["place"], Value::Null);
     // From this moment on, it does nothing for anyone.
     assert_eq!(code(&ann.get("/me").await.ok(503)), "not_in_charge");
-    let closed = live.next().await;
+    let closed = loop {
+        // What came before it may still be on its way.
+        let next = live.next().await;
+        if next.is_number() {
+            break next;
+        }
+    };
     assert!(closed == 1012 || closed == 1013, "{closed}");
     machines.on(1).is("closed").await;
     let started = Instant::now();
@@ -595,6 +602,52 @@ async fn a_main_goes_on_if_the_spare_never_signs(db: PgPool) {
     // The request from before is worth nothing now.
     machines.on(1).anyone().post("/takeover/hand-over", body).await.ok(403);
     machines.on(1).is("in_charge").await;
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn a_main_that_is_about_to_go_on_is_never_passed_over(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    machines.change(1).start();
+    machines.change(2).start();
+    let (main, spare) = (machines.on(1), machines.on(2));
+    main.is("in_charge").await;
+    spare.is("waiting").await;
+    let behind = "CREATE OR REPLACE FUNCTION played.pg_last_wal_replay_lsn() RETURNS pg_lsn
+        LANGUAGE sql AS $$ SELECT '0/1'::pg_lsn $$;";
+    let writes = format!("SET default_transaction_read_only = off; {behind}");
+    sql(&spare.options, &spare.data, writes).await;
+    assert_eq!(code(&spare.press(json!({})).await.ok(409)), "copy_behind");
+    // The main is closed now, and has what the copy is missing.
+    main.is("closed").await;
+    for body in [json!({}), json!({ "main_is_off": true })] {
+        assert_eq!(code(&spare.press(body).await.ok(409)), "taking_over");
+    }
+    assert!(take_over(&spare.dir, true).await.unwrap_err().contains("already taking over"));
+    assert_eq!(spare.status().await["record"], Value::Null);
+    main.is("in_charge").await;
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn only_the_command_goes_past_a_machine_that_hangs(db: PgPool) {
+    let mut machines = Machines::new(db, 3).await;
+    machines.change(2).start();
+    machines.change(3).start();
+    let (hangs, spare) = (machines.on(2), machines.on(3));
+    hangs.is("waiting").await;
+    spare.is("waiting").await;
+    sql(&hangs.options, &hangs.spares, "DROP FUNCTION promote()".into()).await;
+    hangs.press(json!({ "main_is_off": true })).await.ok(200);
+    hangs.is("opening").await;
+    for body in [json!({}), json!({ "main_is_off": true })] {
+        assert_eq!(code(&spare.press(body).await.ok(409)), "taking_over");
+    }
+    assert!(take_over(&spare.dir, false).await.is_err());
+    take_over(&spare.dir, true).await.unwrap();
+    spare.is("in_charge").await;
+    // Its database never took a change, so it can just wait again.
+    hangs.is("waiting").await;
     machines.end().await;
 }
 

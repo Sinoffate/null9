@@ -33,7 +33,6 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
-
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
 [Private messages](#private-messages), [guests](#guests) and [taking over](#taking-over) have a few codes of their own.
@@ -206,10 +205,11 @@ opens a little later: ask `GET /takeover` until it says `in_charge`.
 | 409 | `copy_too_old` | The copy is more than an hour old. Only the command on the machine is left |
 | 409 | `main_not_reached` | The spare can't reach the main. Ask whether it is switched off or without a network, say what happens if not, and send all of it again with `main_is_off` and a new second step |
 | 409 | `copy_behind` | The main stopped, but the copy didn't catch up within 30 seconds. Nothing changed, and the main goes on within a minute |
-| 409 | `taking_over` | A machine is already taking over, or the main is just starting |
+| 409 | `taking_over` | A machine is already taking over, or the main is about to serve: it is just starting, or stopped for a spare that didn't catch up. Try again in a minute |
 | 429 | `too_many_requests` | No tries left |
 
-If the main answers, `main_is_off` changes nothing: it stops first, and nothing is lost.
+If the main answers, `main_is_off` changes nothing: it stops first, and nothing is lost. Only the
+[command](#running-it) on the spare can go past a machine that answers, when that one hangs while it takes over.
 
 #### Removals and copies
 

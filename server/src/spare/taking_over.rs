@@ -207,7 +207,9 @@ impl Spare {
             return Err(BUSY);
         }
         let stop_by = Instant::now() + CATCH_UP;
-        let planned = self.stop_main(app, main_is_off, stop_by).await?;
+        // Only someone who controls the machine itself can go past one that hangs.
+        let is_forced = main_is_off && user_id.is_none();
+        let planned = self.stop_main(app, main_is_off, is_forced, stop_by).await?;
         let copy = self.copy(app).await?;
         let place: Option<String> =
             sqlx::query_scalar("SELECT pg_last_wal_replay_lsn()::text").fetch_one(&app.db).await?;
@@ -262,20 +264,35 @@ impl Spare {
 
     /// Asks the machine in charge to stop, and waits until the copy has everything. False if
     /// it is off.
-    async fn stop_main(&self, app: &App, main_is_off: bool, stop_by: Instant) -> Result<bool> {
+    async fn stop_main(
+        &self,
+        app: &App,
+        main_is_off: bool,
+        is_forced: bool,
+        stop_by: Instant,
+    ) -> Result<bool> {
         let (answers, _) = self.ask_others().await;
         let main = answers.iter().find(|(_, status)| status.state == Phase::InCharge);
         let Some((main, Status { nonce: Some(nonce), .. })) =
             main.map(|(main, status)| (main, status))
         else {
-            // One that starts or takes over right now is better waited for.
-            let is_near = |(_, status): &(Machine, Status)| {
-                matches!(status.state, Phase::Starting | Phase::Opening)
+            // One that is about to serve is there, whatever anyone says, and may have more than
+            // this copy.
+            let in_charge = super::in_charge(&locked(&self.known));
+            let is_near = |(machine, status): &(Machine, Status)| match status.state {
+                Phase::Starting => true,
+                // It stopped for a spare that didn't take over, and goes on within a minute.
+                Phase::Closed => machine.number == in_charge,
+                // This one can hang for good, for example when its disk is full.
+                Phase::Opening => !is_forced,
+                Phase::InCharge | Phase::Waiting => false,
             };
-            return match main_is_off {
-                true => Ok(false),
-                false if answers.iter().any(is_near) => Err(BUSY),
-                false => Err(NOT_REACHED),
+            return if answers.iter().any(is_near) {
+                Err(BUSY)
+            } else if main_is_off {
+                Ok(false)
+            } else {
+                Err(NOT_REACHED)
             };
         };
         let request =
