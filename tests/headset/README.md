@@ -42,7 +42,8 @@ Android has two ways to pass on a button, and an app can use only one at a time:
   "Nothing in Null9" can be promised.
 - **Android can mute the microphone for every app:** as a phone call with a long press on a cable,
   and always with a keyboard's mute key. Someone who unmutes in the app would stay silent then. So
-  the app has to take the first one back. It can notice the second one, though no press arrives.
+  the app has to take the first one back. After the mute key, `isMicrophoneMute` still says no. Only
+  the app's own recording says that Android silences it.
 - **A ringing phone comes first, both ways.** The button answers it, and Null9 gets nothing that it
   could take for "unmute". As a phone call, Null9 must allow being put on hold. Otherwise the press
   ends its call and doesn't answer the phone.
