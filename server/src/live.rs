@@ -35,7 +35,7 @@ use crate::{
     planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    statuses, table,
+    rounds, statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -87,6 +87,9 @@ enum ToApp {
         kind: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         user_id: Option<Uuid>,
+        /// Set when the decisions of this channel changed.
+        #[serde(skip_serializing_if = "Option::is_none", rename = "channel_id")]
+        decided_in: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
         #[serde(flatten)]
@@ -123,6 +126,13 @@ enum ToApp {
     Poke {
         #[serde(flatten)]
         news: Arc<pokes::News>,
+    },
+    /// Something that the people in this device's call do together started, changed or ended.
+    RoundChanged { channel_id: Uuid, round: rounds::Shown },
+    /// Another device wants to connect directly.
+    DirectSignal {
+        #[serde(flatten)]
+        news: Arc<direct::SignalNews>,
     },
     /// Something about an event that this person comes to.
     EventNotice {
@@ -240,6 +250,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut rounds = app.rounds.subscribe();
+    let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -345,9 +357,31 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(signal) = signals.recv() => {
+                    if signal.to == feed.wire.caller.session_id {
+                        feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;
+                    }
+                }
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
+                news = rounds.recv() => {
+                    let news = match news {
+                        Ok(news) => vec![news],
+                        // Whatever was missed, this is how it stands now. An app that missed
+                        // the end asks for it, once the time is up.
+                        Err(RecvError::Lagged(_)) => app.rounds.running(),
+                        Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                    };
+                    for news in news {
+                        let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
+                        let device = (user_id, feed.wire.caller.session_id);
+                        if app.keys.is_in_call(device, channel_id) {
+                            let round = news.seen_by(user_id);
+                            feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
+                        }
                     }
                 }
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
@@ -757,6 +791,9 @@ impl Feed {
                         seq: row.seq,
                         kind: row.kind.clone(),
                         user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
+                        decided_in: row
+                            .channel_id
+                            .filter(|_| row.kind == events::DECISIONS_CHANGED),
                         message,
                         task,
                         tournament,

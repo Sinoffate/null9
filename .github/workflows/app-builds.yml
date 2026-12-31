@@ -206,6 +206,11 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+      # Windows gives names, links and open files other meanings.
+      - name: Test unpacking a shared save on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/shared_saves
       # It encrypts the calls, and flutter_webrtc would download another one without checking it.
       # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.

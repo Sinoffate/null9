@@ -8,5 +8,6 @@
 !server/Cargo.toml
 !server/migrations
 !server/src
+!deploy/try-update.sh
 !deploy/updater/update.sh
 !deploy/updater/test-keys

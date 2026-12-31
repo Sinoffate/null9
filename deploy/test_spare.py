@@ -491,6 +491,12 @@ def away(main, spare, ann):
     check("it says what to do", "Spare 4: has to copy everything again" in said, said)
     logs = main.compose("logs", "spare-beat").stdout
     check("so does its log", 'Run "spare.sh copy" on it' in logs, logs)
+    # A new copy has its place before it follows, so a check of the main can fall in between.
+    said = main.sql("BEGIN; SELECT 1 FROM pg_create_physical_replication_slot('machine_4', true); SELECT beat(); "
+                    "SELECT dropped_at IS NULL AND last_seen > now() - interval '1 minute' FROM machines WHERE number = 4; "
+                    "ROLLBACK; SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'machine_4'; "
+                    "SELECT pg_drop_replication_slot('machine_4')", "spares")
+    check("a new place for a spare that was away for long is kept", said.split() == ["1", "t", "1"], said)
     spare.compose("start")
     time.sleep(3)
     done = spare("./spare.sh", "status", ok=False)
