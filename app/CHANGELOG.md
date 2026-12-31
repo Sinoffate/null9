@@ -256,6 +256,11 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- Find out why a call sounds bad: press the button behind the ping, or the one in Null9
+  settings, under Voice and sound. Say a sentence, and hear it come back from the server the way
+  others would. Null9 then says in one sentence what is wrong and what to do. Nobody in the call
+  hears you meanwhile, and the server can't listen. The person who runs the server has to update
+  it first. Without that, your voice only goes around in your own device.
 - As the owner or an administrator of a server, see the ping and packet loss of everyone in a
   call: below their name in the call, and behind a right click in the list of channels. A sign
   there marks a bad connection. Their app has to be new enough too, and the person who runs the

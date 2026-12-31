@@ -4,6 +4,8 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -18,6 +20,8 @@ import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_check_room.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call_check/findings.dart';
+import 'package:null9/call_check/sound_check.dart';
+import 'package:null9/sounds/sound_player.dart';
 
 import 'test_server.dart';
 import 'tones.dart';
@@ -33,6 +37,30 @@ double toneIn(Int16List sound, int hertz) {
     y += sound[i] * sin(angle);
   }
   return sound.isEmpty ? 0 : 2 * sqrt(x * x + y * y) / sound.length;
+}
+
+/// Set it while the machine throws away some of what goes to the media server.
+final _isLossy = Platform.environment['NULL9_TEST_LOSS'] != null;
+
+/// The other tests listen to what comes back.
+class _NoPlayer implements SoundPlayer {
+  @override
+  Future<void> play(Int16List samples, {String? speakerId}) async {}
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => _Played();
+}
+
+class _Played implements SoundPlayback {
+  @override
+  Future<bool> get done async => true;
+
+  @override
+  void stop() {}
 }
 
 void main() {
@@ -116,6 +144,49 @@ void main() {
       ),
     );
   });
+
+  /// A whole check as the window does it, without a call.
+  Future<Findings> check() async {
+    final ann = await person();
+    final check = SoundCheck(
+      voice: ann.session.voice,
+      api: ann.session.api,
+      makeRoom: ann.service.check.makeRoom,
+      player: _NoPlayer(),
+      isMutedByModerator: () => false,
+      network: () async => null,
+    );
+    addTearDown(check.dispose);
+    unawaited(check.start());
+    await until('it asks', () => check.step == CheckStep.asking);
+    check.answer(Heard.well);
+    debugPrint(
+      check.findings.copied(at: DateTime.now(), system: '-', version: '-'),
+    );
+    return check.findings;
+  }
+
+  testWidgets('finds nothing wrong on a good connection', (tester) async {
+    expect((await check()).troubles, isEmpty);
+  }, skip: _isLossy);
+
+  testWidgets('says that packets get lost', (tester) async {
+    final found = await check();
+    expect(found.troubles, contains(Trouble.lost));
+    expect(found.first.title, startsWith('Your connection loses '));
+  }, skip: !_isLossy);
+
+  testWidgets('plays the voice back from this device without a room', (
+    tester,
+  ) async {
+    final ann = await person();
+    final room = ann.service.check.makeRoom();
+    await room.open(null);
+    final said = await room.record(const Duration(seconds: 3), onLevel: (_) {});
+    await room.close();
+    expect(toneIn(said.sound, 440), greaterThan(500));
+    expect(room.way, isNull);
+  }, skip: _isLossy);
 
   testWidgets('stops at once when someone else gets in', (tester) async {
     final ann = await person();

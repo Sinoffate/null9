@@ -7,6 +7,7 @@ const _steady = 'lib/call/steady_recording.dart';
 const _test = 'lib/call/microphone_test.dart';
 const _incoming = 'lib/call/incoming_tracks.dart';
 const _calls = 'lib/call/livekit_call_service.dart';
+const _check = 'lib/call/livekit_check_room.dart';
 
 /// Every way to get a microphone, or to open one that is closed, and the files that may.
 ///
@@ -17,6 +18,8 @@ const _calls = 'lib/call/livekit_call_service.dart';
 /// - [_incoming] has the tracks of others.
 /// - [_calls] opens what the kit calls the `mediaStreamTrack` of a track. That of a
 ///   microphone is always one from [_gates].
+/// - [_check] listens to the track that came back from the server, which is no microphone.
+///   The one that it sends is from [_gates].
 final _ways = <RegExp, Set<String>>{
   RegExp('getUserMedia|getDisplayMedia|mediaDevices'): {},
   RegExp(r'\bcreateStream\('): {_gates},
@@ -29,7 +32,7 @@ final _ways = <RegExp, Set<String>>{
   RegExp('mediaStreamTrackSetEnable'): {},
   RegExp('MediaStreamTrackNative'): {_incoming},
   RegExp('setProcessor|setProcessedTrack|TrackProcessor'): {},
-  RegExp('addAudioRenderer|MediaRecorder|createVisualizer'): {_gates},
+  RegExp('addAudioRenderer|MediaRecorder|createVisualizer'): {_gates, _check},
   // Closing is always fine. Opening is, through a track that knows of the noise remover.
   RegExp(r'(?<!mediaStreamTrack)[!?]?\.enabled\s*(\?\?)?=(?!=)(?!\s*false\b)'):
       {_gates, _incoming, _calls},

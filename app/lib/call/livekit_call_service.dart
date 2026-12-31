@@ -505,7 +505,8 @@ class LiveKitCallService implements CallService {
         openMicrophone: _openForWhisper,
         access: keys.channel.whisperAccess,
         mayPublish: () => _maySpeak,
-        isHeld: (keyId) => keyId == _whisperKey && !_isWhisperKeyLost,
+        isHeld: (keyId) =>
+            keyId == _whisperKey && !_isWhisperKeyLost && _pause == null,
         onChanged: () {
           if (_room == room) _refresh();
         },
