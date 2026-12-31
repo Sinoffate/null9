@@ -77,7 +77,7 @@ is_new=true
 if [ "$is_new" = true ] && elsewhere; then
     fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
 fi
-mkdir -p secrets files update/request update/status nightly
+mkdir -p secrets files update/request update/status nightly/status
 # The Null9 server looks through the first and reads the second, whoever made them.
 chmod 755 update update/status
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
@@ -115,7 +115,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 if [ "$(id -u)" -eq 0 ]; then
     chown 65532:65532 secrets/*
     chown -R 65532:65532 files
-    chown 65532:65532 update/request nightly
+    chown 65532:65532 update/request nightly nightly/status
 fi
 # The containers run as other users, and some systems make new files private.
 chmod a+r Caddyfile invite.html livekit.yaml database-setup.sh backup.sh

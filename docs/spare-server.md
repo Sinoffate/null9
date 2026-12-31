@@ -2,8 +2,8 @@
 
 How a second machine follows a Null9 server all the time and can take its place, without two servers ever running side by side for long, and without
 bringing back someone who was removed. This is the security design for "A spare server" in the
-[plan for chat and hosting](plans/chat-and-hosting.md). **Adding a spare, copying and removing it are built,** in [`deploy/spare.sh`](../deploy/spare.sh). [Taking over](#taking-over) is
-not, so what this page says about it, the button and the app is still a plan. The [guide](self-hosting.md#keep-a-copy-on-a-second-machine) is for hosts. A [trial](https://github.com/Sinoffate/null9/issues/619#issuecomment-8221687780) on one computer tried the copying, the tunnel and
+[plan for chat and hosting](plans/chat-and-hosting.md). **Adding a spare, copying and removing it are built,** in [`deploy/spare.sh`](../deploy/spare.sh). The server's part of [taking over](#taking-over) is built too. The parts on the machines and in the app are
+still a plan. The [guide](self-hosting.md#keep-a-copy-on-a-second-machine) is for hosts. A [trial](https://github.com/Sinoffate/null9/issues/619#issuecomment-8221687780) on one computer tried the copying, the tunnel and
 taking over, and this design follows what it found.
 [Decision 0022](decisions/0022-spare-server-with-one-in-charge.md) has the choice behind it. Read
 [run your own server](self-hosting.md) first.
@@ -52,7 +52,7 @@ members know that there are copies.
   It has no key and sees only what is encrypted. It checks the address each time it starts.
 - **TLS 1.3, and nothing older, with certificates on both sides,** also inside Tailscale or WireGuard. So another device in the same private network gets nothing.
 - We use a tunnel that is looked after and don't write one. [Ghostunnel](https://github.com/ghostunnel/ghostunnel) did all of this in the trial. It accepts one exact key (`--allow-spki-pin`), so no certificate authority is needed. It is under the Apache 2.0 licence and had a release in
-  December 2026. A dependency check comes before we take it.
+  December 2026. Its [dependency check](https://github.com/Sinoffate/null9/pull/755) is done.
 - **What goes through it:** the database's own [streaming](https://www.postgresql.org/docs/17/warm-standby.html), with the role from above, and reading shared files. Nothing in it can change what the main holds. The role can still make and drop the places that the main keeps for spares. So `max_replication_slots` limits how many
   there are, and with several spares, one can force another to copy everything again. It can't do more to it.
 - **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. It never sees the folder with the secrets. While `spare.sh join` runs, `spare.sh` on the main hands over the ones that the table
@@ -68,6 +68,7 @@ members know that there are copies.
 | `link-key` of [linked servers](linked-servers.md) | Yes | Otherwise a takeover ends all links |
 | `spare-key`, new, signs [takeovers](#one-in-charge) | Yes | Each spare must be able to take over |
 | The client secret of the [login service](own-login.md) and the key for its renewal tokens | Yes, if there are any | Otherwise nobody with a tied account could sign in after a takeover |
+| The key for the host's [own AI](own-ai.md) | Yes, if there is one | Otherwise it stops answering after a takeover |
 | `call-signing-key` | **No** | Groups start again after a takeover, and apps get the key when they join. So each machine has its own. That alone keeps nobody out of an old group: [deleting the groups](#before-the-door-opens) does |
 | Keys of the media server | **No** | Each machine has its own media server |
 | `setup-code` | **No** | It is for a server without accounts |
@@ -132,9 +133,10 @@ For all of them:
 
 - The change counts on the main right away, as today. The main then waits up to 5 seconds until a spare has it on its disk, without holding up anyone else. The role `null9` can't see that by itself, so it gets one small
   function for it that shows nothing more.
-- **If that takes longer,** the person who did it sees "Not on the spare yet". Their app remembers the change for up to 7 days, until the main says that a spare has it.
+- **If that takes longer,** the person who did it sees "Not on the spare yet". The note goes once a spare has it.
+- **Their app remembers the change** for up to 7 days, or until the main says that every spare has it.
 - **After a takeover,** the app shows those changes and offers to do them again. Permissions are checked anew, and nothing happens by itself.
-- With several spares, the change has to be on the one that takes over. So the app compares with that one, and doesn't rely on "some spare has it".
+- With several spares, the change has to be on the one that takes over. So the app compares with that one, and never forgets a change because "some spare has it".
 
 We looked at PostgreSQL's own way of waiting for a copy (`synchronous_standby_names`). There a missing spare stops every change that waits, also a ban. In the trial that held up all chat in the group. That would make a second machine a new way to fail.
 

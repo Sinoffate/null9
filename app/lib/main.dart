@@ -46,6 +46,7 @@ import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
+import 'theme/reading.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
@@ -60,6 +61,7 @@ Future<void> main(List<String> arguments) async {
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
     for (final (name, file) in [
+      (Reading.font, 'OFL-OpenDyslexic'),
       ('Atkinson Hyperlegible Next', 'OFL-AtkinsonHyperlegibleNext'),
       ('Atkinson Hyperlegible Mono', 'OFL-AtkinsonHyperlegibleMono'),
     ]) {

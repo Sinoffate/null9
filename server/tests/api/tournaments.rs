@@ -404,6 +404,30 @@ async fn players_hear_when_it_is_their_turn(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn nobody_can_make_the_app_of_someone_who_blocked_them_speak_up(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let (ann, bob, cy, _, channel) = set_up(&server).await;
+    bob.put(&format!("/me/blocks/{}", ann.id), Value::Null).await.ok(204);
+    let mut bobs = connect(&bob).await;
+    let mut cys = connect(&cy).await;
+    /// The tournament of the next match that they can play.
+    async fn turn(live: &mut Live) -> Value {
+        loop {
+            let news = live.next().await;
+            if news["type"] == "match_ready" {
+                return news["tournament_id"].clone();
+            }
+        }
+    }
+    let both = json!([alone(&bob), alone(&cy)]);
+    let first = make(&ann, &channel, "knockout", both.clone()).await;
+    assert_eq!(turn(&mut cys).await, first["id"]);
+    // One by someone else is still told.
+    let second = make(&cy, &channel, "knockout", both).await;
+    assert_eq!(turn(&mut bobs).await, second["id"]);
+}
+
+#[sqlx::test]
 async fn tournaments_of_a_deleted_hidden_channel_stay_hidden(db: PgPool) {
     let server = TestServer::start(db).await;
     let (ann, bob, _, id, channel) = set_up(&server).await;

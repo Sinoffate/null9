@@ -4,6 +4,7 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
+import '../scene_fonts.dart';
 
 /// Every colour and font of the starship bridge. They are its own and not those of the theme.
 abstract final class BridgeLook {
@@ -36,9 +37,9 @@ abstract final class BridgeLook {
     Color(0xFFE8D7B4),
   ];
 
-  static const label = TextStyle(
-    fontFamily: 'Chakra Petch',
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get label => TextStyle(
+    fontFamily: SceneFont.chakraPetch.family,
+    fontFamilyFallback: const [Palette.textFont],
     height: 1.2,
     color: ink,
   );
@@ -76,6 +77,6 @@ abstract final class BridgeLook {
       scene: Scene.stars,
       sceneColour: Color(0xFF7770B8),
     ),
-    lettering: const Lettering(title: label, label: label),
+    lettering: () => Lettering(title: label, label: label),
   );
 }

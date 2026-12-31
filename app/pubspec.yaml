@@ -81,6 +81,10 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
+    # The font for people who choose it, read only then. Its licence asks for unchanged files.
+    - fonts/OpenDyslexic-Regular.otf
+    - fonts/OpenDyslexic-Bold.otf
+    - fonts/OFL-OpenDyslexic.txt
     # Fonts of single interfaces, which the app reads only when one is shown.
     - fonts/Limelight.ttf
     - fonts/OFL-Limelight.txt

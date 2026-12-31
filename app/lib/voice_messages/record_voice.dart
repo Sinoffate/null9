@@ -8,6 +8,7 @@ import '../files/file_list.dart';
 import '../screens/parts.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'voice_controls.dart';
 import 'voice_draft.dart';
 import 'voice_file.dart';
@@ -216,7 +217,7 @@ class _BarState extends State<_Bar> {
 
   List<Widget> _parts(Palette palette, double width) {
     // Everything grows with the text.
-    final room = width / MediaQuery.textScalerOf(context).scale(1);
+    final room = width / ReadingScope.room(context);
     Widget send({required bool isFilled}) {
       final onPressed = _isSending ? null : () => unawaited(_send());
       const icon = Icon(Icons.send_outlined);
@@ -322,10 +323,7 @@ class _BarState extends State<_Bar> {
         container: true,
         explicitChildNodes: true,
         label: 'Voice message',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
+        child: _InRoom(
           children: [
             if (_news case final news?)
               Semantics(liveRegion: true, child: Text(news, style: small)),
@@ -361,6 +359,33 @@ class _BarState extends State<_Bar> {
       );
     },
   );
+}
+
+/// [children] below each other. Words with more space may scroll, so that the buttons at the
+/// end stay on the screen.
+class _InRoom extends StatelessWidget {
+  const _InRoom({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: children,
+    );
+    if (!ReadingScope.isRoomy(context)) {
+      return all;
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.35,
+      ),
+      child: SingleChildScrollView(reverse: true, child: all),
+    );
+  }
 }
 
 /// How loud the last seconds were, the newest on the right of those before.

@@ -520,6 +520,7 @@ class _Places extends StatelessWidget {
       priority: places.priority,
       recordings: places.recordings,
       whispers: places.whispers,
+      sleepTimer: places.sleepTimer,
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,

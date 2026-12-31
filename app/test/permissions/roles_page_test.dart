@@ -123,6 +123,39 @@ void main() {
     expect(find.byTooltip('Teal'), findsNothing);
   });
 
+  testDesktop('hides a role in the people list', (tester) async {
+    it.api.serverList = [
+      serverWith(
+        roles: [
+          for (final role in roles)
+            Role(
+              id: role.id,
+              name: role.name,
+              position: role.position,
+              isHiddenInList: false,
+            ),
+        ],
+      ),
+    ];
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Moderator'));
+    final hide = find.text('Hide in the people list');
+    await tapOn(tester, hide);
+    await tapOn(tester, button('Save'));
+    expect(it.api.log, contains('change role mod, hidden true'));
+
+    await tapOn(tester, find.widgetWithText(PickRow, 'Everyone'));
+    expect(hide, findsNothing);
+  });
+
+  testDesktop('offers no hiding on a server that is too old for it', (
+    tester,
+  ) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Moderator'));
+    expect(find.text('Hide in the people list'), findsNothing);
+  });
+
   testDesktop('says when a role could not be saved', (tester) async {
     await it.openSettings(tester, 'Roles');
     await tapOn(tester, find.widgetWithText(PickRow, 'Builder'));

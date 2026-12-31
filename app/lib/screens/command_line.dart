@@ -8,11 +8,13 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
 import 'commands.dart';
 import 'mention_picker.dart';
@@ -186,7 +188,7 @@ class _CommandLineState extends State<CommandLine> {
       constraints: BoxConstraints(
         // Eight and a half of them. The half says that there are more.
         maxHeight: min(
-          MediaQuery.textScalerOf(context).scale(252),
+          ReadingScope.room(context, 252),
           MediaQuery.sizeOf(context).height * 0.4,
         ),
       ),
@@ -274,8 +276,7 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     // The bar above has a button for it too.
-    if (widget.isPhone &&
-        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3) {
+    if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
     }
     return Text(
@@ -295,6 +296,7 @@ class _CommandLineState extends State<CommandLine> {
     final maxBytes = mayWrite && channel.may('attach_files')
         ? _session.server?.maxFileBytes
         : null;
+    final mayMakePolls = mayWrite && _session.hasPolls;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -354,10 +356,13 @@ class _CommandLineState extends State<CommandLine> {
                   ),
                 ),
                 Expanded(child: _field(channel, mayWrite: mayWrite)),
-                if (maxBytes != null && timeline != null)
+                if (timeline != null && (maxBytes != null || mayMakePolls))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
+                    onMakePoll: mayMakePolls
+                        ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
                   ),
                 if (maxBytes != null && timeline != null)
                   RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),

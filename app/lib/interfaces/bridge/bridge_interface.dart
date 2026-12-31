@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../theme/backdrop.dart';
+import '../../theme/reading.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../drawing.dart';
@@ -44,7 +45,7 @@ Widget _withFont(Widget child) =>
 
 /// Room for words that are larger than usual.
 double _grown(BuildContext context, double height) =>
-    height * max(1, MediaQuery.textScalerOf(context).scale(1));
+    height * max(1, ReadingScope.room(context));
 
 TextStyle _label(double size, [Color? colour]) =>
     BridgeLook.label.copyWith(fontSize: size, color: colour);

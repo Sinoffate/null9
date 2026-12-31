@@ -77,8 +77,13 @@ class HttpPermissionApi implements PermissionApi {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) => _ask(
@@ -89,18 +94,40 @@ class HttpPermissionApi implements PermissionApi {
       'permissions': ?permissions?.toList(),
       if (permissions != null) ..._knowsParts,
       'expected_permissions': ?expected?.toList(),
+      'always': ?always?.toList(),
+      'never': ?never?.toList(),
+      'expected_always': ?expectedAlways?.toList(),
+      'expected_never': ?expectedNever?.toList(),
       'position': ?position,
       if (color != null)
         'color': switch (color.to) {
           final to? => writeColour(to),
           null => null,
         },
+      'hidden_in_list': ?isHiddenInList,
       if (limits.isNotEmpty) ...{
         'limits': limits,
         'expected_limits': expectedLimits,
       },
     },
   );
+
+  @override
+  Future<RoleEffect> tryRole(String serverId, String roleId, RoleRules rules) =>
+      readAnswer(
+        _ask(
+          'PATCH',
+          '/servers/$serverId/roles/$roleId',
+          query: _trial,
+          body: {
+            'permissions': [...rules.permissions],
+            'always': [...rules.always],
+            'never': [...rules.never],
+            ..._knowsParts,
+          },
+        ),
+        RoleEffect.fromJson,
+      );
 
   @override
   Future<void> deleteRole(String serverId, String roleId) =>
