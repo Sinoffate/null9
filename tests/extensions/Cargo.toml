@@ -1,0 +1,47 @@
+[package]
+name = "null9-extension-trial"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "extension_trial"
+
+[[bin]]
+name = "null9-extension"
+path = "src/main.rs"
+
+# Not an extension: it stands for one that has broken out of the engine.
+[[bin]]
+name = "break-out"
+path = "src/bin/break_out.rs"
+
+[dependencies]
+# Without "wat", which would also take add-ons as text.
+wasmi = { version = "2.0.6", default-features = false, features = ["auto-dispatch", "std", "validate"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.192"
+seccompiler = "0.5.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Isolation",
+    "Win32_System_JobObjects",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+] }
+
+[dev-dependencies]
+wat = "1.264.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

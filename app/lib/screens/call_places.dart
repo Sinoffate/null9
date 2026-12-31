@@ -5,6 +5,7 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../sleep_timer/sleep_timer.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
@@ -19,6 +20,7 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
     required this.watch,
@@ -32,6 +34,7 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+  final SleepTimer sleepTimer;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -64,7 +67,7 @@ class CallPlaces extends InheritedWidget {
 }
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
-Future<void> showCallWindow(
+Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
   bool replaces = false,
@@ -77,7 +80,7 @@ Future<void> showCallWindow(
   }
 
   if (replaces) navigator.pop();
-  return showDialog<void>(
+  return showDialog<T>(
     context: navigator.context,
     builder: (_) => CallPlaces(
       session: places.session,
@@ -85,6 +88,7 @@ Future<void> showCallWindow(
       recordings: places.recordings,
       whispers: places.whispers,
       settings: places.settings,
+      sleepTimer: places.sleepTimer,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
       watch: (channelId, userId) =>
@@ -141,8 +145,9 @@ class CallWindow extends StatelessWidget {
         spacing: 12,
         children: buttons,
       );
-      // Large text needs the room for what is above.
-      final scrolls = hasLargeText(context);
+      // Large text and the keyboard need the room for what is above.
+      final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final scrolls = hasLargeText(context) || isTyping;
       return Dialog.fullscreen(
         backgroundColor: palette.main,
         child: SafeArea(
@@ -187,6 +192,7 @@ class CallWindow extends StatelessWidget {
                   onOpen: places.openCall,
                   onWatch: places.openWatched,
                   isPhone: true,
+                  isTyping: isTyping,
                   isCallOpen: false,
                 ),
               ),

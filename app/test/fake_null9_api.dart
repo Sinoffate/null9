@@ -24,6 +24,21 @@ import 'permissions/fake_permission_api.dart';
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
 
+/// A poll as [FakeNull9Api] keeps it.
+class FakePoll {
+  FakePoll(this.question, this.asked)
+    : endsAt = DateTime.now().add(Duration(minutes: asked.minutes)),
+      votes = [for (final _ in asked.answers) []];
+
+  final String question;
+  final NewPoll asked;
+  DateTime endsAt;
+  bool isEnded = false;
+
+  /// Who chose each answer.
+  final List<List<String>> votes;
+}
+
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api {
   @override
@@ -147,7 +162,12 @@ class FakeNull9Api implements Null9Api {
     String? nonce,
     String? root,
     List<SharedFile> files = const [],
+    NewPoll? poll,
   }) {
+    if (poll != null) {
+      _polls['m${seq + 1}'] = FakePoll(body, poll);
+      body = '$body\n\nUpdate Null9 to vote.';
+    }
     final names = {
       ...?emojiList?.byName.map((name, one) => MapEntry(name, one.id)),
     };
@@ -162,6 +182,7 @@ class FakeNull9Api implements Null9Api {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      poll: _pollOf('m$seq'),
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1105,19 +1126,100 @@ class FakeNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) async {
     _check('send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
-    return post(
+    final sent = post(
       channelId,
       body,
       by: account.id,
       nonce: nonce,
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
+      poll: poll,
     );
+    if (losesNextAnswer) {
+      losesNextAnswer = false;
+      throw const ApiException(ApiProblem.offline, 'No answer.');
+    }
+    return sent;
+  }
+
+  final Map<String, FakePoll> _polls = {};
+
+  /// Takes the next message, but fails as if the answer never came.
+  bool losesNextAnswer = false;
+
+  /// Holds back the answers to votes until it completes.
+  Completer<void>? holdVotes;
+
+  Poll? _pollOf(String messageId) {
+    final poll = _polls[messageId];
+    if (poll == null) return null;
+    return Poll(
+      question: poll.question,
+      several: poll.asked.several,
+      endsAt: poll.endsAt,
+      isEnded: poll.isEnded,
+      voters: {...poll.votes.expand((people) => people)}.length,
+      answers: [
+        for (final (at, text) in poll.asked.answers.indexed)
+          PollAnswer(
+            text: text,
+            votes: poll.votes[at].length,
+            mine: poll.votes[at].contains(account.id),
+            people: [
+              for (final id in poll.votes[at])
+                (
+                  id: id,
+                  name: memberList.firstWhere((m) => m.id == id).displayName,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// As if [userId] chose this in the poll of a message.
+  Message castVote(String messageId, String userId, Set<int> answers) {
+    for (final (at, people) in _polls[messageId]!.votes.indexed) {
+      if (!answers.contains(at)) {
+        people.remove(userId);
+      } else if (!people.contains(userId)) {
+        people.add(userId);
+      }
+    }
+    return _change(messageId, null);
+  }
+
+  Message closePoll(String messageId, {DateTime? at}) {
+    _polls[messageId]!
+      ..isEnded = true
+      ..endsAt = at ?? DateTime.now();
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) async {
+    _check('vote $messageId ${(answers.toList()..sort()).join(' ')}'.trim());
+    await holdVotes?.future;
+    if (failure case final failure?) throw failure;
+    return castVote(messageId, account.id, answers);
+  }
+
+  @override
+  Future<Poll> votes(String messageId) async {
+    _check('votes $messageId');
+    return _pollOf(messageId)!;
+  }
+
+  @override
+  Future<Message> endPoll(String messageId) async {
+    _check('end poll $messageId');
+    return closePoll(messageId);
   }
 
   /// Who reacted with what to each message.
@@ -1243,6 +1345,7 @@ class FakeNull9Api implements Null9Api {
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
+      poll: isDeleted ? null : _pollOf(messageId),
     );
   }
 

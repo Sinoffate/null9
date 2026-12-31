@@ -6,6 +6,13 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Calls
+
+- **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
+  at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
+  Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
+  computer or phone stays on.
+
 ## Chat
 
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under

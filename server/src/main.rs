@@ -8,13 +8,13 @@ use std::{
 use null9_server::{
     App, MIGRATOR, accounts, auth, config, deletion,
     error::Error,
+    pool,
     reports::host::{self, Action},
-    serve, setup, text, two_factor,
+    serve, spare, text, two_factor, update_tables,
 };
 use sqlx::{
-    ConnectOptions, Connection, PgConnection, PgPool,
-    migrate::MigrateError,
-    postgres::{PgConnectOptions, PgPoolOptions},
+    ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
+    postgres::PgConnectOptions,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -42,6 +42,7 @@ Usage: null9-server [command]
   report <code> keep <days>   Keep it for this many days from now, and erase it then
   reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
                               server is stopped
+  take-over [--main-is-off]   On a spare, take the place of the machine in charge
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
@@ -79,6 +80,8 @@ async fn main() -> ExitCode {
             Err(_) => Err(USAGE.into()),
         },
         ["reseal-two-factor"] => reseal_two_factor().await,
+        ["take-over"] => take_over(false).await,
+        ["take-over", "--main-is-off"] => take_over(true).await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
         _ => Err(USAGE.into()),
@@ -108,24 +111,14 @@ async fn run() -> Result<(), String> {
     if config.two_factor_key.is_none() {
         tracing::warn!("people cannot turn on two-factor sign-in: set NULL9_TWO_FACTOR_KEY");
     }
-    let db = database().await?;
-    let app = App::new(db.clone(), config);
-    if !app.has_security_keys() {
-        tracing::warn!(
-            "people cannot use security keys or certificates: set NULL9_DOMAIN to a domain name"
-        );
-    }
-    if setup::has_no_accounts(&db).await.map_err(explain)? {
-        if app.config.setup_code.is_some() {
-            tracing::info!("no accounts yet: sign in with the app and give it the setup code");
-        } else {
-            tracing::warn!("no accounts yet: make the first one with create-admin");
-        }
-    }
-    host::announce_if_waiting(&db).await.map_err(explain)?;
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
-    tracing::info!(%listen, "ready");
+    if let Some(spare) = config.spare.clone() {
+        let listener = listener.into_std().map_err(|e| e.to_string())?;
+        return spare.run(database_options()?, config, listener, stop_signal()).await;
+    }
+    let app = App::new(database().await?, config);
+    app.announce().await.map_err(explain)?;
     serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())
 }
 
@@ -153,10 +146,7 @@ async fn stop_signal() {
 
 async fn database() -> Result<PgPool, String> {
     let options = database_options()?;
-    // Updating the tables may take a while, so it gets no time limit.
-    let mut setup = options.connect().await.map_err(unreachable)?;
-    MIGRATOR.run(&mut setup).await.map_err(|e| format!("Cannot update the database: {e}"))?;
-    setup.close().await.map_err(unreachable)?;
+    update_tables(options.clone()).await?;
     pool(options).await
 }
 
@@ -164,20 +154,6 @@ fn database_options() -> Result<PgConnectOptions, String> {
     config::database_url()?
         .parse()
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL address.".into())
-}
-
-fn unreachable(error: sqlx::Error) -> String {
-    format!("Cannot connect to the database: {error}")
-}
-
-async fn pool(options: PgConnectOptions) -> Result<PgPool, String> {
-    PgPoolOptions::new()
-        .max_connections(20)
-        .acquire_timeout(Duration::from_secs(10))
-        // Stops a query whose client has given up. Requests time out after 30 seconds.
-        .connect_with(options.options([("statement_timeout", "25s")]))
-        .await
-        .map_err(unreachable)
 }
 
 /// Waits for `deploy/backup.sh` to restore a backup into a database of its own, and then
@@ -416,6 +392,12 @@ fn explain(error: Error) -> String {
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests | Error::SlowMode(_) => "Too many requests.".into(),
     }
+}
+
+async fn take_over(main_is_off: bool) -> Result<(), String> {
+    spare::take_over(&config::spare_dir()?, main_is_off).await?;
+    println!("This machine is in charge now.");
+    Ok(())
 }
 
 /// Lets a container check itself without needing curl in the image.
