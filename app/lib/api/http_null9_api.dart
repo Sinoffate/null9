@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
+import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -169,6 +170,7 @@ class HttpNull9Api implements Null9Api {
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
           'conflict' => ApiProblem.conflict,
+          'form_changed' => ApiProblem.formChanged,
           'two_factor_needed' => ApiProblem.codeNeeded,
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
@@ -180,6 +182,7 @@ class HttpNull9Api implements Null9Api {
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
         secondStep: _secondStepIn(error),
+        fields: _fieldsIn(error),
       );
     }
     throw ApiException.notNull9;
@@ -192,6 +195,16 @@ class HttpNull9Api implements Null9Api {
       throw ApiException.notNull9;
     }
   }
+
+  static Map<String, String> _fieldsIn(Json error) => {
+    if (error['fields'] case final List<Object?> fields)
+      for (final field in fields)
+        if (field case {
+          'field_id': final String id,
+          'problem': final String problem,
+        })
+          id: problem,
+  };
 
   static String? _idIn(Json error, String name) => switch (error[name]) {
     final String id => id,
@@ -853,6 +866,7 @@ class HttpNull9Api implements Null9Api {
     String? threadRootId,
     List<String> fileIds = const [],
     NewPoll? poll,
+    FilledIn? form,
   }) => readAnswer(
     _ask(
       'POST',
@@ -864,10 +878,41 @@ class HttpNull9Api implements Null9Api {
         if (fileIds.isNotEmpty) 'file_ids': fileIds,
         if (poll case (:final answers, :final several, :final minutes))
           'poll': {'answers': answers, 'several': several, 'minutes': minutes},
+        if (form case (:final id, :final version, :final answers))
+          'form': {
+            'id': id,
+            'version': version,
+            'answers': [
+              for (final MapEntry(:key, :value) in answers.entries)
+                {'field_id': key, 'value': value},
+            ],
+          },
       },
     ),
     Message.fromJson,
   );
+
+  @override
+  Future<List<ChannelForm>> forms(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/forms'),
+    (json) => listOf(json['forms'], ChannelForm.fromJson),
+  );
+
+  @override
+  Future<ChannelForm> createForm(String channelId, ChannelForm form) =>
+      readAnswer(
+        _ask('POST', '/channels/$channelId/forms', body: form.toJson()),
+        ChannelForm.fromJson,
+      );
+
+  @override
+  Future<ChannelForm> changeForm(ChannelForm form) => readAnswer(
+    _ask('PUT', '/forms/${form.id}', body: form.toJson()),
+    ChannelForm.fromJson,
+  );
+
+  @override
+  Future<void> deleteForm(String formId) => _ask('DELETE', '/forms/$formId');
 
   @override
   Future<Message> vote(String messageId, Set<int> answers) => readAnswer(

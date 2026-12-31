@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/file_list.dart';
+import '../forms/form_view.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
@@ -328,6 +329,15 @@ class MessageContent extends StatelessWidget {
   final Session session;
   final Message message;
 
+  /// Those that do not stand among the answers of a form.
+  List<SharedFile> get _files {
+    final inForm = session.showsForms ? message.form?.fileIds : null;
+    return [
+      for (final file in message.files)
+        if (!(inForm?.contains(file.id) ?? false)) file,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -340,6 +350,8 @@ class MessageContent extends StatelessWidget {
         )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
+      else if (message.form case final form? when session.showsForms)
+        FormView(session: session, message: message, form: form)
       else if (message.body.isNotEmpty)
         ReadableWidth(
           child: MessageBody(
@@ -348,10 +360,10 @@ class MessageContent extends StatelessWidget {
             emoji: emojiOfMessage(session, message),
           ),
         ),
-      if (message.files.isNotEmpty)
+      if (_files case final files when files.isNotEmpty)
         FileList(
           api: session.api,
-          files: message.files,
+          files: files,
           author: session.nameOf(message.authorId),
         ),
     ],

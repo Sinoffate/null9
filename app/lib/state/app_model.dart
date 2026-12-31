@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
@@ -294,7 +295,9 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
-        settings.saveWhispers(session.account.id, const []);
+        settings
+          ..saveWhispers(session.account.id, const [])
+          ..forgetFormDrafts(session.account.id);
       }
     }
     unawaited(
@@ -344,6 +347,7 @@ class AppModel extends ChangeNotifier {
     session = null;
     notice = reason;
     notifyListeners();
+    if (isByPerson) settings.forgetFormDrafts(closing.account.id);
     final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
     openRun.close();

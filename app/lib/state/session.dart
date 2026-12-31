@@ -19,6 +19,7 @@ import '../call/cameras.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
+import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
 import '../direct/direct_messages.dart';
 import '../events/planned_event.dart';
@@ -1643,6 +1644,20 @@ class Session extends ChangeNotifier {
 
   /// Whether the person can make polls on this server.
   bool get hasPolls => showsPolls && (server?.hasPolls ?? false);
+
+  /// Whether the person sees filled in forms as forms. Apps show the same as text otherwise.
+  bool get showsForms => triesLater;
+
+  /// Whether the person can fill in and make forms on this server.
+  bool get hasForms => showsForms && (server?.hasForms ?? false);
+
+  /// The forms that the person can fill in in [channel].
+  List<FormTitle> formsOf(Channel channel) =>
+      hasForms && channel.may('send_messages') ? channel.forms : const [];
+
+  /// Whether nothing but a form starts something new in [channel].
+  bool needsForm(Channel channel) =>
+      hasForms && channel.isFormOnly && channel.forms.isNotEmpty;
 
   /// Chooses these answers in the poll of a message, and nothing else. Throws an
   /// [ApiException].

@@ -4,6 +4,7 @@ import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
 import '../files/file_source.dart';
+import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -272,7 +273,18 @@ abstract interface class Null9Api implements FileSource {
     String? threadRootId,
     List<String> fileIds,
     NewPoll? poll,
+    FilledIn? form,
   });
+
+  /// The forms of a text channel, the oldest first.
+  Future<List<ChannelForm>> forms(String channelId);
+
+  /// Gives a channel a new form.
+  Future<ChannelForm> createForm(String channelId, ChannelForm form);
+
+  /// Changes all of a form, unless someone else changed it since its version.
+  Future<ChannelForm> changeForm(ChannelForm form);
+  Future<void> deleteForm(String formId);
 
   /// Chooses these answers of a poll, by their places, and nothing else.
   Future<Message> vote(String messageId, Set<int> answers);
@@ -414,6 +426,9 @@ enum ApiProblem {
   /// It clashes with how things are now.
   conflict,
 
+  /// The form was changed or removed since the person saw it.
+  formChanged,
+
   /// The password was right, but the account also asks for a second step.
   codeNeeded,
   codeWrong,
@@ -439,6 +454,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.fields = const {},
   });
 
   static const notNull9 = ApiException(
@@ -460,6 +476,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// What is wrong with a filled in form, in the server's codes, by the id of the field.
+  final Map<String, String> fields;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

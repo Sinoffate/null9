@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/forms/channel_form.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
@@ -168,6 +169,7 @@ class FakeNull9Api implements Null9Api {
     String? root,
     List<SharedFile> files = const [],
     NewPoll? poll,
+    FilledForm? form,
   }) {
     if (poll != null) {
       _polls['m${seq + 1}'] = FakePoll(body, poll);
@@ -188,6 +190,7 @@ class FakeNull9Api implements Null9Api {
       threadRootId: root,
       files: files,
       poll: _pollOf('m$seq'),
+      form: form,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1132,11 +1135,14 @@ class FakeNull9Api implements Null9Api {
     String? threadRootId,
     List<String> fileIds = const [],
     NewPoll? poll,
+    FilledIn? form,
   }) async {
     _check('send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
+    final filled = form == null ? null : _checkForm(channelId, form);
+    fileIds = [...fileIds, ...?filled?.fileIds.cast<String>()];
     final sent = post(
       channelId,
       body,
@@ -1145,12 +1151,126 @@ class FakeNull9Api implements Null9Api {
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
+      form: filled,
     );
     if (losesNextAnswer) {
       losesNextAnswer = false;
       throw const ApiException(ApiProblem.offline, 'No answer.');
     }
     return sent;
+  }
+
+  /// The forms of each channel.
+  final Map<String, List<ChannelForm>> formsIn = {};
+
+  /// What the next filled in form is refused with, by the id of the field.
+  Map<String, String> wrongFields = const {};
+
+  FilledForm _checkForm(String channelId, FilledIn sent) {
+    final form = formsIn[channelId]!
+        .where((one) => one.id == sent.id && one.version == sent.version)
+        .firstOrNull;
+    if (form == null) throw _formChanged;
+    if (wrongFields.isNotEmpty) {
+      final fields = wrongFields;
+      wrongFields = const {};
+      throw ApiException(ApiProblem.refused, 'Wrong.', fields: fields);
+    }
+    return FilledForm(form.name, [
+      for (final field in form.fields)
+        if (sent.answers[field.id] case final value?)
+          FormAnswer(field.name, field.kind, value),
+    ]);
+  }
+
+  static const _formChanged = ApiException(
+    ApiProblem.formChanged,
+    'This form was just changed or removed.',
+  );
+
+  /// Keeps [form] as the server would, and puts it into the list of channels.
+  ChannelForm putForm(String channelId, ChannelForm form) {
+    final kept = ChannelForm(
+      id: form.id.isEmpty ? 'form${++seq}' : form.id,
+      version: form.version + 1,
+      name: form.name,
+      fields: [
+        for (final field in form.fields)
+          AskedField(
+            id: field.id.isEmpty ? 'field${++seq}' : field.id,
+            kind: field.kind,
+            name: field.name,
+            hint: field.hint,
+            isRequired: field.isRequired,
+            choices: field.choices,
+          ),
+      ],
+    );
+    final all = formsIn[channelId] ??= [];
+    final at = all.indexWhere((one) => one.id == kept.id);
+    at < 0 ? all.add(kept) : all[at] = kept;
+    listForms(channelId);
+    return kept;
+  }
+
+  /// Makes the list of channels name the forms that [channelId] has now.
+  void listForms(String channelId, {bool? isFormOnly}) {
+    serverList = [
+      for (final server in serverList)
+        server.withChannels([
+          for (final one in server.channels)
+            one.id != channelId
+                ? one
+                : Channel(
+                    id: one.id,
+                    name: one.name,
+                    kind: one.kind,
+                    groupId: one.groupId,
+                    permissions: one.permissions,
+                    isFormOnly: isFormOnly ?? one.isFormOnly,
+                    forms: [
+                      for (final form in formsIn[channelId] ?? <ChannelForm>[])
+                        (id: form.id, version: form.version, name: form.name),
+                    ],
+                  ),
+        ]),
+    ];
+  }
+
+  @override
+  Future<List<ChannelForm>> forms(String channelId) async {
+    _check('forms $channelId');
+    return [...?formsIn[channelId]];
+  }
+
+  @override
+  Future<ChannelForm> createForm(String channelId, ChannelForm form) async {
+    _check('create form ${form.name}');
+    return putForm(channelId, form);
+  }
+
+  @override
+  Future<ChannelForm> changeForm(ChannelForm form) async {
+    _check('change form ${form.name}');
+    for (final MapEntry(key: channelId, value: all) in formsIn.entries) {
+      for (final one in all) {
+        if (one.id == form.id && one.version == form.version) {
+          return putForm(channelId, form);
+        }
+      }
+    }
+    throw _formChanged;
+  }
+
+  @override
+  Future<void> deleteForm(String formId) async {
+    _check('delete form $formId');
+    for (final MapEntry(key: channelId, value: all) in formsIn.entries) {
+      if (all.every((form) => form.id != formId)) continue;
+      all.removeWhere((form) => form.id == formId);
+      listForms(channelId);
+      return;
+    }
   }
 
   final Map<String, FakePoll> _polls = {};
@@ -1351,6 +1471,7 @@ class FakeNull9Api implements Null9Api {
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
       poll: isDeleted ? null : _pollOf(messageId),
+      form: isDeleted ? null : old.form,
     );
   }
 

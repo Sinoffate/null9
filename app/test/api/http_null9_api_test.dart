@@ -10,6 +10,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -431,6 +432,144 @@ void main() {
       ('GET', '/api/v1/messages/m1/votes'),
     );
     expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
+  });
+
+  test('lists, makes, changes, deletes and fills in forms', () async {
+    const Map<String, dynamic> form = {
+      'id': 'f1',
+      'version': 3,
+      'name': 'Bug report',
+      'fields': [
+        {
+          'id': 'w1',
+          'kind': 'choice',
+          'name': 'System',
+          'hint': '',
+          'required': true,
+          'choices': ['Windows', 'Linux'],
+        },
+        {
+          'id': 'w2',
+          'kind': 'yes_no',
+          'name': 'Every time?',
+          'hint': 'Try it twice',
+          'required': false,
+          'choices': <String>[],
+        },
+      ],
+    };
+    answer = (request, _) => reply(request, 200, {
+      'forms': [form],
+    });
+    final found = (await api.forms('c1')).single;
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/channels/c1/forms'),
+    );
+    expect(found.fields.first.choices, ['Windows', 'Linux']);
+
+    answer = (request, _) => reply(request, 200, form);
+    await api.changeForm(found);
+    expect((requests.last.$1, requests.last.$2), ('PUT', '/api/v1/forms/f1'));
+    expect(requests.last.$3, {
+      'version': 3,
+      'name': 'Bug report',
+      'fields': [
+        form['fields'].first,
+        // Only a field to choose from has choices.
+        {...form['fields'].last as Json}..remove('choices'),
+      ],
+    });
+    await api.createForm(
+      'c1',
+      const ChannelForm(
+        name: 'Loot',
+        fields: [AskedField(kind: FieldKind.line, name: 'Item')],
+      ),
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/forms'),
+    );
+    // The server gives out the ids.
+    expect(requests.last.$3, {
+      'name': 'Loot',
+      'fields': [
+        {'kind': 'line', 'name': 'Item', 'hint': '', 'required': false},
+      ],
+    });
+
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'Bug report\n\nSystem: Linux',
+      'form': {
+        'name': 'Bug report',
+        'answers': [
+          {'name': 'System', 'kind': 'choice', 'value': 'Linux'},
+          {'name': 'Every time?', 'kind': 'yes_no', 'value': true},
+          {'name': 'Mood', 'kind': 'from_a_newer_server', 'value': 4},
+        ],
+      },
+    });
+    final sent = await api.send(
+      'c1',
+      body: '',
+      nonce: 'n1',
+      form: (id: 'f1', version: 3, answers: {'w1': 'Linux', 'w2': true}),
+    );
+    expect(requests.last.$3, {
+      'body': '',
+      'nonce': 'n1',
+      'form': {
+        'id': 'f1',
+        'version': 3,
+        'answers': [
+          {'field_id': 'w1', 'value': 'Linux'},
+          {'field_id': 'w2', 'value': true},
+        ],
+      },
+    });
+    expect(
+      [for (final one in sent.form!.answers) one.text],
+      ['Linux', 'Yes', '4'],
+    );
+
+    answer = (request, _) => reply(request, 400, {
+      'error': {
+        'code': 'form_wrong',
+        'message': 'Some fields of the form are missing or not right.',
+        'fields': [
+          {'field_id': 'w1', 'problem': 'missing'},
+        ],
+      },
+    });
+    await expectLater(
+      api.forms('c1'),
+      throwsA(
+        isA<ApiException>().having((e) => e.fields, 'fields', {
+          'w1': 'missing',
+        }),
+      ),
+    );
+    answer = (request, _) => reply(request, 409, {
+      'error': {'code': 'form_changed', 'message': 'This form was changed.'},
+    });
+    await expectLater(
+      api.changeForm(found),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.problem,
+          'problem',
+          ApiProblem.formChanged,
+        ),
+      ),
+    );
+    answer = (request, _) => reply(request, 204, null);
+    await api.deleteForm('f1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/forms/f1'),
+    );
   });
 
   group('the emoji of a server', () {

@@ -44,6 +44,9 @@ const logActions = {
   'channel_created': 'Channels made',
   'channel_updated': 'Channels changed',
   'channel_deleted': 'Channels deleted',
+  'form_created': 'Forms made',
+  'form_updated': 'Forms changed',
+  'form_deleted': 'Forms deleted',
   'group_created': 'Groups made',
   'group_updated': 'Groups renamed',
   'group_deleted': 'Groups deleted',
@@ -145,6 +148,12 @@ String logText(Session session, LogEntry entry) {
           'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
+    'form_created' => 'made the form ${text('name') ?? ''} in $place',
+    'form_deleted' => 'deleted the form ${text('name') ?? ''} in $place',
+    'form_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the form $from in $place to $to',
+      null => 'changed a form in $place',
+    },
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
     'group_created' => 'made the group ${text('name') ?? place}',
@@ -383,6 +392,10 @@ String _channelChange(Json details, String place) {
       'set the sound of $place to ${mode == 'music' ? 'music' : 'voice'}',
     if (_change(details, 'sound_kbps') case (_, final kbps))
       'set the bitrate of $place to $kbps kbps',
+    if (_change(details, 'form_only') case (_, final isOnly))
+      isOnly == true
+          ? 'let only filled in forms start something new in $place'
+          : 'let people write in $place without its form again',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
 }

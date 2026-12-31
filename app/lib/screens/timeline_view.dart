@@ -11,6 +11,7 @@ import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
+import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
@@ -120,6 +121,7 @@ class _TimelineViewState extends State<TimelineView>
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
       _session.showsPolls,
+      _session.showsForms,
     );
   }
 
@@ -365,8 +367,10 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
       ),
-      // The votes would stand for something else then.
-      onEdit: isMine && message.poll == null ? () => _edit(message) : null,
+      // The votes would stand for something else then, and nothing would check a form.
+      onEdit: isMine && message.poll == null && message.form == null
+          ? () => _edit(message)
+          : null,
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
@@ -573,6 +577,9 @@ class _TimelineViewState extends State<TimelineView>
     final inset = _isThread
         ? context.palette.threadInset
         : context.palette.inset;
+    final channel = widget.channel;
+    final hasForms = !_isThread && _session.formsOf(channel).isNotEmpty;
+    final needsForm = hasForms && _session.needsForm(channel);
     return Column(
       children: [
         Expanded(
@@ -595,6 +602,16 @@ class _TimelineViewState extends State<TimelineView>
             ],
           ),
         ),
+        if (widget.writer == null && hasForms && !needsForm)
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+            child: FormLine(
+              session: _session,
+              channel: channel,
+              timeline: _timeline,
+              onSent: _toNewest,
+            ),
+          ),
         if (widget.writer == null)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
@@ -602,32 +619,38 @@ class _TimelineViewState extends State<TimelineView>
                 ? VoiceBar(
                     timeline: _timeline,
                     onSent: _toNewest,
-                    orElse: Composer(
-                      session: _session,
-                      channelId: widget.channel.id,
-                      controller: _text,
-                      focusNode: _writing,
-                      hint: _timeline.root?.isStream ?? false
-                          ? 'Message the stream chat'
-                          : _isThread
-                          ? 'Reply'
-                          : 'Message ${widget.channel.name}',
-                      files: _timeline.draftFiles,
-                      timeline: _timeline,
-                      maxFileBytes: widget.channel.may('attach_files')
-                          ? _session.server?.maxFileBytes
-                          : null,
-                      onMakePoll: _session.hasPolls
-                          ? () => unawaited(_makePoll())
-                          : null,
-                      onSend: _send,
-                      // Otherwise it would take the keyboard from the command line.
-                      takesFocus: _isThread || !context.palette.hasLines,
-                      onTyped: (text) => _session.typing.typed(
-                        _timeline,
-                        isEmpty: text.trim().isEmpty,
-                      ),
-                    ),
+                    orElse: needsForm
+                        ? FormNeeded(
+                            session: _session,
+                            channel: channel,
+                            onSent: _toNewest,
+                          )
+                        : Composer(
+                            session: _session,
+                            channelId: widget.channel.id,
+                            controller: _text,
+                            focusNode: _writing,
+                            hint: _timeline.root?.isStream ?? false
+                                ? 'Message the stream chat'
+                                : _isThread
+                                ? 'Reply'
+                                : 'Message ${widget.channel.name}',
+                            files: _timeline.draftFiles,
+                            timeline: _timeline,
+                            maxFileBytes: widget.channel.may('attach_files')
+                                ? _session.server?.maxFileBytes
+                                : null,
+                            onMakePoll: _session.hasPolls
+                                ? () => unawaited(_makePoll())
+                                : null,
+                            onSend: _send,
+                            // Otherwise it would take the keyboard from the command line.
+                            takesFocus: _isThread || !context.palette.hasLines,
+                            onTyped: (text) => _session.typing.typed(
+                              _timeline,
+                              isEmpty: text.trim().isEmpty,
+                            ),
+                          ),
                   )
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
@@ -642,7 +665,10 @@ class _TimelineViewState extends State<TimelineView>
           ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: inset),
-          child: TypingSign(session: _session, timeline: _timeline),
+          // The line with the form says it above the box.
+          child: widget.writer == null && hasForms && !needsForm
+              ? const SizedBox(height: 12)
+              : TypingSign(session: _session, timeline: _timeline),
         ),
       ],
     );

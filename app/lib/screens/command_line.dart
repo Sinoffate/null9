@@ -138,7 +138,8 @@ class _CommandLineState extends State<CommandLine> {
   bool _mayWrite(Channel channel) =>
       widget.writer.isChannelShown &&
       channel.kind == ChannelKind.text &&
-      channel.may('send_messages');
+      channel.may('send_messages') &&
+      !_session.needsForm(channel);
 
   KeyEventResult _onKey(KeyEvent event) {
     if (!isCommand(_text.text) || _text.value.isComposingRangeValid) {
@@ -271,6 +272,14 @@ class _CommandLineState extends State<CommandLine> {
       }
       return Text(
         'You can read this channel but not write in it. Commands still work.',
+        style: style,
+      );
+    }
+    if (channel != null &&
+        widget.writer.isChannelShown &&
+        _session.needsForm(channel)) {
+      return Text(
+        'New messages here need the form. Type /form to fill it in.',
         style: style,
       );
     }

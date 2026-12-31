@@ -1375,7 +1375,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 tooltip: 'Channel settings',
                 onPressed: () => unawaited(
                   showChannelSettings(
-                    context,
+                    _inside.currentContext!,
                     session,
                     channel,
                     open: _openServer,

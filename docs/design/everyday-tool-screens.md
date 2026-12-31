@@ -186,6 +186,8 @@ For [#843](https://github.com/Sinoffate/null9/issues/843) and [#844](https://git
 
 ![Forms in all their states](desktop-form-states.png)
 
+- **Not built yet:** who changed a form and when, because the server only writes that into the log, and the note about
+  webhooks, because there are none.
 - **"Only with the form"** puts one button where the message box was. Threads keep their box. The switch can't be on without a form.
 - **Someone who may not attach files** can leave a field for a file empty, even one that has to be filled in.
 - **A form that changed** while someone filled it in keeps every field that is still there. The words of one that is gone

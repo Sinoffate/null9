@@ -143,6 +143,18 @@ void main() {
       entry(
         'channel_updated',
         channel: 'room',
+        details: change('form_only', false, true),
+      ): 'let only filled in forms start something new in Staff room',
+      entry('form_created', channel: 'room', details: {'name': 'Loot'}):
+          'made the form Loot in Staff room',
+      entry(
+        'form_updated',
+        channel: 'room',
+        details: change('name', 'Loot', 'Trade'),
+      ): 'renamed the form Loot in Staff room to Trade',
+      entry(
+        'channel_updated',
+        channel: 'room',
         details: change('follows_group', false, true),
       ): 'made Staff room follow its group',
       entry(

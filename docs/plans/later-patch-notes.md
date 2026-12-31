@@ -19,6 +19,12 @@ without the switch "Try what comes after 0.5.0", which
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
   and on are under Hotkeys. They work during a call.
+- **Forms.** A text channel can have up to 3 forms, so that a bug report always says what is needed. "Fill in the
+  form" stands above the message box, and what you wrote shows as a list that people answer in its thread.
+- Close a form halfway and go on later: it stays on your device until you send it or sign out. Added files stay
+  only while Null9 runs. Everyone who can see the channel reads what you send, so put no passwords in it.
+- Make a form in the settings of a channel. A bug report and a request are ready to use, and "Only with the
+  form" lets nothing else start there. Threads stay free. Whoever runs the server has to update it first.
 
 ## Game nights
 
