@@ -592,18 +592,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _watch(String channelId, String userId) {
+    _watchHere(channelId, userId);
+    _show(_Pane.watching);
+  }
+
+  /// Watches without going to the page for it.
+  void _watchHere(String channelId, String userId, {String? streamId}) {
     bool isIt(WatchedShare one) =>
         one.channelId == channelId &&
         one.userId == userId &&
+        (streamId == null || one.streamId == streamId) &&
         one.phase != WatchPhase.ended;
     // Another one comes beside those that are open.
     if (_watching.state.value.watched.where(isIt).firstOrNull
         case final share?) {
       _enlarge(share);
     } else {
-      _watching.watch(channelId, userId);
+      _watching.watch(channelId, userId, streamId: streamId);
     }
-    _show(_Pane.watching);
   }
 
   void _openWatched() {
@@ -1795,6 +1801,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       toggleSoundboard: _board == null ? null : _toggleBoard,
       pick: _pick,
+      watch: _watchHere,
       isChannelOpen: !isPhone || _isChannelOpen,
       middle: ({writer}) =>
           _paneView(isPhone: isPhone) ??
