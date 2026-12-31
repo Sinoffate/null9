@@ -7,7 +7,7 @@ on:
       - "scripts/scan_for_viruses.ps1"
       - ".github/workflows/words-part.yml"
   push:
-    branches: [main, claude/project-thread-6alpre]
+    branches: [main]
     paths: *paths
   # New vulnerabilities turn up in code that has not changed.
   schedule:

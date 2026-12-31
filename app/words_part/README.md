@@ -129,6 +129,10 @@ Each attempt to break out also runs without the lock, where it has to work. Othe
 prove nothing. The build of the app puts the program next to the app if it is there. Without it, the
 app reads no words. On GitHub, the app builds do both steps.
 
+The tests send 2,000 odd pictures through the whole program. On 2026-12-31 we also read 3,000 others
+with builds of both libraries that look for mistakes with memory (AddressSanitizer and
+UndefinedBehaviorSanitizer). They found none.
+
 ## Not known yet
 
 - **A real computer with Windows 10 or 11.** The tests ran on Windows Server 2022 and 2025.
