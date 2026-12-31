@@ -75,6 +75,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod picks;
 mod pins;
 mod planned;
 mod png;
@@ -144,6 +145,7 @@ pub struct Shared {
     signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
+    passes: picks::Passes,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -214,6 +216,7 @@ impl App {
             signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
+            passes: picks::Passes::default(),
             erase: Notify::new(),
             guests: guests::Guests::default(),
             started: Instant::now(),
@@ -268,6 +271,7 @@ pub async fn serve(
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(picks::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -547,6 +551,11 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/picks", get(picks::list))
+        .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
+        .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))
+        .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
+        .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/files/{file}/have", post(direct::has_file))
