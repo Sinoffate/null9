@@ -25,6 +25,18 @@ start_again() {
         backup_fail "the server does not start again"
     fi
 }
+# What the Null9 server tells its host has to match. It looks when it starts, then once a minute.
+host_sees() {
+    docker compose restart server 2>/dev/null
+    tries=0
+    until seen=$(curl -s --fail --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/health"); do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || backup_fail "the server does not say how the machine does"
+        sleep 1
+    done
+    printf %s "$seen" | grep -Eq -e "$2" || backup_fail "the host does not see $1: $seen"
+    echo "ok: the host sees $1"
+}
 part() { docker compose ps -q "$1"; }
 # Arch Linux has no cmp until something installs it.
 same() { [ -s "$1" ] && [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
@@ -138,6 +150,7 @@ says "a missing database is noticed" no 'database' ./backups.sh now
 unharmed "a missing database"
 says "the status says so" yes 'Last try.*database' ./backups.sh status
 start_again
+host_sees "a backup that failed" '"backups":\{"last":"2[^}]*"problem":"database".*"about":"backup",[^}]*"level":"watch"'
 
 backup=$(newest nightly)
 real=$(docker compose exec -T database psql -qAtU postgres -c 'SELECT datname FROM pg_database ORDER BY 1')
@@ -210,6 +223,7 @@ chmod 700 "$copy/backups"
 echo "ok: loses no shared files either"
 echo jello > "$(kept_file "$copy")"
 says "damage in the second folder is noticed" no 'second folder' ./backups.sh test
+host_sees "damage in the second folder" '"copy":\{"last":"2[^}]*"problem":"damaged".*"about":"backup_copy"'
 says "and repaired" yes 'copied' ./backups.sh now
 same "$(kept_file "$copy")" "$(kept_file .)" || backup_fail "the second folder stays damaged"
 mv "$copy/null9-backups" "$work/marker"
@@ -241,3 +255,8 @@ says "backups can be turned off" yes '^Off' ./backups.sh off
 [ -z "$(docker compose ps -aq)" ] || [ -z "$(docker ps -aq --filter label=com.docker.compose.service=backup --filter label=com.docker.compose.project=null9-test)" ] ||
     backup_fail "the backup program still runs"
 [ -n "$(newest nightly)" ] || backup_fail "turning backups off deleted them"
+host_sees "that backups are off" '"backups":null'
+if echo "$seen" | grep -q '"about":"backup'; then backup_fail "a warning about backups that are off: $seen"; fi
+if docker inspect --format '{{range .Mounts}}{{.Source}} {{end}}' "$(part server)" | tr ' ' '\n' | grep -q '/nightly$'; then
+    backup_fail "the server can reach the backups"
+fi

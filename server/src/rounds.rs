@@ -13,20 +13,25 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::{
-    App,
-    access::{self, Access},
+    App, access,
     auth::Caller,
+    bingo::{self, Bingo},
     error::{Error, Result},
     extract::{Json, Path},
+    four::{self, Four},
     permissions::Permissions,
     pick_ban::{self, PickBan},
+    quiz::{self, Quiz},
     wheel::{self, NewEntry, ShownWheel, Wheel},
 };
+
+pub mod games;
 
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] = &["ready_check", "wheel", "pick_and_ban"];
+pub const KINDS: &[&str] =
+    &["ready_check", "wheel", "four_in_a_row", "quiz", "bingo", "pick_and_ban"];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
 /// Everything else goes away after this long without a move.
@@ -60,6 +65,9 @@ enum Kind {
         people: BTreeMap<Uuid, bool>,
     },
     Wheel(Wheel),
+    FourInARow(Four),
+    Quiz(Quiz),
+    Bingo(Bingo),
     PickAndBan(PickBan),
 }
 
@@ -67,9 +75,9 @@ enum Kind {
 #[serde(rename_all = "snake_case")]
 enum Ended {
     EveryoneReady,
+    /// All questions of a quiz were asked, or all of pick and ban is settled.
+    Finished,
     TimeUp,
-    /// All of pick and ban is settled.
-    Done,
     /// By someone, or because too few people were left.
     Stopped,
 }
@@ -95,6 +103,9 @@ pub struct Shown {
 enum ShownKind {
     ReadyCheck { people: Vec<Answer> },
     Wheel(ShownWheel),
+    FourInARow(four::Shown),
+    Quiz(quiz::Shown),
+    Bingo(bingo::Shown),
     PickAndBan(pick_ban::Shown),
 }
 
@@ -145,20 +156,19 @@ impl Round {
         }
     }
 
-    fn pick_ban(user_id: Uuid, name: &str, game: PickBan, now: Instant) -> Self {
+    fn game(user_id: Uuid, text: String, kind: Kind, now: Instant) -> Self {
         Self {
             id: Uuid::new_v4(),
             started_by: user_id,
-            text: format!("{name} started pick and ban. Update Null9 to play."),
-            // Each step has a time of its own, which the game keeps.
-            ends_at: now,
+            text,
+            ends_at: now + WITHOUT_A_MOVE,
             ended: None,
             ended_by: None,
-            kind: Kind::PickAndBan(game),
+            kind,
         }
     }
 
-    /// Everyone in a call may see all of a ready check and a wheel. Kinds with secrets leave them out here.
+    /// Kinds with secrets leave them out here. Of the others, everyone in a call may see all.
     fn seen_by(&self, user_id: Uuid, now: Instant) -> Shown {
         let kind = match &self.kind {
             Kind::ReadyCheck { people } => ShownKind::ReadyCheck {
@@ -168,9 +178,13 @@ impl Round {
                     .collect(),
             },
             Kind::Wheel(wheel) => ShownKind::Wheel(wheel.show(now)),
+            Kind::FourInARow(four) => ShownKind::FourInARow(four.seen(now)),
+            Kind::Quiz(quiz) => ShownKind::Quiz(quiz.seen_by(user_id, now)),
+            Kind::Bingo(bingo) => ShownKind::Bingo(bingo.seen_by(user_id, now)),
             Kind::PickAndBan(game) => ShownKind::PickAndBan(game.seen_by(user_id, now)),
         };
         let seconds_left = match &self.kind {
+            // Each step has a time of its own, which the game keeps.
             Kind::PickAndBan(game) => game.seconds_left(now),
             _ => self.ends_at.saturating_duration_since(now).as_secs(),
         };
@@ -190,6 +204,9 @@ impl Round {
         let people = match &mut self.kind {
             Kind::ReadyCheck { people } => people,
             Kind::Wheel(_) => return false,
+            Kind::FourInARow(four) => return four.follow(here, now),
+            Kind::Quiz(quiz) => return quiz.follow(here, now),
+            Kind::Bingo(bingo) => return bingo.follow(here, now),
             Kind::PickAndBan(game) => return game.follow(here, now),
         };
         let before = people.len();
@@ -220,6 +237,12 @@ impl Round {
         Ok(true)
     }
 
+    /// Whether this person may end it without the permission to move people.
+    fn may_be_ended_by(&self, user_id: Uuid) -> bool {
+        let is_judge = matches!(&self.kind, Kind::Bingo(bingo) if bingo.is_judge(user_id));
+        self.started_by == user_id || is_judge
+    }
+
     /// Why it is over, if it is.
     fn end(&self, now: Instant) -> Option<Ended> {
         match &self.kind {
@@ -227,7 +250,10 @@ impl Round {
             Kind::ReadyCheck { people } if people.values().all(|ready| *ready) => {
                 Some(Ended::EveryoneReady)
             }
-            Kind::PickAndBan(game) => game.is_done().then_some(Ended::Done),
+            Kind::Quiz(quiz) if quiz.is_finished() => Some(Ended::Finished),
+            // Whoever asks was gone for too long.
+            Kind::Quiz(quiz) if quiz.is_over() => Some(Ended::Stopped),
+            Kind::PickAndBan(game) => game.is_done().then_some(Ended::Finished),
             _ => (now >= self.ends_at).then_some(Ended::TimeUp),
         }
     }
@@ -287,6 +313,10 @@ impl Rounds {
         let round = all.get_mut(&channel_id).ok_or(OVER)?;
         let changed = change(round)?;
         round.ended = round.ended.or_else(|| round.end(now));
+        if let (Some(_), Kind::Quiz(quiz)) = (round.ended, &mut round.kind) {
+            // However it ended, the last news has the points.
+            quiz.end(now);
+        }
         if changed || round.ended.is_some() {
             self.tell(channel_id, round);
         }
@@ -305,6 +335,23 @@ impl Rounds {
             }
             Ok(round.follow(here, now))
         });
+    }
+
+    /// A move in a game.
+    fn play(
+        &self,
+        (channel_id, round_id): (Uuid, Uuid),
+        now: Instant,
+        change: impl FnOnce(&mut Kind) -> Result<bool>,
+    ) -> Result<()> {
+        self.change(channel_id, now, |round| {
+            if round.id != round_id {
+                return Err(OVER);
+            }
+            let changed = change(&mut round.kind)?;
+            round.ends_at = now + WITHOUT_A_MOVE;
+            Ok(changed)
+        })
     }
 
     fn answer(&self, place: (Uuid, Uuid), user_id: Uuid, is_ready: bool) -> Result<()> {
@@ -338,16 +385,10 @@ fn require_in_call(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
 }
 
 /// Fails unless the caller sees the channel and this device is in its call.
-async fn enter(app: &App, caller: &Caller, channel_id: Uuid) -> Result<Access> {
+async fn enter(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
     let mut db = app.db.acquire().await?;
-    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    require_in_call(app, caller, channel_id)?;
-    Ok(access)
-}
-
-async fn name_of(app: &App, caller: &Caller) -> Result<String> {
-    let name = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1");
-    Ok(name.bind(caller.user_id).fetch_one(&app.db).await?)
+    access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    require_in_call(app, caller, channel_id)
 }
 
 /// `null` if there is none. For apps that just joined or lost their connection.
@@ -368,7 +409,10 @@ pub async fn start_ready_check(
 ) -> Result<(StatusCode, Json<Shown>)> {
     enter(&app, &caller, channel_id).await?;
     app.limits.round(caller.user_id)?;
-    let name = name_of(&app, &caller).await?;
+    let name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+        .bind(caller.user_id)
+        .fetch_one(&app.db)
+        .await?;
     // Again, because they may have left meanwhile.
     require_in_call(&app, &caller, channel_id)?;
     let people = app.keys.accounts_in(channel_id);
@@ -466,97 +510,7 @@ pub async fn spin(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Tosses the coin at once.
-pub async fn start_pick_ban(
-    app: State,
-    caller: Caller,
-    Path(channel_id): Path<Uuid>,
-    Json(new): Json<pick_ban::New>,
-) -> Result<(StatusCode, Json<Shown>)> {
-    let access = enter(&app, &caller, channel_id).await?;
-    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
-    app.limits.round(caller.user_id)?;
-    let mut db = app.db.acquire().await?;
-    for person in new.deciders() {
-        let access = access::for_channel(&mut db, channel_id, person).await;
-        match access.and_then(|access| access.require_in(channel_id, Permissions::SEND_MESSAGES)) {
-            Err(Error::NotFound | Error::Forbidden(_)) => {
-                return Err(Error::Conflict("Whoever decides must be allowed to write here."));
-            }
-            result => result?,
-        }
-    }
-    drop(db);
-    let name = name_of(&app, &caller).await?;
-    // Again, because they may have left meanwhile.
-    require_in_call(&app, &caller, channel_id)?;
-    let now = Instant::now();
-    let here = app.keys.accounts_in(channel_id);
-    let game = PickBan::start(new, &here, pick_ban::toss_coin(), now)?;
-    let round = Round::pick_ban(caller.user_id, &name, game, now);
-    let shown = round.seen_by(caller.user_id, now);
-    app.rounds.start(channel_id, round)?;
-    Ok((StatusCode::CREATED, Json(shown)))
-}
-
-/// A name, by its place in the list, for the step that the person had in front of them.
-#[derive(Deserialize)]
-pub struct Choice<Name> {
-    step: usize,
-    name: Name,
-}
-
-/// Shows the own team what someone is about to choose.
-pub async fn look(
-    app: State,
-    caller: Caller,
-    Path(place): Path<(Uuid, Uuid)>,
-    Json(Choice { step, name }): Json<Choice<Option<usize>>>,
-) -> Result<StatusCode> {
-    app.limits.round_look(caller.user_id)?;
-    play(&app, &caller, place, |game, now| game.look(caller.user_id, step, name, now)).await
-}
-
-pub async fn choose(
-    app: State,
-    caller: Caller,
-    Path(place): Path<(Uuid, Uuid)>,
-    Json(Choice { step, name }): Json<Choice<usize>>,
-) -> Result<StatusCode> {
-    app.limits.round_answer(caller.user_id)?;
-    play(&app, &caller, place, |game, now| {
-        game.choose(caller.user_id, step, name, now).map(|()| true)
-    })
-    .await
-}
-
-/// Takes over from a teammate who is gone.
-pub async fn decide(
-    app: State,
-    caller: Caller,
-    Path(place): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode> {
-    app.limits.round_answer(caller.user_id)?;
-    play(&app, &caller, place, |game, now| game.decide(caller.user_id, now).map(|()| true)).await
-}
-
-async fn play(
-    app: &App,
-    caller: &Caller,
-    (channel_id, round_id): (Uuid, Uuid),
-    change: impl FnOnce(&mut PickBan, Instant) -> Result<bool>,
-) -> Result<StatusCode> {
-    let access = enter(app, caller, channel_id).await?;
-    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
-    let now = Instant::now();
-    app.rounds.change(channel_id, now, |round| match &mut round.kind {
-        Kind::PickAndBan(game) if round.id == round_id => change(game, now),
-        _ => Err(OVER),
-    })?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// For whoever started it, on any device, and for whoever may move people.
+/// For whoever started it, on any device, for the judge of bingo, and for whoever may move people.
 pub async fn stop(
     app: State,
     caller: Caller,
@@ -569,7 +523,7 @@ pub async fn stop(
         if round.id != round_id {
             return Err(OVER);
         }
-        if round.started_by != caller.user_id {
+        if !round.may_be_ended_by(caller.user_id) {
             access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
         }
         round.ended = Some(Ended::Stopped);
@@ -585,6 +539,8 @@ pub async fn stop(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     struct Scene {
@@ -742,6 +698,151 @@ mod tests {
         );
     }
 
+    /// A quiz by Ann, with Bob.
+    fn quiz(s: &Scene, questions: usize) -> Round {
+        let question = json!({ "text": "Where?", "answers": ["here", "there"], "right": 0 });
+        let written = json!({ "seconds": 60, "questions": vec![question; questions] });
+        let people = s.people[..2].iter().map(|person| (*person, true)).collect();
+        let quiz =
+            Quiz::start(s.people[0], serde_json::from_value(written).unwrap(), people, s.start);
+        Round::game(s.people[0], String::new(), Kind::Quiz(quiz.unwrap()), s.start)
+    }
+
+    fn last(s: &mut Scene) -> News {
+        std::iter::from_fn(|| s.news.try_recv().ok()).last().unwrap()
+    }
+
+    #[test]
+    fn a_quiz_ends_with_the_points() {
+        for (how, end) in [
+            (Ended::Finished, "next"),
+            // Whoever asks is gone.
+            (Ended::Stopped, "gone"),
+            (Ended::TimeUp, "nothing"),
+        ] {
+            let mut s = scene();
+            let [ann, bob, _] = s.people;
+            let place = (Uuid::new_v4(), quiz(&s, if end == "gone" { 2 } else { 1 }));
+            let id = place.1.id;
+            s.rounds.start(place.0, place.1).unwrap();
+            s.channel = place.0;
+            let at = |second| s.start + Duration::from_secs(second);
+            let play = |second, change: &dyn Fn(&mut Quiz) -> Result<bool>| {
+                s.rounds.play((place.0, id), at(second), |kind| match kind {
+                    Kind::Quiz(quiz) => change(quiz),
+                    _ => panic!(),
+                })
+            };
+            play(10, &|quiz| quiz.answer(bob, 1, 0, at(10))).unwrap();
+            s.follow(&[ann, bob], 10);
+            match end {
+                "next" => {
+                    play(11, &|quiz| quiz.next(ann, HashMap::new(), at(11)).map(|()| true)).unwrap()
+                }
+                "gone" => {
+                    s.follow(&[bob], 100);
+                    s.follow(&[bob], 160);
+                }
+                _ => {
+                    // Ten minutes after the last move, not after the start.
+                    s.follow(&[ann, bob], 609);
+                    assert_eq!(s.rounds.lock().len(), 2);
+                    s.follow(&[ann, bob], 610);
+                }
+            }
+            assert!(!s.rounds.lock().contains_key(&s.channel), "{end}");
+            let shown = serde_json::to_value(last(&mut s).seen_by(bob)).unwrap();
+            assert_eq!(shown["ended"], serde_json::to_value(how).unwrap());
+            assert_eq!(shown["points"], json!([{ "user_id": bob, "points": 1 }]), "{end}");
+        }
+    }
+
+    #[test]
+    fn a_game_follows_who_is_there() {
+        let mut s = scene();
+        let [ann, bob, cat] = s.people;
+        let mut four = Four::ask(ann);
+        four.sit(bob, s.start).unwrap();
+        s.channel = Uuid::new_v4();
+        let round = Round::game(ann, String::new(), Kind::FourInARow(four), s.start);
+        s.rounds.start(s.channel, round).unwrap();
+        s.follow(&[ann, cat], 1);
+        let shown = serde_json::to_value(last(&mut s).seen_by(cat)).unwrap();
+        assert_eq!(shown["places"][1]["user_id"], json!(bob));
+        assert!(shown["places"][1]["kept_seconds"].is_number());
+        s.follow(&[ann, cat], 61);
+        let shown = serde_json::to_value(last(&mut s).seen_by(cat)).unwrap();
+        assert_eq!((&shown["places"][1], &shown["ended"]), (&json!(null), &json!(null)));
+    }
+
+    /// `serde` would send both without a word, and apps would take the last.
+    #[test]
+    fn a_game_uses_no_name_that_a_round_has() {
+        let s = scene();
+        let round = |kind| Round::game(s.people[0], String::new(), kind, s.start);
+        for round in [
+            round(Kind::FourInARow(Four::ask(s.people[0]))),
+            quiz(&s, 1),
+            bingo(&s.people, s.start).0,
+        ] {
+            let sent = serde_json::to_string(&round.seen_by(s.people[0], s.start)).unwrap();
+            for name in ["id", "kind", "started_by", "seconds_left", "ended"] {
+                let times = sent.matches(&format!("\"{name}\":")).count();
+                assert!(times <= 1, "{name} is in {sent}");
+            }
+        }
+    }
+
+    /// Bingo by the first of them, with cards of 3 by 3 from 9 things.
+    fn bingo(people: &[Uuid], start: Instant) -> (Round, Bingo) {
+        let things: Vec<String> = (0..9).map(|n| n.to_string()).collect();
+        let written = serde_json::from_value(json!({ "size": 3, "things": things })).unwrap();
+        let bingo = Bingo::deal(people[0], written, people.iter().copied().collect()).unwrap();
+        let kind = Kind::Bingo(bingo.clone());
+        (Round::game(people[0], String::new(), kind, start), bingo)
+    }
+
+    #[test]
+    fn bingo_goes_ten_minutes_after_the_last_mark() {
+        let mut s = scene();
+        let [ann, bob, _] = s.people;
+        s.channel = Uuid::new_v4();
+        let round = bingo(&[ann, bob], s.start).0;
+        s.id = round.id;
+        s.rounds.start(s.channel, round).unwrap();
+        last(&mut s);
+        let mark = |second, thing: usize| {
+            let marks = serde_json::from_value(json!({ "deal": 1, "set": [thing] })).unwrap();
+            let now = s.start + Duration::from_secs(second);
+            s.rounds.play((s.channel, s.id), now, |kind| match kind {
+                Kind::Bingo(bingo) => bingo.mark(ann, &marks),
+                _ => panic!(),
+            })
+        };
+        mark(599, 0).unwrap();
+        // A refusal is no move, and nobody hears of it.
+        assert!(mark(700, 50).is_err());
+        assert!(s.news.try_recv().is_ok());
+        assert!(s.news.try_recv().is_err());
+        // People may come and go meanwhile, and one is enough to go on.
+        s.follow(&[ann], 1198);
+        assert!(last(&mut s).round.ended.is_none());
+        s.follow(&[ann], 1199);
+        assert_eq!(last(&mut s).round.ended, Some(Ended::TimeUp));
+    }
+
+    #[test]
+    fn whoever_judges_bingo_can_end_it_too() {
+        let s = scene();
+        let [ann, bob, cat] = s.people;
+        let (mut round, mut bingo) = bingo(&s.people, s.start);
+        bingo.follow(&[bob, cat].into(), s.start);
+        bingo.take_over(bob, s.start + Duration::from_secs(60)).unwrap();
+        round.kind = Kind::Bingo(bingo);
+        assert_eq!(s.people.map(|person| round.may_be_ended_by(person)), [true, true, false]);
+        assert_eq!(round.started_by, ann);
+    }
+
     #[test]
     fn pick_and_ban_goes_on_by_itself_and_ends_after_the_last_step() {
         let rounds = Rounds::default();
@@ -760,8 +861,11 @@ mod tests {
                 "has_last": true,
                 "step_seconds": 300,
             }));
-            let game = PickBan::start(new.unwrap(), &here, 0, start).unwrap();
-            rounds.start(channel, Round::pick_ban(ann, "Ann", game, start)).unwrap();
+            let people = here.iter().map(|person| (*person, true)).collect();
+            let game = PickBan::start(new.unwrap(), &people, 0, start).unwrap();
+            rounds
+                .start(channel, Round::game(ann, "Ann".into(), Kind::PickAndBan(game), start))
+                .unwrap();
         };
         let mut news = rounds.subscribe();
         begin();
@@ -775,7 +879,7 @@ mod tests {
         assert!(rounds.lock().is_empty());
         let ends: Vec<_> =
             std::iter::from_fn(|| news.try_recv().ok()).map(|news| news.round.ended).collect();
-        assert_eq!(ends, [None, None, Some(Ended::Done)]);
+        assert_eq!(ends, [None, None, Some(Ended::Finished)]);
 
         // It ends with the call.
         begin();

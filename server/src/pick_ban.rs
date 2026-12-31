@@ -2,7 +2,7 @@
 //! of round. Knows nothing of calls or connections.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
 
@@ -131,11 +131,7 @@ pub fn toss_coin() -> usize {
 }
 
 impl New {
-    pub fn deciders(&self) -> [Uuid; 2] {
-        self.teams.each_ref().map(|team| team.decides)
-    }
-
-    fn check(&self, here: &HashSet<Uuid>) -> Result<()> {
+    fn check(&self, here: &HashMap<Uuid, bool>) -> Result<()> {
         if !NAMES.contains(&self.names.len()) {
             return invalid("It takes 2 to 200 names.");
         }
@@ -162,16 +158,25 @@ impl New {
                 return invalid("Someone is in the teams twice.");
             }
         }
-        if !seen.is_subset(here) {
+        if !seen.iter().all(|person| here.contains_key(person)) {
             return Err(Error::Conflict("Someone in the teams has left the call."));
+        }
+        if !self.teams.iter().all(|team| here[&team.decides]) {
+            return Err(Error::Conflict("Whoever decides must be allowed to write here."));
         }
         Ok(())
     }
 }
 
 impl PickBan {
-    /// `here` is who can take part, and `begins` the team that the coin chose.
-    pub fn start(new: New, here: &HashSet<Uuid>, begins: usize, now: Instant) -> Result<Self> {
+    /// `here` is everyone in the call, and whether they may play. `begins` is the team that the
+    /// coin chose.
+    pub fn start(
+        new: New,
+        here: &HashMap<Uuid, bool>,
+        begins: usize,
+        now: Instant,
+    ) -> Result<Self> {
         new.check(here)?;
         let names = new
             .names
@@ -417,9 +422,14 @@ mod tests {
         [(); 2].map(|()| [(); 2].map(|()| Uuid::new_v4()))
     }
 
+    /// Everyone is in the call, and may play.
+    fn all_of(people: [[Uuid; 2]; 2]) -> HashMap<Uuid, bool> {
+        people.into_iter().flatten().map(|person| (person, true)).collect()
+    }
+
     fn scene() -> Scene {
         let (people, start) = (people(), Instant::now());
-        let here = people.iter().flatten().copied().collect();
+        let here = all_of(people);
         Scene { game: PickBan::start(new(people), &here, 0, start).unwrap(), start, people }
     }
 
@@ -587,7 +597,7 @@ mod tests {
     #[test]
     fn the_coin_changes_only_who_begins() {
         let people = people();
-        let here = people.iter().flatten().copied().collect();
+        let here = all_of(people);
         let game = PickBan::start(new(people), &here, 1, Instant::now()).unwrap();
         let seen = game.seen_by(people[0][0], Instant::now());
         assert_eq!(seen.steps.iter().map(|step| step.team).collect::<Vec<_>>(), [1, 0]);
@@ -600,7 +610,7 @@ mod tests {
     #[test]
     fn without_a_last_one_names_can_be_left_over() {
         let people = people();
-        let here = people.iter().flatten().copied().collect();
+        let here = all_of(people);
         let start = Instant::now();
         let new =
             New { order: vec![step(Move::Pick, Side::Begins)], has_last: false, ..new(people) };
@@ -614,7 +624,7 @@ mod tests {
     fn it_checks_what_it_is_given() {
         type Change<'a> = &'a dyn Fn(&mut New);
         let all = people();
-        let here: HashSet<Uuid> = all.iter().flatten().copied().collect();
+        let here = all_of(all);
         let start = |change: Change<'_>| {
             let mut new = new(all);
             change(&mut new);
@@ -649,6 +659,14 @@ mod tests {
             assert!(start(change).is_err(), "{about}");
         }
         assert!(is_conflict(start(&|n| n.teams[1].people.push(Uuid::new_v4()))));
+        // Only whoever decides has to be allowed to play.
+        let with_quiet = |person| {
+            let mut here = here.clone();
+            here.insert(person, false);
+            PickBan::start(new(all), &here, 0, Instant::now())
+        };
+        assert!(is_conflict(with_quiet(all[1][0])));
+        assert!(with_quiet(all[1][1]).is_ok());
         let many = |n: &mut New, count: usize| {
             n.names = (0..count).map(|name| name.to_string()).collect();
             n.has_last = false;
