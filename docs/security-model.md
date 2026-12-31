@@ -504,6 +504,11 @@ No other company passes notifications on, so none can see them, or that there ar
   choose to show them.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+- The sleep timer of a call runs on the device alone, and tells the server nothing but that the
+  person left. To know who has been quiet, it uses only what the call already tells the app about
+  the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
+  notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
+  the phone can press "Stay" or "Leave now" there.
 
 ## Planned, not built
 
