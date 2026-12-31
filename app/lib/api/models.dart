@@ -183,6 +183,7 @@ class ServerDetails extends ServerSummary {
     this.hasPolls = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
+    this.hasEvents = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
@@ -218,6 +219,7 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      hasEvents = json['has_events'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
@@ -291,6 +293,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether people can plan events there.
+  final bool hasEvents;
 
   /// The most that the person's roles let them do. Null if this server is too old for that,
   /// and then its bans can't end either.
@@ -369,6 +374,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    hasEvents: hasEvents,
     limits: limits,
   );
 }

@@ -330,6 +330,9 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   who takes over the server can't choose a version or an address, or give a command.
 - The helper installs only a version that is newer and that our keys signed. It checks that
   before it opens the download. An update can't change the helper or its keys.
+- It first tries the version on a copy of the database, with no network and none of the server's keys. The copy
+  stays on the machine and is deleted afterwards. What goes wrong there is logged without the messages of
+  the database, which could hold something that people wrote.
 - The button asks for the password again, and for the second step of people with two-factor
   sign-in. So a stolen session is not enough to end everyone's calls.
 - After the press, the server's machine contacts GitHub, which sees its internet address.
@@ -394,8 +397,9 @@ picked:
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages, no pokes and no warnings about the
-[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes and
+no warnings about the [host's machine](#how-the-hosts-machine-does). A person can also keep this on,
+for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -500,10 +504,17 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message, without names or text. The person can
-  choose to show them.
+- A locked phone shows that there is a new message or news about an event, without names or text.
+  The person can choose to show them. The buttons of a notification about an event, such as "Not
+  coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
+  unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+- The sleep timer of a call runs on the device alone, and tells the server nothing but that the
+  person left. To know who has been quiet, it uses only what the call already tells the app about
+  the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
+  notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
+  the phone can press "Stay" or "Leave now" there.
 
 ## Planned, not built
 
