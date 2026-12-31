@@ -735,6 +735,14 @@ impl Feed {
                     .await?
             };
 
+            // A timeout runs out without an event, so `access` may still know of it.
+            let mut newest_access = None;
+            if batch.messages.values().any(|m| m.players.as_ref().is_some_and(|p| p.is_going_on()))
+            {
+                newest_access = self.find_access(server_id).await?;
+            }
+            let newest_access = newest_access.as_ref().unwrap_or(&access);
+
             for row in &batch.rows {
                 let is_message = row.is_message();
                 if row.channel_id.is_some_and(|id| {
@@ -762,7 +770,7 @@ impl Feed {
                     });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
-                    Arc::make_mut(shared).seen_by(&access);
+                    Arc::make_mut(shared).seen_by(newest_access);
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
