@@ -915,7 +915,7 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.showsEvents)
+        if (session.hasEventsPage)
           EventClock(
             events: session.events,
             builder: (context, now) {
