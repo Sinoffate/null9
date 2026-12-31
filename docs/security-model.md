@@ -30,6 +30,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
+| [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
@@ -563,6 +564,8 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Signing in with your own login service](own-login.md), and losing the way in when removed there
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
+- [Moving a server](move-server.md) to another machine, in a file that only that machine can open
+- [Looking around in a copy](look-around.md) before an update, which only the real server can reach
 
 ## What we do not promise
 

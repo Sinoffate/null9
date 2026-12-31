@@ -127,10 +127,10 @@ The screens for all of them are in [#836](https://github.com/Sinoffate/null9/iss
 ### Step 2: look around
 
 - **What it does:** "Try it first" keeps that copy running for two hours. The host opens it in the app, in a frame that says "This is a copy", and looks around in the channels and settings.
-- **Nobody signs in to the copy.** The host confirms on the real server, with password and second step as for an update, and the app gets in with a code for one use. The copy shows only what that person may see on the real server.
+- **Nobody signs in to the copy.** The host confirms on the real server, with password and second step as for an update, and the app asks through the real server all the time. The copy shows only what that person may see there.
 - **It can only be read,** and has no sign-ins, private messages or calls in it. It does nothing to the outside: no notices to phones, no feeds, no AI, no links to other servers.
 - **"Switch over"** is an ordinary update of the real server. The copy is thrown away.
-- **It needs a security design first,** because a new version would stand on the internet with real data.
+- **It never stands on the internet.** The copy has no network, and only the real server reaches it. The [security design](../look-around.md) says how.
 - **If step 1 turns out to be enough,** we would stop there and ask the owner.
 
 **Left out:** trying a version that isn't signed, and members trying it too.
@@ -141,21 +141,22 @@ The screens for all of them are in [#836](https://github.com/Sinoffate/null9/iss
 
 - **What it does:** one command on the new machine gets it ready, one on the old machine packs everything into one locked file, and one on the new machine opens it. Then the address is pointed to the new machine.
 - **What is in it:** the database, shared files, settings, and the keys that sign-ins and authenticator apps depend on. The keys of calls stay out, and calls end.
-- **The lock:** [age](https://github.com/FiloSottile/age), a format for locked files that others look after. There is no password to lose: the new machine makes a key, and the file is locked for that machine alone. Both show a short check to compare. The key is deleted once the move worked, so an old file opens nowhere. A file older than a day is refused.
+- **The lock:** [age](https://github.com/FiloSottile/age), a format for locked files that others look after. There is no password to lose: the new machine makes a key, and the file is locked for that machine alone. Both show a short check to compare. The key is deleted once the move worked, so an old file opens nowhere. A file older than a day is refused, or than up to 7 days if the host chose that for a large server.
 - **The old server stops before it packs,** and stays off. Otherwise people would write on both, and someone who was removed on one could still be in on the other. The command says how long it will take before it stops anything.
-- **It can't come back by accident,** such as after a power cut. It has a mark that the Null9 server checks itself, and the new one counts as a planned takeover, as with a [spare server](../spare-server.md). That is why this waits for it.
+- **It can't come back by accident,** such as after a power cut. The new one counts as a planned takeover, as with a [spare server](../spare-server.md), and the old one keeps the signed record of it. The Null9 server checks that itself. That is why this waits for it.
 - **Changed your mind?** One command turns the old server on again, as long as the new one was never opened.
 - **Only on the machines,** never in the app. Otherwise someone who takes over an administrator's account could carry everything away.
 - **The same address** means that apps find it by themselves. With a new address, people type it once, and [security keys](../security-model.md#security-keys) have to be added again, because they are bound to the name.
 - **Another kind of processor is fine,** and so is a newer version of Null9 on the new machine. An older one is refused.
 - **It checks before it trusts:** every file has a checksum, and the new server starts only when all is there. Until then the old one can be turned on again.
 - **The guide has the steps** for Ubuntu and Unraid, from the first command to erasing the old machine, and what to do with the file afterwards.
-- **Not the same as a [spare server](chat-and-hosting.md#a-spare-server).** That one follows all the time and needs both machines at once. Someone who has one doesn't need the file. The two share their list of what may be copied.
+- **Not the same as a [spare server](chat-and-hosting.md#a-spare-server).** That one follows all the time and needs both machines at once. Someone who has one doesn't need the file: the new machine becomes a spare and takes over. So the command refuses while there is one. The two share their list of what may be copied.
 - **Left out:** moving only one group out of a server with several.
 
 ## What needs a security design
 
-`security-engineer` looked at this plan early. "Move the server" and step 2 of "Try an update first" each need a design of their own. For the other two that touch
+`security-engineer` looked at this plan early, and wrote a design for [moving a server](../move-server.md) and one for
+[looking around in a copy](../look-around.md). Where they say more than this page, they count. For the other two that touch
 private data, saving a channel and words in pictures, the rules above are enough.
 
 ## Choices that the owner may want to change
