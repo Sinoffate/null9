@@ -11,10 +11,15 @@ use axum::{
     response::Response,
     routing::{delete, get, patch, post, put},
 };
-use sqlx::{PgPool, migrate::Migrator};
+use sqlx::{
+    PgPool,
+    migrate::Migrator,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use tokio::{
     net::TcpListener,
     sync::{Notify, Semaphore, broadcast, watch},
+    task::JoinSet,
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
@@ -88,6 +93,7 @@ mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
+pub mod spare;
 mod statuses;
 mod stream_follows;
 mod streams;
@@ -129,6 +135,7 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
     /// Woken when there is a deleted account to erase.
@@ -196,6 +203,7 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
             erase: Notify::new(),
@@ -204,8 +212,22 @@ impl App {
         }))
     }
 
-    pub fn has_security_keys(&self) -> bool {
-        self.security_keys.are_available()
+    /// Tells the log what the person who runs this server still has to set up.
+    pub async fn announce(&self) -> error::Result<()> {
+        if !self.security_keys.are_available() {
+            tracing::warn!(
+                "people cannot use security keys or certificates: set NULL9_DOMAIN to a domain name"
+            );
+        }
+        if setup::has_no_accounts(&self.db).await? {
+            if self.config.setup_code.is_some() {
+                tracing::info!("no accounts yet: sign in with the app and give it the setup code");
+            } else {
+                tracing::warn!("no accounts yet: make the first one with create-admin");
+            }
+        }
+        tracing::info!(listen = %self.config.listen, "ready");
+        Ok(())
     }
 
     /// Call after committing something that may have deleted files.
@@ -222,44 +244,70 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let mut background = vec![
-        tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
-        tokio::spawn(events::clean_up(app.db.clone())),
-        tokio::spawn(presence::watch(app.clone())),
-        tokio::spawn(talking::watch(app.clone())),
-        tokio::spawn(quality::watch(app.clone())),
-        tokio::spawn(keys::watch(app.clone())),
-        tokio::spawn(deletion::watch(app.clone())),
-        tokio::spawn(streams::watch(app.clone())),
-        tokio::spawn(direct::watch(app.clone())),
-        tokio::spawn(statuses::watch(app.clone())),
-        tokio::spawn(planned::watch(app.clone())),
-        tokio::spawn(table::watch(app.clone())),
-        tokio::spawn(counters::watch(app.clone())),
-    ];
+    // They end with this, also when it is dropped.
+    let mut background = JoinSet::new();
+    background.spawn(events::listen(app.db.clone(), app.wakes.clone()));
+    background.spawn(events::clean_up(app.db.clone()));
+    background.spawn(presence::watch(app.clone()));
+    background.spawn(talking::watch(app.clone()));
+    background.spawn(quality::watch(app.clone()));
+    background.spawn(keys::watch(app.clone()));
+    background.spawn(deletion::watch(app.clone()));
+    background.spawn(streams::watch(app.clone()));
+    background.spawn(direct::watch(app.clone()));
+    background.spawn(statuses::watch(app.clone()));
+    background.spawn(planned::watch(app.clone()));
+    background.spawn(table::watch(app.clone()));
+    background.spawn(counters::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
-        background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
+        background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
     }
     // After the folder for files is there.
-    background.push(tokio::spawn(health::watch(app.clone())));
+    background.spawn(health::watch(app.clone()));
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
-    let result = axum::serve(listener, service)
+    axum::serve(listener, service)
         .with_graceful_shutdown(async move {
             stop.await;
             let _ = wakes.send(events::Wake::Stopping);
         })
-        .await;
-    for task in background {
-        task.abort();
-    }
-    result
+        .await
+}
+
+/// Brings the tables up to date. That may take a while, so it gets no time limit.
+pub async fn update_tables(options: PgConnectOptions) -> Result<(), String> {
+    let db = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|error| format!("Cannot connect to the database: {error}"))?;
+    MIGRATOR.run(&db).await.map_err(|e| format!("Cannot update the database: {e}"))?;
+    db.close().await;
+    Ok(())
+}
+
+/// The database, for what requests need.
+pub async fn pool(options: PgConnectOptions) -> Result<PgPool, String> {
+    PgPoolOptions::new()
+        .max_connections(20)
+        .acquire_timeout(Duration::from_secs(10))
+        // Stops a query whose client has given up. Requests time out after 30 seconds.
+        .connect_with(options.options([("statement_timeout", "25s")]))
+        .await
+        .map_err(|error| format!("Cannot connect to the database: {error}"))
 }
 
 fn router(app: App) -> Router {
     let api = Router::new()
         .route("/about", get(about::show))
+        // A machine that isn't in charge answers these three too: see `spare.rs`.
+        .route("/takeover", get(spare::show))
+        .route("/takeover/record", post(spare::show_record))
+        .route("/takeover/hand-over", post(spare::hand_over))
+        .route("/machines", get(spare::machines))
+        .route("/machines/last-takeover", get(spare::last))
+        .route("/machines/has", get(spare::removals::has))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
@@ -478,8 +526,9 @@ fn router(app: App) -> Router {
         .route("/counters/{counter}/count", post(counters::count))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
-        .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
+        .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
@@ -497,6 +546,8 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/entries", get(direct::entries))
         .route("/conversations/{conversation}/welcome", get(direct::welcome))
         .route("/conversations/{conversation}/messages", post(direct::send))
+        .route("/conversations/{conversation}/signal", post(direct::send_signal))
+        .route("/conversations/{conversation}/entries/{number}/message", put(direct::fill))
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
@@ -527,6 +578,8 @@ fn router(app: App) -> Router {
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
+        .layer(middleware::from_fn_with_state(app.clone(), spare::removals::report))
+        .layer(middleware::from_fn_with_state(app.clone(), spare::guard))
         .layer(middleware::from_fn(log_request))
         .with_state(app)
 }

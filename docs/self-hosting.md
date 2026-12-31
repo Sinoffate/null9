@@ -635,6 +635,9 @@ the file controls the restored server.
 Files shared since the backup stay on the disk, but nobody can open or delete them. If you
 won't restore a newer backup, `./clear-files.sh` deletes them. It asks first.
 
+Private messages that were waiting for someone's device, and files in them that it hadn't fetched, are
+lost for that person.
+
 Password changes, bans and removals made after the backup are undone, so repeat the ones
 that matter. Accounts that were deleted since are back as well: delete them again. If a backup can't be read, nothing changes.
 
