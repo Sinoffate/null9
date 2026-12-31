@@ -679,11 +679,9 @@ pub async fn forget_votes(db: &mut PgConnection, server_id: Uuid, user_id: Uuid)
     .await?;
     for (message_id, author) in tied {
         let vote = load_one(db, message_id).await?;
-        let is_left = |tie: &Tie| match (tie.games.len(), tie.times.len()) {
-            (0, _) | (_, 0) | (1, 1) => false,
-            _ => true,
-        };
-        if vote.tie.as_ref().is_some_and(|tie| !is_left(tie)) {
+        let is_settled =
+            |tie: &Tie| matches!((tie.games.len(), tie.times.len()), (0, _) | (_, 0) | (1, 1));
+        if vote.tie.as_ref().is_some_and(is_settled) {
             count(db, message_id, &vote, author, None).await?;
         }
     }
