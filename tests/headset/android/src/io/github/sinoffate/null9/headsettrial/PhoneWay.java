@@ -42,7 +42,7 @@ public final class PhoneWay extends ConnectionService {
     @Override
     public Connection onCreateOutgoingConnection(
         PhoneAccountHandle account, ConnectionRequest request) {
-        call = new TrialCall(getSystemService(AudioManager.class));
+        call = new TrialCall(this);
         call.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
         // Without this, Android ends the call when the person answers their phone.
         call.setConnectionCapabilities(
@@ -62,12 +62,14 @@ public final class PhoneWay extends ConnectionService {
     private static final class TrialCall extends Connection {
         private static final int LOOK_MS = 1000;
 
+        private final Context context;
         private final AudioManager audio;
         private final Handler main = new Handler(Looper.getMainLooper());
         private Boolean wasMuted;
 
-        TrialCall(AudioManager audio) {
-            this.audio = audio;
+        TrialCall(Context context) {
+            this.context = context.getApplicationContext();
+            audio = context.getSystemService(AudioManager.class);
         }
 
         void finish() {
@@ -96,7 +98,10 @@ public final class PhoneWay extends ConnectionService {
             main.postDelayed(goOn, LOOK_MS);
         }
 
-        /** Android doesn't say when the other call is over, and leaves this one on hold. */
+        /**
+         * Android doesn't say when the other call is over, and leaves this one on hold. Going on
+         * is not enough: Bluetooth headphones get no press through any more. A new call does it.
+         */
         private final Runnable goOn = new Runnable() {
             @Override
             public void run() {
@@ -104,8 +109,9 @@ public final class PhoneWay extends ConnectionService {
                 if (TrialService.isPhoneBusy(audio)) {
                     main.postDelayed(this, LOOK_MS);
                 } else {
-                    Report.add("phone: goes on by itself");
-                    setActive();
+                    Report.add("phone: goes on by itself, as a new call");
+                    finish();
+                    begin(context);
                 }
             }
         };

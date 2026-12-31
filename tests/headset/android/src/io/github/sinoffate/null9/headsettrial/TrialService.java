@@ -101,6 +101,7 @@ public final class TrialService extends Service {
         if (Build.VERSION.SDK_INT >= 31) {
             audio.addOnModeChangedListener(getMainExecutor(), onMode);
         }
+        registerReceiver(onWholePhone, new IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));
         return START_NOT_STICKY;
     }
 
@@ -137,6 +138,14 @@ public final class TrialService extends Service {
                 case AudioManager.SCO_AUDIO_STATE_DISCONNECTED -> "off";
                 default -> "unknown";
             });
+        }
+    };
+
+    private final BroadcastReceiver onWholePhone = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            Report.add("microphone of the whole phone: "
+                + (audio.isMicrophoneMute() ? "muted" : "not muted"));
         }
     };
 
@@ -237,6 +246,7 @@ public final class TrialService extends Service {
                 audio.removeOnModeChangedListener(onMode);
             }
             unregisterReceiver(onBluetooth);
+            unregisterReceiver(onWholePhone);
             if (!asPhone) {
                 audio.setBluetoothScoOn(false);
                 audio.stopBluetoothSco();
