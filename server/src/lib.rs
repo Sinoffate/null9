@@ -36,6 +36,7 @@ mod channels;
 mod color;
 pub mod config;
 mod counters;
+mod decisions;
 pub mod deletion;
 mod dice;
 mod direct;
@@ -45,6 +46,7 @@ pub mod events;
 mod extract;
 mod files;
 mod forms;
+mod free_times;
 mod friends;
 mod guests;
 pub mod health;
@@ -440,6 +442,10 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
+        .route("/channels/{channel}/decisions", get(decisions::list))
+        .route("/messages/{message}/decision", put(decisions::set))
+        .route("/decisions/{decision}", delete(decisions::remove))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update))

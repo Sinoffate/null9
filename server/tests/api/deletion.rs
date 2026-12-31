@@ -13,6 +13,7 @@ use crate::{
     direct::Device,
     emoji,
     files::wait_until_empty,
+    free_times,
     looks::banner,
     planned::{make, plan},
     profiles::picture,
@@ -44,6 +45,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("conversation_people.user_id", "goes with the row"),
     ("conversations.pair_high", "goes with the row"),
     ("conversations.pair_low", "goes with the row"),
+    ("decisions.line", "emptied if they wrote it, or if it came from their message"),
+    ("decisions.marked_by", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
@@ -54,6 +57,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("given_badges.given_by", "emptied"),
     ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
     ("given_badges.user_id", "goes with the row"),
+    ("free_time_answers.user_id", "goes with the row"),
     ("friend_requests.from_id", "goes with the row"),
     ("friend_requests.to_id", "goes with the row"),
     ("friends.high", "goes with the row"),
@@ -148,6 +152,7 @@ const OTHERS: &str = "
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
+    decisions: id channel_id seq message_id is_copied marked_at replaced_by
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
         file_ids
@@ -161,6 +166,8 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     forms: id channel_id name fields version
+    free_time_answers: message_id server_id marks version answered_at
+    free_times: message_id starts_at half_hours ends_at event_id
     friend_requests: created_at declined withdrawn
     friends: since
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
@@ -322,6 +329,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
         let answer = json!({ "answers": [0] });
         voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
+        let question = free_times::ask(maker, channel).await;
+        let marks = json!(["2222", "0000"]);
+        free_times::answer(voter, &question, marks, &Value::Null).await.ok(200);
     }
     let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "What" }] });
     let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
@@ -330,6 +340,11 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.post_message(channel, json!({ "form": form })).await.ok(201);
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
+    }
+    // One that they marked, and one from their message.
+    for (who, message, line) in [(zan, &theirs, "as zanzibar said"), (ann, &root, "zanzibar was")] {
+        let body = json!({ "line": line });
+        who.put(&format!("/messages/{message}/decision"), body).await.ok(200);
     }
     // One that they wrote, one from their message, one that they have, and one that they did.
     let tasks = format!("/channels/{channel}/tasks");
@@ -471,7 +486,7 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll"]);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon"]);
     // Their poll went with its votes, and their vote went from the other one.
     let left: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
@@ -481,6 +496,13 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, [(2, 0)]);
+    // The same for the two questions about free times.
+    let left: Vec<i64> =
+        sqlx::query_scalar("SELECT (SELECT count(*) FROM free_time_answers) FROM free_times")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(left, [0]);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.
@@ -502,6 +524,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
     assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
     assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
+    // The decisions stay too, without what they wrote.
+    let list = ann.get(&format!("/channels/{channel}/decisions")).await.ok(200);
+    let list = &list["decisions"];
+    assert_eq!((&list[0]["line"], &list[0]["message"]), (&json!(""), &Value::Null));
+    assert_eq!(list[0]["marked_by"], json!(ann.id));
+    assert_eq!((&list[1]["line"], &list[1]["message"]["body"]), (&json!(""), &json!("a thread")));
+    assert_eq!(list[1]["marked_by"], json!(Uuid::nil()));
+    assert_eq!(list[1]["marked_by_name"], "Deleted account");
+    assert_eq!(list[1]["message"]["decision"]["marked_by_name"], "Deleted account");
     // The tasks stay, without them and without what they wrote.
     let open = ann.get(&format!("/channels/{channel}/tasks")).await.ok(200);
     let open: Vec<_> = open["tasks"].as_array().unwrap().iter().collect();

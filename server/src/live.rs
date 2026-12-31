@@ -87,6 +87,9 @@ enum ToApp {
         kind: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         user_id: Option<Uuid>,
+        /// Set when the decisions of this channel changed.
+        #[serde(skip_serializing_if = "Option::is_none", rename = "channel_id")]
+        decided_in: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
         #[serde(flatten)]
@@ -757,6 +760,9 @@ impl Feed {
                         seq: row.seq,
                         kind: row.kind.clone(),
                         user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
+                        decided_in: row
+                            .channel_id
+                            .filter(|_| row.kind == events::DECISIONS_CHANGED),
                         message,
                         task,
                         tournament,

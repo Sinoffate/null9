@@ -1,6 +1,9 @@
 //! Forms: a channel asks for the same things each time.
 
-use crate::common::{Client, Reply, TestServer, text};
+use crate::{
+    common::{Client, Reply, TestServer, text},
+    free_times,
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -307,6 +310,7 @@ async fn a_form_stands_alone_and_belongs_to_its_channel(db: PgPool) {
         ("thread_root_id", root["id"].clone()),
         ("file_ids", json!([Uuid::new_v4()])),
         ("poll", json!({ "answers": ["a", "b"], "several": false, "minutes": 60 })),
+        ("free_times", free_times::question(free_times::evenings())["free_times"].clone()),
     ] {
         let mut both = good.clone();
         both[name] = value;
@@ -397,6 +401,7 @@ async fn a_channel_can_take_only_its_form(db: PgPool) {
             json!({ "roll": "d6" }),
             json!({ "body": "x",
                 "poll": { "answers": ["a", "b"], "several": false, "minutes": 60 } }),
+            free_times::question(free_times::evenings()),
         ];
         for way in ways {
             let refused = who.post_message(&channel, way.clone()).await.ok(403);

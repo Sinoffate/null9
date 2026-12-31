@@ -11,7 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
-    counters,
+    counters, decisions,
     dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -19,6 +19,7 @@ use crate::{
     extract::{Json, Path, Query},
     files::{self, File},
     forms,
+    free_times::{self, FreeTimes},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -64,11 +65,19 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// Left out unless someone marked it as a decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<sqlx::types::Json<decisions::Mark>>,
     #[serde(skip)]
     pub has_poll: bool,
     /// Filled in with the reactions. `body` is the poll as text then, for older apps.
     #[sqlx(skip)]
     pub poll: Option<polls::Poll>,
+    #[serde(skip)]
+    pub has_free_times: bool,
+    /// The same for a question about when people are free.
+    #[sqlx(skip)]
+    pub free_times: Option<FreeTimes>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -86,7 +95,7 @@ pub struct Message {
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some()
+        !self.reactions.is_empty() || self.poll.is_some() || self.free_times.is_some()
     }
 
     /// Turns a copy that people share into the one for this person.
@@ -94,6 +103,9 @@ impl Message {
         reactions::seen_by(&mut self.reactions, viewer);
         if let Some(poll) = &mut self.poll {
             poll.seen_by(viewer);
+        }
+        if let Some(question) = &mut self.free_times {
+            question.seen_by(viewer);
         }
     }
 }
@@ -111,7 +123,14 @@ macro_rules! select_messages {
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 (SELECT json_build_object('id', d.id, 'line', d.line, 'marked_by',
+                         coalesce(d.marked_by, '00000000-0000-0000-0000-000000000000'),
+                         'marked_by_name', coalesce(marker.display_name, 'Deleted account'),
+                         'replaced_by', d.replaced_by)
+                     FROM decisions d LEFT JOIN users marker ON marker.id = d.marked_by
+                     WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
+                 EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -160,6 +179,8 @@ pub struct Create {
     poll: Option<polls::Create>,
     /// A filled in form, instead of everything else. Its files are among the answers.
     form: Option<forms::Sent>,
+    /// The same, with the body as what it is for.
+    free_times: Option<free_times::Create>,
 }
 
 #[derive(Deserialize)]
@@ -272,7 +293,8 @@ async fn load_page(
 /// `Message::seen_by` then has to follow for each of them.
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
-    polls::fill(db, messages, viewer).await
+    polls::fill(db, messages, viewer).await?;
+    free_times::fill(db, messages, viewer).await
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -328,7 +350,8 @@ pub async fn create(
     let form = body.form.take();
     if form.is_some() {
         let has_more = !body.body.is_empty() || !body.file_ids.is_empty();
-        if has_more || body.roll.is_some() || body.poll.is_some() || body.thread_root_id.is_some() {
+        let asks = body.poll.is_some() || body.free_times.is_some();
+        if has_more || asks || body.roll.is_some() || body.thread_root_id.is_some() {
             return invalid("A form is a message of its own, outside of threads.");
         }
     }
@@ -338,6 +361,14 @@ pub async fn create(
             return invalid("A poll holds no files.");
         }
         body.body.clone_from(&poll.question);
+    }
+    let now = OffsetDateTime::now_utc();
+    let question = body.free_times.take().map(|asked| asked.check(&body.body, now)).transpose()?;
+    if let Some(question) = &question {
+        if poll.is_some() || !body.file_ids.is_empty() {
+            return invalid("A message that asks when people are free holds no poll and no files.");
+        }
+        body.body.clone_from(&question.title);
     }
     let roll = match &body.roll {
         None => None,
@@ -450,6 +481,9 @@ pub async fn create(
     if let Some(poll) = &poll {
         poll.add(&mut tx, id).await?;
     }
+    if let Some(question) = &question {
+        question.add(&mut tx, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -481,6 +515,7 @@ pub async fn update(
     }
     polls::refuse_edit(&message)?;
     forms::refuse_edit(&message)?;
+    free_times::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -519,8 +554,9 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, reactions, pin and poll at once, and what tasks copied from it. An
-/// empty record stays so that threads hold together and apps that were offline learn of it.
+/// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
+/// what tasks and decisions copied from it. An empty record stays so that threads hold together
+/// and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -554,8 +590,13 @@ pub async fn delete(
             .await?;
         pins::remove(&mut tx, message_id).await?;
         polls::remove(&mut tx, message_id).await?;
+        free_times::remove(&mut tx, message_id).await?;
         for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
             events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
+        }
+        if decisions::forget_messages(&mut tx, &[message_id]).await? {
+            let event = Event::DecisionsChanged { channel: message.channel_id };
+            events::emit(&mut tx, access.server_id, event).await?;
         }
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
