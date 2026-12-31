@@ -45,6 +45,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("conversation_people.user_id", "goes with the row"),
     ("conversations.pair_high", "goes with the row"),
     ("conversations.pair_low", "goes with the row"),
+    ("decisions.line", "emptied if they wrote it, or if it came from their message"),
+    ("decisions.marked_by", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
     ("direct_missed_calls.from_id", "goes with the row"),
@@ -113,6 +115,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
     ("stream_follows.follower_id", "goes with the row"),
+    ("takeovers.user_id", "emptied"),
     ("task_changes.changed_by", "emptied"),
     ("task_changes.person_id", "emptied"),
     ("tasks.assigned_to", "emptied"),
@@ -164,6 +167,7 @@ const OTHERS: &str = "
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
+    decisions: id channel_id seq message_id is_copied marked_at replaced_by
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
         file_ids sha256 size message_before
@@ -228,6 +232,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -349,6 +354,11 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
+    }
+    // One that they marked, and one from their message.
+    for (who, message, line) in [(zan, &theirs, "as zanzibar said"), (ann, &root, "zanzibar was")] {
+        let body = json!({ "line": line });
+        who.put(&format!("/messages/{message}/decision"), body).await.ok(200);
     }
     // One that they wrote, one from their message, one that they have, and one that they did.
     let tasks = format!("/channels/{channel}/tasks");
@@ -494,6 +504,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for _ in 0..2 {
         ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
     }
+    sqlx::query(
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
+         VALUES (1, 2, now(), true, now(), '0/1', $1)",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
@@ -555,6 +573,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
     assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
     assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
+    // The decisions stay too, without what they wrote.
+    let list = ann.get(&format!("/channels/{channel}/decisions")).await.ok(200);
+    let list = &list["decisions"];
+    assert_eq!((&list[0]["line"], &list[0]["message"]), (&json!(""), &Value::Null));
+    assert_eq!(list[0]["marked_by"], json!(ann.id));
+    assert_eq!((&list[1]["line"], &list[1]["message"]["body"]), (&json!(""), &json!("a thread")));
+    assert_eq!(list[1]["marked_by"], json!(Uuid::nil()));
+    assert_eq!(list[1]["marked_by_name"], "Deleted account");
+    assert_eq!(list[1]["message"]["decision"]["marked_by_name"], "Deleted account");
     // The tasks stay, without them and without what they wrote.
     let open = ann.get(&format!("/channels/{channel}/tasks")).await.ok(200);
     let open: Vec<_> = open["tasks"].as_array().unwrap().iter().collect();

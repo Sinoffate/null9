@@ -93,6 +93,8 @@ pub struct Shown {
     #[serde(flatten)]
     about: About,
     needs_setup: bool,
+    /// How many other machines hold a copy of everything that this server can read.
+    spares: usize,
 }
 
 pub async fn show(
@@ -101,7 +103,8 @@ pub async fn show(
 ) -> Result<Json<Shown>> {
     app.limits.stranger(address)?;
     let needs_setup = setup::is_needed(&app).await?;
-    Ok(Json(Shown { about: app.config.about.clone(), needs_setup }))
+    let spares = app.config.spare.as_ref().map_or(0, |spare| spare.count());
+    Ok(Json(Shown { about: app.config.about.clone(), needs_setup, spares }))
 }
 
 #[cfg(test)]

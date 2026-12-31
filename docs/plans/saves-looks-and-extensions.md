@@ -132,11 +132,11 @@ Small add-ons that people write for Null9. Each says what it may do.
 
 - **How it could run:** [Wasmi](https://github.com/wasmi-labs/wasmi) runs WebAssembly without making
   machine code from it, can count and limit the work, and its page names two security audits. Its licence is MIT or
-  Apache 2.0. A trial comes first, and a licence check if we take it.
+  Apache 2.0. The [trial](../../tests/extensions/README.md) says how that went.
 - **For whoever writes one:** a short guide, one example, and a way to try it without a server.
 
 ## Not known yet
 
-- **Nothing was tried.**
+- **Nothing was tried** but the locked program for extensions.
 - **How large real saves are** in the games that the group plays.
 - **Whether each Linux desktop tells** the app about light and dark.
