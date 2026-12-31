@@ -134,10 +134,7 @@ void main() {
   });
 
   run('reads only the question of a poll', () {
-    arrive(
-      'Tea?',
-      poll: (answers: ['Yes', 'No'], several: false, minutes: 60),
-    );
+    arrive('Tea?', poll: (answers: ['Yes', 'No'], several: false, minutes: 60));
     expect(speech.spoken.single, endsWith(' in releases: Tea?'));
   });
 
