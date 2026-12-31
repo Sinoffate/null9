@@ -113,7 +113,7 @@ void main() {
     expect(shown.body, contains('In Workshop on nullHybrid.'));
     expect(shown.lockedTitle, 'News about an event');
     expect(
-      [for (final one in shown.buttons) one.text],
+      [for (final one in shown.actions) one.label],
       ['Open', 'No reminder'],
     );
     // A phone gets it over its other connection too, and the person swiped it away.

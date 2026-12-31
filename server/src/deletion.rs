@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, servers,
+    friends, members, servers, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -154,6 +154,7 @@ pub async fn close(
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
+        "DELETE FROM sound_packs WHERE shared_by = $1",
         "DELETE FROM stream_follows WHERE $1 IN (follower_id, followed_id)",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
@@ -239,10 +240,13 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE m.author_id = $1 LIMIT 1",
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM poll_votes v JOIN messages m ON m.id = v.message_id
+         JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -280,20 +284,29 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM files WHERE message_id = ANY($1)",
         "DELETE FROM reactions WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
+        "DELETE FROM polls WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
+    tasks::forget_messages(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         for query in [
             "DELETE FROM reactions r USING messages m, channels c
              WHERE r.user_id = $1 AND m.id = r.message_id AND c.id = m.channel_id
                  AND c.server_id = $2",
+            "DELETE FROM poll_votes v USING messages m, channels c
+             WHERE v.user_id = $1 AND m.id = v.message_id AND c.id = m.channel_id
+                 AND c.server_id = $2",
             "DELETE FROM tournaments t USING channels c
              WHERE t.made_by = $1 AND c.id = t.channel_id AND c.server_id = $2",
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            // The tasks stay, for whoever has them.
+            "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
+                 is_copied = false
+             WHERE title_by = $1 AND server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

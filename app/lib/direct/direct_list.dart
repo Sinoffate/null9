@@ -1,17 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../screens/channel_list.dart' show CountBadge, ListButton;
+import '../screens/channel_list.dart'
+    show CountBadge, ListButton, SectionHeading;
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../status/person_status.dart';
+import '../status/status_look.dart';
 import '../theme/palette.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'direct_words.dart';
 
-/// Private conversations above the channels: the open one, those with something unread and
-/// the last ones used.
+/// Private conversations above the channels, at most three. The open one has a place first,
+/// then those with something unread, then the last ones used.
 class DirectSection extends StatelessWidget {
   const DirectSection({
     super.key,
@@ -26,7 +29,7 @@ class DirectSection extends StatelessWidget {
   });
 
   static const _folded = 'direct.folded';
-  static const _recent = 3;
+  static const _most = 3;
 
   final Session session;
   final Settings settings;
@@ -43,7 +46,7 @@ class DirectSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([direct, open]),
+    listenable: Listenable.merge([direct, open, session]),
     builder: (context, _) => Column(
       key: const ValueKey('direct'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -54,9 +57,11 @@ class DirectSection extends StatelessWidget {
   List<Widget> _rows(BuildContext context) {
     final palette = context.palette;
     final access = direct.access;
-    Widget only(IconData icon, String text) => ListButton(
+    Widget only(IconData icon, String text, {int unread = 0}) => ListButton(
       icon: icon,
       text: text,
+      label: unread > 0 ? '$text, $unread unread' : null,
+      trailing: unread > 0 ? CountBadge(unread) : null,
       isSelected: isAllOpen,
       isBold: isAllOpen,
       colour: isAllOpen ? palette.listText : palette.listMuted,
@@ -97,12 +102,22 @@ class DirectSection extends StatelessWidget {
         if (chat.state != DirectState.request) chat,
     ];
     final unread = known.fold(requests.length, (sum, one) => sum + one.unread);
+    final chosen = {
+      for (final chat in known)
+        if (chat == open) chat,
+      for (final chat in known)
+        if (chat.unread > 0) chat,
+      ...known,
+    }.take(_most).toSet();
+    // In the order of the last use, so that opening one moves none of them.
+    final shown = known.where(chosen.contains);
+    final elsewhere = known
+        .where((chat) => !chosen.contains(chat))
+        .fold(0, (sum, one) => sum + one.unread);
     return [
       _heading(context, unread: unread, isFolded: isFolded),
       if (!isFolded) ...[
-        for (final (index, chat) in known.indexed)
-          if (index < _recent || chat.unread > 0 || chat == open)
-            _row(context, chat),
+        for (final chat in shown) _row(context, chat),
         // The name of someone new could be anything, so it waits on the page.
         if (requests.isNotEmpty)
           ListButton(
@@ -114,7 +129,7 @@ class DirectSection extends StatelessWidget {
             trailing: CountBadge(requests.length),
             onTap: onAll,
           ),
-        only(Icons.chevron_right, 'All conversations'),
+        only(Icons.chevron_right, 'All conversations', unread: elsewhere),
       ],
     ];
   }
@@ -124,11 +139,24 @@ class DirectSection extends StatelessWidget {
     final isOpen = chat == open;
     final name = nameOfChat(chat);
     final isBold = isOpen || chat.unread > 0;
+    final availability = switch (chat.others.firstOrNull) {
+      final person? when !chat.isGroup =>
+        session.statusAnywhere(person.id).availability,
+      _ => Availability.online,
+    };
     return ListButton(
       key: ValueKey(chat.key),
-      leading: ChatPicture(chat, isInList: true),
+      leading: WithStatusSign(
+        availability: availability,
+        size: 22,
+        back: palette.list,
+        child: ChatPicture(chat, isInList: true),
+      ),
       text: name,
-      label: [name, if (chat.unread > 0) '${chat.unread} unread'].join(', '),
+      label: [
+        nameWithSign(name, availability),
+        if (chat.unread > 0) '${chat.unread} unread',
+      ].join(', '),
       isBold: isBold,
       isSelected: isOpen,
       colour: isBold ? palette.listText : palette.listMuted,
@@ -168,53 +196,19 @@ class DirectSection extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Semantics(
-            header: true,
-            button: isReady,
-            expanded: isReady ? !isFolded : null,
-            label: [
-              'Direct messages',
-              if (isFolded && unread > 0) '$unread unread',
-            ].join(', '),
-            excludeSemantics: true,
-            child: InkWell(
-              borderRadius: palette.corners,
-              onTap: isReady
-                  ? () => settings.setChoice(_folded, isFolded ? null : true)
-                  : null,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(12, palette.headingTop, 12, 4),
-                child: Row(
-                  spacing: 4,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Direct messages',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: palette.listMuted,
-                        ),
-                      ),
-                    ),
-                    if (isFolded) ...[
-                      Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: palette.listMuted,
-                      ),
-                      const Spacer(),
-                      if (unread > 0) CountBadge(unread),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+          child: SectionHeading(
+            'Direct messages',
+            isClosed: isFolded,
+            unread: isFolded ? unread : 0,
+            countsUnread: true,
+            onTap: isReady
+                ? () => settings.setChoice(_folded, isFolded ? null : true)
+                : null,
           ),
         ),
         if (isReady)
           Padding(
-            padding: EdgeInsets.only(top: palette.headingTop - 6),
+            padding: EdgeInsets.only(top: palette.headingTop - 4),
             child: IconButton(
               tooltip: 'New conversation',
               color: palette.listText,

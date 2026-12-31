@@ -48,7 +48,8 @@ channels.
 - The page opens beside the channel list, which stays. The pages are the same as in the settings
   and can still be reached there.
 - A press on the heading closes the part, and the device remembers it for each server. The number
-  of new reports then stands beside the heading. It is open at first.
+  of new reports then stands beside the heading. It is closed at first, so that
+  the channels stay in sight ([where things go](where-things-go.md)).
 - On Android, a page takes the whole screen, and Back leads to the list.
 - The part has no place in the order of channels, so [arranging them](main-screens.md) doesn't
   move it. It works like a group of channels that can be closed. A screen reader hears

@@ -58,6 +58,9 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   bool get isOn => _device.choice<bool>(_on) ?? false;
   bool get showsWhenLocked => _device.choice<bool>(_whenLocked) ?? false;
 
+  /// Whether the server chooses what to show, and so knows about do not disturb.
+  bool get isQuiet => _quiet != null;
+
   /// Whether the phone refused to let the app run in the background, or ended that.
   bool get hasStopped => _hasStopped;
 
@@ -129,6 +132,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         phone: _phone,
         onNotices: (notices) => _onNotices(notices, known),
         onEvents: _onEvents,
+        onWarnings: (warnings) => session.healthWarnings.value = warnings,
         onSignedOut: () => session.api.onSignedOut?.call(),
         onAccountDeleted: session.onAccountDeleted,
       );

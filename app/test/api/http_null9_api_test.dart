@@ -14,6 +14,8 @@ import 'package:null9/events/planned_event.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
 
+import '../health/health_samples.dart';
+
 const _message = {
   'id': 'm1',
   'channel_id': 'c1',
@@ -65,7 +67,8 @@ void main() {
       final Object? body;
       if (request.uri.path.endsWith('/me/picture') ||
           request.uri.path.endsWith('/me/join-sound') ||
-          request.uri.path.endsWith('/themes')) {
+          request.uri.path.endsWith('/themes') ||
+          request.uri.path.endsWith('/sound-packs')) {
         body = await request.expand((part) => part).toList();
       } else {
         final text = await utf8.decodeStream(request);
@@ -1177,6 +1180,37 @@ void main() {
     });
   });
 
+  test('reads how the machine does, unless the server can not say', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, healthJson());
+    expect((await api.machineHealth())!.people, 7);
+    expect(requests.single, ('GET', '/api/v1/health', null, 'Bearer secret'));
+
+    answer = (request, _) => reply(request, 404, {
+      'error': {'code': 'not_found', 'message': 'Not found.'},
+    });
+    expect(await api.machineHealth(), isNull);
+    answer = (request, _) => reply(request, 503, {
+      'error': {'code': 'unavailable', 'message': 'Try again.'},
+    });
+    await expectLater(
+      api.machineHealth(),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.notReady,
+        ),
+      ),
+    );
+
+    answer = (request, _) => reply(request, 200, [
+      {'at': '2026-12-30T12:00:00Z', 'sent': 12.5, 'people': 3},
+    ]);
+    expect((await api.healthHistory()).single.sent, 13);
+    expect(requests.last.$2, '/api/v1/health/history');
+  });
+
   test('reads the version of a server, unless it is too old to tell', () async {
     api.token = 'secret';
     answer = (request, _) =>
@@ -1565,6 +1599,58 @@ void main() {
         'error': {'code': 'not_found', 'message': 'Not found.'},
       });
       expect(await api.serverThemes('s1'), isNull);
+    });
+  });
+
+  group('the sound packs of a server', () {
+    const pack = {
+      'id': 'p1',
+      'name': 'Frogs',
+      'size': 3,
+      'shared_by': 'u2',
+      'created_at': '2026-12-27T10:00:00Z',
+    };
+
+    test('are listed, shared, read and removed', () async {
+      answer = (request, _) => reply(request, 200, [pack]);
+      final listed = (await api.serverSoundPacks('s1'))!.single;
+      expect((listed.id, listed.name, listed.sharedBy), ('p1', 'Frogs', 'u2'));
+
+      int? size;
+      answer = (request, _) {
+        size = request.contentLength;
+        return reply(request, 201, pack);
+      };
+      final shared = await api.shareSoundPack(
+        's1',
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect((shared.id, size), ('p1', 3));
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, '/api/v1/servers/s1/sound-packs');
+      expect(requests.last.$3, [1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readServerSoundPack('s1', 'p1', limit: 3), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/servers/s1/sound-packs/p1');
+      await expectLater(
+        api.readServerSoundPack('s1', 'p1', limit: 2),
+        throwsA(isA<ApiException>()),
+      );
+
+      answer = (request, _) => reply(request, 204, null);
+      await api.removeServerSoundPack('s1', 'p1');
+      expect(requests.last.$1, 'DELETE');
+    });
+
+    test('are not there on an older server', () async {
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverSoundPacks('s1'), isNull);
     });
   });
 }

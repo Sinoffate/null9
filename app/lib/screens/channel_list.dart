@@ -1012,6 +1012,7 @@ class SectionHeading extends StatelessWidget {
     this.inCalls = 0,
     this.mentions = 0,
     this.unread = 0,
+    this.countsUnread = false,
     this.actions = const [],
   });
 
@@ -1025,6 +1026,9 @@ class SectionHeading extends StatelessWidget {
   final int inCalls;
   final int mentions;
   final int unread;
+
+  /// Whether [unread] shows as a number. Every private message is for this person.
+  final bool countsUnread;
 
   /// What its menu offers, for screen readers.
   final List<MenuAction> actions;
@@ -1061,6 +1065,7 @@ class SectionHeading extends StatelessWidget {
             ),
           ),
           if (mentions > 0) CountBadge(mentions),
+          if (countsUnread && unread > 0) CountBadge(unread),
           if (onTap != null)
             Icon(
               isClosed ? Icons.expand_more : Icons.expand_less,

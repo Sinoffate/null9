@@ -21,6 +21,7 @@ import '../events/event_page.dart';
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
+import '../friends/friends_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -36,6 +37,8 @@ import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../sleep_timer/sleep_parts.dart';
+import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -73,6 +76,7 @@ import 'channel_list.dart';
 import 'channel_settings.dart';
 import '../requests/requests_view.dart';
 import 'join_call.dart';
+import 'message_tile.dart' show timeOf;
 import 'more_below.dart';
 import 'page_header.dart';
 import 'parts.dart';
@@ -109,6 +113,7 @@ enum _Pane {
   server,
   watching,
   direct,
+  friends,
 }
 
 /// Servers, channels and what is open in them.
@@ -171,6 +176,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<EventNotice> _fromEventNotices;
+  late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
   late final StreamSubscription<LivePoke> _fromPokes;
@@ -190,6 +196,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Soundboard? _board;
   late final VoicePlayer _voicePlayer;
   bool _isBoardOpen = false;
+
+  late final SleepTimer _sleepTimer;
+  late final StreamSubscription<SleepAnswer> _fromSleepNotice;
 
   /// Null where the system never says how long nobody has used it.
   AwayWatch? _away;
@@ -226,6 +235,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // A dialog would cover it.
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
+    });
+    _fromHealth = widget.notifications.healthOpened.listen((_) {
+      if (!mounted || !_session.mayOpen(const HealthPlace())) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openServer(const HealthPlace());
     });
     void showChat(DirectChat chat) {
       if (!mounted) return;
@@ -283,6 +297,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       output: widget.app.voiceOutput,
     );
     _beside = Beside(_session, widget.settings);
+    _sleepTimer = SleepTimer(
+      _session,
+      widget.settings,
+      clock: widget.app.now,
+      keepAwake: widget.notifications.keepAwake,
+    )..addListener(_onSleepTimer);
+    _fromSleepNotice = widget.notifications.sleepAnswers.listen(
+      (answer) => switch (answer) {
+        SleepAnswer.stay => _sleepTimer.stay(),
+        SleepAnswer.leave => _sleepTimer.leaveNow(),
+      },
+    );
     if (widget.app.idleTime case final idleTime?) {
       _away = AwayWatch(
         session: _session,
@@ -370,6 +396,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }, speakerId: choices.speakerId);
   }
 
+  /// Tells someone who does not look at Null9.
+  void _onSleepTimer() {
+    final left = _sleepTimer.left;
+    widget.notifications.sleepTimer(
+      secondsLeft: _sleepTimer.secondsLeft,
+      leftAt: left == null || !mounted ? null : timeOf(context, left.at),
+    );
+  }
+
   void _onAway() {
     final isAsking = _away!.secondsLeft != null;
     widget.notifications.stillThere(
@@ -405,12 +440,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
+    unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
     unawaited(_fromPokes.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
+    unawaited(_fromSleepNotice.cancel());
+    _sleepTimer.dispose();
     _volumes.dispose();
     _session.removeListener(_onSession);
     _cameraChoices.dispose();
@@ -456,6 +494,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _onSleepTimer();
     if (state != AppLifecycleState.resumed) return;
     _session.tryNow();
     unawaited(_recordings.confirmSeen());
@@ -503,6 +542,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         unawaited(call.priority?.call());
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
+      case HotkeyAction.skipMessage:
+        widget.notifications.readAloud?.skip();
+      case HotkeyAction.readAloud:
+        widget.notifications.readAloud?.toggle();
       case HotkeyAction.soundboard:
         if (_isInFront && _session.callChannel != null) _toggleBoard();
       case HotkeyAction.nextChannel:
@@ -664,6 +707,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _newChat() => unawaited(showNewChat(context, _session));
 
+  void _openFriends() => _show(_Pane.friends);
+
+  /// Friends and private conversations, above the channels.
+  Widget? _privateSection() {
+    final friends = _session.friends;
+    final direct = _directSection();
+    if (friends == null) return direct;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FriendsRow(
+          friends: friends,
+          isOpen: _pane == _Pane.friends,
+          onTap: _openFriends,
+        ),
+        ?direct,
+      ],
+    );
+  }
+
   Widget? _directSection() => switch (_session.direct) {
     final direct? => DirectSection(
       session: _session,
@@ -707,6 +770,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onBack: isPhone ? _back : null,
                 onClose: isPhone ? null : _closePane,
                 closeTooltip: 'Close direct messages',
+                actions: [
+                  // The other interfaces have no row for them.
+                  if (_session.friends?.isKnown ?? false)
+                    TextButton(
+                      onPressed: _openFriends,
+                      child: const Text('Friends'),
+                    ),
+                ],
               ),
               Expanded(
                 child: isReady
@@ -942,7 +1013,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
     } else if (_pane == _Pane.server && _serverPlace != null) {
-      _openServer(null);
+      _openServer(switch (_serverPlace) {
+        HealthPlace(showsWeek: true) => const HealthPlace(),
+        _ => null,
+      });
     } else if (_pane == _Pane.streams && _openedStream != null) {
       _showStreams();
     } else if (_shownEventId != null) {
@@ -958,13 +1032,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Widget _notices() => ListenableBuilder(
+  /// An edge bar shows the call only when asked, so [hasSleepNews] opens it for that.
+  Widget _notices({bool hasSleepNews = false}) => ListenableBuilder(
     listenable: Listenable.merge([
       _session.liveStatus,
       widget.app,
       widget.updates,
       _session.voice,
       _watching.state,
+      if (hasSleepNews) _sleepTimer,
     ]),
     // With large text, several of them would push everything else off a phone.
     builder: (context, _) => ConstrainedBox(
@@ -997,6 +1073,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ).leave(),
                 ),
               ),
+              if (hasSleepNews)
+                SleepNews(
+                  timer: _sleepTimer,
+                  session: _session,
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                ),
               if (_whispers case final whispers?)
                 WhisperNotes(whispers: whispers),
               for (final (notice, onDismiss) in [
@@ -1430,6 +1512,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           hasButton: !_hasWideHeader,
         ),
       ),
+      _Pane.friends when _session.friends != null => (
+        'Friends',
+        '',
+        FriendsView(session: _session, friends: _session.friends!),
+      ),
       _Pane.search => (
         'Search',
         'in $name',
@@ -1467,6 +1554,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _hasWideHeader &&
                 _session.canPlanEvents)
               PlanButton(_session),
+            if (_pane == _Pane.friends)
+              TextButton.icon(
+                onPressed: () => unawaited(showAddFriends(context, _session)),
+                icon: const Icon(Icons.person_add_alt_outlined),
+                label: const Text('Add a friend'),
+              ),
           ],
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
@@ -1846,7 +1939,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : () => widget.settings.interface = null,
         onDirect: _hasDirect ? _openAllChats : null,
       ),
-      notices: _notices(),
+      notices: _notices(hasSleepNews: interface.isEdgeBar && !isPhone),
       board: _boardCard(),
       giveUp: (why) => _giveUp(interface, why),
     );
@@ -1899,8 +1992,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInRequests: _pane == _Pane.requests,
       onSettings: () => _openServerSettings(isPhone: isPhone),
       onPeople: isPhone ? _showPeople : null,
-      above: _directSection(),
-      isElsewhere: _pane == _Pane.direct,
+      above: _privateSection(),
+      isElsewhere: _pane == _Pane.direct || _pane == _Pane.friends,
       showSelection: !isPhone,
     ),
   );
@@ -1930,6 +2023,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             (_shownShare == null || areViewersShown(widget.settings))) &&
         _shownStream == null &&
         _pane != _Pane.direct &&
+        _pane != _Pane.friends &&
         _pane != _Pane.settings &&
         _pane != _Pane.server &&
         peopleRoom >= PeopleSidebar.minWidth;
@@ -2103,6 +2197,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: CallPlaces(
                     session: _session,
                     priority: _priority,
+                    sleepTimer: _sleepTimer,
                     recordings: _recordings,
                     whispers: _whispers,
                     settings: widget.settings,

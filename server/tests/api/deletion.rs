@@ -17,6 +17,7 @@ use crate::{
     planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
+    sound_packs,
     themes::{share, theme},
     two_factor::turn_on,
 };
@@ -58,6 +59,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("log.actor_id", "emptied"),
@@ -73,6 +75,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("poll_answers.text", "goes with their poll"),
+    ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
@@ -86,10 +90,20 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
     ("slow_mode_writes.user_id", "goes with the row"),
+    ("sound_packs.file", "goes with the row"),
+    ("sound_packs.name", "goes with the row"),
+    ("sound_packs.shared_by", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
     ("stream_follows.follower_id", "goes with the row"),
+    ("task_changes.changed_by", "emptied"),
+    ("task_changes.person_id", "emptied"),
+    ("tasks.assigned_to", "emptied"),
+    ("tasks.given_by", "emptied"),
+    ("tasks.made_by", "emptied"),
+    ("tasks.title", "emptied if they wrote it, or if it came from their message"),
+    ("tasks.title_by", "emptied"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -147,6 +161,9 @@ const OTHERS: &str = "
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     friend_requests: created_at declined withdrawn
     friends: since
+    guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
+        alone_since
+    guests: id session_id pass_id token_hash name muted joined_at
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -163,11 +180,14 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    poll_answers: message_id position
+    poll_votes: message_id position created_at
+    polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
-    roles: id server_id name position permissions color limit_timeout_minutes
+    roles: id server_id name position permissions always never color limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
     security_keys: id credential_id credential counter created_at last_used_at
@@ -176,11 +196,15 @@ const OTHERS: &str = "
         max_cameras camera_max_height seerr_address
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
+    sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    task_changes: id task_id what changed_at
+    tasks: id server_id channel_id version message_id message_deleted is_copied made_at
+        given_at due done_at done_seq
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
     thread_follows: root_id seq
@@ -270,10 +294,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     add_with_code(zan, "Zanzibar's key", &codes[0]).await;
     add_certificate(zan, "Zanzibar's card", &codes[1]).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
+    sound_packs::share(zan, id, sound_packs::pack("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
+    zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);
     let theirs = text(&ann.say(channel, "a thread").await["id"]);
@@ -287,9 +313,31 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
     }
+    for (maker, voter) in [(zan, ann), (ann, zan)] {
+        let answers = json!([format!("yes, {}", maker.id), "no"]);
+        let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
+        let poll = json!({ "body": "a poll", "poll": poll });
+        let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let answer = json!({ "answers": [0] });
+        voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
+    }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    // One that they wrote, one from their message, one that they have, and one that they did.
+    let tasks = format!("/channels/{channel}/tasks");
+    let given = json!({ "title": "greet zanzibar", "assigned_to": ann.id });
+    zan.post(&tasks, given).await.ok(201);
+    let copied = json!({ "title": "zanzibar was here", "message_id": root });
+    ann.post(&tasks, copied).await.ok(201);
+    for title in ["paint", "sweep"] {
+        let body = json!({ "title": title, "assigned_to": zan.id });
+        ann.post(&tasks, body).await.ok(201);
+    }
+    let list = zan.get(&tasks).await.ok(200);
+    let sweep = list["tasks"].as_array().unwrap().iter().find(|t| t["title"] == "sweep").unwrap();
+    let done = json!({ "version": sweep["version"], "done": true });
+    zan.patch(&format!("/tasks/{}", text(&sweep["id"])), done).await.ok(200);
     zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
@@ -415,7 +463,17 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    assert_eq!(kept, ["a thread", &ask, "a poll"]);
+    // Their poll went with its votes, and their vote went from the other one.
+    let left: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
+         FROM polls",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(2, 0)]);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.
@@ -437,6 +495,17 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
     assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
     assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
+    // The tasks stay, without them and without what they wrote.
+    let open = ann.get(&format!("/channels/{channel}/tasks")).await.ok(200);
+    let open: Vec<_> = open["tasks"].as_array().unwrap().iter().collect();
+    let titles: Vec<_> = open.iter().map(|task| &task["title"]).collect();
+    assert_eq!(titles, ["", "", "paint"]);
+    assert_eq!(open[0]["made_by_name"], "Deleted account");
+    assert_eq!(open[0]["assigned_to"], json!(ann.id));
+    assert_eq!((&open[1]["message_id"], &open[1]["message_deleted"]), (&Value::Null, &json!(true)));
+    assert_eq!(open[2]["assigned_to"], Value::Null);
+    let done = ann.get(&format!("/channels/{channel}/tasks/done")).await.ok(200);
+    assert_eq!(done["tasks"][0]["assigned_to"], Value::Null);
     let log = ann.get(&format!("/servers/{id}/log?action=member_banned")).await.ok(200);
     let entry = &log["entries"][0];
     assert_eq!((&entry["actor_id"], &entry["by_server"]), (&Value::Null, &json!(false)));

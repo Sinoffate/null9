@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../screens/call_places.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
 import '../state/line_writer.dart';
@@ -128,6 +129,9 @@ class _CommandLineViewState extends State<CommandLineView> {
         events: opens(InterfacePage.events),
         people: opens(InterfacePage.people),
         soundboard: _host.toggleSoundboard,
+        sleepTimer: _host.settings.triesLater
+            ? CallPlaces.of(context).sleepTimer
+            : null,
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
       ),

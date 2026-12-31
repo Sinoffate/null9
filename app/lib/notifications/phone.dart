@@ -119,15 +119,15 @@ class AndroidPhone implements Phone, SystemNotices {
   @override
   Future<void> start({
     required void Function(int id) onOpened,
-    required void Function(int id, String key) onButton,
+    required void Function(int id, String action) onAction,
   }) async {
     _notices.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'opened':
           onOpened(call.arguments as int);
-        case 'pressed':
-          final pressed = call.arguments as Map;
-          onButton(pressed['id'] as int, pressed['key'] as String);
+        case 'action':
+          final [id as int, action as String] = call.arguments as List;
+          onAction(id, action);
       }
     });
     await clearAll();
@@ -135,6 +135,10 @@ class AndroidPhone implements Phone, SystemNotices {
 
   @override
   Future<void> show(Notice notice) async {
+    // A tap on the notification opens it already.
+    final actions = notice.actions.where(
+      (action) => action.id != NoticeAction.open.id,
+    );
     final isAllowed = await _notices.invokeMethod<bool>('show', {
       'id': notice.id,
       'title': notice.title,
@@ -142,11 +146,9 @@ class AndroidPhone implements Phone, SystemNotices {
       'alerts': notice.alerts,
       'isPrivate': notice.isPrivate,
       'lockedTitle': notice.lockedTitle,
-      'buttons': {
-        // A tap on the notification opens it already.
-        for (final button in notice.buttons)
-          if (button.key != NoticeButton.open.key) button.key: button.text,
-      },
+      'isSilent': notice.isSilent,
+      'actionIds': [for (final action in actions) action.id],
+      'actionLabels': [for (final action in actions) action.label],
     });
     if (!isAllowed!) throw StateError('The person turned notifications off.');
   }

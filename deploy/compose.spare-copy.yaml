@@ -1,0 +1,76 @@
+# What a spare runs in place of the server, on top of compose.yaml: only the database, which
+# follows that of the main machine, and the shared files. spare.sh turns it on, and setup.sh
+# keeps it. See docs/spare-server.md.
+x-existing: &existing {create_host_path: false}
+
+x-part: &part
+  user: ${NULL9_USER:?run setup.sh first}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  stop_grace_period: 3s
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-tunnel: &tunnel
+  <<: *part
+  image: ghostunnel/ghostunnel:v1.12.1@sha256:68a6c4ed8d7900c2ee50a4350979c9af246c4dc3cd3550676fa288812dfc3a51
+  volumes:
+    - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+    - {type: bind, source: ./spare/tunnel, target: /tunnel, read_only: true, bind: *existing}
+
+services:
+  # Two servers must never run side by side, so these don't start here.
+  server: {profiles: [not-on-a-spare]}
+  livekit: {profiles: [not-on-a-spare]}
+  caddy: {profiles: [not-on-a-spare]}
+
+  # Listens on no network, as in compose.yaml. It reaches the tunnel, and nothing else.
+  database:
+    network_mode: !reset null
+    networks: [copying]
+
+  spare-way:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, way, "${NULL9_MAIN_ADDRESS:?run spare.sh}", "7885"]
+    networks: [copying, spare-out]
+
+  spare-files-way:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, way, "${NULL9_MAIN_ADDRESS:?run spare.sh}", "7886"]
+    networks: [sharing, spare-out]
+
+  # Fetches the shared files that the database names, and deletes those that it doesn't.
+  spare-fetch:
+    <<: *part
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint: [sh, /spare-parts.sh, fetch]
+    networks: [sharing]
+    # Nothing is kept in the second one, but the image asks for it.
+    tmpfs: ["/tmp:mode=1777", /var/lib/postgresql/data]
+    volumes:
+      - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+      - {type: bind, source: ./files, target: /files, bind: *existing}
+      - database-socket:/run/postgresql
+
+  # Runs once, while this machine joins.
+  spare-ask:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, ask, "${NULL9_MAIN_ADDRESS:?run spare.sh}"]
+    networks: [spare-out]
+    volumes:
+      - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+      - {type: bind, source: ./spare/tunnel/cert.pem, target: /tunnel/cert.pem, read_only: true, bind: *existing}
+      - {type: bind, source: ./spare/joining, target: /joining, bind: *existing}
+    profiles: [joining]
+    restart: "no"
+
+networks:
+  copying: &inner
+    internal: true
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+  sharing: *inner
+  spare-out:
