@@ -8,7 +8,7 @@ use std::{
 };
 
 use axum::http::StatusCode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -18,14 +18,17 @@ use crate::{
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
+    wheel::{self, NewEntry, ShownWheel, Wheel},
 };
 
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] = &["ready_check"];
+pub const KINDS: &[&str] = &["ready_check", "wheel"];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
+/// Everything else goes away after this long without a move.
+const WITHOUT_A_MOVE: Duration = Duration::from_secs(10 * 60);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 const OVER: Error = Error::Conflict("That is over already.");
 
@@ -43,7 +46,7 @@ struct Round {
     text: String,
     ends_at: Instant,
     ended: Option<Ended>,
-    /// Who stopped it. Nobody did if fewer than two people were left.
+    /// Who stopped it. Nobody did if too few people were left.
     ended_by: Option<Uuid>,
     kind: Kind,
 }
@@ -51,7 +54,10 @@ struct Round {
 #[derive(Clone, Debug)]
 enum Kind {
     /// Everyone in the call, and whether they are ready.
-    ReadyCheck { people: BTreeMap<Uuid, bool> },
+    ReadyCheck {
+        people: BTreeMap<Uuid, bool>,
+    },
+    Wheel(Wheel),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -59,7 +65,7 @@ enum Kind {
 enum Ended {
     EveryoneReady,
     TimeUp,
-    /// By someone, or because fewer than two people were left.
+    /// By someone, or because too few people were left.
     Stopped,
 }
 
@@ -83,6 +89,7 @@ pub struct Shown {
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ShownKind {
     ReadyCheck { people: Vec<Answer> },
+    Wheel(ShownWheel),
 }
 
 #[derive(Debug, Serialize)]
@@ -120,7 +127,19 @@ impl Round {
         }
     }
 
-    /// Everyone in a call may see all of a ready check. Kinds with secrets leave them out here.
+    fn wheel(user_id: Uuid, wheel: Wheel, now: Instant) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            started_by: user_id,
+            text: wheel.result(),
+            ends_at: now + WITHOUT_A_MOVE,
+            ended: None,
+            ended_by: None,
+            kind: Kind::Wheel(wheel),
+        }
+    }
+
+    /// Everyone in a call may see all of a ready check and a wheel. Kinds with secrets leave them out here.
     fn seen_by(&self, _user_id: Uuid, now: Instant) -> Shown {
         let kind = match &self.kind {
             Kind::ReadyCheck { people } => ShownKind::ReadyCheck {
@@ -129,6 +148,7 @@ impl Round {
                     .map(|(user_id, ready)| Answer { user_id: *user_id, ready: *ready })
                     .collect(),
             },
+            Kind::Wheel(wheel) => ShownKind::Wheel(wheel.show(now)),
         };
         Shown {
             id: self.id,
@@ -143,7 +163,10 @@ impl Round {
 
     /// Adds whoever came and takes out whoever left. Answers whether that changed anything.
     fn follow(&mut self, here: &HashSet<Uuid>) -> bool {
-        let Kind::ReadyCheck { people } = &mut self.kind;
+        let people = match &mut self.kind {
+            Kind::ReadyCheck { people } => people,
+            Kind::Wheel(_) => return false,
+        };
         let before = people.len();
         people.retain(|person, _| here.contains(person));
         let mut changed = people.len() < before;
@@ -157,22 +180,29 @@ impl Round {
     }
 
     fn answer(&mut self, user_id: Uuid, is_ready: bool) -> Result<bool> {
-        let Kind::ReadyCheck { people } = &mut self.kind;
+        let Kind::ReadyCheck { people } = &mut self.kind else { return Err(OVER) };
         let Some(ready) = people.get_mut(&user_id) else {
             return Err(Error::Conflict("You are not in that channel's call."));
         };
         Ok(std::mem::replace(ready, is_ready) != is_ready)
     }
 
+    fn spin(&mut self, take_out: bool, now: Instant) -> Result<bool> {
+        let Kind::Wheel(wheel) = &mut self.kind else { return Err(OVER) };
+        wheel.spin(take_out, now)?;
+        self.text = wheel.result();
+        self.ends_at = now + WITHOUT_A_MOVE;
+        Ok(true)
+    }
+
     /// Why it is over, if it is.
     fn end(&self, now: Instant) -> Option<Ended> {
-        let Kind::ReadyCheck { people } = &self.kind;
-        if people.len() < 2 {
-            Some(Ended::Stopped)
-        } else if people.values().all(|ready| *ready) {
-            Some(Ended::EveryoneReady)
-        } else {
-            (now >= self.ends_at).then_some(Ended::TimeUp)
+        match &self.kind {
+            Kind::ReadyCheck { people } if people.len() < 2 => Some(Ended::Stopped),
+            Kind::ReadyCheck { people } if people.values().all(|ready| *ready) => {
+                Some(Ended::EveryoneReady)
+            }
+            _ => (now >= self.ends_at).then_some(Ended::TimeUp),
         }
     }
 }
@@ -243,7 +273,12 @@ impl Rounds {
     /// Notices who is in this call now. Call this at each change of the call.
     pub fn follow(&self, channel_id: Uuid, here: &HashSet<Uuid>, now: Instant) {
         // Fails only when there is no round.
-        let _ = self.change(channel_id, now, |round| Ok(round.follow(here)));
+        let _ = self.change(channel_id, now, |round| {
+            if here.is_empty() {
+                round.ended = Some(Ended::Stopped);
+            }
+            Ok(round.follow(here))
+        });
     }
 
     fn answer(&self, place: (Uuid, Uuid), user_id: Uuid, is_ready: bool) -> Result<()> {
@@ -338,6 +373,70 @@ async fn answer(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct NewWheel {
+    entries: Vec<NewEntry>,
+}
+
+/// Spins it at once. Nobody sees what is on it before.
+pub async fn start_wheel(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(new): Json<NewWheel>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    enter(&app, &caller, channel_id).await?;
+    app.limits.round(caller.user_id)?;
+    let here: Vec<Uuid> = app.keys.accounts_in(channel_id).into_iter().collect();
+    let names: HashMap<Uuid, String> =
+        sqlx::query_as("SELECT id, display_name FROM users WHERE id = ANY($1)")
+            .bind(here)
+            .fetch_all(&app.db)
+            .await?
+            .into_iter()
+            .collect();
+    let entries = wheel::entries(new.entries, |user_id| names.get(&user_id).cloned())?;
+    // Again, because they may have left meanwhile.
+    require_in_call(&app, &caller, channel_id)?;
+    let now = Instant::now();
+    let round = Round::wheel(caller.user_id, Wheel::new(entries, now), now);
+    let shown = round.seen_by(caller.user_id, now);
+    app.rounds.start(channel_id, round)?;
+    Ok((StatusCode::CREATED, Json(shown)))
+}
+
+#[derive(Deserialize)]
+pub struct Spin {
+    /// Whether the entry that was chosen last leaves the wheel first.
+    #[serde(default)]
+    take_out: bool,
+}
+
+/// For whoever started it and for whoever may move people, if they are in the call.
+pub async fn spin(
+    app: State,
+    caller: Caller,
+    Path((channel_id, round_id)): Path<(Uuid, Uuid)>,
+    Json(Spin { take_out }): Json<Spin>,
+) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    drop(db);
+    require_in_call(&app, &caller, channel_id)?;
+    app.limits.round_answer(caller.user_id)?;
+    let now = Instant::now();
+    app.rounds.change(channel_id, now, |round| {
+        if round.id != round_id {
+            return Err(OVER);
+        }
+        if round.started_by != caller.user_id {
+            access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
+        }
+        round.spin(take_out, now)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// For whoever started it, on any device, and for whoever may move people.
 pub async fn stop(
     app: State,
@@ -404,7 +503,7 @@ mod tests {
         /// How it ended and who is not ready, from the next news. `None` if there is none.
         fn hear(&mut self) -> Option<(Option<Ended>, Vec<Uuid>)> {
             let round = self.news.try_recv().ok()?.round;
-            let Kind::ReadyCheck { people } = &round.kind;
+            let Kind::ReadyCheck { people } = &round.kind else { panic!("{round:?}") };
             let missing = people.iter().filter(|(_, ready)| !**ready).map(|(id, _)| *id);
             Some((round.ended, missing.collect()))
         }
@@ -442,7 +541,7 @@ mod tests {
         assert!(matches!(s.news.try_recv(), Err(broadcast::error::TryRecvError::Lagged(_))));
         let running = s.rounds.running();
         assert_eq!((running.len(), running[0].channel_id), (1, s.channel));
-        let ShownKind::ReadyCheck { people } = running[0].seen_by(cat).kind;
+        let ShownKind::ReadyCheck { people } = running[0].seen_by(cat).kind else { panic!() };
         let ready: HashSet<Uuid> =
             people.iter().filter(|one| one.ready).map(|one| one.user_id).collect();
         assert_eq!(ready, HashSet::from([ann, bob]));
@@ -486,6 +585,42 @@ mod tests {
         s.follow(&[ann, bob], 120);
         assert_eq!(s.hear(), Some((Some(Ended::TimeUp), vec![bob])));
         assert!(s.rounds.lock().is_empty());
+    }
+
+    #[test]
+    fn a_wheel_goes_ten_minutes_after_the_last_spin() {
+        let rounds = Rounds::default();
+        let (channel, ann, start) = (Uuid::new_v4(), Uuid::new_v4(), Instant::now());
+        let begin = || {
+            let entries = ["one", "two"].map(|text| NewEntry::Text { text: text.into() }).into();
+            let wheel = Wheel::new(wheel::entries(entries, |_| None).unwrap(), start);
+            rounds.start(channel, Round::wheel(ann, wheel, start)).unwrap();
+        };
+        let at = |second| start + Duration::from_secs(second);
+        let mut news = rounds.subscribe();
+        begin();
+        // One person is enough, and who comes and goes changes nothing.
+        rounds.follow(channel, &[ann].into(), at(599));
+        rounds.change(channel, at(599), |round| round.spin(false, at(599))).unwrap();
+        rounds.follow(channel, &[ann, Uuid::new_v4()].into(), at(1198));
+        assert_eq!(rounds.lock().len(), 1);
+        rounds.follow(channel, &[ann].into(), at(1199));
+        assert!(rounds.lock().is_empty());
+        let told: Vec<_> = std::iter::from_fn(|| news.try_recv().ok()).collect();
+        let ends: Vec<_> = told.iter().map(|news| news.round.ended).collect();
+        assert_eq!(ends, [None, None, Some(Ended::TimeUp)]);
+
+        // It ends with the call.
+        begin();
+        rounds.follow(channel, &HashSet::new(), at(1));
+        assert!(rounds.lock().is_empty());
+        // Nobody is ready on a wheel, and nobody spins a ready check.
+        begin();
+        let id = rounds.lock()[&channel].id;
+        assert!(rounds.answer((channel, id), ann, true).is_err());
+        assert!(
+            scene().rounds.all.lock().unwrap().values_mut().all(|r| r.spin(false, start).is_err())
+        );
     }
 
     #[test]
