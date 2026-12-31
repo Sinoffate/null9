@@ -396,7 +396,8 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, `has_counters`, for those with [counters](#counters), and `has_game_news`, for those that know
+[news of games](#news-of-games). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `ai` is [the host's own AI](#the-hosts-own-ai), or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -537,9 +538,11 @@ or name of a person.
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message. For an answer of the AI, `by_ai` is true and no person is named |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message. For an answer of the AI, `by_ai` is true and no person is named. For news of a game, so is `is_game_news` |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `game_news_added`, `game_news_removed` | `app_id`, `name`, and `only_updates` for one that was added |
+| `game_news_changed` | `app_id`. Changed: `name`, `only_updates`. `moved` is true if it went to another channel |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
@@ -1217,7 +1220,8 @@ changed [on the machine](self-hosting.md#let-people-ask-your-own-ai).
 ### What the server writes
 
 Some messages come from the server itself. They have a `kind`, which ordinary messages leave out. Nobody
-can send, edit or delete one, except for an [answer of the AI](#the-hosts-own-ai). For the rest,
+can send, edit or delete one, except that an [answer of the AI](#the-hosts-own-ai) and [news of a game](#news-of-games)
+can be deleted. For the rest,
 `author_id` is the nil UUID, `author_name` is "Null9" and `body` is the whole sentence with the name
 in it, so an app that does not know the `kind` can show it as it is.
 
@@ -1226,6 +1230,53 @@ in it, so an app that does not know the `kind` can show it as it is.
 | `ai_answer` | The AI answered |
 | `ai_allowed`, `ai_turned_off` | Someone allowed the AI in the channel, or turned it off there |
 | `ai_host_off`, `ai_host_on` | The host turned the AI off for the machine, or on again |
+| `game_news` | A game that someone chose for the channel has news |
+
+### News of games
+
+People can choose a game from Steam for a text channel. The server then posts there when the game gets
+an update. It asks Steam itself, and only if the [host turned that on](self-hosting.md#post-news-of-games).
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/game-news` | | Being a member |
+| `POST /servers/{server}/game-news` | `app_id`, `name`, `channel_id`, `only_updates` | `manage_server`, and seeing the channel |
+| `PATCH /game-news/{id}` | Any of `name`, `channel_id`, `only_updates` | The same, for both channels |
+| `DELETE /game-news/{id}` | | The same |
+
+- `GET` returns `is_on`, which is false while the host has it off, and `games`. Each has `id`, `app_id`,
+  `name`, `channel_id`, `only_updates` and `works`. **Games in channels that the caller can't see are left out,**
+  and `channels_changed` announces a change to the list without saying which game or channel.
+- `app_id` is the number of the game at Steam, as in the address of its page in the store. `name` is what
+  to call the game, up to 80 characters. The server doesn't check either against Steam.
+- With `only_updates`, only what the game's maker tagged as patch notes is posted. **Some makers never use
+  the tag,** so without it, everything that they announce is posted, sales too.
+- `works` says whether Steam's last answer could be used, and is `null` before the first one. It is also
+  false for a number that is no game.
+- While the host has it off, `POST` answers `503`. A game that the channel has already answers `409`, and
+  so does a 51st game among those that the caller sees.
+- Steam is asked about each game at most every 30 minutes. Only what came out after the game was chosen, or
+  after `only_updates` changed, is posted, and nothing older than 7 days. Each time, a channel gets at
+  most the 3 newest. Nothing is posted twice for one choice.
+
+A post is a message with the `kind` `game_news`. `author_id` is the nil UUID and `author_name` is "Game
+news". `body` is "News about a game:" and the address of the game's news at Steam, for apps that don't
+know the kind. `game_news` has the rest:
+
+| Field | Meaning |
+| --- | --- |
+| `app_id`, `name` | The game, as someone chose it |
+| `title` | Written by the game's maker. One line of up to 150 characters |
+| `link` | An address at `https://store.steampowered.com/` or `https://steamcommunity.com/` |
+
+- **Show `title` exactly as it is:** no links, formatting, emoji of the server, mentions or previews. It
+  was written by a stranger.
+- **Check `link` again before making it pressable,** as an app may be connected to a server that someone
+  changed: `https`, exactly one of these two hosts, and no port or name in front of the host. Otherwise show it as plain text.
+- `link` is Steam's own only if it leads straight to news on one of the two hosts. Steam usually answers with
+  one that leads through another host first. Then it is the page with all news of the game.
+- People can answer in a thread. Those with `manage_messages` can delete it, and nobody can edit or pin it.
+  Search does not find it. It counts as unread like any message, and notifies people who chose "all".
 
 ## Files
 
@@ -1394,6 +1445,7 @@ kind of message, at the start and whenever it changes:
   stream ends, or when the channel is read up to its `seq`. Without the parameter there are none.
 - An answer of [the AI](#the-hosts-own-ai) has `is_ai_answer` set to `true`, and only the person who
   asked gets it.
+- [News of a game](#news-of-games) has `game_news`, the same as in the message, and `author_name` is "Game news".
 - For accounts with `is_admin`, `warnings` comes too while there are any about the
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
@@ -1984,7 +2036,7 @@ nobody else, not even the person themselves:
 | Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person, private ones too | 20, then 2 a second |
+| Messages and edits by one person, private ones too, and changes to [news of games](#news-of-games) | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
@@ -2045,6 +2097,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_AI_NAME` | What members read about the model, up to 60 characters. The name of the model unless set |
 | `NULL9_AI_KEY` | The key of that program, if it wants one |
 | `NULL9_AI` | `off` turns the AI off for the whole machine. `on` unless set |
+| `NULL9_GAME_NEWS` | `on` lets the server ask Steam for [news of games](#news-of-games). `off` unless set. Where it asks can't be changed |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |

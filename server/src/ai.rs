@@ -146,7 +146,7 @@ pub async fn switch(
     }
     let kind = if body.allowed { "ai_allowed" } else { "ai_turned_off" };
     let place = (access.server_id, channel_id);
-    let seq = write_line(&mut tx, place, kind, Some(caller.user_id)).await?;
+    let seq = messages::write_line(&mut tx, place, kind, Some(caller.user_id), "").await?.1;
     sqlx::query(
         "UPDATE channels SET ai_since_seq = $2, ai_since = CASE WHEN $3 THEN now() END,
              ai_allowed_by = $4 WHERE id = $1",
@@ -182,31 +182,6 @@ pub async fn switch(
         app.ai.line.forget(|question| question.channel_id == channel_id);
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Writes one of the server's own lines in a channel and returns its number. `place` is the
-/// server and the channel.
-async fn write_line(
-    db: &mut PgConnection,
-    (server_id, channel): (Uuid, Uuid),
-    kind: &str,
-    by: Option<Uuid>,
-) -> Result<i64> {
-    let message = Uuid::now_v7();
-    let seq = events::emit(db, server_id, Event::MessageCreated { channel, message }).await?;
-    // Its words are in `messages`, because the name in them can change.
-    sqlx::query(
-        "INSERT INTO messages (id, channel_id, seq, kind, by_id, body, nonce)
-         VALUES ($1, $2, $3, $4, $5, '', $1)",
-    )
-    .bind(message)
-    .bind(channel)
-    .bind(seq)
-    .bind(kind)
-    .bind(by)
-    .execute(db)
-    .await?;
-    Ok(seq)
 }
 
 #[derive(Serialize)]
@@ -515,7 +490,7 @@ pub async fn settle(app: &App) -> Result<()> {
         .await?;
         for place in allowed {
             let kind = if is_on { "ai_host_on" } else { "ai_host_off" };
-            let seq = write_line(&mut tx, place, kind, None).await?;
+            let seq = messages::write_line(&mut tx, place, kind, None, "").await?.1;
             // The sign was gone in between, so what was written then doesn't count.
             if is_on {
                 let query = "UPDATE channels SET ai_since_seq = $2, ai_since = now() WHERE id = $1";

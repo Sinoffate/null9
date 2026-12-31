@@ -174,6 +174,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         domain: None,
         machine: null9_server::health::Machine::real(None, None, None),
         ai: None,
+        steam: None,
     };
     let app = null9_server::App::new(db.clone(), config);
     let server = tokio::spawn(null9_server::serve(app, listener, std::future::pending()));
@@ -203,6 +204,7 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
         (vec![("NULL9_YOUNGEST_AGE", "none")], "NULL9_YOUNGEST_AGE must be"),
         (vec![("NULL9_SETUP_CODE", "too-short")], "NULL9_SETUP_CODE must be"),
         (vec![("NULL9_TWO_FACTOR_KEY", "too-short")], "NULL9_TWO_FACTOR_KEY must be 64"),
+        (vec![("NULL9_GAME_NEWS", "steam.example")], "NULL9_GAME_NEWS must be on or off"),
         (vec![ai], "Set both or none of NULL9_AI_URL"),
         (vec![ai, model, ("NULL9_AI", "yes")], "NULL9_AI must be on or off"),
         (vec![("NULL9_AI_URL", "127.0.0.1:11434"), model], "NULL9_AI_URL must look like"),

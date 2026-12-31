@@ -1,6 +1,6 @@
 use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
-use crate::{about::About, ai, health::Machine, setup::Code};
+use crate::{about::About, ai, game_news::Steam, health::Machine, setup::Code};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -24,6 +24,8 @@ pub struct Config {
     pub machine: Machine,
     /// The host's own AI. Empty without a model.
     pub ai: Option<ai::Setup>,
+    /// Asks Steam for the news of games. Empty unless the host turned that on.
+    pub steam: Option<Steam>,
 }
 
 #[derive(Clone)]
@@ -123,6 +125,7 @@ impl Config {
             domain,
             machine,
             ai: ai_setup()?,
+            steam: steam()?,
         })
     }
 }
@@ -138,6 +141,15 @@ fn ai_setup() -> Result<Option<ai::Setup>> {
         (Some(url), Some(model)) => ai::Setup::new(&url, &model, words, key, is_on).map(Some),
         (None, None) => Ok(None),
         _ => Err("Set both or none of NULL9_AI_URL and NULL9_AI_MODEL".into()),
+    }
+}
+
+/// Only whether to ask. Where Steam is, is fixed in the program.
+fn steam() -> Result<Option<Steam>> {
+    match setting("NULL9_GAME_NEWS")?.as_deref() {
+        None | Some("off") => Ok(None),
+        Some("on") => Ok(Some(Steam::real())),
+        Some(_) => Err("NULL9_GAME_NEWS must be on or off".into()),
     }
 }
 

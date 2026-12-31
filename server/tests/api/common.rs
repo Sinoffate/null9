@@ -13,6 +13,7 @@ use null9_server::{
     about::About,
     accounts, ai, auth,
     config::{CallConfig, Config, FileConfig},
+    game_news::Steam,
     health::{Counters, Look, Machine, Space},
     serve,
     setup::Code,
@@ -99,29 +100,41 @@ fn roomy() -> Machine {
     machine_with(|| 50)
 }
 
+/// What a host has to turn on.
+#[derive(Default)]
+struct Extra {
+    ai: Option<ai::Setup>,
+    steam: Option<Steam>,
+}
+
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), None).await
+        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), Extra::default()).await
     }
 
     pub async fn start_without_two_factor_key(db: PgPool) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, false, roomy(), None).await
+        Self::start_with(db, 200_000, NO_MEDIA, false, roomy(), Extra::default()).await
     }
 
     pub async fn start_with_space(db: PgPool, max_file_bytes: i64) -> Self {
-        Self::start_with(db, max_file_bytes, NO_MEDIA, true, roomy(), None).await
+        Self::start_with(db, max_file_bytes, NO_MEDIA, true, roomy(), Extra::default()).await
     }
 
     pub async fn start_with_media(db: PgPool, url: &str) -> Self {
-        Self::start_with(db, 200_000, url, true, roomy(), None).await
+        Self::start_with(db, 200_000, url, true, roomy(), Extra::default()).await
     }
 
     pub async fn start_on(db: PgPool, machine: Machine) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, true, machine, None).await
+        Self::start_with(db, 200_000, NO_MEDIA, true, machine, Extra::default()).await
     }
 
     pub async fn start_with_ai(db: PgPool, ai: Option<ai::Setup>) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), ai).await
+        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), Extra { ai, steam: None }).await
+    }
+
+    pub async fn start_with_steam(db: PgPool, steam: Steam) -> Self {
+        let extra = Extra { ai: None, steam: Some(steam) };
+        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), extra).await
     }
 
     async fn start_with(
@@ -130,7 +143,7 @@ impl TestServer {
         url: &str,
         two_factor: bool,
         machine: Machine,
-        ai: Option<ai::Setup>,
+        extra: Extra,
     ) -> Self {
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
@@ -161,7 +174,8 @@ impl TestServer {
             update_dir: Some(files.join("update")),
             domain: Some(DOMAIN.into()),
             machine,
-            ai,
+            ai: extra.ai,
+            steam: extra.steam,
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();

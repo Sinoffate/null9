@@ -17,6 +17,7 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::{self, File},
+    game_news,
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -68,8 +69,8 @@ pub struct Message {
     /// The counter that apps draw over the picture. Left out without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
-    /// Set for what the server itself wrote, which has no author: an answer of the AI, or a line
-    /// about where it is allowed.
+    /// Set for what the server itself wrote, which has no author: an answer of the AI, a line
+    /// about where it is allowed, or news of a game.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// Left out for everything but an answer of the AI.
@@ -78,6 +79,9 @@ pub struct Message {
     /// What became of a question to the AI. Left out for other messages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_question: Option<String>,
+    /// Left out for everything but news of a game.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_news: Option<sqlx::types::Json<game_news::Post>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -112,10 +116,11 @@ macro_rules! select_messages {
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
                  CASE m.kind WHEN 'message' THEN coalesce(u.display_name, 'Deleted account')
-                     WHEN 'ai_answer' THEN 'AI' ELSE 'Null9' END AS author_name,
+                     WHEN 'ai_answer' THEN 'AI' WHEN 'game_news' THEN 'Game news'
+                     ELSE 'Null9' END AS author_name,
                  m.thread_root_id,
-                 CASE WHEN m.kind IN ('message', 'ai_answer') OR m.deleted_at IS NOT NULL
-                     THEN m.body
+                 CASE WHEN m.kind IN ('message', 'ai_answer', 'game_news')
+                         OR m.deleted_at IS NOT NULL THEN m.body
                      ELSE replace(CASE m.kind
                          WHEN 'ai_allowed' THEN '{by} allowed the AI here. Messages in threads '
                              || 'from now on can be given to it when someone asks.'
@@ -142,6 +147,10 @@ macro_rules! select_messages {
                              ORDER BY x.edited_at DESC LIMIT 1))
                      FROM ai_answers a WHERE a.message_id = m.id) END AS ai_answer,
                  (SELECT q.state FROM ai_questions q WHERE q.message_id = m.id) AS ai_question,
+                 CASE WHEN m.kind = 'game_news' AND m.deleted_at IS NULL THEN (
+                     SELECT json_build_object('app_id', g.app_id, 'name', g.name,
+                         'title', g.title, 'link', g.link)
+                     FROM game_posts g WHERE g.message_id = m.id) END AS game_news,
                  m.emoji, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
@@ -463,6 +472,33 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
+/// Writes something of the server's own in a channel, and returns its id and number. `place` is
+/// the server and the channel. Lock the server first.
+pub async fn write_line(
+    db: &mut PgConnection,
+    (server_id, channel): (Uuid, Uuid),
+    kind: &str,
+    by: Option<Uuid>,
+    body: &str,
+) -> Result<(Uuid, i64)> {
+    let message = Uuid::now_v7();
+    let seq = events::emit(db, server_id, Event::MessageCreated { channel, message }).await?;
+    // The words of most kinds are in `select_messages`, because the name in them can change.
+    sqlx::query(
+        "INSERT INTO messages (id, channel_id, seq, kind, by_id, body, nonce)
+         VALUES ($1, $2, $3, $4, $5, $6, $1)",
+    )
+    .bind(message)
+    .bind(channel)
+    .bind(seq)
+    .bind(kind)
+    .bind(by)
+    .bind(body)
+    .execute(db)
+    .await?;
+    Ok((message, seq))
+}
+
 pub const NONCE_USED: Error = Error::Conflict("That nonce was already used for another message.");
 
 /// Only the author can edit: nobody can put words in someone else's mouth.
@@ -523,7 +559,8 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
-    if message.kind.is_some() && message.ai_answer.is_none() && !message.deleted {
+    let can_go = message.ai_answer.is_some() || message.game_news.is_some();
+    if message.kind.is_some() && !can_go && !message.deleted {
         return Err(Error::Forbidden("Nobody can delete what says where the AI is allowed."));
     }
     let asked_by = message.ai_answer.as_ref().and_then(|answer| answer.asked_by);
@@ -552,6 +589,7 @@ pub async fn delete(
             .execute(&mut *tx)
             .await?;
         pins::remove(&mut tx, message_id).await?;
+        game_news::erase(&mut tx, message_id).await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if !is_own {
@@ -564,6 +602,7 @@ pub async fn delete(
                 .detail("files", message.files.len())
                 .detail("is_reply", message.thread_root_id.is_some())
                 .detail_if("by_ai", message.ai_answer.as_ref().map(|_| true))
+                .detail_if("is_game_news", message.game_news.as_ref().map(|_| true))
                 .add(&mut tx, &access)
                 .await?;
         }

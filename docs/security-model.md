@@ -283,6 +283,9 @@ server.
 If a server's host has connected [their own AI](own-ai.md), the app still contacts nobody else. The server
 passes the question and its thread to the host's model.
 
+If a server's host has turned on [news of games](#news-of-games), the app contacts nobody else either. The
+server asks Steam. A person's browser contacts Steam only when they press the link in a post.
+
 ## The host's own AI
 
 A host can connect a model that answers questions in the channels where that is allowed. The server has
@@ -298,6 +301,27 @@ this already. The app gets its part later. [Asking your own AI](own-ai.md) has t
   spaces of it, and nothing that hides or turns text.
 - **What the program with the model does with the text is up to the host.** It could pass it on. The app has to say
   that before anyone's first question.
+
+## News of games
+
+A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
+server has this already. The app gets its part later.
+
+- **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
+  Never anything about people, the server's name or its version. It asks about each game at most
+  every 30 minutes, and only about games that someone chose.
+- **Nobody can make the server ask anywhere else.** The address is fixed in the program. No setting changes
+  it, no redirect is followed, and only HTTPS with a certificate that counts everywhere is accepted. An
+  answer has a largest size and a longest time.
+- **What Steam answers was written by strangers.** The server uses the title, as plain text with a limited
+  length and without anything that hides or turns text. An answer that doesn't look as it should
+  changes nothing.
+- A link can only lead to the news at `store.steampowered.com` or `steamcommunity.com`, over HTTPS. Any
+  other link from Steam is dropped, and the server puts the address of the game's own news page in its place.
+- Games in channels that someone can't see are left out for them everywhere.
+- These rules are in one part of the server, `server/src/outside.rs`, for everything that fetches what
+  strangers published. A new site needs a security review.
 
 ## Updating a server from the app
 

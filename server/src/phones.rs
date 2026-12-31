@@ -28,6 +28,7 @@ use crate::{
     error::Result,
     events::{Personal, Wake},
     extract::Query,
+    game_news,
     health::{self, Warning},
     live::{self, End, RESTARTING, Wire},
     messages::Message,
@@ -97,6 +98,9 @@ struct Notice {
     /// The answer of the AI to a question of this person. The text only says that.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_ai_answer: bool,
+    /// News of a game. The text only says that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    game_news: Option<sqlx::types::Json<game_news::Post>>,
 }
 
 pub async fn connect(
@@ -343,7 +347,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  SELECT msg.id FROM messages msg
                  WHERE msg.channel_id = w.channel_id AND msg.thread_root_id IS NULL
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
-                     AND msg.author_id <> $1
+                     AND (msg.author_id <> $1 OR msg.kind = 'game_news')
                  ORDER BY msg.seq DESC LIMIT 1) found
              -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
@@ -376,13 +380,17 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
              w.channel_name, msg.thread_root_id, msg.seq,
-             coalesce(author.display_name, 'AI') AS author_name,
+             coalesce(author.display_name,
+                 CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
              left(msg.body, 500) AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
              w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
-             msg.kind = 'ai_answer' AS is_ai_answer
+             msg.kind = 'ai_answer' AS is_ai_answer,
+             (SELECT json_build_object('app_id', g.app_id, 'name', g.name, 'title', g.title,
+                  'link', g.link)
+              FROM game_posts g WHERE g.message_id = msg.id) AS game_news
          FROM newest w JOIN messages msg ON msg.id = w.id
          LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'

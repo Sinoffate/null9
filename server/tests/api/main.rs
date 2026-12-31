@@ -15,6 +15,7 @@ mod direct;
 mod emoji;
 mod files;
 mod friends;
+mod game_news;
 mod health;
 mod invites;
 mod join_sounds;

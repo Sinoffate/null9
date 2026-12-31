@@ -117,6 +117,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for counters.
     has_counters: bool,
+    /// Whether this server knows `/servers/{id}/game-news`. The host can still have it off.
+    has_game_news: bool,
     /// The host's own AI, or null without a model.
     ai: Option<ai::Seen>,
     /// Where idle people's apps move to, or null when this is off.
@@ -246,6 +248,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_permission_parts: true,
         has_pins: true,
         has_counters: true,
+        has_game_news: true,
         ai: ai::seen(app),
         away,
     })

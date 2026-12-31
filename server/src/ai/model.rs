@@ -4,10 +4,10 @@
 //! follow redirects or use a proxy: what was checked is what it talks to.
 
 use std::{
-    future::{Future, poll_fn},
+    future::Future,
     io,
     net::{IpAddr, SocketAddr},
-    pin::{Pin, pin},
+    pin::Pin,
     sync::Arc,
     time::Duration,
 };
@@ -22,12 +22,10 @@ use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
 };
-use tokio_rustls::{
-    TlsConnector,
-    rustls::{ClientConfig, RootCertStore, crypto::ring, pki_types::ServerName},
-};
+use tokio_rustls::rustls::pki_types::ServerName;
 
 use super::address::{self, Where};
+use crate::outside::{alongside, encryption};
 
 /// Of a reply, with everything around the answer.
 const MOST_BYTES: usize = 64 * 1024;
@@ -161,7 +159,8 @@ impl Setup {
             return send(stream, request).await;
         }
         let name = ServerName::try_from(self.host().to_owned()).map_err(|_| Problem::NoAnswer)?;
-        let stream = encryption()?.connect(name, stream).await.map_err(|_| Problem::NoAnswer)?;
+        let stream = encryption().ok_or(Problem::NoAnswer)?.connect(name, stream).await;
+        let stream = stream.map_err(|_| Problem::NoAnswer)?;
         send(stream, request).await
     }
 
@@ -177,19 +176,6 @@ impl Setup {
         }
         request.body(Full::new(body.to_string().into())).map_err(|_| Problem::NoAnswer)
     }
-}
-
-/// With `ring`, like the connection to the database. The other choice needs a second library for
-/// cryptography, and this one is only marked for not standing up to quantum computers yet.
-#[expect(deprecated)]
-fn encryption() -> Result<TlsConnector, Problem> {
-    let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    let config = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| Problem::NoAnswer)?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(TlsConnector::from(Arc::new(config)))
 }
 
 async fn send(
@@ -210,14 +196,7 @@ async fn send(
         let body = Limited::new(response.into_body(), MOST_BYTES).collect().await;
         answer_in(&body.map_err(|_| Problem::NoAnswer)?.to_bytes()).ok_or(Problem::NoAnswer)
     };
-    // The connection only moves while it is polled, and ends with this function.
-    let (mut connection, mut exchange) = (pin!(connection), pin!(exchange));
-    let mut is_open = true;
-    poll_fn(|context| {
-        is_open = is_open && connection.as_mut().poll(context).is_pending();
-        exchange.as_mut().poll(context)
-    })
-    .await
+    alongside(connection, exchange).await
 }
 
 /// Only the text of the first answer. Whatever else is there, such as calls for tools, is

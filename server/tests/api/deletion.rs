@@ -107,6 +107,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// theirs, because someone who owns a server cannot go.
 const OTHERS: &str = "
     badges: id server_id emoji custom_id name created_at
+    game_news: id server_id channel_id app_id name only_updates since
+    game_news_seen: news_id gid published_at
+    game_posts: message_id app_id name title link
     given_badges: server_id badge_id state given_at
     bans: server_id created_at until
     call_groups: channel_id state
@@ -166,6 +169,7 @@ const OTHERS: &str = "
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
     spacers: id server_id group_id position kind style text align
+    steam_asked: app_id asked_at works
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of

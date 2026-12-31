@@ -392,6 +392,7 @@ mod tests {
             domain: None,
             machine: crate::health::Machine::real(None, None, None),
             ai: None,
+            steam: None,
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

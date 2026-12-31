@@ -521,6 +521,23 @@ have the screens for it yet.
   everything. Never open the port of the model to the internet, because Ollama asks nobody for a password.
 - Ollama uses much memory and processor time while it answers. If calls suffer, use another machine.
 
+### Post news of games
+
+The server can post in a channel when a game on Steam gets an update. For this, **your server contacts
+Steam,** at `api.steampowered.com`. It is off until you turn it on. Add this to `deploy/settings.env`, then run
+`docker compose up -d`:
+
+```sh
+NULL9_GAME_NEWS=on
+```
+
+- Someone who may manage the server then chooses the games and a channel for each. The app does not have
+  the screens for it yet.
+- **Steam sees** the internet address of your server and which games it asks about, at most every 30
+  minutes for each. It sees nothing about people. Without a chosen game, it is never asked.
+- It needs no account and no key. The log says at each start that it is on.
+- `NULL9_GAME_NEWS=off` stops it. What was posted stays.
+
 ### Delete an account
 
 People can delete their own account. You can do it for them, for example when a parent asks:

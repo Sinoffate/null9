@@ -44,6 +44,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+pub mod game_news;
 pub mod health;
 mod invites;
 mod join_sounds;
@@ -57,6 +58,7 @@ mod members;
 mod messages;
 mod notifications;
 mod order;
+mod outside;
 mod overrides;
 mod permissions;
 mod phones;
@@ -222,6 +224,7 @@ pub async fn serve(
         tokio::spawn(statuses::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
         tokio::spawn(ai::watch(app.clone())),
+        tokio::spawn(game_news::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -413,6 +416,8 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/ai/answers", post(ai::count_answers))
         .route("/messages/{message}/ask", post(ai::ask_again).delete(ai::stop))
         .route("/messages/{message}/given", get(ai::given))
+        .route("/servers/{server}/game-news", get(game_news::list).post(game_news::add))
+        .route("/game-news/{game}", patch(game_news::update).delete(game_news::remove))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))
