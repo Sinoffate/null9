@@ -135,15 +135,20 @@ class AndroidPhone implements Phone, SystemNotices {
 
   @override
   Future<void> show(Notice notice) async {
+    // A tap on the notification opens it already.
+    final actions = notice.actions.where(
+      (action) => action.id != NoticeAction.open.id,
+    );
     final isAllowed = await _notices.invokeMethod<bool>('show', {
       'id': notice.id,
       'title': notice.title,
       'body': notice.body,
       'alerts': notice.alerts,
       'isPrivate': notice.isPrivate,
+      'lockedTitle': notice.lockedTitle,
       'isSilent': notice.isSilent,
-      'actionIds': [for (final action in notice.actions) action.id],
-      'actionLabels': [for (final action in notice.actions) action.label],
+      'actionIds': [for (final action in actions) action.id],
+      'actionLabels': [for (final action in actions) action.label],
     });
     if (!isAllowed!) throw StateError('The person turned notifications off.');
   }

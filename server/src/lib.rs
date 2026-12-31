@@ -50,6 +50,10 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod forms;
+#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
+mod four;
+mod free_times;
 mod friends;
 mod guests;
 pub mod health;
@@ -64,6 +68,7 @@ mod looks;
 mod media;
 mod members;
 mod messages;
+mod move_in;
 mod names;
 mod notifications;
 mod order;
@@ -80,9 +85,12 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
+#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
+mod quiz;
 mod reactions;
 mod role_limits;
 mod roles;
+mod rounds;
 mod security_keys;
 mod seerr;
 mod servers;
@@ -143,6 +151,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    rounds: rounds::Rounds,
     tables: table::Tables,
     signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -175,6 +184,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            rounds: rounds::Rounds::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
@@ -254,6 +264,7 @@ pub async fn serve(
     background.spawn(streams::watch(app.clone()));
     background.spawn(direct::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
+    background.spawn(rounds::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
@@ -351,7 +362,14 @@ fn router(app: App) -> Router {
         .route("/me/blocks", get(whispers::blocks))
         .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
-        .route("/servers", get(servers::list).post(servers::create))
+        .route(
+            "/servers",
+            get(servers::list).post(servers::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
+        .route(
+            "/servers/{server}/move-in",
+            post(move_in::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
         .route(
             "/servers/{server}",
             get(servers::get).patch(servers::update).delete(servers::delete),
@@ -435,6 +453,13 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/round", get(rounds::get))
+        .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
+        .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route(
+            "/channels/{channel}/rounds/{round}/ready",
+            put(rounds::say_ready).delete(rounds::take_back),
+        )
         .route("/channels/{channel}/table", get(table::get))
         .route("/channels/{channel}/table/rolls", post(table::roll))
         .route(
@@ -481,11 +506,14 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
+        .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
         .route("/channels/{channel}/decisions", get(decisions::list))
         .route("/messages/{message}/decision", put(decisions::set))
         .route("/decisions/{decision}", delete(decisions::remove))

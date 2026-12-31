@@ -244,7 +244,7 @@ A clip goes where the person sends it: into a channel, or on the photo wall.
 
 ## Null9 settings
 
-There are 15 pages today, in one row. They get four headings, and new features join a page that exists.
+The pages stand under four headings, and new features join a page that exists.
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |

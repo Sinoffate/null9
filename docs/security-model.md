@@ -22,6 +22,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -225,6 +226,39 @@ has to say.
   whether a sound suits its name, so people should listen to a pack before they use it.
 - Only members of a server can load its packs, and a browser would save one and not open it.
 
+## Shared saves
+
+Only the unpacking is built. Nothing in the app uses it yet. A save is a zip file that another member
+made, so the app treats it like any stranger's file:
+
+- **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
+  refused. Before each file, the app checks where its folder really is, and it never writes over
+  a file.
+- **All of it or nothing.** The app looks at every name and size first, then unpacks into a new folder,
+  and only then puts it in the place of the old one. What was there is put aside next to it. The
+  last 3 stay.
+- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them. A save over 64 MB may be
+  at most 100 times as large as its zip file. The app stops where a file says it ends, whatever is
+  packed in it.
+- **One way to read it.** The app takes only plain zip files, without gaps, comments, passwords or
+  extra fields. The list and the files have to say the same. Each file is checked against its checksum.
+- **Names** that Windows changes or takes for a device are refused on every system, and so are two names
+  that differ only in capital letters, and signs that turn text around.
+- **Shortcuts, and files that Windows or Linux acts on by itself,** such as `.lnk`, `.url`, `.desktop`
+  and `desktop.ini`, are refused with the whole save. The app has to say which file it was. Whatever sends
+  a save has to leave them out.
+- **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
+  each gets the mark for files from the internet.
+- **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such
+  as `.ssh`, or Null9's own. The app also checks where links lead, and
+  asks Windows where someone moved Documents and the like. The list can't know every such folder.
+- **If the power goes while a save takes its place,** the old one can be left next to where it was, with
+  nothing in its place. The app can find it there.
+- **Not promised:** that the game reads a save safely. A bad one could still harm the game, and the app
+  has to say so and name who made it.
+
+The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
@@ -330,6 +364,9 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   who takes over the server can't choose a version or an address, or give a command.
 - The helper installs only a version that is newer and that our keys signed. It checks that
   before it opens the download. An update can't change the helper or its keys.
+- It first tries the version on a copy of the database, with no network and none of the server's keys. The copy
+  stays on the machine and is deleted afterwards. What goes wrong there is logged without the messages of
+  the database, which could hold something that people wrote.
 - The button asks for the password again, and for the second step of people with two-factor
   sign-in. So a stolen session is not enough to end everyone's calls.
 - After the press, the server's machine contacts GitHub, which sees its internet address.
@@ -394,8 +431,9 @@ picked:
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages, no pokes and no warnings about the
-[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes and
+no warnings about the [host's machine](#how-the-hosts-machine-does). A person can also keep this on,
+for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -500,8 +538,10 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message, without names or text. The person can
-  choose to show them.
+- A locked phone shows that there is a new message or news about an event, without names or text.
+  The person can choose to show them. The buttons of a notification about an event, such as "Not
+  coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
+  unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 - The sleep timer of a call runs on the device alone, and tells the server nothing but that the
@@ -521,6 +561,8 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Signing in with your own login service](own-login.md), and losing the way in when removed there
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
+- [Moving a server](move-server.md) to another machine, in a file that only that machine can open
+- [Looking around in a copy](look-around.md) before an update, which only the real server can reach
 
 ## What we do not promise
 

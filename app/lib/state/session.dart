@@ -21,13 +21,18 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
 import '../direct/direct_messages.dart';
+import '../events/planned_event.dart';
+import '../events/planned_events.dart';
 import '../health/machine_health.dart';
 import '../permissions/models.dart';
+import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_words.dart';
+import '../tournaments/tournaments.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -242,6 +247,7 @@ class Session extends ChangeNotifier {
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
+  late final tournaments = Tournaments(api.tournaments);
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
@@ -257,6 +263,32 @@ class Session extends ChangeNotifier {
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
   );
+
+  /// What people plan to do together.
+  late final events = PlannedEvents(
+    api,
+    areShownOn: (serverId) =>
+        triesLater && (_details[serverId]?.hasEvents ?? false),
+  );
+
+  /// Whether the app shows events on the server on screen.
+  bool get showsEvents => events.areShownOn(_serverId ?? '');
+
+  /// Whether the page "Events" has anything on it.
+  bool get hasEventsPage => showsEvents || showsTournaments;
+
+  /// The voice channels in which an event can be. A temporary one is gone before that.
+  List<Channel> get channelsForEvents => [
+    for (final channel in voiceChannels)
+      if (channel.temporary == null) channel,
+  ];
+
+  bool get canPlanEvents =>
+      (server?.permissions.contains(makeEvents) ?? false) &&
+      channelsForEvents.isNotEmpty;
+
+  /// Asks for the events of the servers whose events are not here yet.
+  void lookForEvents() => _details.keys.forEach(events.look);
   bool _isDisposed = false;
 
   Account account;
@@ -335,6 +367,8 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _readyMatches = StreamController<ReadyMatch>.broadcast();
+  final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
@@ -422,6 +456,16 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// Matches of tournaments that this person can play from now on.
+  Stream<ReadyMatch> get readyMatches => _readyMatches.stream;
+
+  /// Whether the person sees tournaments on the server on screen, which may be too old for
+  /// them.
+  bool get showsTournaments => triesLater && (server?.hasTournaments ?? false);
+
+  /// News about events that this person comes to. The same one can arrive again.
+  Stream<EventNotice> get eventNotices => _eventNotices.stream;
 
   /// What the server warns about, if this person runs it. Tells its listeners each time that
   /// the server says it.
@@ -674,6 +718,7 @@ class Session extends ChangeNotifier {
           for (final channel in old?.channels ?? const <Channel>[])
             if (_channel(details, channel.id) == null) channel.id,
         });
+        unawaited(events.look(serverId));
         for (final message in _sinceLoad.remove(serverId)!) {
           if (message.seq > details.seq) _count(serverId, message);
         }
@@ -1033,8 +1078,10 @@ class Session extends ChangeNotifier {
         _members.remove(serverId);
         _missEmoji(serverId);
         streams.miss(serverId);
+        events.miss(serverId);
         channelPeople.changed();
         _messageChanges.add(null);
+        tournaments.changed(serverId);
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
@@ -1090,6 +1137,14 @@ class Session extends ChangeNotifier {
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+      case LiveMatchReady(:final channelId, :final tournamentId, :final number):
+        unawaited(_onMatchReady(channelId, tournamentId, number));
+      case LiveEventNotice(:final notice):
+        if (triesLater && _cursors.containsKey(notice.serverId)) {
+          _eventNotices.add(notice);
+        }
+      case LiveEventReminderChanged(:final eventId):
+        events.reminderChanged(eventId);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -1115,6 +1170,36 @@ class Session extends ChangeNotifier {
           if (read != null && read.readSeq != seq) unawaited(_load(server.id));
         }
     }
+  }
+
+  Future<void> _onMatchReady(String channelId, String id, int number) async {
+    final news = await _newsOfMatch(channelId, id, number);
+    if (news != null && !_isDisposed) _readyMatches.add(news);
+  }
+
+  /// The same match as it is now. Null if it is over, or out of this person's sight.
+  Future<ReadyMatch?> stillReady(ReadyMatch match) =>
+      _newsOfMatch(match.channelId, match.id, match.number, again: true);
+
+  Future<ReadyMatch?> _newsOfMatch(
+    String channelId,
+    String id,
+    int number, {
+    bool again = false,
+  }) async {
+    final serverId = _serverOf(channelId);
+    if (serverId == null || !triesLater) return null;
+    return tournaments.newsOf(
+      serverId,
+      id,
+      number,
+      (of) => TournamentWords(
+        of,
+        ownId: account.id,
+        nameOf: (userId) => nameOf(userId, serverId: serverId),
+      ),
+      again: again,
+    );
   }
 
   String? _serverOfThread(String rootId) => _threads.entries
@@ -1454,6 +1539,7 @@ class Session extends ChangeNotifier {
     for (final server in servers) {
       if (_wasReady) {
         streams.miss(server.id);
+        events.miss(server.id);
         _missEmoji(server.id);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
@@ -1496,6 +1582,8 @@ class Session extends ChangeNotifier {
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }
+      case 'planned_events_changed':
+        unawaited(events.load(serverId));
       case 'member_updated':
         unawaited(_loadMembers(serverId));
         if (event.userId case final userId?) {
@@ -1505,6 +1593,13 @@ class Session extends ChangeNotifier {
       case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
         channelPeople.changed();
+        // Whoever left comes to no event any more, and is in no tournament.
+        if (event.kind == 'member_left') {
+          unawaited(events.load(serverId));
+          tournaments.changed(serverId);
+        }
+      case 'tournament_changed':
+        tournaments.changed(serverId, event.tournamentId);
       case 'emoji_changed':
         _missEmoji(serverId);
       case _:
@@ -1513,6 +1608,9 @@ class Session extends ChangeNotifier {
           channelPeople.changed();
         }
         streams.miss(serverId);
+        // Other channels may be there now.
+        tournaments.changed(serverId);
+        events.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -1680,6 +1778,7 @@ class Session extends ChangeNotifier {
     _activities.remove(serverId);
     _idle.remove(serverId);
     streams.forget(serverId);
+    events.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
@@ -2598,9 +2697,11 @@ class Session extends ChangeNotifier {
     codeChecks.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
+    tournaments.dispose();
     _talking.dispose();
     _connections.dispose();
     pictures.dispose();
+    events.dispose();
     emojiPictures.dispose();
     typing.dispose();
     _friends.dispose();
@@ -2625,6 +2726,8 @@ class Session extends ChangeNotifier {
       _arrivals,
       _chatRequests,
       _pokes,
+      _readyMatches,
+      _eventNotices,
       _reads,
       _deletions,
       _messageChanges,

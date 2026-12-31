@@ -76,6 +76,10 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
   - **At most 40 ms** from instrument to ear, between two homes in the same region: we build jam mode for two people first, and try more after that.
   - **More than that:** we build only the good sound, in stereo and without cleaning, for lessons and for playing to
     others. It gets another name, because "jam" would promise something it can't do.
+- **What the [trial](../../tests/jam/README.md) found** on 2026-12-31: today's sound engine takes at least 81 ms between two homes, before
+  the sound card. A sound path of our own takes 26 ms. A real sound card adds about 9 to 16 ms, so two people can stay
+  under 40 ms, narrowly, with a ping of at most 30 ms, a cable and a sound card with short buffers. So we build it
+  for two people first, on a sound path of our own. Nobody has tried it between two real homes yet, and that comes before building.
 - **What it asks from people:** headphones, because there is no echo removal, and a cable instead of Wi-Fi. The app says so
   before the first time, and shows the delay to each person.
 - **Encryption and the constant bitrate stay.** A direct connection shows the players' network addresses to each
