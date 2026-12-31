@@ -7,7 +7,7 @@ the same day. **Nothing of it is built.** The
 | Feature | Size | Goes with | Needs first |
 | --- | --- | --- | --- |
 | [Who plays what](#who-plays-what) | Small | 0.5.1 Game night | [Ask for players](https://github.com/Sinoffate/null9/issues/551) and [events](https://github.com/Sinoffate/null9/issues/552) |
-| [Patch day](#patch-day) | Medium | 0.5.2 Home server | The [game shelf](more-game-nights.md#game-shelf), and an answer from `security-engineer` |
+| [Patch day](#patch-day) | Medium | 0.5.2 Home server | The [game shelf](more-game-nights.md#game-shelf) |
 | [Game club](#game-club) | Medium | 0.5.3 Memories | [Spoilers](https://github.com/Sinoffate/null9/issues/607) and the shelf |
 | [Friendly predictions](#friendly-predictions) | Medium | 0.5.4 The table | [Rounds](more-game-nights.md#one-shared-part-rounds) |
 | [A background for each channel](#a-background-for-each-channel) | Small | Make it yours | Nothing new |
@@ -43,10 +43,13 @@ timer.
   nothing about people. If each app asked, Steam would see everyone's address.
 - **Off until the host turns it on,** because the server contacts nobody by itself today. The host is
   told whom it contacts. The address is fixed in the program, so nobody can point it elsewhere.
-- **The notes are a stranger's text.** Only the title is used, as plain text.
+- **The notes are a stranger's text.** Only the title is used, as plain text. The link can be pressed only if it
+  leads to Steam's own pages. Any other shows as plain text.
+- **`security-engineer` agreed to this** on 30 December 2026. The conditions are in
+  [#814](https://github.com/Sinoffate/null9/issues/814).
 - **Left out:** starting the download, and other stores. News from other places is a
   [feature of its own](https://github.com/Sinoffate/null9/pull/560), and both should share the part
-  that fetches.
+  that fetches. These rules then hold for both.
 
 ## Game club
 
