@@ -21,12 +21,17 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
-
 - **Guests.** Let a friend into one call without an account. Pick "Invite a guest" in the menu of a voice channel, or "To one
   call, as a guest" when you invite people, and send the link. Your friend opens it in Null9, types a name and is in the call, muted at first.
   Everyone sees "Guest of" and your name next to theirs. The pass ends when you say, after a day at most, or once you end it.
 - Guests hear the call and see shares and cameras. They can't see your other channels, messages or members. Making passes is a
   permission of its own, "Invite guests", which only the owner and administrators have at first.
+
+## Make it yours
+
+- Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
+  everyone, or save it as a file. "Voice and sound" has it all in one place.
+- Listen to a pack before you use it. "Undo" brings back the sounds that you had.
 
 ## For hosts
 

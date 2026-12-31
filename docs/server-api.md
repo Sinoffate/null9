@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -1073,13 +1073,16 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
 | `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
 | `GET /channels/{channel}/pins` | | `view_channel` |
 | `PUT`, `DELETE /messages/{message}/pin` | | `pin_messages` |
+| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
+| `GET /messages/{message}/votes` | | `view_channel` |
+| `POST /messages/{message}/poll/end` | | Having made the poll |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1160,12 +1163,44 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions and pin at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+
+### Polls
+
+A poll is a message with a question and answers to choose from. Send it like any other message,
+with the question as its `body` and a `poll`:
+
+| In `poll` | |
+| --- | --- |
+| `answers` | 2 to 10 different texts, each on one line with up to 100 characters |
+| `several` | Whether one person can choose more than one |
+| `minutes` | How long it runs: from 60 to 20160, which is 14 days |
+
+The question has up to 300 characters on one line. It mentions people, is searched and counts
+as unread like other text. A poll holds no files and can't be edited, which answers `409`.
+
+- A message with a poll has it in `poll`, and `null` stands there in any other. It has the
+  `question`, `several`, `ends_at`, `ended`, `voters` (how many people voted) and the
+  `answers`, each with `text`, `votes`, `mine` (whether the caller chose it) and `people`, the
+  first 10 to choose it with their `user_id` and `name`. `GET` on `votes` gives the same poll
+  with everyone in it.
+- **Older apps** only know `body`. In a message with a poll it is the question and the answers as
+  text, with a line that says to update. Show `question` instead, and never `body`.
+- **Voting.** `answers` holds the places of everything that the caller chooses, counted from 0.
+  It replaces what they chose before, so repeating it changes nothing, and an empty list takes
+  the vote back. More than one answer `400` unless `several` is set. Whoever may read the
+  channel may vote in it. A timeout only lets them take a vote back.
+- **Votes are not secret.** Everyone who can read the message can see who chose what. An app has
+  to say so before someone votes.
+- **The end.** After `ends_at`, a vote answers `409`. Whoever made the poll can end it early, which
+  moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
+- A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
+  nothing unread.
 
 ### Tasks
 
@@ -2338,7 +2373,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Reactions, pins and votes added or removed by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
