@@ -251,6 +251,24 @@ void main() {
     }
   });
 
+  testDesktop('copies of channels can be looked for by those who try them', (
+    tester,
+  ) async {
+    await it.openSettings(tester, 'Log');
+    Future<void> expectCopies(Matcher there) async {
+      await tapOn(tester, find.byType(DropdownButtonFormField<String?>));
+      expect(find.text('Channels copied'), there);
+      await tapOn(tester, find.text('Bans').last);
+    }
+
+    await expectCopies(findsNothing);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    await expectCopies(findsWidgets);
+  });
+
   testDesktop('tells the server from an account that was deleted', (
     tester,
   ) async {

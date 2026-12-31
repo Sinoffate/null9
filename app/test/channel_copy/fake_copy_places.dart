@@ -11,6 +11,9 @@ class FakeCopyPlaces implements CopyPlaces {
   int? free;
   final opened = <String>[];
 
+  /// In place of the usual one. It may not be there.
+  Directory? states;
+
   Directory get documents => Directory('${root.path}/Documents');
 
   @override
@@ -21,7 +24,7 @@ class FakeCopyPlaces implements CopyPlaces {
   int? freeSpace(String folder) => free;
   @override
   Future<Directory> stateFolder() async =>
-      Directory('${root.path}/state').create(recursive: true);
+      states ?? await Directory('${root.path}/state').create(recursive: true);
   @override
   Future<void> openFolder(String folder) async => opened.add(folder);
 }

@@ -61,6 +61,17 @@ void main() {
         },
         pins: [
           Pin(messageAt(1, DateTime(2026, 11, 3)), by: 'ann', byName: 'Ann'),
+          Pin(
+            messageAt(3, day, root: 'm2'),
+            by: 'ann',
+            byName: 'Ann',
+          ),
+          // An answer from after the copy began.
+          Pin(
+            messageAt(9, day, root: 'm2'),
+            by: 'ann',
+            byName: 'Ann',
+          ),
         ],
         files: const {'f': SavedFile('pictures', 'map.png', _picture)},
       ),
@@ -90,6 +101,8 @@ void main() {
     expect(december, contains('<a href="2026-11.html">November 2026</a>'));
     expect(pages['threads.html'], contains('<a href="2026-12.html#t2">'));
     expect(pages['pins.html'], contains('<a href="2026-11.html#m1">'));
+    expect(pages['pins.html'], contains('<a href="2026-12.html#m3">'));
+    expect(pages['pins.html'], isNot(contains('#m9')));
     pages.values.forEach(expectHarmless);
   });
 

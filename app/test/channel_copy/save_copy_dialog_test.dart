@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/channel_copy/save_copy_dialog.dart';
 import 'package:null9/permissions/names.dart';
+import 'package:null9/permissions/parts.dart' show ActionDialog;
 import 'package:null9/permissions/ranks.dart';
 import 'package:null9/screens/channel_list.dart';
 
@@ -104,6 +106,13 @@ void main() {
     await until(tester, find.textContaining('Documents'));
   }
 
+  /// A button of the question whether to throw it away.
+  /// The settings of the channel are open behind it.
+  Finder asked(String label) => find.descendant(
+    of: find.byType(ActionDialog).last,
+    matching: find.text(label),
+  );
+
   final save = button('Tell the channel and save');
 
   testDesktop('says what it is, tells the channel, and saves', (tester) async {
@@ -178,9 +187,90 @@ void main() {
     app.api.holdFiles!.complete();
     await until(tester, find.textContaining(RegExp(r'^Stopped at \d+%$')));
     expect(button('Go on'), findsOneWidget);
-    await tester.tap(find.text('Throw away'));
+    await tapOn(tester, find.text('Throw away'));
+    await tapOn(tester, asked('Cancel'));
+    expect(places.documents.listSync(), isNotEmpty);
+    await tapOn(tester, find.text('Throw away'));
+    await tester.tap(asked('Throw away'));
     await until(tester, find.widgetWithText(OutlinedButton, 'Save a copy…'));
     expect(places.documents.listSync(), isEmpty);
+  });
+
+  testDesktop('closes its window when a channel is gone and so is the copy', (
+    tester,
+  ) async {
+    app.api.holdFiles = Completer();
+    await openWindow(tester);
+    await tester.tap(save);
+    await until(tester, find.textContaining('0 of 1 picture'));
+    app.api
+      ..failure = const ApiException(ApiProblem.notFound, 'Not found.')
+      ..contents.clear();
+    app.api.holdFiles!.complete();
+    await until(tester, button('Throw it away'));
+    await tapOn(tester, button('Throw it away'));
+    await tester.tap(asked('Throw away'));
+    await until(tester, find.widgetWithText(OutlinedButton, 'Save a copy…'));
+    expect(find.text('Save a copy of netcode'), findsNothing);
+    expect(places.documents.listSync(), isEmpty);
+  });
+
+  testDesktop('a stopped one fits into a narrow window with large text', (
+    tester,
+  ) async {
+    app.api.holdFiles = Completer();
+    await openWindow(tester);
+    await tester.tap(save);
+    await until(tester, find.textContaining('0 of 1 picture'));
+    await tester.tap(button('Stop'));
+    app.api.holdFiles!.complete();
+    await until(tester, find.textContaining(RegExp(r'^Stopped at \d+%$')));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Theme.of(tester.element(find.byType(SaveCopyRow))).copyWith(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 260,
+              child: tester.widget<SaveCopyRow>(find.byType(SaveCopyRow)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Go on'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testDesktop('asks for days in a small window', (tester) async {
+    await openWindow(tester);
+    await tapOn(tester, find.text('From a day to a day…'));
+    // One over the whole window would cover the call.
+    expect(
+      tester
+          .getSize(
+            find
+                .descendant(
+                  of: find.byType(DateRangePickerDialog),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .height,
+      lessThan(450),
+    );
+    final fields = find.descendant(
+      of: find.byType(DateRangePickerDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.first, '03/01/2024');
+    await tester.enterText(fields.last, '03/02/2024');
+    await tapOn(tester, find.text('OK'));
+    await until(tester, find.text('1 message, 0 pictures'));
+    expect(find.text('1 March 2024 to 2 March 2024'), findsOneWidget);
   });
 
   testDesktop('asks before it tells the channel if there is too little room', (

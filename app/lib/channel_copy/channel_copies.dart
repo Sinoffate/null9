@@ -55,6 +55,9 @@ class ChannelCopies extends ChangeNotifier {
 
   final _copies = <String, ChannelCopy>{};
 
+  /// The channels that are being told right now.
+  final _beginning = <String, Future<ChannelCopy>>{};
+
   /// The channels whose window is open.
   final shown = <String>{};
 
@@ -78,7 +81,7 @@ class ChannelCopies extends ChangeNotifier {
       final state = await _stateOf(channelId);
       if (!await state.exists()) return;
       found = await ChannelCopy._read(this, state);
-    } on Exception {
+    } on Object {
       // It can't go on then, and its folder is the person's own.
       return;
     }
@@ -91,7 +94,32 @@ class ChannelCopies extends ChangeNotifier {
   /// an [ApiException] if the channel can't be told, and a [FileSystemException] if there
   /// can be no folder. The same [nonce] tells the channel once. [hasEnd] is whether [size] has
   /// a last day.
+  ///
+  /// While there is a copy of [channel] that has not ended, nothing new begins, and this gives
+  /// that one.
   Future<ChannelCopy> begin(
+    Channel channel, {
+    required ({String id, String name}) server,
+    required CopySize size,
+    required int? largest,
+    required bool hasEnd,
+    required String parent,
+    required String nonce,
+  }) => _beginning[channel.id] ??= () async {
+    await look(channel.id);
+    if (_copies[channel.id] case final copy? when !copy.hasEnded) return copy;
+    return _begin(
+      channel,
+      server: server,
+      size: size,
+      largest: largest,
+      hasEnd: hasEnd,
+      parent: parent,
+      nonce: nonce,
+    );
+  }().whenComplete(() => unawaited(_beginning.remove(channel.id)));
+
+  Future<ChannelCopy> _begin(
     Channel channel, {
     required ({String id, String name}) server,
     required CopySize size,
@@ -130,8 +158,8 @@ class ChannelCopies extends ChangeNotifier {
       ),
     );
     _copies[channel.id] = copy;
-    await copy._note(copy._begun.toJson(), isFirst: true);
     copy._run();
+    _changed();
     return copy;
   }
 
@@ -254,6 +282,9 @@ class ChannelCopy {
   final File _state;
   final _Begun _begun;
 
+  /// Whether [_state] has its first line.
+  bool _isNoted = false;
+
   /// How long a copy can go on after it began. The channel was told that day.
   static const goesOnFor = Duration(days: 1);
 
@@ -345,7 +376,9 @@ class ChannelCopy {
     ];
     if (lines.isEmpty) return null;
     final copy = ChannelCopy._(all, state, _Begun.fromJson(lines.first));
-    copy._stage = CopyStage.stopped;
+    copy
+      .._stage = CopyStage.stopped
+      .._isNoted = true;
     for (final line in lines.skip(1)) {
       switch (line) {
         case {'percent': final int percent}:
@@ -454,6 +487,10 @@ class ChannelCopy {
     _become(CopyStage.saving);
     var end = CopyStage.stopped;
     try {
+      if (!_isNoted) {
+        await _note(_begun.toJson(), isFirst: true);
+        _isNoted = true;
+      }
       if (!_hasMessages) await _readMessages();
       await _readFiles();
       await _writePages(isWhole: true);
@@ -474,7 +511,9 @@ class ChannelCopy {
     _bytesOfThis = 0;
     try {
       if (end != CopyStage.ready) await _writePages(isWhole: false);
-      if (end == CopyStage.stopped) await _note({'percent': percent});
+      if (end == CopyStage.stopped && _isNoted) {
+        await _note({'percent': percent});
+      }
     } on FileSystemException {
       problem ??= "The folder can't be written. The disk may be full.";
     }
@@ -624,16 +663,21 @@ class ChannelCopy {
       switch (_files[file.id]) {
         case SavedFile(:final folder, :final name)
             when !await File(p.join(this.folder, folder, name)).exists():
+          _files.remove(file.id);
           _bytesDone -= file.size;
-        case _?:
+        case SavedFile():
           count(file);
+          continue;
+        case MissingFile():
           continue;
         case null:
       }
       _files[file.id] = await _readFile(file);
       _bytesOfThis = 0;
-      if (_files[file.id] is SavedFile) _bytesDone += file.size;
-      count(file);
+      if (_files[file.id] is SavedFile) {
+        _bytesDone += file.size;
+        count(file);
+      }
       _progress();
     }
   }
@@ -658,9 +702,9 @@ class ChannelCopy {
       });
       final kind = await FileKind.ofFile(part);
       final into = kind.show == Show.picture ? _pictures : _others;
-      final name = _names[into]!.nameFor(file.name, kind);
       if (Platform.isWindows) await markAsFromElsewhere(part.path);
       await Directory(p.join(folder, into)).create();
+      final name = await _freeName(into, file.name, kind);
       await part.rename(p.join(folder, into, name));
       await _note({'file': file.id, 'folder': into, 'name': name});
       return SavedFile(into, name, kind);
@@ -679,6 +723,20 @@ class ChannelCopy {
       return MissingFile(why);
     } finally {
       if (await part.exists()) await part.delete();
+    }
+  }
+
+  /// The person can put files of their own into the folder meanwhile.
+  Future<String> _freeName(String into, String name, FileKind kind) async {
+    while (true) {
+      final free = _names[into]!.nameFor(name, kind);
+      if (await FileSystemEntity.type(
+            p.join(folder, into, free),
+            followLinks: false,
+          ) ==
+          FileSystemEntityType.notFound) {
+        return free;
+      }
     }
   }
 

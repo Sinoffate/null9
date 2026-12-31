@@ -104,11 +104,17 @@ class _Pages {
 
   late final _byId = {for (final message in _shown) message.id: message};
 
-  /// A copy of the last year has only the pins from then.
-  late final _pinned = [
-    for (final pin in content.pins)
-      if (_byId.containsKey(pin.message.threadRootId ?? pin.message.id)) pin,
-  ];
+  /// Only those of messages that are here. Others can be older, or newer answers.
+  late final _pinned = () {
+    final here = {
+      for (final root in _shown)
+        for (final message in [root, ..._repliesTo(root)]) message.id,
+    };
+    return [
+      for (final pin in content.pins)
+        if (here.contains(pin.message.id)) pin,
+    ];
+  }();
 
   List<Message> _repliesTo(Message root) => [
     for (final reply in content.replies[root.id] ?? const <Message>[])

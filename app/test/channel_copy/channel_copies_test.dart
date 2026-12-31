@@ -19,6 +19,9 @@ class _Api extends FakeNull9Api {
   /// What the next answers are in place of the right one.
   final problems = <ApiException>[];
   FutureOr<void> Function(String id)? onRead;
+
+  /// What the messages wait for.
+  Completer<void>? holdMessages;
   bool isShut = false;
 
   void _fail() {
@@ -32,7 +35,8 @@ class _Api extends FakeNull9Api {
     int? before,
     int? after,
     int? limit,
-  }) {
+  }) async {
+    await holdMessages?.future;
     _fail();
     return super.messages(
       channelId,
@@ -187,6 +191,54 @@ void main() {
     expect(told, lessThan(api.log.indexOf('messages netcode')));
   });
 
+  test('a second one can not begin while one runs', () async {
+    api.holdMessages = Completer();
+    final copies = open();
+    var news = 0;
+    copies.addListener(() => news++);
+    final both = await Future.wait([begin(copies), begin(copies)]);
+    // Before the first message is here.
+    expect(news, greaterThan(0));
+    expect(both.first, same(both.last));
+    expect(await begin(copies), same(both.first));
+    expect(announced(), 1);
+    expect(places.documents.listSync(), hasLength(1));
+    api.holdMessages!.complete();
+    await both.first.whenDone;
+    expect(both.first.stage, CopyStage.ready);
+  });
+
+  test('one that can not be written down says so, and can go on', () async {
+    final state = File('${root.path}/state')..createSync();
+    places.states = Directory('${state.path}/none');
+    final copy = await begin(open());
+    await copy.whenDone;
+    expect(copy.stage, CopyStage.stopped);
+    expect(copy.problem, contains("can't be written"));
+    places.states = null;
+    state.deleteSync();
+    Directory('${root.path}/state/none').createSync(recursive: true);
+    copy.goOn();
+    await copy.whenDone;
+    expect(copy.stage, CopyStage.ready);
+    expect(announced(), 1);
+  });
+
+  test('never writes over what someone put into the folder', () async {
+    late File own;
+    api.onRead = (id) {
+      if (id != 'b') return;
+      own = File(
+        '${places.documents.path}/netcode, 30 December 2026/pictures/map (2).png',
+      )..writeAsStringSync('my own');
+    };
+    final copy = await begin(open());
+    await copy.whenDone;
+    expect(filesIn(copy), contains('pictures/map (3).png'));
+    await copy.throwAway();
+    expect(own.readAsStringSync(), 'my own');
+  });
+
   test('never writes into a folder that is there already', () async {
     final there = Directory(
       '${places.documents.path}/netcode, 30 December 2026',
@@ -246,6 +298,7 @@ void main() {
     await copy.whenDone;
     expect(copy.stage, CopyStage.ready);
     expect(copy.missing, 1);
+    expect(copy.picturesDone, 1);
     expect(page(copy, '2026-12.html'), contains('it was deleted'));
   });
 
@@ -402,6 +455,28 @@ void main() {
         filesIn(copy).where((one) => one.startsWith('pictures/')),
         hasLength(2),
       );
+    });
+
+    test('a file that is gone counts once, however often it tries', () async {
+      final copy = await stopped(open());
+      File('${copy.folder}/pictures/map.png').deleteSync();
+      api.onRead = (_) =>
+          throw const ApiException(ApiProblem.signedOut, 'Signed out.');
+      for (var tries = 0; tries < 3; tries++) {
+        copy.goOn();
+        await copy.whenDone;
+        expect(copy.bytes, 0);
+      }
+    });
+
+    test('nothing is found if its first line can not be read', () async {
+      await stopped(open());
+      final state = Directory('${root.path}/state').listSync().single as File;
+      final lines = state.readAsLinesSync();
+      state.writeAsStringSync(['cut off', ...lines.skip(1)].join('\n'));
+      final copies = open();
+      await copies.look('netcode');
+      expect(copies.of('netcode'), isNull);
     });
 
     test('what is left behind can not lead out of the folder', () async {

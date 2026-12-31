@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/file_list.dart' show sizeText;
-import '../permissions/parts.dart' show Muted, problemText;
+import '../permissions/parts.dart' show Muted, askFirst, problemText;
 import '../random_id.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -76,6 +76,22 @@ Future<void> showSaveCopy(
   }
 }
 
+/// Deletes a [copy] once the person has said so again. It can't be brought back.
+Future<bool> _throwAway(
+  BuildContext context,
+  Session session,
+  ChannelCopy copy,
+) => askFirst(
+  context,
+  session,
+  title: 'Throw this copy away?',
+  text:
+      'What was saved in the folder "${p.basename(copy.folder)}" is deleted. The '
+      'channel was told of the copy, and that stays.',
+  action: 'Throw away',
+  onAction: copy.throwAway,
+);
+
 /// The row in the settings of a channel.
 class SaveCopyRow extends StatefulWidget {
   const SaveCopyRow({
@@ -130,9 +146,9 @@ class _SaveCopyRowState extends State<SaveCopyRow> {
                 const Muted('It is too old to go on.'),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               if (copy == null)
                 OutlinedButton(
@@ -146,7 +162,8 @@ class _SaveCopyRowState extends State<SaveCopyRow> {
                     child: const Text('Go on'),
                   ),
                 OutlinedButton(
-                  onPressed: () => unawaited(copy.throwAway()),
+                  onPressed: () =>
+                      unawaited(_throwAway(context, widget.session, copy)),
                   child: const Text('Throw away'),
                 ),
               ] else
@@ -175,8 +192,12 @@ class _SaveCopy extends StatelessWidget {
     listenable: copies,
     builder: (context, _) => switch (copies.of(channel.id)) {
       null => _Choices(session: session, copies: copies, channel: channel),
-      final copy when copy.hasEnded => _Ended(copies: copies, copy: copy),
-      final copy => _Running(copy: copy),
+      final copy when copy.hasEnded => _Ended(
+        session: session,
+        copies: copies,
+        copy: copy,
+      ),
+      final copy => _Running(session: session, copy: copy),
     },
   );
 }
@@ -296,6 +317,8 @@ class _ChoicesState extends State<_Choices> {
         firstDate: DateTime(2020),
         lastDate: _today,
         initialDateRange: _days,
+        // The one with a calendar takes the whole window, and covers the call.
+        initialEntryMode: DatePickerEntryMode.inputOnly,
       );
       if (days == null || !mounted) return;
       _days = days;
@@ -572,8 +595,9 @@ class _ChoicesState extends State<_Choices> {
 }
 
 class _Running extends StatelessWidget {
-  const _Running({required this.copy});
+  const _Running({required this.session, required this.copy});
 
+  final Session session;
   final ChannelCopy copy;
 
   @override
@@ -642,7 +666,7 @@ class _Running extends StatelessWidget {
       [
         if (isStopped) ...[
           TextButton(
-            onPressed: () => unawaited(copy.throwAway()),
+            onPressed: () => unawaited(_throwAway(context, session, copy)),
             child: const Text('Throw away'),
           ),
           if (copy.mayGoOn)
@@ -666,14 +690,20 @@ class _Running extends StatelessWidget {
 }
 
 class _Ended extends StatelessWidget {
-  const _Ended({required this.copies, required this.copy});
+  const _Ended({
+    required this.session,
+    required this.copies,
+    required this.copy,
+  });
 
+  final Session session;
   final ChannelCopies copies;
   final ChannelCopy copy;
 
-  Future<void> _throwAway(BuildContext context) async {
-    Navigator.pop(context);
-    await copy.throwAway();
+  Future<void> _throwAwayAndClose(BuildContext context) async {
+    // This window shows something else once there is no copy.
+    final navigator = Navigator.of(context);
+    if (await _throwAway(context, session, copy)) navigator.pop();
   }
 
   @override
@@ -691,7 +721,7 @@ class _Ended extends StatelessWidget {
         [says('What was saved until then is in the folder.')],
         [
           TextButton(
-            onPressed: () => unawaited(_throwAway(context)),
+            onPressed: () => unawaited(_throwAwayAndClose(context)),
             child: const Text('Throw it away'),
           ),
           FilledButton(
