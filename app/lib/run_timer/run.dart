@@ -16,33 +16,36 @@ class Run {
        assert(splits.length <= maxSplits),
        assert(bests == null || bests.length == max(1, splits.length));
 
-  /// Null for anything that this app did not write.
-  static Run? fromJson(String id, Object? json) {
-    if (json
-        case {
-          'name': final String name,
-          'splits': final List<Object?> splits,
-          'bests': final List<Object?> bests,
-        }
+  /// Null for anything that this app did not write. Times that can't be right are left out,
+  /// so that a person keeps their splits.
+  static Run? fromJson(String id, Object? json) => switch (json) {
+    {'name': final String name, 'splits': final List<Object?> splits}
         when splits.length <= maxSplits &&
-            bests.length == max(1, splits.length) &&
-            splits.every((split) => split is String) &&
-            bests.every((best) => best is int?)) {
-      final known = bests.whereType<int>().toList();
-      for (var i = 0; i < known.length; i++) {
-        if (known[i] < (i == 0 ? 0 : known[i - 1])) return null;
-      }
-      return Run(
+            splits.every((split) => split is String) =>
+      Run(
         id: id,
         name: name,
         splits: splits.cast(),
-        bests: [
-          for (final best in bests.cast<int?>())
-            best == null ? null : Duration(milliseconds: best),
-        ],
-      );
+        bests: _readBests(json['bests'], max(1, splits.length)),
+      ),
+    _ => null,
+  };
+
+  static List<Duration?>? _readBests(Object? json, int count) {
+    if (json is! List<Object?> ||
+        json.length != count ||
+        json.any((best) => best is! int?)) {
+      return null;
     }
-    return null;
+    var before = 0;
+    for (final best in json.whereType<int>()) {
+      if (best < before) return null;
+      before = best;
+    }
+    return [
+      for (final best in json.cast<int?>())
+        best == null ? null : Duration(milliseconds: best),
+    ];
   }
 
   static const maxSplits = 50;
@@ -85,11 +88,21 @@ class Run {
     );
   }
 
-  /// This run after someone reached [times], which can end early.
-  Run withTimes(List<Duration> times) => _having(splits, [
-    for (final (i, best) in bests.indexed)
-      i < times.length && (best == null || times[i] < best) ? times[i] : best,
-  ]);
+  /// This run after someone reached [times], which can end early. Whoever was done with a
+  /// later split was done with this one by then too, so no time is after a later one.
+  Run withTimes(List<Duration> times) {
+    final better = [...bests];
+    Duration? later;
+    for (var i = better.length - 1; i >= 0; i--) {
+      if (i < times.length) better[i] = _earlier(better[i], times[i]);
+      final best = better[i];
+      if (best != null) later = better[i] = _earlier(later, best);
+    }
+    return _having(splits, better);
+  }
+
+  static Duration _earlier(Duration? a, Duration b) =>
+      a != null && a < b ? a : b;
 
   Run _having(List<String> splits, List<Duration?> bests) =>
       Run(id: id, name: name, splits: splits, bests: bests);

@@ -36,6 +36,34 @@ void main() {
     });
   });
 
+  group('the times stay in order', () {
+    Run after(List<Duration?> bests, List<Duration> times) => Run(
+      id: 'a',
+      name: 'x',
+      splits: const ['a', 'b', 'c'],
+      bests: bests,
+    ).withTimes(times);
+
+    test('when a slower run fills in what moving a split dropped', () {
+      final moved = Run(
+        id: 'a',
+        name: 'x',
+        splits: const ['a', 'b', 'c'],
+        bests: [s(50), s(100), s(150)],
+      ).moveSplit(0, 1);
+      final kept = moved.withTimes([s(120), s(130), s(200)]);
+      // Whoever was done with the second at 100 was done with the first by then too.
+      expect(kept.bests, [s(100), s(100), s(150)]);
+      expect(Run.fromJson('a', kept.toJson()), kept);
+    });
+
+    test('also past a split without a time', () {
+      final kept = after([null, null, s(100)], [s(120)]);
+      expect(kept.bests, [s(100), null, s(100)]);
+      expect(Run.fromJson('a', kept.toJson()), kept);
+    });
+  });
+
   group('changing the splits', () {
     test('a new one at the end has no best time', () {
       final more = run.addSplit('Hill');
@@ -127,16 +155,33 @@ void main() {
         '[]',
         '{"name":"x"}',
         '{"name":"x","splits":[1],"bests":[null]}',
-        '{"name":"x","splits":["a"],"bests":[]}',
-        '{"name":"x","splits":["a"],"bests":["1"]}',
-        '{"name":"x","splits":["a"],"bests":[-1]}',
-        '{"name":"x","splits":["a","b"],"bests":[2,1]}',
         '{"name":"x","splits":${List.filled(51, '"a"')},'
             '"bests":${List.filled(51, null)}}',
       ].indexed) {
         kept.setChoice('runs.bad$i', text);
       }
       expect(kept.runs, [run]);
+    });
+
+    test('a run whose times are damaged keeps its splits', () {
+      for (final bests in [
+        null,
+        <Object?>[],
+        [1],
+        ['1', 2],
+        [-1, 2],
+        [2, 1],
+      ]) {
+        expect(
+          Run.fromJson('a', {
+            'name': 'x',
+            'splits': ['a', 'b'],
+            'bests': bests,
+          }),
+          Run(id: 'a', name: 'x', splits: const ['a', 'b']),
+          reason: '$bests',
+        );
+      }
     });
   });
 }
