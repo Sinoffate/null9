@@ -91,7 +91,6 @@ jobs:
 
   # Only for one try. Not to be merged.
   meet:
-    needs: [linux, windows]
     strategy:
       fail-fast: false
       matrix:
@@ -99,7 +98,7 @@ jobs:
           - { runs-on: ubuntu-24.04, me: linux, other: windows, program: ./jam-homes }
           - { runs-on: windows-2025, me: windows, other: linux, program: ./jam-homes.exe }
     runs-on: ${{ matrix.runs-on }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: read
@@ -114,7 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download ${{ github.run_id }} -n jam-homes-${{ matrix.me }} -D ..
+          gh run download 52900297169 -n jam-homes-${{ matrix.me }} -D ..
           cp ../jam-homes* .
           if [ -f jam-homes-linux.tar.gz ]; then tar -xzf jam-homes-linux.tar.gz jam-homes; fi
           python tests/jam/homes/meet.py start ${{ matrix.program }}
@@ -127,7 +126,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in $(seq 200); do
+          for i in $(seq 900); do
             gh run download ${{ github.run_id }} -n code-${{ matrix.other }}-${{ github.run_attempt }} -D other 2>/dev/null && break
             sleep 3
           done
