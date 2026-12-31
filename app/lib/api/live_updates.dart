@@ -92,6 +92,7 @@ sealed class LiveUpdate {
       },
       userId: json['user_id'] as String?,
       tournamentId: json['tournament_id'] as String?,
+      channelId: json['channel_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -309,6 +310,7 @@ class LiveEvent extends LiveUpdate {
     this.message,
     this.userId,
     this.tournamentId,
+    this.channelId,
   });
 
   final String serverId;
@@ -321,6 +323,9 @@ class LiveEvent extends LiveUpdate {
 
   /// The tournament that it is about, if it is about one.
   final String? tournamentId;
+
+  /// The channel that it is about, if it is about one.
+  final String? channelId;
 }
 
 /// Too much was missed: load the server again.

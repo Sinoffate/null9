@@ -19,6 +19,9 @@ without the switch "Try what comes after 0.5.0", which
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
   and on are under Hotkeys. They work during a call.
+- **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
+  one line what was decided. The channel lists its decisions behind the pin at its top, and each one
+  leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
 
 ## Game nights
 

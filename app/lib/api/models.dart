@@ -184,6 +184,7 @@ class ServerDetails extends ServerSummary {
     this.cameraLimits,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
+    this.hasDecisions = false,
     this.hasEvents = false,
     this.limits,
     this.seerrAddress,
@@ -221,6 +222,7 @@ class ServerDetails extends ServerSummary {
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
+      hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
@@ -298,6 +300,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to have tournaments.
   final bool hasTournaments;
+
+  /// Whether messages can be marked as decided. An older server knows nothing of it.
+  final bool hasDecisions;
 
   /// Whether people can plan events there.
   final bool hasEvents;
@@ -380,6 +385,7 @@ class ServerDetails extends ServerSummary {
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
+    hasDecisions: hasDecisions,
     hasEvents: hasEvents,
     limits: limits,
   );
@@ -987,6 +993,7 @@ class Message {
     this.isStream = false,
     this.streamEndedAt,
     this.isPinned = false,
+    this.decision,
     this.poll,
     this.emoji = const {},
   });
@@ -1022,6 +1029,10 @@ class Message {
       },
       // An older server has no pins.
       isPinned = json['pinned'] as bool? ?? false,
+      decision = switch (json['decision']) {
+        final Json decision => DecisionMark.fromJson(decision),
+        _ => null,
+      },
       poll = switch (json['poll']) {
         final Json poll => Poll.fromJson(poll),
         _ => null,
@@ -1062,6 +1073,9 @@ class Message {
   /// Whether it is in the list of pins of its channel.
   final bool isPinned;
 
+  /// Null unless someone marked it as what was decided.
+  final DecisionMark? decision;
+
   /// If there is one, [body] is only a text about it, for apps that know no polls.
   final Poll? poll;
 
@@ -1098,6 +1112,7 @@ class Message {
       isStream: isStream,
       streamEndedAt: streamEndedAt,
       isPinned: isPinned,
+      decision: decision,
       poll: poll,
       emoji: emoji,
     );
@@ -1213,6 +1228,90 @@ class Pin {
   /// Who pinned it.
   final String by;
   final String byName;
+}
+
+/// What a message says about the decision that it is.
+@immutable
+class DecisionMark {
+  const DecisionMark({
+    required this.id,
+    this.line = '',
+    required this.markedBy,
+    required this.markedByName,
+    this.replacedBy,
+  });
+
+  DecisionMark.fromJson(Json json)
+    : id = json['id'] as String,
+      line = json['line'] as String,
+      markedBy = json['marked_by'] as String,
+      markedByName = json['marked_by_name'] as String,
+      replacedBy = json['replaced_by'] as String?;
+
+  final String id;
+
+  /// What was decided, as someone typed it, so never trusted. Can be empty.
+  final String line;
+  final String markedBy;
+  final String markedByName;
+
+  /// The newer decision that holds in place of this one.
+  final String? replacedBy;
+}
+
+/// One line in the list of what was decided in a channel.
+class Decision {
+  const Decision(
+    this.mark, {
+    required this.seq,
+    required this.markedAt,
+    this.replaces,
+    this.message,
+  });
+
+  Decision.fromJson(Json json)
+    : mark = DecisionMark.fromJson(json),
+      seq = json['seq'] as int,
+      markedAt = DateTime.parse(json['marked_at'] as String).toLocal(),
+      replaces = json['replaces'] as String?,
+      message = switch (json['message']) {
+        final Json message => Message.fromJson(message),
+        _ => null,
+      };
+
+  final DecisionMark mark;
+
+  /// Orders the decisions.
+  final int seq;
+  final DateTime markedAt;
+
+  /// The older decision that does not hold any more.
+  final String? replaces;
+
+  /// Null once it is deleted.
+  final Message? message;
+
+  String get id => mark.id;
+
+  Decision withMessage(Message message) => Decision(
+    mark,
+    seq: seq,
+    markedAt: markedAt,
+    replaces: replaces,
+    message: message,
+  );
+}
+
+class DecisionPage {
+  const DecisionPage(this.decisions, {this.hasMore = false});
+
+  DecisionPage.fromJson(Json json)
+    : decisions = listOf(json['decisions'], Decision.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// The newest first.
+  final List<Decision> decisions;
+  final bool hasMore;
 }
 
 class MessagePage {

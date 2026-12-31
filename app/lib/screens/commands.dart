@@ -148,6 +148,7 @@ class CommandPlaces {
     required this.streams,
     required this.events,
     required this.people,
+    required this.decisions,
     required this.soundboard,
     required this.sleepTimer,
     required this.settings,
@@ -181,6 +182,9 @@ class CommandPlaces {
   final void Function() streams;
   final void Function() events;
   final void Function() people;
+
+  /// Null where nothing of decisions is shown.
+  final void Function()? decisions;
   final void Function()? soundboard;
 
   /// Null without the switch for what comes after 0.5.0.
@@ -622,6 +626,12 @@ List<Command> commandsFor(
         return go(to.events, '');
       }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
+    if (to.decisions case final decisions?)
+      Command(
+        'decisions',
+        'See what was decided here',
+        () => go(decisions, ''),
+      ),
     if (session.servers.length > 1)
       Command.about(
         'server',
