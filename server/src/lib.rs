@@ -35,6 +35,7 @@ mod challenges;
 mod channels;
 mod color;
 pub mod config;
+mod copies;
 mod counters;
 pub mod deletion;
 mod dice;
@@ -437,6 +438,7 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/channels/{channel}/copy", get(copies::size).post(copies::announce))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update))

@@ -138,6 +138,12 @@ impl Scene {
                 }
                 made
             }
+            "save_copies" => {
+                let path = format!("/channels/{channel}/copy");
+                let told = who.post(&path, json!({ "nonce": Uuid::new_v4() })).await;
+                assert_eq!(who.get(&path).await.status == 200, told.status == 201);
+                told
+            }
             "manage_roles" => {
                 let made = who.post(&format!("{server}/roles"), json!({ "name": "x" })).await;
                 if let Some(role) = made.body["id"].as_str() {
@@ -390,7 +396,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 53);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 54);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

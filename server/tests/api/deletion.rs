@@ -173,7 +173,7 @@ const OTHERS: &str = "
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
     mentions: message_id channel_id seq
-    messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
+    messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at saved_copy
         emoji
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image

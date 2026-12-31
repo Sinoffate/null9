@@ -9,6 +9,7 @@ mod call_signs;
 mod cameras;
 mod certificates;
 mod common;
+mod copies;
 mod counters;
 mod deletion;
 mod direct;

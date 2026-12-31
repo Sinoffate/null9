@@ -72,6 +72,7 @@ permissions! {
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
     INVITE_GUESTS = 56, "invite_guests";
+    SAVE_COPIES = 59, "save_copies";
 }
 
 impl Permissions {
@@ -184,6 +185,7 @@ impl Permissions {
             | Self::CHANGE_CHANNEL_PERMISSIONS.0
             | Self::EXPLAIN_ACCESS.0
             | Self::INVITE_GUESTS.0
+            | Self::SAVE_COPIES.0
             | Self::ANY_OF_CHANNELS.0,
     );
 
@@ -248,7 +250,8 @@ impl Rules {
         let later = Permissions::POKE
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
-            | Permissions::INVITE_GUESTS;
+            | Permissions::INVITE_GUESTS
+            | Permissions::SAVE_COPIES;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -324,7 +327,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 53);
+        assert_eq!(Permissions::ALL.each().count(), 54);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -333,7 +336,8 @@ mod tests {
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
         // Nobody but the owner and administrators has these until someone gives them.
-        let nobody = Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        let nobody =
+            Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS | Permissions::SAVE_COPIES;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

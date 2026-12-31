@@ -11,7 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
-    counters,
+    copies, counters,
     dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -60,6 +60,9 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// It is the line that tells of a copy that the author saved. Left out for any other.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub saved_copy: bool,
     #[serde(skip)]
     pub has_poll: bool,
     /// Filled in with the reactions. `body` is the poll as text then, for older apps.
@@ -107,6 +110,7 @@ macro_rules! select_messages {
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 m.saved_copy AND m.deleted_at IS NULL AS saved_copy,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
@@ -448,6 +452,7 @@ pub async fn update(
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
     polls::refuse_edit(&message)?;
+    copies::refuse_change(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -498,6 +503,7 @@ pub async fn delete(
     if message.author_id != caller.user_id {
         access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
     }
+    copies::refuse_change(&message)?;
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
