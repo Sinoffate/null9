@@ -68,6 +68,7 @@ mod pins;
 mod planned;
 mod png;
 mod pokes;
+mod polls;
 mod presence;
 mod previews;
 mod priority;
@@ -433,6 +434,9 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/messages/{message}/vote", put(polls::vote))
+        .route("/messages/{message}/votes", get(polls::votes))
+        .route("/messages/{message}/poll/end", post(polls::end))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update))

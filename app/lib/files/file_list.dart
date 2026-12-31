@@ -7,6 +7,9 @@ import 'package:voice_messages/voice_messages.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/parts.dart' show Problem;
+import '../sound_packs/pack_card.dart';
+import '../sound_packs/sound_pack.dart';
+import '../sound_packs/sound_packs.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/theme_attachment.dart';
@@ -47,8 +50,8 @@ bool mayBePicture(SharedFile file) =>
       'webp',
     }.contains(file.name.split('.').last.toLowerCase());
 
-/// The files that came with a message. Pictures, themes and voice messages show as what
-/// they are.
+/// The files that came with a message. Pictures, themes, sound packs and voice
+/// messages show as what they are.
 class FileList extends StatelessWidget {
   const FileList({
     super.key,
@@ -61,7 +64,7 @@ class FileList extends StatelessWidget {
   final FileSource api;
   final List<SharedFile> files;
 
-  /// The name of whoever shared them, for a screen reader.
+  /// The name of whoever shared them.
   final String? author;
 
   final FileSaver saver;
@@ -76,6 +79,24 @@ class FileList extends StatelessWidget {
           _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
+        else if ((
+              mayBeSoundPack(name: file.name, size: file.size),
+              SoundPackScope.of(context),
+            )
+            case (true, final packs?))
+          PackCard(
+            key: ValueKey(file.id),
+            packs: packs,
+            api: api,
+            id: file.id,
+            read: () => api.readFile(file.id, limit: largestSoundPack),
+            name: file.name.substring(
+              0,
+              file.name.length - soundPackEnding.length - 1,
+            ),
+            from: author,
+            save: _SaveButton(api, file, saver),
+          )
         else if ((claimedLength(file), VoiceMessageScope.of(context)) case (
           final length?,
           final voice?,

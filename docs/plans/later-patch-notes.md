@@ -22,6 +22,12 @@ without the switch "Try what comes after 0.5.0", which
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
 
+## Make it yours
+
+- Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
+  everyone, or save it as a file. "Voice and sound" has it all in one place.
+- Listen to a pack before you use it. "Undo" brings back the sounds that you had.
+
 ## For hosts
 
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
