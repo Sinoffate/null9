@@ -1,4 +1,6 @@
+import '../sounds/sound_player.dart';
 import 'call_service.dart';
+import 'check_room.dart';
 import 'gated_tracks.dart';
 
 /// What a check for bad sound needs from the calls, which own the microphone.
@@ -12,6 +14,10 @@ abstract interface class CheckMicrophone {
   /// Asks the system for the microphone. Gives why there is none.
   Future<MicrophoneProblem?> ask();
 
+  /// Opens the page of the system that lets Null9 use the microphone. Throws a
+  /// [CallException] where there is none.
+  Future<void> openSettings();
+
   /// Opens the microphone as a call does. It carries silence until [isAllowed] is true.
   /// Unless it [isSent], WebRTC sends it only to this app, which drops it.
   Future<GatedMicrophone> open(
@@ -22,6 +28,12 @@ abstract interface class CheckMicrophone {
 
   /// Call this once that microphone is closed.
   void closed();
+
+  /// For one check.
+  CheckRoom makeRoom();
+
+  /// Plays the sentence.
+  SoundPlayer get player;
 
   /// What a voice may use at most where the person is, or would be.
   int get kbps;

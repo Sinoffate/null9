@@ -26,10 +26,12 @@ import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
@@ -650,7 +652,9 @@ class CallBar extends StatelessWidget {
         final buttons = [
           for (final control in controls)
             if (sends.isEmpty || !_sendsPicture(control))
-              CallButton(control, isIconOnly: isTyping || isLow),
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -817,6 +821,7 @@ class CallBar extends StatelessWidget {
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
@@ -1221,6 +1226,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';

@@ -6,6 +6,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/check_microphone.dart';
+import 'package:null9/call/check_room.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
@@ -17,6 +18,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 
+import 'call_check/fake_check_room.dart';
 import 'fake_cameras.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
@@ -176,6 +178,18 @@ class FakeCheckMicrophone implements CheckMicrophone {
 
   @override
   Future<MicrophoneProblem?> ask() async => problem;
+
+  /// The next check runs in this one.
+  FakeCheckRoom room = FakeCheckRoom();
+  @override
+  final HeldPlayer player = HeldPlayer();
+  int settingsOpened = 0;
+
+  @override
+  CheckRoom makeRoom() => room;
+
+  @override
+  Future<void> openSettings() async => settingsOpened++;
 
   @override
   Future<GatedMicrophone> open(

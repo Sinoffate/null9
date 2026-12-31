@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
+import '../sounds/sound_player.dart';
 import 'call_access.dart';
 import 'call_cameras.dart';
 import 'call_details.dart';
@@ -18,6 +19,7 @@ import 'call_key_link.dart';
 import 'call_room.dart';
 import 'call_service.dart';
 import 'check_microphone.dart';
+import 'check_room.dart';
 import 'card_encoders.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
@@ -25,6 +27,7 @@ import 'join_problem.dart';
 import 'key_agreement.dart';
 import 'kit_share.dart';
 import 'leavers.dart';
+import 'livekit_check_room.dart';
 import 'lost_tracks.dart';
 import 'media_keys.dart';
 import 'microphone_access.dart';
@@ -906,18 +909,22 @@ class LiveKitCallService implements CallService {
         final problem = await _findProblem(microphoneAccess.ask);
         if (_room == room && _openingFor == null) await _setProblem(problem);
       case MicrophoneProblem.blocked:
-        var isOpen = false;
-        try {
-          isOpen = await microphoneAccess.openSettings();
-        } catch (_) {
-          // Some systems have no such page.
-        }
-        if (!isOpen) {
-          throw const CallException(
-            'Could not open the settings. Look for the microphone in the privacy '
-            'settings of your system.',
-          );
-        }
+        await _openMicrophoneSettings();
+    }
+  }
+
+  Future<void> _openMicrophoneSettings() async {
+    var isOpen = false;
+    try {
+      isOpen = await microphoneAccess.openSettings();
+    } catch (_) {
+      // Some systems have no such page.
+    }
+    if (!isOpen) {
+      throw const CallException(
+        'Could not open the settings. Look for the microphone in the privacy '
+        'settings of your system.',
+      );
     }
   }
 
@@ -2847,6 +2854,15 @@ class _MicrophoneForCheck implements CheckMicrophone {
   @override
   Future<MicrophoneProblem?> ask() =>
       _calls._findProblem(_calls.microphoneAccess.ask);
+
+  @override
+  Future<void> openSettings() => _calls._openMicrophoneSettings();
+
+  @override
+  CheckRoom makeRoom() => LiveKitCheckRoom(this);
+
+  @override
+  SoundPlayer get player => SoundPlayer.forJoinSounds();
 
   @override
   Future<GatedMicrophone> open(

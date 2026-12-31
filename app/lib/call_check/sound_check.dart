@@ -96,6 +96,7 @@ class SoundCheck extends ChangeNotifier {
     _findings = Findings(
       isMuted: run.isInCall && before.isMuted && !isMutedByModerator(),
       isMutedByModerator: run.isInCall && isMutedByModerator(),
+      maySpeak: before.maySpeak,
       isPhone: isPhone,
       voiceKbps: _calls.check.kbps + 12,
     );
@@ -163,7 +164,8 @@ class SoundCheck extends ChangeNotifier {
       final check = run.upload = UploadCheck(api.testUpload);
       upload = await _unless(run, check.run());
     }
-    final Findings(:isMuted, :isMutedByModerator, :voiceKbps) = _findings;
+    final Findings(:isMuted, :isMutedByModerator, :maySpeak, :voiceKbps) =
+        _findings;
     _findings = Findings(
       isReached: isReached,
       way: way,
@@ -175,6 +177,7 @@ class SoundCheck extends ChangeNotifier {
       isPhone: isPhone,
       isMuted: isMuted,
       isMutedByModerator: isMutedByModerator,
+      maySpeak: maySpeak,
     );
     if (!isReached) return _finish(run, brokeOff: true);
     if (said == null || said.sound.isEmpty || _isSilent) return _finish(run);
