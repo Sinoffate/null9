@@ -23,7 +23,7 @@ docker save -o "$pack/image.tar" "null9-server:$version"
 git log -1 --format=%ct > "$pack/made"
 # Without app-updates.sh and its helper, which an update must never change.
 for file in Caddyfile backup.sh backups.sh clear-files.sh compose.yaml compose.spare-main.yaml compose.spare-copy.yaml \
-    database-setup.sh invite.html livekit.yaml restore.sh setup.sh spare.sh spare-parts.sh; do
+    database-setup.sh invite.html livekit.yaml restore.sh setup.sh spare.sh spare-parts.sh try-update.sh; do
     cp "deploy/$file" "$pack/deploy/"
 done
 tar -C "$work" --owner 0 --group 0 -czf "$out" null9-server

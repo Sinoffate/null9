@@ -258,8 +258,7 @@ pub async fn upload(
 ) -> Result<StatusCode> {
     let store = store(&app)?;
     let size: i64 = sqlx::query_scalar(
-        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
-             AND NOT sent_direct",
+        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL",
     )
     .bind(id)
     .bind(caller.user_id)
@@ -268,12 +267,11 @@ pub async fn upload(
     let arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
     // Only looked up now, because an earlier upload may have just finished, and `announce`
     // may not have seen that this one was arriving when it was cancelled.
-    let uploaded: bool = sqlx::query_scalar(
-        "SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL AND NOT sent_direct",
-    )
-    .bind(id)
-    .fetch_one(&app.db)
-    .await?;
+    let uploaded: bool =
+        sqlx::query_scalar("SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL")
+            .bind(id)
+            .fetch_one(&app.db)
+            .await?;
     if uploaded {
         // The app did not hear that it had worked, so it tried again.
         return Ok(StatusCode::NO_CONTENT);
@@ -306,10 +304,17 @@ async fn keep(db: &PgPool, store: &Store, id: Uuid, partial: &Partial) -> Result
         private_folder(folder).await.map_err(disk_error)?;
     }
     fs::rename(&partial.0, &path).await.map_err(disk_error)?;
-    sqlx::query("UPDATE files SET uploaded = true WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    // One that goes directly from device to device is sent before it is here, if ever.
+    let sent_in: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE files SET uploaded = true WHERE id = $1
+         RETURNING CASE WHEN sent_direct THEN conversation_id END",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(conversation) = sent_in {
+        direct::tell_uploaded(&mut tx, conversation, id).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -437,6 +442,13 @@ pub fn only_save(headers: &mut HeaderMap) {
         (CONTENT_DISPOSITION, "attachment"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
+    }
+}
+
+/// Makes `remove_deleted` look at once.
+pub fn wake_remover(app: &App) {
+    if let Some(store) = &app.files {
+        store.removed.notify_one();
     }
 }
 
