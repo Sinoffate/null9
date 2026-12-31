@@ -26,9 +26,9 @@ before opening a server to the public.
 | Messages, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |
-| Files in private messages, sealed too | The sender or their account deletes them |
+| Files in private messages, sealed too, and which devices still need them | Every device has them, 30 days pass, or the sender or their account deletes them |
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
-| Whom they have blocked, and who may write to them | They change it, or the account is deleted. The person who was blocked is never told |
+| Whom they have blocked, who may write to them, and whether their devices may connect directly to someone else's | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
@@ -39,6 +39,7 @@ before opening a server to the public.
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
+| Which messages they marked as decisions, when, and the line they wrote about each | They or a moderator take the mark off, or the channel or their account is deleted. After their account is deleted, the decision stays without their name and line. A line with words from a message goes with that message |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |

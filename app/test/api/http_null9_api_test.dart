@@ -10,6 +10,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/events/planned_event.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
 
@@ -364,6 +365,71 @@ void main() {
       ('GET', '/api/v1/channels/c1/pins'),
     );
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
+  });
+
+  test('sends a poll, votes in it, lists the votes and ends it', () async {
+    final poll = {
+      'question': 'When?',
+      'several': false,
+      'ends_at': '2026-12-27T10:00:00Z',
+      'ended': false,
+      'voters': 1,
+      'answers': [
+        {
+          'text': 'Friday',
+          'votes': 1,
+          'mine': true,
+          'people': [
+            {'user_id': 'u2', 'name': 'Ben'},
+          ],
+        },
+        {'text': 'Sunday', 'votes': 0, 'mine': false, 'people': <Object>[]},
+      ],
+    };
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'When?\n\nUpdate Null9 to vote.',
+      'poll': poll,
+    });
+    final sent = await api.send(
+      'c1',
+      body: 'When?',
+      nonce: 'n1',
+      poll: (answers: ['Friday', 'Sunday'], several: false, minutes: 60),
+    );
+    expect(requests.last.$3, {
+      'body': 'When?',
+      'nonce': 'n1',
+      'poll': {
+        'answers': ['Friday', 'Sunday'],
+        'several': false,
+        'minutes': 60,
+      },
+    });
+    expect(sent.words, 'When?');
+    expect(sent.poll!.mine, {0});
+    expect(sent.poll!.endsAt, DateTime.utc(2026, 12, 27, 10).toLocal());
+
+    await api.vote('m1', {1});
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/vote'),
+    );
+    expect(requests.last.$3, {
+      'answers': [1],
+    });
+    await api.endPoll('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/messages/m1/poll/end'),
+    );
+    answer = (request, _) => reply(request, 200, poll);
+    final votes = await api.votes('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/messages/m1/votes'),
+    );
+    expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
   });
 
   group('the emoji of a server', () {
@@ -938,11 +1004,70 @@ void main() {
     });
   });
 
+  test('reads and changes events', () async {
+    final event = {
+      'id': 'e1',
+      'channel_id': 'c1',
+      'made_by': 'u1',
+      'title': 'Raid',
+      'words': '',
+      'starts_at': '2027-01-08T19:30:00Z',
+      'ends_at': null,
+      'old_starts_at': '2027-01-08T19:00:00Z',
+      'called_off': false,
+      'called_off_by': null,
+      'people': ['u2', 'u1'],
+      'reminder': true,
+      'may_change': true,
+    };
+    answer = (request, _) => request.method == 'DELETE'
+        ? reply(request, 204)
+        : reply(request, 200, request.method == 'GET' ? [event] : event);
+    final read = (await api.plannedEvents('s1')).single;
+    // Each device shows its own time.
+    expect(read.startsAt.isUtc, isFalse);
+    expect(read.startsAt.toUtc(), DateTime.utc(2027, 1, 8, 19, 30));
+    expect(read.oldStartsAt?.toUtc(), DateTime.utc(2027, 1, 8, 19));
+    expect(read.people, ['u2', 'u1']);
+    expect(read.isComing, isTrue);
+    final plan = EventPlan(
+      title: 'Raid',
+      startsAt: read.startsAt,
+      channelId: 'c1',
+    );
+    await api.planEvent('s1', plan, nonce: 'n1');
+    await api.changeEvent('e1', plan);
+    await api.callOffEvent('e1');
+    await api.answerEvent('e1', isComing: true);
+    await api.setEventReminder('e1', on: false);
+    await api.setEventReminders(false);
+    const sent = {
+      'title': 'Raid',
+      'words': '',
+      'starts_at': '2027-01-08T19:30:00.000Z',
+      'ends_at': null,
+      'channel_id': 'c1',
+    };
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('GET', '/api/v1/servers/s1/events', 'null'),
+        ('POST', '/api/v1/servers/s1/events', '${{...sent, 'nonce': 'n1'}}'),
+        ('PUT', '/api/v1/events/e1', '$sent'),
+        ('DELETE', '/api/v1/events/e1', 'null'),
+        ('PUT', '/api/v1/events/e1/answer', '{coming: true}'),
+        ('PUT', '/api/v1/events/e1/reminder', '{on: false}'),
+        ('PUT', '/api/v1/me/event-reminders', '{on: false}'),
+      ],
+    );
+  });
+
   test('reads and changes the notification settings', () async {
     answer = (request, _) => request.method == 'GET'
         ? reply(request, 200, {
             'do_not_disturb': true,
             'accepts_pokes': true,
+            'event_reminders': false,
             'servers': {'s1': 'nothing', 's2': 'from a newer server'},
             'channels': {'c1': 'all'},
             'muted_servers': ['s2'],
@@ -952,6 +1077,7 @@ void main() {
     final settings = await api.notificationSettings();
     expect(settings.doNotDisturb, isTrue);
     expect(settings.acceptsPokes, isTrue);
+    expect(settings.eventReminders, isFalse);
     expect(settings.servers, {'s1': NotifyLevel.nothing});
     expect(settings.channels, {'c1': NotifyLevel.all});
     expect(settings.isServerMuted('s2'), isTrue);

@@ -11,7 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
-    counters,
+    counters, decisions,
     dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -60,6 +60,9 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// Left out unless someone marked it as a decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<sqlx::types::Json<decisions::Mark>>,
     #[serde(skip)]
     pub has_poll: bool,
     /// Filled in with the reactions. `body` is the poll as text then, for older apps.
@@ -107,6 +110,12 @@ macro_rules! select_messages {
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 (SELECT json_build_object('id', d.id, 'line', d.line, 'marked_by',
+                         coalesce(d.marked_by, '00000000-0000-0000-0000-000000000000'),
+                         'marked_by_name', coalesce(marker.display_name, 'Deleted account'),
+                         'replaced_by', d.replaced_by)
+                     FROM decisions d LEFT JOIN users marker ON marker.id = d.marked_by
+                     WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
@@ -486,8 +495,9 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files, reactions, pin and poll at once, and what tasks copied from it. An
-/// empty record stays so that threads hold together and apps that were offline learn of it.
+/// Erases the text, files, reactions, pin and poll at once, and what tasks and decisions
+/// copied from it. An empty record stays so that threads hold together and apps that were
+/// offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -522,6 +532,10 @@ pub async fn delete(
         polls::remove(&mut tx, message_id).await?;
         for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
             events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
+        }
+        if decisions::forget_messages(&mut tx, &[message_id]).await? {
+            let event = Event::DecisionsChanged { channel: message.channel_id };
+            events::emit(&mut tx, access.server_id, event).await?;
         }
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
