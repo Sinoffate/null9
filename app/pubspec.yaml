@@ -106,6 +106,8 @@ flutter:
     - fonts/OFL-DotGothic16.txt
     - fonts/ZenOldMincho-Medium.ttf
     - fonts/OFL-ZenOldMincho.txt
+    - fonts/ChakraPetch.ttf
+    - fonts/OFL-ChakraPetch.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next
