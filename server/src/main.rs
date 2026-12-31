@@ -6,8 +6,13 @@ use std::{
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, pool, serve, spare, text,
-    two_factor, update_tables,
+    App, MIGRATOR, accounts, auth, config, deletion,
+    error::Error,
+    own_login::{
+        test_run::{self, Pace},
+        ties,
+    },
+    pool, serve, spare, text, two_factor, update_tables,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
@@ -30,8 +35,11 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
-  reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
-                              server is stopped
+  reseal-two-factor           Protect the keys of authenticator apps, and what sign-ins are
+                              renewed with, with a new key while the server is stopped
+  test-own-login              Test the login service in the settings with you, and turn it on
+  untie-all                   Before another login service: take all accounts off the one until
+                              now, and get a code for each person
   take-over [--main-is-off]   On a spare, take the place of the machine in charge
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
@@ -60,6 +68,8 @@ async fn main() -> ExitCode {
             delete_account(username, Some(heir)).await
         }
         ["reseal-two-factor"] => reseal_two_factor().await,
+        ["test-own-login"] => test_own_login().await,
+        ["untie-all"] => untie_all().await,
         ["take-over"] => take_over(false).await,
         ["take-over", "--main-is-off"] => take_over(true).await,
         ["healthcheck"] => healthcheck().await,
@@ -218,8 +228,11 @@ async fn reset_password(username: &str) -> Result<(), String> {
     let username = text::username(username).map_err(explain)?;
     let hash = read_password()?;
     let db = database().await?;
-    let id = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
+    let (id, was_tied) = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
     println!("Changed the password for {username}.");
+    if was_tied {
+        println!("The account is no longer tied to your login service.");
+    }
     let mut connection = db.acquire().await.map_err(|e| e.to_string())?;
     if two_factor::is_on(&mut connection, id).await.map_err(explain)? {
         println!(
@@ -249,8 +262,47 @@ async fn reseal_two_factor() -> Result<(), String> {
         .read_to_string(&mut new)
         .map_err(|e| format!("Cannot read the new key: {e}"))?;
     let new = config::read_key(new.trim()).ok_or("The new key must be 64 hexadecimal digits.")?;
-    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
+    let (count, renewals) =
+        two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
     println!("Sealed {count} keys of authenticator apps again.");
+    if renewals > 0 {
+        println!("Sealed what {renewals} sign-ins are renewed with again.");
+    }
+    Ok(())
+}
+
+async fn test_own_login() -> Result<(), String> {
+    let settings = config::own_login()?.ok_or("Set NULL9_LOGIN_SERVICE first.")?;
+    let input = tokio::io::BufReader::new(tokio::io::stdin());
+    test_run::run(&database().await?, settings, Pace::default(), input, tokio::io::stdout()).await
+}
+
+async fn untie_all() -> Result<(), String> {
+    println!(
+        "This signs out everyone who is tied to your login service. Each of them needs a code \
+         from you to get back in.\nType untie-all again to go on:"
+    );
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .take(100)
+        .read_line(&mut typed)
+        .map_err(|e| format!("Cannot read what you typed: {e}"))?;
+    if typed.trim() != "untie-all" {
+        return Err("That is not it. Nothing was changed.".into());
+    }
+    let codes = ties::untie_all(&database().await?).await.map_err(explain)?;
+    if codes.is_empty() {
+        println!("No account was tied.");
+        return Ok(());
+    }
+    println!(
+        "These codes work once, for 7 days, and are not shown again. Give each person only \
+         their own:"
+    );
+    for (username, code) in codes {
+        println!("  {username}  {code}");
+    }
     Ok(())
 }
 

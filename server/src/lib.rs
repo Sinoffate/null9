@@ -73,6 +73,7 @@ mod names;
 mod notifications;
 mod order;
 mod overrides;
+pub mod own_login;
 mod permissions;
 mod phones;
 mod pins;
@@ -164,6 +165,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    own_login: own_login::OwnLogin,
     guests: guests::Guests,
     health: health::Health,
     started: Instant,
@@ -200,6 +202,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            own_login: own_login::OwnLogin::new(config.own_login.clone()),
             health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
@@ -268,6 +271,7 @@ pub async fn serve(
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(own_login::renewals::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -325,6 +329,16 @@ fn router(app: App) -> Router {
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
+        // The browser comes to the first two, and the login service to the third.
+        .route("/own-login/back", get(own_login::came_back))
+        .route("/own-login/press", post(own_login::press))
+        .route("/own-login/logout", post(own_login::log_out))
+        .route("/own-login/attempts", post(own_login::start_sign_in))
+        .route("/own-login/sign-in", post(own_login::sign_in))
+        .route("/own-login/accounts", get(own_login::list))
+        .route("/me/own-login", get(own_login::show_own))
+        .route("/me/own-login/attempts", post(own_login::start_signed_in))
+        .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))

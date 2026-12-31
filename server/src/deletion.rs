@@ -6,50 +6,48 @@
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use serde::Deserialize;
 use sqlx::{PgConnection, PgPool};
 use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::{
     App,
-    auth::{self, Caller},
+    auth::Caller,
+    challenges::Purpose,
     counters, decisions, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, servers, tasks,
+    friends, members,
+    own_login::ties,
+    servers, tasks,
+    two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
 
+const OWNS_SERVERS: Error = Error::Conflict("Hand over or delete the servers you own first.");
 const BATCH: i64 = 500;
 /// How often to look for accounts that were deleted on the command line, or whose
 /// messages could not be erased before.
 const EVERY: Duration = Duration::from_secs(60);
 
-#[derive(Deserialize)]
-pub struct Confirm {
-    password: String,
-}
-
 /// Deletes the caller's own account.
-pub async fn delete_me(
-    app: State,
-    caller: Caller,
-    Json(body): Json<Confirm>,
-) -> Result<StatusCode> {
-    app.limits.password_change(caller.user_id)?;
-    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
-        .bind(caller.user_id)
-        .fetch_one(&app.db)
-        .await?;
-    // A longer password cannot be the right one, and would only take time.
-    let matches = body.password.len() <= 1_000
-        && auth::verify_password(&app, body.password, Some(stored.clone())).await?;
-    if !matches {
-        return Err(Error::Forbidden("That is not your password. Nothing was deleted."));
+pub async fn delete_me(app: State, caller: Caller, Json(body): Json<Change>) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    // A fresh sign-in counts only once, so say before that this can't work.
+    if ties::person_of(&mut db, caller.user_id).await?.is_some() {
+        let query = "SELECT EXISTS (SELECT FROM servers WHERE owner_id = $1)";
+        if sqlx::query_scalar(query).bind(caller.user_id).fetch_one(&mut *db).await? {
+            return Err(OWNS_SERVERS);
+        }
     }
+    drop(db);
+    let purpose = Purpose::Delete(caller.session_id);
+    let (mut tx, _) = two_factor::with_proof(&app, caller, body, purpose).await?;
+    let query = "SELECT password_hash FROM users WHERE id = $1";
+    let stored: String = sqlx::query_scalar(query).bind(caller.user_id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
     close(&app.db, caller.user_id, &stored, None).await?;
     app.erase.notify_one();
     Ok(StatusCode::NO_CONTENT)
@@ -101,24 +99,25 @@ pub async fn close(
     // First the servers, always in the same order, and then the account. Everything else
     // locks them in that order too.
     let joined = members::lock_servers_of(&mut tx, user_id).await?;
-    let is_admin: Option<bool> = sqlx::query_scalar(
-        "SELECT is_admin FROM users
+    let exists: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM users
          WHERE id = $1 AND password_hash = $2 AND NOT being_deleted FOR UPDATE",
     )
     .bind(user_id)
     .bind(password_hash)
     .fetch_optional(&mut *tx)
     .await?;
-    let is_admin = is_admin.ok_or(CHANGED)?;
+    exists.ok_or(CHANGED)?;
     // From here on, they cannot join or create a server.
     let servers = members::servers_of(&mut tx, user_id).await?;
     if servers.iter().any(|id| !joined.contains(id)) {
         return Err(CHANGED);
     }
-    if is_admin && is_last_admin(&mut tx, user_id).await? {
+    // Those that are tied to a login service don't count, because that could be down.
+    if ties::is_last_host(&mut tx, user_id).await? {
         return Err(Error::Conflict(
-            "This is the last account that can create servers. Create another one on the \
-             server first.",
+            "This is the last account that can create servers and has a password. Create another \
+             one on the server first.",
         ));
     }
     let owned: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers WHERE owner_id = $1")
@@ -127,7 +126,7 @@ pub async fn close(
         .await?;
     for server_id in owned {
         let Some(heir) = heir else {
-            return Err(Error::Conflict("Hand over or delete the servers you own first."));
+            return Err(OWNS_SERVERS);
         };
         servers::set_owner(&mut tx, server_id, heir, None).await?;
     }
@@ -145,6 +144,8 @@ pub async fn close(
         "DELETE FROM whisper_blocks WHERE user_id = $1 OR blocked_id = $1",
         "DELETE FROM invites WHERE created_by = $1",
         "DELETE FROM sessions WHERE user_id = $1",
+        "DELETE FROM login_ties WHERE user_id = $1",
+        "DELETE FROM tie_codes WHERE user_id = $1",
         "DELETE FROM two_factor WHERE user_id = $1",
         "DELETE FROM security_keys WHERE user_id = $1",
         "DELETE FROM certificates WHERE user_id = $1",
@@ -168,9 +169,11 @@ pub async fn close(
     Ok(())
 }
 
-async fn is_last_admin(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
-    let query = "SELECT NOT EXISTS (SELECT FROM users WHERE is_admin AND id <> $1)";
-    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
+/// Holds off deletions until the transaction ends. False if one goes on right now: whoever has
+/// locked an account already must not wait for it.
+pub async fn try_alone(db: &mut PgConnection) -> Result<bool> {
+    let query = "SELECT pg_try_advisory_xact_lock(hashtext('null9 account deletion'))";
+    Ok(sqlx::query_scalar(query).fetch_one(db).await?)
 }
 
 /// Keeps an account from being deleted until the transaction ends. Use it before saving

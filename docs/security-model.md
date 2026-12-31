@@ -16,6 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
 | Public keys of certificates, for [two-factor sign-in](#certificates-on-smart-cards) | As they are. They can only check a signature | Yes |
+| What the sessions of someone who signs in with [the host's own login service](#the-hosts-own-login-service) are renewed with | Encrypted, with the same secret that is not in the database. Never sent to an app or logged | Yes, to ask that service once an hour |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
@@ -133,6 +134,20 @@ sign-in. [Decision 0014](decisions/0014-certificates-at-sign-in.md) has the choi
   who changes their app could add a key from a file, but only to their own account.
 - The server keeps the public key, a name and two dates. It never gets the certificate, which often
   has the person's real name.
+
+## The host's own login service
+
+A host can let people sign in with the login service that they have for everything. The server has this already. The app gets its part
+[later](https://github.com/Sinoffate/null9/issues/760). [Signing in with your own login service](own-login.md) has the whole design.
+
+- **Whoever runs that service can sign in as anyone who is tied to it.** So can someone who breaks into it. A second step in Null9 is asked all the same.
+- **Only the host can set it up,** on the machine itself. It stays off until a test showed that the service keeps out someone who was disabled.
+- **A link can't open someone else's account.** The sign-in goes back through the person's own browser to the app that started it, and counts only
+  together with a secret that this app kept.
+- **Null9 never sees that password,** and keeps only a fixed id, no name and no email address.
+- **Someone who is removed there** is out within an hour, or at once if the service says so. With Authelia it can take a day. To be sure, remove them in Null9 too.
+- **If the service is down,** people stay in for a day. One account that can host always keeps a password.
+- **For serious steps,** such as deleting the account, the person has to prove at the service anew that it is them.
 
 ## Profile pictures
 
@@ -335,6 +350,10 @@ updates" there. That is the same request, from their app, and says nothing about
 The server's machine contacts GitHub only if its host turned on
 [updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
+
+It contacts one more place, and only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
+asks it when someone signs in, and once an hour for each device of someone who signed in there. It follows no redirects to other places. In the app, only the
+person's browser opens a page there, and the service then sees their internet address and that they use Null9.
 
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
@@ -558,7 +577,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
-- [Signing in with your own login service](own-login.md), and losing the way in when removed there
+- [Signing in with your own login service](own-login.md), and losing the way in when removed there. The server part is built, the app is not
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

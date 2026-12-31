@@ -56,6 +56,9 @@ pub struct Limits {
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
+    own_login: Bucket<IpAddr>,
+    own_login_finish: Bucket<IpAddr>,
+    logout_messages: Bucket<IpAddr>,
     password: Bucket<Uuid>,
     take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
@@ -118,6 +121,10 @@ impl Default for Limits {
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
+            own_login: Bucket::new(20.0, 20.0 / 3600.0),
+            own_login_finish: Bucket::new(20.0, 1.0 / 60.0),
+            // One for each session that ends, all from the login service.
+            logout_messages: Bucket::new(200.0, 2.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
             take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
@@ -211,6 +218,24 @@ impl Limits {
     /// For reading what is open to everyone.
     pub fn stranger(&self, address: IpAddr) -> Result<()> {
         self.strangers.take(network(address))
+    }
+
+    /// For starting a sign-in in the browser.
+    pub fn own_login(&self, address: IpAddr) -> Result<()> {
+        self.own_login.take(network(address))
+    }
+
+    /// For what an app hands in after it, with codes and names that can be wrong.
+    pub fn own_login_finish(&self, address: IpAddr) -> Result<()> {
+        self.own_login_finish.take(network(address))
+    }
+
+    pub fn own_login_finished(&self, address: IpAddr) {
+        self.own_login_finish.give_back(&network(address));
+    }
+
+    pub fn logout_message(&self, address: IpAddr) -> Result<()> {
+        self.logout_messages.take(network(address))
     }
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {

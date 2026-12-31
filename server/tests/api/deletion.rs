@@ -66,6 +66,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("login_ties.subject", "goes with the row"),
+    ("login_ties.user_id", "goes with the row"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
@@ -116,6 +118,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("themes.name", "goes with the row"),
     ("themes.shared_by", "goes with the row"),
     ("thread_follows.user_id", "goes with the row"),
+    ("tie_codes.user_id", "goes with the row"),
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
@@ -165,6 +168,7 @@ const OTHERS: &str = "
         welcome welcome_epoch welcome_tag
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
+    ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     forms: id channel_id name fields version
@@ -180,6 +184,11 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
+        server_errors ends_at
+    login_services: issuer client_id passed_at
+    login_tests: state_hash code expires_at
+    login_ties: issuer tied_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
@@ -208,7 +217,7 @@ const OTHERS: &str = "
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address
-    sessions: id token_hash created_at last_used_at expires_at
+    sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
@@ -223,6 +232,7 @@ const OTHERS: &str = "
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
     thread_follows: root_id seq
+    tie_codes: code_hash expires_at
     timeouts: server_id created_at until
     tournament_entrants: tournament_id number
     tournament_players: tournament_id server_id number
@@ -473,6 +483,16 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     .execute(&server.db)
     .await
     .unwrap();
+    // As if the host had untied everyone, and they were not back yet.
+    for query in [
+        "INSERT INTO login_ties (user_id, issuer, subject)
+         VALUES ($1, 'https://login.example.org', 'zanzibar')",
+        "INSERT INTO tie_codes (user_id, code_hash, expires_at)
+         VALUES ($1, 'x', now() + interval '1 day')",
+    ] {
+        let query = sqlx::query(query).bind(zan.id.parse::<Uuid>().unwrap());
+        query.execute(&server.db).await.unwrap();
+    }
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)

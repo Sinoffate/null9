@@ -202,7 +202,7 @@ fn addresses() -> Vec<(String, Vec<Method>)> {
 }
 
 /// Open to anyone, with an account or without. They look at no token.
-const FOR_STRANGERS: [&str; 10] = [
+const FOR_STRANGERS: [&str; 15] = [
     "POST /sign-in",
     "POST /register",
     "POST /setup",
@@ -210,6 +210,12 @@ const FOR_STRANGERS: [&str; 10] = [
     "GET /healthz",
     "POST /guest/look",
     "POST /guest/join",
+    // Before a sign-in, there is no token to look at. See `docs/own-login.md`.
+    "GET /own-login/back",
+    "POST /own-login/press",
+    "POST /own-login/logout",
+    "POST /own-login/attempts",
+    "POST /own-login/sign-in",
     // How other machines and apps find out which machine is in charge.
     "GET /takeover",
     "POST /takeover/record",

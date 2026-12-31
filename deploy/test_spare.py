@@ -404,7 +404,11 @@ def main_test(work):
           own["two-factor-key"] == (spare.folder / "secrets/two-factor-key").read_text() and
           not (spare.folder / "spare/settings").exists(), said + more)
     del own["two-factor-key"]
+    (DEPLOY / "secrets/login-client-secret").write_text("made up: $1 'x'\n")
     join(main, spare)
+    given = spare.folder / "secrets/login-client-secret"
+    check("it gets the secret for the login service", given.read_text() == "made up: $1 'x'" and
+          given.stat().st_mode & 0o777 == 0o600)
     follow(main, spare, ann, server, channel, early, own)
     attack(main, spare, work)
     several(main, spare, other, ann)
@@ -562,6 +566,7 @@ def several(main, spare, other, ann):
     # A part without a health check must not be in the way of a removal.
     main("./backups.sh", "on")
     done = main("./spare.sh", "remove", "4", input="yes\n")
+    check("the host hears what is left to do at the login service", "client secret there" in done.stdout, done.stdout)
     check("a spare can be removed", "Spare 4 is shut out" in done.stdout and "renew 5" in done.stdout, done.stdout)
     wait_for_server()
     check("nobody has to sign in again after that", ann.ask("GET", "/servers")[0]["name"] == "Test")
