@@ -924,6 +924,53 @@ async fn a_guest_sees_the_recording_sign_before_any_keys(db: PgPool) {
     );
 }
 
+/// They have no way to answer, so a ready check that asked them could never end well.
+#[sqlx::test]
+async fn a_ready_check_goes_on_without_guests(db: PgPool) {
+    let s = Scene::start(db).await;
+    let (mut anns, gus, mut phone) = in_call_together(&s, "Gus").await;
+    let call = gus.client.post("/guest/call", Value::Null).await.ok(200);
+    assert_eq!(call.get("rounds"), None);
+    let start = format!("/channels/{}/round/ready-check", s.lounge);
+    // A guest is nobody to ask.
+    s.ann.post(&start, Value::Null).await.ok(409);
+
+    let bob = s.server.join(&s.ann, &s.id, "bob").await;
+    s.room(&[&gus.device(microphone()), &device(&bob, json!([])).await]);
+    let mut bobs = Phone::new(&bob, &s.lounge).await;
+    bobs.join().await;
+    anns.commit().await;
+    bobs.wait_for_welcome().await;
+    let round = s.ann.post(&start, Value::Null).await.ok(201);
+    let people = round["people"].as_array().unwrap().iter();
+    let asked: BTreeSet<String> = people.map(|one| text(&one["user_id"])).collect();
+    assert_eq!(asked, [s.ann.id.clone(), bob.id.clone()].into());
+    // Long enough for the server to look again who is there.
+    s.look_around().await;
+    let ready = format!("/channels/{}/rounds/{}/ready", s.lounge, text(&round["id"]));
+    gus.client.put(&ready, Value::Null).await.ok(401);
+    bob.put(&ready, Value::Null).await.ok(204);
+    let last = loop {
+        let told = anns.wait_for("round_changed").await;
+        assert_eq!(told["round"]["people"].as_array().unwrap().len(), 2);
+        if !told["round"]["ended"].is_null() {
+            break told;
+        }
+    };
+    assert_eq!(last["round"]["ended"], "everyone_ready");
+
+    // The guest heard nothing of it until now.
+    let elsewhere = json!({ "type": "call_leave", "channel_id": Uuid::new_v4() });
+    phone.live.say(elsewhere).await;
+    loop {
+        let message = phone.live.next_of_any().await;
+        assert_ne!(message["type"], "round_changed");
+        if message["type"] == "call_refused" {
+            break;
+        }
+    }
+}
+
 #[sqlx::test]
 async fn a_guest_gets_keys_only_for_the_channel_of_the_pass(db: PgPool) {
     let s = Scene::start(db).await;
