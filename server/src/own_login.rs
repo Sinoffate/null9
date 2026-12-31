@@ -173,6 +173,18 @@ enum Aim {
     StartOver,
 }
 
+impl Aim {
+    fn purpose(self, session: Uuid) -> Purpose {
+        match self {
+            Aim::Tie => Purpose::Tie(session),
+            Aim::DeleteAccount => Purpose::Delete(session),
+            Aim::ChangeSecondStep => Purpose::Change(session),
+            Aim::UpdateServer => Purpose::Update(session),
+            Aim::StartOver => Purpose::StartOver(session),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct StartSignedIn {
     aim: Aim,
@@ -289,14 +301,7 @@ pub async fn start_signed_in(
 ) -> Result<Json<Started>> {
     app.limits.own_login(address)?;
     let service = on(&app).await?.ok_or(NOT_ON)?;
-    let session = caller.session_id;
-    let purpose = match body.aim {
-        Aim::Tie => Purpose::Tie(session),
-        Aim::DeleteAccount => Purpose::Delete(session),
-        Aim::ChangeSecondStep => Purpose::Change(session),
-        Aim::UpdateServer => Purpose::Update(session),
-        Aim::StartOver => Purpose::StartOver(session),
-    };
+    let purpose = body.aim.purpose(caller.session_id);
     let mut db = app.db.acquire().await?;
     let is_tied = ties::person_of(&mut db, caller.user_id).await?.is_some();
     if matches!(purpose, Purpose::Tie(_)) {
@@ -603,6 +608,27 @@ pub async fn check_fresh<'a>(
     }
     ties::goes_on_with(db, caller.session_id, held.sign_in()).await?;
     Ok(held)
+}
+
+#[derive(Deserialize)]
+pub struct Confirm {
+    aim: Aim,
+    #[serde(flatten)]
+    handed: HandedIn,
+}
+
+/// Takes the ticket of a fresh sign-in as soon as the browser brought it, because the person
+/// still has to press the last button. That has 5 minutes, and needs all of it but the ticket.
+pub async fn confirm(app: State, caller: Caller, Json(body): Json<Confirm>) -> Result<StatusCode> {
+    let purpose = body.aim.purpose(caller.session_id);
+    if !is_fresh(purpose) {
+        return invalid("This is only for steps that need a fresh sign-in.");
+    }
+    let mut tx = app.db.begin().await?;
+    let held = check_fresh(&app, &mut tx, caller, Some(body.handed), purpose).await?;
+    tx.commit().await?;
+    drop(held);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// How the caller's own sign-in stands.

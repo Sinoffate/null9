@@ -343,6 +343,7 @@ fn router(app: App) -> Router {
         .route("/own-login/accounts", get(own_login::list))
         .route("/me/own-login", get(own_login::show_own))
         .route("/me/own-login/attempts", post(own_login::start_signed_in))
+        .route("/me/own-login/confirm", post(own_login::confirm))
         .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))

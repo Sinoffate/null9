@@ -1118,6 +1118,32 @@ async fn a_logout_message_ends_only_what_it_is_about(db: PgPool) {
     bob.get("/me").await.ok(200);
 }
 
+/// The ticket lasts a minute, and the person still has to press the last button in the app.
+#[sqlx::test]
+async fn a_fresh_sign_in_can_be_handed_in_before_the_step(db: PgPool) {
+    let s = Scene::start(db).await;
+    let ann = s.tied("ann").await;
+    let confirm = async |who: &str, aim: &str| {
+        let attempt = s.start_attempt(&ann, Some("delete_account"), json!({})).await;
+        let ticket = s.ticket(&attempt, who).await.unwrap();
+        let reply =
+            ann.post("/me/own-login/confirm", attempt.with(Some(&ticket), json!({ "aim": aim })));
+        (reply.await, attempt)
+    };
+    assert_eq!(code(confirm("bob", "delete_account").await.0, 403), "someone_else");
+    assert_eq!(code(confirm("ann", "update_server").await.0, 403), "sign_in_over");
+    let (reply, attempt) = confirm("ann", "delete_account").await;
+    reply.ok(204);
+    // That did nothing by itself, and counts for this step only, with the app's secret.
+    ann.get("/me").await.ok(200);
+    let proof = json!({ "fresh_sign_in": attempt.with(None, json!({})) });
+    assert_eq!(code(ann.post("/me/two-factor", proof.clone()).await, 403), "sign_in_over");
+    let mut wrong = proof.clone();
+    wrong["fresh_sign_in"]["secret"] = json!("another");
+    assert_eq!(code(ann.post("/me/delete", wrong).await, 403), "sign_in_over");
+    ann.post("/me/delete", proof).await.ok(204);
+}
+
 /// A login service need not name the sign-in in its token. Then a message about one sign-in
 /// can't say whether it is this one, so the server asks.
 #[sqlx::test]

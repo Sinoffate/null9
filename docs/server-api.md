@@ -283,6 +283,7 @@ one, everything here answers `404` with `no_login_service`.
 | `GET /me/own-login` | | `tied_at`, `is_last_host` and `rests_at` |
 | `POST /me/own-login/attempts` | `secret_hash`, `back`, `device_name`?, `aim` | `attempt` and `url` |
 | `POST /me/own-login/tie` | `attempt`, `secret`, `ticket`?, `password`, [proof](#two-factor-sign-in)? | `token`, the new one of this device |
+| `POST /me/own-login/confirm` | `attempt`, `secret`, `ticket`, `aim` | `204`. For a [serious step](#serious-steps), before its last button |
 | `GET /own-login/accounts` | | Who is tied: `user_id`, `username`, `tied_at`, `is_resting`. Needs `is_admin` |
 
 Browsers and the login service use `/own-login/back`, `/own-login/press` and `/own-login/logout`. An app never does.
@@ -332,6 +333,8 @@ Wherever a signed-in person sends their `password` to show that it is really the
 deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), and [starting over](#private-messages) with private messages. The second step is asked as well, for all of them.
 
 - `aim` says for what: `update_server`, `delete_account`, `change_second_step` or `start_over`. It counts for one step of that kind and for the session that started it.
+- The ticket lasts a minute. So the app sends it to `POST /me/own-login/confirm` as soon as the browser is back. That does nothing by itself, and the person then has 5 minutes for the
+  last button in the app. The step itself gets `fresh_sign_in` without `ticket`.
 - Without it, the answer is `403` with `fresh_sign_in_needed`. With another login than the account's, it is `someone_else`.
 
 #### When a session ends or rests
