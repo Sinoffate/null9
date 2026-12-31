@@ -81,6 +81,10 @@ class FakePermissionApi implements PermissionApi {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
     bool? isHiddenInList,
@@ -92,6 +96,10 @@ class FakePermissionApi implements PermissionApi {
       if (name != null) 'name $name',
       if (permissions != null) 'may ${_sorted(permissions)}',
       if (expected != null) 'was ${_sorted(expected)}',
+      if (always != null)
+        'always ${_sorted(always)}, was ${_sorted(expectedAlways!)}',
+      if (never != null)
+        'never ${_sorted(never)}, was ${_sorted(expectedNever!)}',
       if (position != null) 'to $position',
       if (color != null)
         'color ${switch (color.to) {
@@ -102,6 +110,21 @@ class FakePermissionApi implements PermissionApi {
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
+
+  RoleEffect roleEffect = const RoleEffect();
+
+  @override
+  Future<RoleEffect> tryRole(
+    String serverId,
+    String roleId,
+    RoleRules rules,
+  ) async {
+    _note(
+      'try role $roleId, may ${_sorted(rules.permissions)}, '
+      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}',
+    );
+    return roleEffect;
+  }
 
   @override
   Future<void> deleteRole(String serverId, String roleId) async =>

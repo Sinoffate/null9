@@ -498,8 +498,11 @@ review.
 ![A conversation of two, with the conversations above the channels](desktop-direct.png)
 
 - **"Direct messages"** stands above the channels, in every server tab of the same address. It
-  has those with something unread and the three used last. "All conversations" has the rest,
-  with a search. The heading can be folded, and then shows the number of unread messages.
+  has at most three conversations. The open one has a place first, then those with something
+  unread, then the last ones used. "All conversations" has the rest, with a search, and counts
+  what is unread among them.
+- **The heading** closes like a group of channels, and then shows the number of unread messages.
+- **The picture of a person** has the sign of their [status](#a-status). A group has none.
 - **Unread** is a number for every message, not only for mentions.
 - In another interface, a button with an envelope in the bar at the top leads there.
 - A conversation can stand [beside a channel](main-screens.md#two-channels-side-by-side).

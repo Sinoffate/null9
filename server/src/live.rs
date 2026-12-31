@@ -35,7 +35,7 @@ use crate::{
     planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses, table,
+    statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -87,6 +87,9 @@ enum ToApp {
         kind: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         user_id: Option<Uuid>,
+        /// Set when the decisions of this channel changed.
+        #[serde(skip_serializing_if = "Option::is_none", rename = "channel_id")]
+        decided_in: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
         #[serde(flatten)]
@@ -123,6 +126,11 @@ enum ToApp {
     Poke {
         #[serde(flatten)]
         news: Arc<pokes::News>,
+    },
+    /// Another device wants to connect directly.
+    DirectSignal {
+        #[serde(flatten)]
+        news: Arc<direct::SignalNews>,
     },
     /// Something about an event that this person comes to.
     EventNotice {
@@ -240,6 +248,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -345,6 +354,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(signal) = signals.recv() => {
+                    if signal.to == feed.wire.caller.session_id {
+                        feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;
+                    }
+                }
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
@@ -744,9 +758,8 @@ impl Feed {
                         tournament_id,
                     });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
-                if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
-                    let own = Arc::make_mut(shared);
-                    reactions::seen_by(&mut own.reactions, self.wire.caller.user_id);
+                if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
+                    Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
@@ -758,6 +771,9 @@ impl Feed {
                         seq: row.seq,
                         kind: row.kind.clone(),
                         user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
+                        decided_in: row
+                            .channel_id
+                            .filter(|_| row.kind == events::DECISIONS_CHANGED),
                         message,
                         task,
                         tournament,

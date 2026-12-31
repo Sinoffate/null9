@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../events/event_clock.dart';
+import '../events/event_words.dart';
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -89,6 +91,7 @@ class ChannelList extends StatefulWidget {
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onEvents,
     required this.onStreams,
     this.onRequests,
     required this.onSettings,
@@ -97,6 +100,7 @@ class ChannelList extends StatefulWidget {
     this.above,
     this.isElsewhere = false,
     this.isInThreads = false,
+    this.isInEvents = false,
     this.isInStreams = false,
     this.isInRequests = false,
     this.showSelection = true,
@@ -121,6 +125,7 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
+  final VoidCallback onEvents;
 
   /// Opens the list of streams.
   final VoidCallback onStreams;
@@ -143,6 +148,7 @@ class ChannelList extends StatefulWidget {
   /// Whether something from [above] is on screen.
   final bool isElsewhere;
   final bool isInThreads;
+  final bool isInEvents;
   final bool isInStreams;
   final bool isInRequests;
   final bool showSelection;
@@ -576,6 +582,7 @@ class _ChannelListState extends State<ChannelList> {
         widget.showSelection &&
         !widget.isElsewhere &&
         !widget.isInThreads &&
+        !widget.isInEvents &&
         !widget.isInStreams &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
@@ -908,6 +915,36 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.showsEvents)
+          EventClock(
+            events: session.events,
+            builder: (context, now) {
+              final next = session.events.nextOn(server.id, now);
+              final when = next == null
+                  ? null
+                  : nextEventText(context, next, now);
+              return ListButton(
+                icon: eventsIcon,
+                text: 'Events',
+                label: when == null ? 'Events' : 'Events, your next one: $when',
+                isBold: widget.isInEvents,
+                isSelected: widget.isInEvents,
+                colour: widget.isInEvents
+                    ? palette.listText
+                    : palette.listMuted,
+                trailing: when == null
+                    ? null
+                    : Text(
+                        when,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onEvents,
+              );
+            },
+          ),
         if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,
@@ -975,6 +1012,7 @@ class SectionHeading extends StatelessWidget {
     this.inCalls = 0,
     this.mentions = 0,
     this.unread = 0,
+    this.countsUnread = false,
     this.actions = const [],
   });
 
@@ -988,6 +1026,9 @@ class SectionHeading extends StatelessWidget {
   final int inCalls;
   final int mentions;
   final int unread;
+
+  /// Whether [unread] shows as a number. Every private message is for this person.
+  final bool countsUnread;
 
   /// What its menu offers, for screen readers.
   final List<MenuAction> actions;
@@ -1024,6 +1065,7 @@ class SectionHeading extends StatelessWidget {
             ),
           ),
           if (mentions > 0) CountBadge(mentions),
+          if (countsUnread && unread > 0) CountBadge(unread),
           if (onTap != null)
             Icon(
               isClosed ? Icons.expand_more : Icons.expand_less,

@@ -1,0 +1,4 @@
+bumble==0.0.236
+# How bumble talks to the emulator.
+grpcio==1.86.1
+protobuf==7.37.1

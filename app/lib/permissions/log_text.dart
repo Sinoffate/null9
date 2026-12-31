@@ -49,6 +49,8 @@ const logActions = {
   'spacer_created': 'Spacers made',
   'spacer_updated': 'Spacers changed',
   'spacer_deleted': 'Spacers deleted',
+  'event_changed': 'Events changed',
+  'event_called_off': 'Events called off',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -141,6 +143,8 @@ String logText(Session session, LogEntry entry) {
           'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
+    'event_changed' => 'changed an event by $whom in $place',
+    'event_called_off' => 'called off an event by $whom in $place',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
@@ -262,14 +266,21 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'hidden_in_list') case (_, final to))
       to == true ? 'hid it in the people list' : 'showed it in the people list',
   ];
-  if (_change(details, 'permissions') case (final from, final to)) {
-    final old = _names(from), now = _names(to);
-    final added = now.difference(old), dropped = old.difference(now);
-    if (added.isNotEmpty) {
-      parts.add('now allows: ${_words(session, added, isHere: false)}');
-    }
-    if (dropped.isNotEmpty) {
-      parts.add('no longer allows: ${_words(session, dropped, isHere: false)}');
+  for (final (list, now, before) in const [
+    ('permissions', 'now allows', 'no longer allows'),
+    ('always', 'now always allows', 'no longer always allows'),
+    ('never', 'now never lets them', 'no longer says never about'),
+  ]) {
+    if (_change(details, list) case (final from, final to)) {
+      final old = _names(from), names = _names(to);
+      for (final (what, changed) in [
+        (now, names.difference(old)),
+        (before, old.difference(names)),
+      ]) {
+        if (changed.isNotEmpty) {
+          parts.add('$what: ${_words(session, changed, isHere: false)}');
+        }
+      }
     }
   }
   if (_change(details, 'limits') case (final Json from, final Json to)) {

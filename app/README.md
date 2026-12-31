@@ -199,8 +199,8 @@ first.
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
-- `lib/sound_packs/` reads and writes sets of the app's own sounds, and chooses one. No screen
-  uses it yet.
+- `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
+  screens. `AppSounds` is the section in the settings.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
@@ -254,6 +254,8 @@ first.
   never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/events/` has what people plan to do together: the page, the window to plan something, and
+  its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/updates/` has the Updates page.
@@ -326,6 +328,12 @@ A sound pack is a JSON file of at most 1 MB that ends in `.null9sounds`:
 - Packs come from strangers, so `lib/sound_packs/sound_pack.dart` refuses a file with anything
   unknown or out of place. It is also the only way to get a pack, so every sound in one was
   made quiet enough, and those for the microphone can be heard within half a second.
+- `lib/sound_packs/pack_window.dart` is the only place where someone can start to use a pack. The
+  chat, the list of a server and "Open a file" all lead there, and nothing plays before the
+  person asks for it.
+- The screens show only with the switch "Try what comes after 0.5.0". Once that goes, say in
+  `lib/permissions/names.dart` that "Share themes" and "Remove themes" also cover sound packs,
+  and in `lib/files/file_settings.dart` that packs load like pictures.
 
 ## Patch notes
 
