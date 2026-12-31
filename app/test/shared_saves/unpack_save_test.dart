@@ -146,6 +146,10 @@ void main() {
         [ZipEntry('good'), ZipEntry('link', attributes: 0xA1FF0000)],
         SaveProblem.leadsElsewhere,
       ),
+      (
+        [ZipEntry('good'), ZipEntry('region/Winter.LNK')],
+        SaveProblem.actsByItself,
+      ),
       // Only found while unpacking.
       ([ZipEntry('good'), ZipEntry('bad', crc: 1)], SaveProblem.damaged),
       ([ZipEntry('good'), ZipEntry('bad', size: 2)], SaveProblem.damaged),

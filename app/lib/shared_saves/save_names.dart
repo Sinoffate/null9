@@ -18,6 +18,17 @@ final _devices = RegExp(
   caseSensitive: false,
 );
 
+/// Shortcuts, which start what they name, and files that a system reads by itself. Windows can
+/// send a person's sign-in to a stranger's server for some of them, once their folder is open.
+/// The mark for files from the internet stops neither.
+final _actsByItself = RegExp(
+  r'(\.(lnk|url|website|pif|scf|appref-ms|library-ms|search-ms|searchconnector-ms|desktop)'
+  r'|^desktop\.ini|^autorun\.inf|^\.directory'
+  // A folder with such a number is shown as a part of Windows.
+  r'|\.\{[0-9a-f-]+\})$',
+  caseSensitive: false,
+);
+
 /// The folders and the name of a file in a save, once it is sure that they lead nowhere else
 /// on any system. The rules are the same everywhere, so that everyone who takes a save sees
 /// the same. Throws a [SaveRefused].
@@ -32,6 +43,9 @@ List<String> partsOfSavePath(String path) {
       utf8.encode(path).length > _longestPath ||
       parts.any(_isBad)) {
     throw SaveRefused(SaveProblem.badName, path);
+  }
+  if (parts.any(_actsByItself.hasMatch)) {
+    throw SaveRefused(SaveProblem.actsByItself, path);
   }
   return parts;
 }

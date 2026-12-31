@@ -82,6 +82,47 @@ void main() {
     }
   });
 
+  test('refuses shortcuts, and what a system acts on by itself', () {
+    for (final name in [
+      'winter.lnk',
+      'winter.url',
+      'winter.website',
+      'winter.pif',
+      'winter.scf',
+      'winter.appref-ms',
+      'winter.library-ms',
+      'winter.search-ms',
+      'winter.searchConnector-ms',
+      'winter.desktop',
+      'desktop.ini',
+      'autorun.inf',
+      '.directory',
+      // Windows shows such a folder as a part of itself.
+      'winter.{21EC2020-3AEA-1069-A2DD-08002B30309D}/a.txt',
+    ]) {
+      for (final path in [name, name.toUpperCase(), 'region/deep/$name']) {
+        expect(problemOf(path), SaveProblem.actsByItself, reason: path);
+      }
+      for (final end in ['.', ' ', '. ']) {
+        expect(problemOf('$name$end'), isNotNull, reason: '$name$end');
+      }
+    }
+  });
+
+  test('takes names that only look like those', () {
+    for (final name in [
+      'desktop.ini.bak',
+      'my desktop.ini',
+      'desktop',
+      'lnk',
+      'winter.lnk.dat',
+      'autorun.txt',
+      'winter {1}.dat',
+    ]) {
+      expect(problemOf(name), null, reason: name);
+    }
+  });
+
   test('refuses names that turn text around', () {
     for (final sign in ['\u202E', '\u2066', '\u200F', '\u061C']) {
       expect(problemOf('photo${sign}gpj.exe'), SaveProblem.badName);

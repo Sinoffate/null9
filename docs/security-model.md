@@ -238,6 +238,9 @@ made, so the app treats it like any stranger's file:
   extra fields. The list and the files have to say the same. Each file is checked against its checksum.
 - **Names** that Windows changes or takes for a device are refused on every system, and so are two names
   that differ only in capital letters, and signs that turn text around.
+- **Shortcuts, and files that Windows or Linux acts on by itself,** such as `.lnk`, `.url`, `.desktop`
+  and `desktop.ini`, are refused with the whole save. The app has to say which file it was. Whatever sends
+  a save has to leave them out.
 - **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
   each gets the mark for files from the internet.
 - **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such

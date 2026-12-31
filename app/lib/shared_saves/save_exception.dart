@@ -6,6 +6,10 @@ enum SaveProblem {
   /// A name that not every computer can hold, or that would show as something else.
   badName,
 
+  /// A shortcut, or a file that Windows or Linux acts on when someone only looks at its folder.
+  /// No game needs one in a save. Tell the person its name.
+  actsByItself,
+
   /// More files, or larger ones, than Null9 unpacks.
   tooLarge,
 
