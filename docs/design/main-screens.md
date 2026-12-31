@@ -1216,6 +1216,8 @@ little height is left, the monitors are only names at the top, and the street sc
 - Everyone in this person's call sits at a desk on the bridge. This person has the red chair. The
   look of a creature comes only from the account's id. Whoever talks has the sign of sound waves and
   lights on the desk that move. Mutes, recordings and warnings have the usual signs.
+- They stay there while another server is open, as in every interface with people. Their menu then
+  has only the volume, because the rest of it would act on the server on screen.
 - The desks are as large as the window lets them be. In a full call the places go as on the old
   radio. A long name is cut on a desk, and is whole when pointed at, for a screen reader and in
   the menu of the person.

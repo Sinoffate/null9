@@ -75,7 +75,7 @@ class _BridgeInterfaceState extends State<BridgeInterface> {
     final call = host.session.callChannel;
     return call != null &&
         host.session
-            .callers(call.id)
+            .callersIn(call.id)
             .keys
             .any((id) => host.session.isTalkingIn(call.id, id));
   }
@@ -160,7 +160,7 @@ class _BridgeInterfaceState extends State<BridgeInterface> {
         builder: (context, box) {
           final hasBridge =
               host.session.callChannel != null ||
-              host.session.calls.watching.state.value.watched.isNotEmpty ||
+              isWatching(host) ||
               sharersOf(host).isNotEmpty;
           final rooms = host.session.voiceChannels;
           final bridge = hasBridge
@@ -559,7 +559,7 @@ class _Bridge extends StatelessWidget {
     InterfaceHost host,
     BoxConstraints box,
   ) {
-    final isOn = host.session.calls.watching.state.value.watched.isNotEmpty;
+    final isOn = isWatching(host);
     // Stars need less room than a picture, and the crew comes into view sooner.
     final screen = isOn
         ? min(box.maxWidth * 9 / 16 + 76, max(220.0, box.maxHeight * 0.9))
@@ -567,7 +567,7 @@ class _Bridge extends StatelessWidget {
     final call = host.session.callChannel;
     if (call == null) return max(screen, _grown(context, 170));
     final rows = _rowsOnPhone(
-      host.session.callers(call.id).length,
+      host.session.callersIn(call.id).length,
       _inRowOnPhone(box.maxWidth - 24),
     );
     final crew = rows * (_Station.heightIn(context, 0.9) + _gap) + 14;
@@ -619,7 +619,7 @@ class _Bridge extends StatelessWidget {
           ? const <SceneCaller>[]
           : sceneCallers(host, room);
       final width = box.maxWidth - 24;
-      final isOn = host.session.calls.watching.state.value.watched.isNotEmpty;
+      final isOn = isWatching(host);
       final (:scale, :inRow, :rows) = _seats(
         context,
         callers.length,
@@ -774,7 +774,7 @@ class _MainScreen extends StatelessWidget {
         if (mayWatch(host, sharer)) sharer,
     ];
     final isInCall = host.session.callChannel != null;
-    final isOn = host.session.calls.watching.state.value.watched.isNotEmpty;
+    final isOn = isWatching(host);
     return LayoutBuilder(
       builder: (context, box) => Container(
         width: min(box.maxWidth, box.maxHeight * (isOn ? 2.3 : 2.6)),

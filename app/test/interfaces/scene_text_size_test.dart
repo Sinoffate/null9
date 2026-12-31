@@ -21,11 +21,15 @@ void main() {
     campfireInterface,
     bridgeInterface,
   ]) {
-    for (final size in sceneSizes) {
-      testDesktop('${scene.name} fits large text and a warning at $size', (
+    for (final (size, text) in [
+      for (final size in sceneSizes)
+        for (final text in [1.5, if (scene == bridgeInterface) 2.0])
+          (size, text),
+    ]) {
+      testDesktop('${scene.name} fits text $text and a warning at $size', (
         tester,
       ) async {
-        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        tester.platformDispatcher.textScaleFactorTestValue = text;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final it = SceneApp(scene.id);
         await it.open(tester, size: size);

@@ -241,14 +241,34 @@ void main() {
       watch([share(), share(id: 2)]);
       await tester.pumpAndSettle();
       expect(find.text('picture 2'), findsOne);
+      // On a slow connection, the one on screen pauses last.
+      expect(it.calls.watching.preferred, 2);
       await tapOn(tester, find.byTooltip('Other screens'));
       await tapOn(tester, find.text("Mako's screen").last);
+      expect(it.calls.watching.preferred, 1);
       expect(find.text('picture 1'), findsOne);
       expect(find.text('picture 2'), findsNothing);
       await tapOn(tester, find.byTooltip('Other screens'));
       await tapOn(tester, find.text('Show all side by side'));
       expect(find.byType(SceneScreen), findsNothing);
       expect(it.calls.watching.asked, isEmpty);
+    });
+
+    testDesktop('shows one that plays before one that ended', (tester) async {
+      await it.open(tester);
+      await it.joinWorkshop(tester, {'mako': shares, 'tess': shares});
+      final over = share(id: 2, phase: WatchPhase.ended, hasPicture: false);
+      watch([share(), over]);
+      await tester.pumpAndSettle();
+      expect(find.text('picture 1').hitTestable(), findsOne);
+      expect(it.calls.watching.preferred, 1);
+      final notice = find.text("Tess's screen: This share is not available");
+      expect(notice.hitTestable(), findsOne);
+      watch([over]);
+      await tester.pumpAndSettle();
+      expect(find.byType(WatchedPicture), findsNothing);
+      expect(find.byType(SharerLines), findsOne);
+      expect(find.textContaining('not available'), findsOne);
     });
 
     testDesktop('starts and stops nothing when it comes and goes', (
@@ -280,6 +300,9 @@ void main() {
       (const Size(210, 80), 1.5),
       (const Size(300, 180), 1.0),
       (const Size(430, 260), 1.5),
+      (const Size(210, 80), 2.0),
+      (const Size(430, 260), 2.0),
+      (const Size(600, 400), 2.0),
     ]) {
       testDesktop('fits in $size with text $text', (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -407,6 +430,7 @@ void main() {
     for (final (size, text) in [
       (phone, 1.0),
       (const Size(360, 640), 1.5),
+      (const Size(360, 640), 2.0),
       (const Size(844, 390), 1.0),
       (const Size(800, 1280), 1.0),
     ]) {
