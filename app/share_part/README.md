@@ -127,6 +127,7 @@ The test can't cover these, so each needs a check of its own:
 - Shares that the app captures itself, under X11 and on Windows without a graphics card encoder.
 - What a real capture and a real graphics card do, on Linux and Windows. The made-up card never draws a
   card, so it only shows that its pictures of the screen are left out.
+- H.265 and AV1. The made-up card gives only H.264 here.
 - Sound, and streams from OBS, which have no pause card.
 
 `tests/covered/screen.h264` is what the made-up card gives. After a change to `pattern.rs`, make it
