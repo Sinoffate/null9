@@ -9,11 +9,12 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use futures_util::{SinkExt, StreamExt};
-use null9_server::log_filter;
+use null9_server::without_messages;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::Message;
+use tracing_subscriber::layer::SubscriberExt;
 
 use crate::{
     common::{Client, Socket, TestServer},
@@ -290,10 +291,12 @@ async fn with_the_most_detailed_log(db: PgPool) {
     // The server of a test runs on the thread of the test.
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
-            .with_env_filter(log_filter("trace".into()))
+            // A host can also name a part of the library.
+            .with_env_filter("trace,tungstenite::protocol=trace,tokio_tungstenite::compat=trace")
             .with_ansi(false)
             .with_writer(move || writer.clone())
-            .finish(),
+            .finish()
+            .with(without_messages()),
     );
     // The library for WebSockets would log all of it.
     assert!(!tracing::enabled!(target: "tungstenite::protocol", tracing::Level::DEBUG));

@@ -17,7 +17,8 @@ use tokio::{
     sync::{Notify, Semaphore, broadcast, watch},
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
-use tracing_subscriber::EnvFilter;
+use tracing::Level;
+use tracing_subscriber::filter::{FilterFn, filter_fn};
 
 pub mod about;
 mod access;
@@ -103,13 +104,15 @@ mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
-/// A host may ask for a detailed log of everything. The library for WebSockets stays quiet even
-/// then, because it would log whole messages.
-pub fn log_filter(asked: EnvFilter) -> EnvFilter {
-    ["tungstenite=info", "tokio_tungstenite=info"]
-        .into_iter()
-        .filter_map(|quiet| quiet.parse().ok())
-        .fold(asked, EnvFilter::add_directive)
+/// Goes on top of what a host asks for in `RUST_LOG`. They may ask for a detailed log of
+/// everything, also by the name of one part. The library for WebSockets stays quiet even then,
+/// because it would log whole messages.
+pub fn without_messages() -> FilterFn {
+    filter_fn(|about| {
+        let mut parts = about.target().split("::");
+        *about.level() <= Level::INFO
+            || !matches!(parts.next(), Some("tungstenite" | "tokio_tungstenite"))
+    })
 }
 
 /// What every request handler shares.

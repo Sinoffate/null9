@@ -5,8 +5,8 @@ use std::{
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, log_filter, serve, setup, text,
-    two_factor,
+    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
+    without_messages,
 };
 use sqlx::{
     ConnectOptions, Connection, PgPool,
@@ -16,7 +16,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 const USAGE: &str = "\
 Usage: null9-server [command]
@@ -38,11 +38,11 @@ Settings come from the environment. docs/server-api.md lists them.";
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_env_filter(log_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        ))
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_ansi(std::io::stderr().is_terminal())
         .with_writer(std::io::stderr)
+        .finish()
+        .with(without_messages())
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
