@@ -45,6 +45,7 @@ class InterfaceHost {
     required this.closePage,
     required this.toggleSoundboard,
     required this.pick,
+    required this.watch,
     required this.isChannelOpen,
     required this.middle,
     required this.threadBeside,
@@ -92,6 +93,11 @@ class InterfaceHost {
 
   /// Runs [CallActions.share], unless its window is open already.
   final Future<void> Function(Future<void> Function() share) pick;
+
+  /// Starts to watch what someone shares in a channel, or their stream with [streamId], unless
+  /// this person does already. The interface stays, so that it can show the picture itself.
+  final void Function(String channelId, String userId, {String? streamId})
+  watch;
 
   /// Whether a channel is on screen. On a phone, false while the list stands in its place.
   final bool isChannelOpen;
