@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
+import '../interfaces/scene_fonts.dart';
 import '../interfaces/scene_theme.dart';
 import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
@@ -15,6 +18,7 @@ import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -66,7 +70,10 @@ class _Null9State extends State<Null9> {
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
-    final palette = appPalette(settings);
+    final reading = settings.reading;
+    if (reading.hasFont) unawaited(Reading.loadFont());
+    SceneFont.standIn = reading.appFont;
+    final palette = appPalette(settings).withFont(reading.appFont);
     return MaterialApp(
       title: 'Null9',
       debugShowCheckedModeBanner: false,
@@ -78,22 +85,25 @@ class _Null9State extends State<Null9> {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: StreamerScope(
-          mode: app.streamerMode,
-          child: ListenableBuilder(
-            listenable: app,
-            child: _windows(switch (widget.frame) {
-              final frame? => FramedWindow(
-                frame: frame,
-                interface: interface,
+        child: ReadingScope(
+          reading: reading,
+          child: StreamerScope(
+            mode: app.streamerMode,
+            child: ListenableBuilder(
+              listenable: app,
+              child: _windows(switch (widget.frame) {
+                final frame? => FramedWindow(
+                  frame: frame,
+                  interface: interface,
+                  child: child!,
+                ),
+                null => child!,
+              }),
+              builder: (_, child) => ProfileScope(
+                session: app.session,
+                motion: settings.pictureMotion,
                 child: child!,
               ),
-              null => child!,
-            }),
-            builder: (_, child) => ProfileScope(
-              session: app.session,
-              motion: settings.pictureMotion,
-              child: child!,
             ),
           ),
         ),

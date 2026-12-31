@@ -35,7 +35,7 @@ class InterfaceBar extends StatelessWidget {
       iconColor: palette.listText,
       minimumSize: Size(48, isPhone ? 48 : 32),
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      textStyle: const TextStyle(fontFamily: Palette.textFont, fontSize: 14),
+      textStyle: TextStyle(fontFamily: palette.font, fontSize: 14),
     );
     final others = [
       for (final server in session.servers)

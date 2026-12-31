@@ -4,6 +4,7 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
+import '../scene_fonts.dart';
 
 /// Every colour and font of the old radio.
 ///
@@ -56,16 +57,16 @@ abstract final class RadioLook {
     ),
   );
 
-  static const title = TextStyle(
-    fontFamily: 'Limelight',
+  static TextStyle get title => TextStyle(
+    fontFamily: SceneFont.limelight.family,
     fontFamilyFallback: _others,
     fontWeight: FontWeight.normal,
     height: 1.1,
   );
-  static const label = TextStyle(
-    fontFamily: 'Josefin Sans',
+  static TextStyle get label => TextStyle(
+    fontFamily: SceneFont.josefinSans.family,
     fontFamilyFallback: _others,
-    fontVariations: [FontVariation.weight(600)],
+    fontVariations: const [FontVariation.weight(600)],
     height: 1.25,
   );
 
@@ -79,6 +80,6 @@ abstract final class RadioLook {
       accent: Color(0xFFD9A441),
       corners: Corners.square,
     ),
-    lettering: const Lettering(title: title, label: label),
+    lettering: Lettering(title: title, label: label),
   );
 }

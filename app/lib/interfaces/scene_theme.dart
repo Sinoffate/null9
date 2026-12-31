@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 
 /// Gives a part of an interface the colours of [palette] in place of those of the theme.
 class SceneTheme extends StatelessWidget {
@@ -11,6 +12,7 @@ class SceneTheme extends StatelessWidget {
     required this.child,
   });
 
+  /// Gets the font that the person chose for the whole app.
   final Palette palette;
 
   /// For plain text. Null for the app's own.
@@ -21,11 +23,15 @@ class SceneTheme extends StatelessWidget {
   static ThemeData themeOf(Palette palette) =>
       _themes[palette] ??= palette.theme;
 
+  /// The same with the font that the person chose for the whole app, if there is one.
+  static ThemeData themeIn(BuildContext context, Palette palette) =>
+      themeOf(palette.withFont(ReadingScope.of(context).appFont));
+
   static final _themes = Expando<ThemeData>();
 
   @override
   Widget build(BuildContext context) {
-    final theme = themeOf(palette);
+    final theme = themeIn(context, palette);
     // The app sets this one from its theme, high above everything here.
     return Theme(
       data: theme,

@@ -4,6 +4,7 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
+import '../scene_fonts.dart';
 
 /// Every colour and font of the dive. They are its own and not those of the theme, because
 /// the sea is the point of it.
@@ -44,18 +45,17 @@ abstract final class DiveLook {
     Color(0xFFB9A8FF),
   ];
 
-  static const _font = 'Baloo 2';
-  static const label = TextStyle(
-    fontFamily: _font,
-    fontFamilyFallback: [Palette.textFont],
-    fontVariations: [FontVariation.weight(700)],
+  static TextStyle get label => TextStyle(
+    fontFamily: SceneFont.baloo2.family,
+    fontFamilyFallback: const [Palette.textFont],
+    fontVariations: const [FontVariation.weight(700)],
     height: 1.15,
     color: ink,
   );
-  static const title = TextStyle(
-    fontFamily: _font,
-    fontFamilyFallback: [Palette.textFont],
-    fontVariations: [FontVariation.weight(800)],
+  static TextStyle get title => TextStyle(
+    fontFamily: SceneFont.baloo2.family,
+    fontFamilyFallback: const [Palette.textFont],
+    fontVariations: const [FontVariation.weight(800)],
     height: 1.1,
     color: ink,
   );
@@ -93,6 +93,6 @@ abstract final class DiveLook {
       scene: Scene.waves,
       sceneColour: Color(0xFF1C8FA0),
     ),
-    lettering: const Lettering(title: title, label: label),
+    lettering: Lettering(title: title, label: label),
   );
 }

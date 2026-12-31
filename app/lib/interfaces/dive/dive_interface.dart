@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
 import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
@@ -577,7 +578,7 @@ const _depths = [
 
 /// Room for words that are larger than usual.
 double _grown(BuildContext context, double height) =>
-    height * max(1, MediaQuery.textScalerOf(context).scale(1));
+    height * max(1, ReadingScope.room(context));
 
 class _BottleOf extends StatelessWidget {
   const _BottleOf(
@@ -674,7 +675,12 @@ class _Band extends StatelessWidget {
               spacing: 12,
               children: [
                 Expanded(child: _words(callers)),
-                _button(),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width / 2,
+                  ),
+                  child: _button(),
+                ),
               ],
             ),
             Expanded(child: _swimmers(callers)),
@@ -778,15 +784,20 @@ class _Band extends StatelessWidget {
   Widget _swimmers(List<SceneCaller> all) => LayoutBuilder(
     builder: (context, box) {
       final least = isPhone ? 84.0 : 104.0;
+      // The name stands below, and some are lower than others.
+      final free = box.maxHeight * 0.88 - ReadingScope.room(context, 20) - 6;
       final fits = max(1, box.maxWidth ~/ least);
       final hasMore = all.length > fits;
       final shown = places.pick(all, hasMore ? max(1, fits - 1) : fits);
       final colours = coloursOf([
         for (final caller in all) caller.id,
       ], DiveLook.fish.length);
-      final width = (box.maxWidth / (shown.length + (hasMore ? 1 : 0))).clamp(
+      final width = max(
         least,
-        box.maxHeight * 1.5,
+        min(
+          box.maxHeight * 1.5,
+          box.maxWidth / (shown.length + (hasMore ? 1 : 0)),
+        ),
       );
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -806,7 +817,10 @@ class _Band extends StatelessWidget {
                   caller,
                   colour: colours[caller.id]!,
                   time: time,
-                  height: (box.maxHeight * 0.55).clamp(76.0, 130.0),
+                  height: max(
+                    20,
+                    min(free, (box.maxHeight * 0.55).clamp(76.0, 130.0)),
+                  ),
                 ),
               ),
             ),

@@ -4,6 +4,7 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
+import '../scene_fonts.dart';
 
 /// The street by day or by night.
 class StreetLook {
@@ -118,15 +119,15 @@ abstract final class PowerLook {
   static const tubeEmpty = Color(0xFF123A35), tubeFull = Color(0xFF37A894);
   static const whisper = Color(0xFFCFC4CF);
 
-  static const label = TextStyle(
-    fontFamily: 'DotGothic16',
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get label => TextStyle(
+    fontFamily: SceneFont.dotGothic16.family,
+    fontFamilyFallback: const [Palette.textFont],
     height: 1.2,
     color: paper,
   );
-  static const eerie = TextStyle(
-    fontFamily: 'Zen Old Mincho',
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get eerie => TextStyle(
+    fontFamily: SceneFont.zenOldMincho.family,
+    fontFamilyFallback: const [Palette.textFont],
     height: 1.35,
     color: whisper,
   );

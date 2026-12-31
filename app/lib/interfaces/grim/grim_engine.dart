@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
 import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
@@ -225,7 +226,7 @@ class GrimEngineState extends State<GrimEngine> {
 
   /// Everything below each other. What is out of sight is not drawn, which saves the battery.
   Widget _small(BuildContext context, BoxConstraints box) {
-    final text = MediaQuery.textScalerOf(context).scale(1);
+    final text = ReadingScope.room(context);
     final countdown = _countdown;
     final open = _open;
     final isBehind = countdown != null || open != null;
@@ -876,7 +877,7 @@ class PlainPanel extends StatelessWidget {
     return Material(
       color: palette.bar,
       textStyle: TextStyle(
-        fontFamily: Palette.textFont,
+        fontFamily: palette.font,
         fontSize: 14,
         color: palette.listText,
       ),

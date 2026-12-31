@@ -8,6 +8,7 @@ import '../../recording/recording_parts.dart';
 import '../../screens/menu_parts.dart';
 import '../../state/closed.dart';
 import '../../theme/backdrop.dart';
+import '../../theme/reading.dart';
 import '../interface_host.dart';
 import '../scene_people.dart';
 import '../scene_rooms.dart';
@@ -53,9 +54,8 @@ class _StreetViewState extends State<StreetView> {
 
   InterfaceHost get host => widget.host;
 
-  double get _tagWidth => widget.isPhone
-      ? 196 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.3)
-      : 250;
+  double get _tagWidth =>
+      widget.isPhone ? 196 * ReadingScope.room(context).clamp(1, 1.3) : 250;
 
   @override
   void initState() {
@@ -89,7 +89,7 @@ class _StreetViewState extends State<StreetView> {
     child: LayoutBuilder(
       builder: (context, box) {
         final session = host.session;
-        final scale = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+        final scale = max(1.0, ReadingScope.room(context));
         final call = session.callChannel;
         final people = {
           for (final room in session.voiceChannels)
@@ -526,7 +526,10 @@ class _OnWire extends StatelessWidget {
       final words = TextPainter(
         text: TextSpan(
           text: text,
-          style: DefaultTextStyle.of(context).style.merge(_nameStyle),
+          style: ReadingScope.spaced(
+            context,
+            DefaultTextStyle.of(context).style.merge(_nameStyle),
+          ),
         ),
         textDirection: TextDirection.ltr,
         textScaler: MediaQuery.textScalerOf(context),
