@@ -552,7 +552,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -863,6 +863,7 @@ A few reach further than their name says:
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `make_events` lets someone plan [events](#events), and also change and call off those of others.
+  Planning a [stream](#planned-streams) of one's own needs what streaming needs instead.
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
@@ -1820,7 +1821,8 @@ Someone can ask to be told when another person starts to stream.
 - **The server only tells people who can see the channel at that moment.** It leaves out those
   with do not disturb on, those for whom the channel is muted or set to `nothing`, and everyone
   when one of the two [blocked](#blocked-people) the other. Nobody is told later instead.
-- It tells each follower at most once in 10 minutes about the same person.
+- It tells each follower at most once in 10 minutes about the same person. A
+  [`started`](#notices-about-events) for a planned stream counts.
 - **The person who is followed is never told,** and no answer shows it. `PUT` also succeeds for
   someone who blocked the person, because nobody is told that they are blocked.
 - Leaving a server doesn't end it. Deleting either account does.
@@ -1872,7 +1874,8 @@ kind of message, at the start and whenever it changes:
   same.
 - `events` is there only if there is something to tell about an [event](#notices-about-events). It
   has the same notices as `event_notice`, also those that another device has shown already. They go
-  once the event starts, and a day after it was called off. Do not disturb holds them back.
+  once the event starts, and a day after it was called off. `started` goes when the stream
+  ends, or when the channel is read up to its `seq`. Do not disturb holds them back.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -1891,7 +1894,7 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)? | `make_events` |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
 | `PUT /events/{event}` | The same without `nonce` and `from_message` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
 | `PUT /events/{event}/answer` | `coming` | |
@@ -1918,7 +1921,8 @@ An event looks like this:
   "called_off_by": null,
   "people": ["<user id>"],
   "reminder": true,
-  "may_change": false
+  "may_change": false,
+  "is_stream": false
 }
 ```
 
@@ -1941,9 +1945,34 @@ An event looks like this:
 - A server holds 100 events that are to come, counting those that the person can see.
 - The server deletes an event with its answers a day after it is over.
 
+### Planned streams
+
+An event with `is_stream` set to `true` is a stream that `made_by` plans. It is in the same list, and
+what is said above holds for it too, apart from this:
+
+- **Whoever may stream in the channel can plan their own there.** That takes `connect`,
+  `share_screen` and `start_streams`, as for starting one, but not `make_events`. They change and
+  call off only their own, and people with `make_events` do so for all. Someone who loses one of the
+  three can still call theirs off, but not change it.
+- Nobody can move it to a channel where `made_by` may not stream.
+- `is_stream` can't be changed later. `PUT` ignores it.
+- It can't be planned [from a message](#planning-an-event-from-it) that asked when people are free. That
+  answers `400`.
+- It has no `ends_at`. If no stream starts, it is over an hour after `starts_at`, and nobody is told.
+- **Five for each person** in a server, and 100 for all of them together. They don't count towards the
+  100 of other events. More answer `409`.
+- **It is over once the stream starts,** and leaves the list with a `planned_events_changed`. That is a
+  [stream](#messages) of `made_by` in that channel which starts at most an hour before or after
+  `starts_at`. If there are several plans, the one closest in time counts. A stream that
+  began earlier and still runs counts at `starts_at`.
+- When `made_by` leaves the server, their planned streams go. An app that sees them leave takes
+  them away by itself.
+- An app shows those of the next two weeks on the page with the streams. "Remind me" there is
+  `PUT /events/{event}/answer`.
+
 ### Notices about events
 
-People who come are told three things, on `/live` as an `event_notice` and on
+People who come are told these things, on `/live` as an `event_notice` and on
 [the quiet connection](#the-quiet-connection-for-phones):
 
 | `kind` | When | Who is told |
@@ -1951,13 +1980,17 @@ People who come are told three things, on `/live` as an `event_notice` and on
 | `reminder` | 15 minutes before the start, by the server's clock | Those who want a reminder |
 | `moved` | At once. `old_starts_at` is the time that they know | Everyone but whoever moved it |
 | `called_off` | At once | Everyone but whoever called it off |
+| `started` | When a [planned stream](#planned-streams) starts, also early | Those who want a reminder, but not who streams |
 
 Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
-`starts_at` and `old_starts_at`.
+`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream.
 
 - **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
-  the first one that connects, as long as the event has not started. A restart of the server
-  neither loses nor repeats it.
+  the first one that connects, as long as the event has not started. `started` waits as long as the
+  stream runs and the person has not read its channel up to there. A restart of the server neither
+  loses nor repeats it.
+- **Nobody is told twice of a stream.** Whoever gets `started` gets no `stream_started` for
+  [following](#following-someones-streams) that person, and the other way round.
 - An app remembers the `id`, because a phone can get the same notice on both connections.
 - A newer notice about an event replaces one that was not told yet.
 - Whoever says yes, or gets a new time, within the last 15 minutes gets no reminder on top.
