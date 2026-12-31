@@ -308,7 +308,7 @@ pub async fn create(
     events::lock_server(&mut tx, server_id).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     if body.is_stream {
-        access.require_in(body.plan.channel_id, Permissions::START_STREAMS)?;
+        access.require_in(body.plan.channel_id, Permissions::STREAM)?;
     } else {
         access.require(Permissions::MAKE_EVENTS)?;
     }
@@ -402,10 +402,10 @@ pub async fn update(
     if let Some(streamer) = old.streamer_id {
         plan.check_stream()?;
         if streamer == caller.user_id {
-            access.require_in(plan.channel_id, Permissions::START_STREAMS)?;
+            access.require_in(plan.channel_id, Permissions::STREAM)?;
         } else if plan.channel_id != old.channel_id {
             let theirs = Access::load(&mut tx, old.server_id, streamer).await?;
-            if !theirs.channel(plan.channel_id).contains(Permissions::START_STREAMS) {
+            if !theirs.channel(plan.channel_id).contains(Permissions::STREAM) {
                 return Err(Error::Forbidden("They may not stream in that channel."));
             }
         }

@@ -144,6 +144,24 @@ async fn planning_a_stream_needs_the_right_to_stream_there(db: PgPool) {
     call_off(&s.bob, &id).await.ok(204);
 }
 
+/// Such as a locked channel that people see but may not join.
+#[sqlx::test]
+async fn nobody_plans_a_stream_that_they_could_not_start(db: PgPool) {
+    let s = Scene::start(db).await;
+    let other = second_voice(&s).await;
+    let elsewhere = stream_plan(&other, "Speedrun", 2);
+    let id = text(&make(&s.bob, &s.id, elsewhere).await.ok(201)["id"]);
+    let path = format!("/events/{id}");
+    for missing in ["connect", "share_screen"] {
+        set_in_voice(&s, &s.bob, json!({ "deny": [missing], "knows_parts": true })).await;
+        make(&s.bob, &s.id, stream_plan(&s.voice, "x", 1)).await.ok(403);
+        s.bob.put(&path, plan(&s.voice, "Speedrun", 2)).await.ok(403);
+        s.ann.put(&path, plan(&s.voice, "Speedrun", 2)).await.ok(403);
+    }
+    set_in_voice(&s, &s.bob, json!({ "deny": [], "knows_parts": true })).await;
+    s.ann.put(&path, plan(&s.voice, "Speedrun", 2)).await.ok(200);
+}
+
 #[sqlx::test]
 async fn each_person_has_up_to_five(db: PgPool) {
     let s = Scene::start(db).await;

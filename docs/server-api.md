@@ -736,7 +736,7 @@ A few reach further than their name says:
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `make_events` lets someone plan [events](#events), and also change and call off those of others.
-  Planning a [stream](#planned-streams) of one's own needs `start_streams` instead.
+  Planning a [stream](#planned-streams) of one's own needs what streaming needs instead.
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
@@ -1563,7 +1563,7 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, `is_stream`? | `make_events`, or `start_streams` there for a [stream](#planned-streams) |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
 | `PUT /events/{event}` | The same without `nonce` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
 | `PUT /events/{event}/answer` | `coming` | |
@@ -1619,10 +1619,11 @@ An event looks like this:
 An event with `is_stream` set to `true` is a stream that `made_by` plans. It is in the same list, and
 what is said above holds for it too, apart from this:
 
-- **Whoever has `start_streams` in the channel can plan their own there.** They don't need
-  `make_events`. They change and call off only their own, and people with `make_events` do so for
-  all. Someone who loses `start_streams` can still call theirs off, but not change it.
-- Nobody can move it to a channel where `made_by` has no `start_streams`.
+- **Whoever may stream in the channel can plan their own there.** That takes `connect`,
+  `share_screen` and `start_streams`, as for starting one, but not `make_events`. They change and
+  call off only their own, and people with `make_events` do so for all. Someone who loses one of the
+  three can still call theirs off, but not change it.
+- Nobody can move it to a channel where `made_by` may not stream.
 - `is_stream` can't be changed later. `PUT` ignores it.
 - It has no `ends_at`. If no stream starts, it is over an hour after `starts_at`, and nobody is told.
 - **Five for each person** in a server, and 100 for all of them together. They don't count towards the
