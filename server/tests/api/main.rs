@@ -53,6 +53,7 @@ mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
+mod spare;
 mod statuses;
 mod stream_follows;
 mod stream_plans;

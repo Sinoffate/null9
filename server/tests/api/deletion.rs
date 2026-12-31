@@ -103,6 +103,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
     ("stream_follows.follower_id", "goes with the row"),
+    ("takeovers.user_id", "emptied"),
     ("task_changes.changed_by", "emptied"),
     ("task_changes.person_id", "emptied"),
     ("tasks.assigned_to", "emptied"),
@@ -156,7 +157,7 @@ const OTHERS: &str = "
     decisions: id channel_id seq message_id is_copied marked_at replaced_by
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
-        file_ids
+        file_ids sha256 size message_before
     direct_groups: conversation_id group_id epoch has_proposals state
     direct_handouts: id session_id conversation_id packages made_at
     direct_key_packages: reference session_id package is_last_resort expires_at
@@ -167,6 +168,7 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     forms: id channel_id name fields version
+    file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at
     free_times: message_id starts_at half_hours ends_at event_id
     friend_requests: created_at declined withdrawn
@@ -213,6 +215,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -226,7 +229,7 @@ const OTHERS: &str = "
     tournaments: id channel_id kind players_report created_at
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes event_reminders who_may_write name_effect frame
+        accepts_pokes event_reminders who_may_write connect_directly name_effect frame
 ";
 
 fn others() -> Vec<String> {
@@ -461,6 +464,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for _ in 0..2 {
         ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
     }
+    sqlx::query(
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
+         VALUES (1, 2, now(), true, now(), '0/1', $1)",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
