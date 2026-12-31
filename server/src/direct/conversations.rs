@@ -248,20 +248,13 @@ pub async fn create(
     let mut everyone = body.user_ids.clone();
     everyone.push(caller.user_id);
     everyone.sort();
-    for user in if body.kind == Kind::Pair { &everyone[..] } else { &me[..] } {
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('null9 conversations ' || $1, 0))",
-        )
-        .bind(user.to_string())
-        .execute(&mut *tx)
-        .await?;
-    }
+    lock_new(&mut tx, if body.kind == Kind::Pair { &everyone } else { &me }).await?;
     let reached = people::reach(&mut tx, caller.user_id, &body.user_ids).await?;
     if let Rules::Pair(low, high) = rules
         && let Some(id) = find_pair(&mut tx, low, high).await?
     {
         // Theirs may be a request that this person now answers.
-        return_to(&app, &mut tx, caller, id).await?;
+        return_to(&app, &mut tx, caller.user_id, id).await?;
         let conversation = load_one(&mut tx, caller, id).await?;
         tx.commit().await?;
         return Ok((StatusCode::OK, Json(conversation)));
@@ -300,6 +293,37 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(conversation)))
 }
 
+/// Lets nobody else start a conversation for these people until the transaction ends. They have
+/// to be sorted.
+async fn lock_new(db: &mut PgConnection, people: &[Uuid]) -> Result<()> {
+    for user in people {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('null9 conversations ' || $1, 0))",
+        )
+        .bind(user.to_string())
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
+/// For two people who just became friends: a request that one of them had sent is answered, also
+/// if the other had deleted it.
+pub async fn open_for_friends(
+    app: &App,
+    db: &mut PgConnection,
+    one: Uuid,
+    other: Uuid,
+) -> Result<()> {
+    let (low, high) = (one.min(other), one.max(other));
+    lock_new(db, &[low, high]).await?;
+    if let Some(id) = find_pair(db, low, high).await? {
+        return_to(app, db, low, id).await?;
+        return_to(app, db, high, id).await?;
+    }
+    Ok(())
+}
+
 async fn find_pair(db: &mut PgConnection, low: Uuid, high: Uuid) -> Result<Option<Uuid>> {
     let query = "SELECT id FROM conversations WHERE pair_low = $1 AND pair_high = $2";
     Ok(sqlx::query_scalar(query).bind(low).bind(high).fetch_optional(db).await?)
@@ -307,7 +331,7 @@ async fn find_pair(db: &mut PgConnection, low: Uuid, high: Uuid) -> Result<Optio
 
 /// Whoever starts to write to someone takes their messages too, also after they deleted the
 /// request from before. What came since then is gone, so their devices have to be put back.
-async fn return_to(app: &App, db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<()> {
+async fn return_to(app: &App, db: &mut PgConnection, user: Uuid, id: Uuid) -> Result<()> {
     super::lock(db, id).await?;
     let missed = sqlx::query(
         "INSERT INTO direct_put_back (conversation_id, session_id, number)
@@ -319,27 +343,27 @@ async fn return_to(app: &App, db: &mut PgConnection, caller: Caller, id: Uuid) -
          ON CONFLICT DO NOTHING",
     )
     .bind(id)
-    .bind(caller.user_id)
+    .bind(user)
     .execute(&mut *db)
     .await?;
-    accepted(db, caller, id).await?;
+    accepted(db, user, id).await?;
     if missed.rows_affected() > 0 {
         upkeep::settle(db, server_key(app)?, id).await?;
     }
     Ok(())
 }
 
-pub async fn accepted(db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<()> {
+pub async fn accepted(db: &mut PgConnection, user: Uuid, id: Uuid) -> Result<()> {
     let changed = sqlx::query(
         "UPDATE conversation_people SET accepted = true, declined = false, asked_by = NULL
          WHERE conversation_id = $1 AND user_id = $2 AND NOT accepted",
     )
     .bind(id)
-    .bind(caller.user_id)
+    .bind(user)
     .execute(&mut *db)
     .await?;
     if changed.rows_affected() > 0 {
-        news::tell(db, caller.user_id, News::Changed { conversation_id: id }).await?;
+        news::tell(db, user, News::Changed { conversation_id: id }).await?;
     }
     Ok(())
 }
@@ -527,7 +551,7 @@ pub async fn start_group(
 pub async fn accept(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     Locked::open(&mut tx, caller, id).await?;
-    accepted(&mut tx, caller, id).await?;
+    accepted(&mut tx, caller.user_id, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

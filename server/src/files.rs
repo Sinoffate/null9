@@ -35,7 +35,7 @@ use crate::{
     extract::{Json, Path},
     permissions::Permissions,
     role_limits::Limit,
-    text,
+    slow_mode, text,
 };
 
 type State = axum::extract::State<App>;
@@ -143,8 +143,9 @@ pub async fn announce(
     let refusal = "That file is larger than your roles allow.";
     access.limits.require(Limit::FileBytes, body.size, refusal)?;
     // `messages::create` checks that it goes into the chat of a stream.
-    let holds_messages: bool = sqlx::query_scalar(
-        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
+    let (holds_messages, slow_mode_seconds): (bool, i32) = sqlx::query_as(
+        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1),
+             slow_mode_seconds
          FROM channels WHERE id = $1",
     )
     .bind(channel_id)
@@ -153,6 +154,8 @@ pub async fn announce(
     if !holds_messages {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
     }
+    // The message would be refused too, but only after the whole upload.
+    slow_mode::require(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let place = Place::Channel(channel_id);
     let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
     if access.limits.get(Limit::AllFilesBytes).is_some() {

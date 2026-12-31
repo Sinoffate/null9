@@ -515,8 +515,9 @@ async fn an_app_hears_live_what_happens(db: PgPool) {
 
     let mut laptop = Device::new(server.sign_in("tess").await).await;
     laptop.publish(1).await;
-    laptop.client.post("/me/direct/ask", Value::Null).await.ok(204);
+    // The state is looked up when the news arrives, so it has to arrive before the next step.
     assert_eq!(next_of(&mut live, "direct_device").await["state"], "new");
+    laptop.client.post("/me/direct/ask", Value::Null).await.ok(204);
     let waits = next_of(&mut live, "direct_device").await;
     assert_eq!((&waits["state"], &waits["name"]), (&json!("waiting"), &json!("test")));
     // It took someone else's word for nothing: only its own state changed.
@@ -1404,6 +1405,89 @@ async fn a_phone_is_told_who_wrote_and_not_what(db: PgPool) {
     assert_eq!(phone.next().await["direct"][0]["number"], third["number"]);
     tess.put(&format!("/conversations/{id}/read"), json!({ "number": 99 })).await.ok(204);
     assert_eq!(phone.next().await, json!({ "notices": [] }));
+}
+
+async fn befriend(one: &Client, other: &Client) {
+    one.put(&format!("/me/friends/{}", other.id), Value::Null).await.ok(204);
+    other.put(&format!("/me/friends/{}", one.id), Value::Null).await.ok(204);
+}
+
+#[sqlx::test]
+async fn friends_write_without_asking_until_that_ends(db: PgPool) {
+    let Setup { server, id: place, ann, tess } = setup(db).await;
+    let bob = server.join(&ann, &place, "bob").await;
+    let mut desk = Device::first(ann.clone()).await;
+    let _hers = Device::first(tess.clone()).await;
+    let mut bobs = Device::first(bob.clone()).await;
+    for person in [&tess, &bob] {
+        person.put("/me/direct", json!({ "who_may_write": "nobody" })).await.ok(204);
+    }
+
+    // Being asked is not enough.
+    ann.put(&format!("/me/friends/{}", bob.id), Value::Null).await.ok(204);
+    assert_eq!(code(desk.write_to("pair", &[&bob]).await, 403), "not_reachable");
+    befriend(&bob, &ann).await;
+    let id = desk.pair_with(&bob).await;
+    for number in 0..4 {
+        desk.say(&id, &number.to_string()).await.ok(200);
+    }
+    ann.post(&format!("/conversations/{id}/files"), json!({ "size": 9 })).await.ok(201);
+    assert_eq!(bobs.show(&id).await["state"], "open");
+    bobs.sync(&id).await;
+    assert_eq!(bobs.read, ["0", "1", "2", "3"]);
+    let block = format!("/me/blocks/{}", ann.id);
+    bob.put(&block, Value::Null).await.ok(204);
+    assert_eq!(code(desk.say(&id, "hello?").await, 403), "not_reachable");
+
+    // Without a conversation from before, nothing is left of it once the block is undone, or
+    // once the friendship just ends.
+    befriend(&tess, &ann).await;
+    tess.put(&block, Value::Null).await.ok(204);
+    assert_eq!(code(desk.write_to("pair", &[&tess]).await, 403), "not_reachable");
+    tess.delete(&block).await.ok(204);
+    assert_eq!(code(desk.write_to("pair", &[&tess]).await, 403), "not_reachable");
+    befriend(&tess, &ann).await;
+    ann.delete(&format!("/me/friends/{}", tess.id)).await.ok(204);
+    assert_eq!(code(desk.write_to("pair", &[&tess]).await, 403), "not_reachable");
+
+    // A friend still needs a server in common.
+    befriend(&tess, &ann).await;
+    tess.delete(&format!("/servers/{place}/members/{}", tess.id)).await.ok(204);
+    assert_eq!(code(desk.write_to("pair", &[&tess]).await, 403), "not_reachable");
+}
+
+#[sqlx::test]
+async fn becoming_friends_answers_the_request_to_write(db: PgPool) {
+    let Setup { server, id: place, ann, tess } = setup(db).await;
+    let bob = server.join(&ann, &place, "bob").await;
+    let mut desk = Device::first(ann.clone()).await;
+    let mut hers = Device::first(tess.clone()).await;
+    let mut bobs = Device::first(bob.clone()).await;
+    let with_tess = desk.pair_with(&tess).await;
+    let with_bob = desk.pair_with(&bob).await;
+    for id in [&with_tess, &with_bob] {
+        for _ in 0..3 {
+            desk.say(id, "before").await.ok(200);
+        }
+        assert_eq!(code(desk.say(id, "more").await, 403), "not_accepted");
+    }
+    tess.post(&format!("/conversations/{with_tess}/decline"), Value::Null).await.ok(204);
+
+    befriend(&ann, &bob).await;
+    assert_eq!(bobs.show(&with_bob).await["state"], "open");
+    desk.say(&with_bob, "after").await.ok(200);
+    bobs.sync(&with_bob).await;
+    assert_eq!(bobs.read, ["before", "before", "before", "after"]);
+
+    // What came to a request that was deleted stays gone.
+    befriend(&tess, &ann).await;
+    assert_eq!(hers.show(&with_tess).await["state"], "open");
+    desk.sync(&with_tess).await;
+    desk.add_waiting(&with_tess).await.ok(200);
+    hers.sync(&with_tess).await;
+    desk.say(&with_tess, "after").await.ok(200);
+    hers.sync(&with_tess).await;
+    assert_eq!(hers.read, ["after"]);
 }
 
 #[sqlx::test]

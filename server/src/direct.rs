@@ -92,7 +92,7 @@ use crate::{
 pub use self::{
     conversations::{
         accept, create, decline, key_packages, key_packages_for_new, leave, list, mark_read,
-        set_level, show, start_group,
+        open_for_friends, set_level, show, start_group,
     },
     devices::{approve, ask, change_settings, settings, start, store_key_packages},
     files::{announce as announce_file, has_file, may_load, tell_uploaded},

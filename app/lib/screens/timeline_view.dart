@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
@@ -24,6 +25,7 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import 'pins_view.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
@@ -114,6 +116,7 @@ class _TimelineViewState extends State<TimelineView>
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
+      PinsScope.of(context) == null,
     );
   }
 
@@ -284,7 +287,7 @@ class _TimelineViewState extends State<TimelineView>
   Future<void> _edit(Message message) async {
     await showDialog<void>(
       context: context,
-      builder: (_) => _EditDialog(
+      builder: (_) => EditDialog(
         session: _session,
         channelId: widget.channel.id,
         text: readMentions(message.body, _session.usernameOf),
@@ -356,6 +359,11 @@ class _TimelineViewState extends State<TimelineView>
         ),
       ),
       onEdit: isMine ? () => _edit(message) : null,
+      onPin: PinsScope.of(context) != null && mayPin(widget.channel)
+          ? () => unawaited(
+              setPinned(context, _session, message, pinned: !message.isPinned),
+            )
+          : null,
       onDelete: isMine || widget.channel.may('manage_messages')
           ? () => _delete(message)
           : null,
@@ -449,9 +457,9 @@ class _TimelineViewState extends State<TimelineView>
         padding: gap(message),
         child: Column(
           children: [
-            if (startsDay) _Day(message.createdAt),
+            if (startsDay) DayLine(message.createdAt),
             if (message.id == target?.id)
-              _Found(child: _tile(message, isInThread: _isThread))
+              FoundMessage(child: _tile(message, isInThread: _isThread))
             else
               _tile(
                 message,
@@ -583,7 +591,7 @@ class _TimelineViewState extends State<TimelineView>
                 ? VoiceBar(
                     timeline: _timeline,
                     onSent: _toNewest,
-                    orElse: _Composer(
+                    orElse: Composer(
                       session: _session,
                       channelId: widget.channel.id,
                       controller: _text,
@@ -593,6 +601,7 @@ class _TimelineViewState extends State<TimelineView>
                           : _isThread
                           ? 'Reply'
                           : 'Message ${widget.channel.name}',
+                      files: _timeline.draftFiles,
                       timeline: _timeline,
                       maxFileBytes: widget.channel.may('attach_files')
                           ? _session.server?.maxFileBytes
@@ -627,7 +636,7 @@ class _TimelineViewState extends State<TimelineView>
 }
 
 /// How long one picture and name stand for everything that someone writes.
-const _together = Duration(minutes: 5);
+const oneAuthorFor = Duration(minutes: 5);
 
 /// The messages that go under the picture and name of the one before them, because the same
 /// person wrote both.
@@ -645,7 +654,7 @@ Set<Object> _followers(
     if (head case final head?
         when head.by == by &&
             DateUtils.isSameDay(head.at, at) &&
-            at.difference(head.at).abs() < _together) {
+            at.difference(head.at).abs() < oneAuthorFor) {
       followers.add(message);
     } else {
       head = (by: by, at: at);
@@ -667,8 +676,8 @@ Set<Object> _followers(
 }
 
 /// Marks the message that someone asked to see.
-class _Found extends StatelessWidget {
-  const _Found({required this.child});
+class FoundMessage extends StatelessWidget {
+  const FoundMessage({super.key, required this.child});
 
   final Widget child;
 
@@ -684,8 +693,8 @@ class _Found extends StatelessWidget {
   );
 }
 
-class _Day extends StatelessWidget {
-  const _Day(this.day);
+class DayLine extends StatelessWidget {
+  const DayLine(this.day, {super.key});
 
   final DateTime day;
 
@@ -784,14 +793,32 @@ bool sendWritten(
 /// How many characters [text] is over the server's limit.
 int tooLong(String text) => text.runes.length - _longest;
 
-class _Composer extends StatelessWidget {
-  const _Composer({
+/// Offers names in [child] where there are people to mention.
+Widget _mentioning({
+  required Session session,
+  required String? channelId,
+  required TextEditingController controller,
+  required Widget child,
+}) => channelId == null
+    ? child
+    : MentionPicker(
+        session: session,
+        channelId: channelId,
+        controller: controller,
+        child: child,
+      );
+
+/// The box to write in.
+class Composer extends StatelessWidget {
+  const Composer({
+    super.key,
     required this.session,
     required this.channelId,
     required this.controller,
     required this.focusNode,
     required this.hint,
-    required this.timeline,
+    required this.files,
+    this.timeline,
     required this.maxFileBytes,
     required this.onSend,
     required this.onTyped,
@@ -799,11 +826,16 @@ class _Composer extends StatelessWidget {
   });
 
   final Session session;
-  final String channelId;
+
+  /// Whose people can be mentioned. Null where nobody is.
+  final String? channelId;
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
-  final Timeline timeline;
+  final ValueNotifier<List<OutgoingFile>> files;
+
+  /// Where a voice message can be recorded. Null for none.
+  final Timeline? timeline;
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
@@ -840,7 +872,6 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
-    final files = timeline.draftFiles;
     return ListenableBuilder(
       listenable: Listenable.merge([controller, files]),
       builder: (context, _) {
@@ -861,7 +892,7 @@ class _Composer extends StatelessWidget {
                 if (hasKeyboard && !controller.value.isComposingRangeValid)
                   const SingleActivator(LogicalKeyboardKey.enter): onSend,
               },
-              child: MentionPicker(
+              child: _mentioning(
                 session: session,
                 channelId: channelId,
                 controller: controller,
@@ -890,14 +921,18 @@ class _Composer extends StatelessWidget {
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (session.emojiIn(channelId) case final own?)
-                            IconButton(
-                              tooltip: 'Add an emoji',
-                              color: palette.text,
-                              icon: const Icon(Icons.emoji_emotions_outlined),
-                              onPressed: () => _addEmoji(context, own),
-                            ),
-                          if (maxFileBytes case final max?)
+                          if (channelId case final channelId?)
+                            if (session.emojiIn(channelId) case final own?)
+                              IconButton(
+                                tooltip: 'Add an emoji',
+                                color: palette.text,
+                                icon: const Icon(Icons.emoji_emotions_outlined),
+                                onPressed: () => _addEmoji(context, own),
+                              ),
+                          if ((timeline, maxFileBytes) case (
+                            final timeline?,
+                            final max?,
+                          ))
                             RecordVoiceButton(
                               timeline: timeline,
                               maxFileBytes: max,
@@ -924,8 +959,10 @@ class _Composer extends StatelessWidget {
   }
 }
 
-class _EditDialog extends StatefulWidget {
-  const _EditDialog({
+/// Changes a message that was sent.
+class EditDialog extends StatefulWidget {
+  const EditDialog({
+    super.key,
     required this.session,
     required this.channelId,
     required this.text,
@@ -934,7 +971,9 @@ class _EditDialog extends StatefulWidget {
   });
 
   final Session session;
-  final String channelId;
+
+  /// Whose people can be mentioned. Null where nobody is.
+  final String? channelId;
   final String text;
 
   /// A message with files needs no text.
@@ -944,10 +983,10 @@ class _EditDialog extends StatefulWidget {
   final Future<void> Function(String text) onSave;
 
   @override
-  State<_EditDialog> createState() => _EditDialogState();
+  State<EditDialog> createState() => _EditDialogState();
 }
 
-class _EditDialogState extends State<_EditDialog> {
+class _EditDialogState extends State<EditDialog> {
   late final _text = TextEditingController(text: widget.text);
   bool _isSaving = false;
   String? _problem;
@@ -986,7 +1025,7 @@ class _EditDialogState extends State<_EditDialog> {
         spacing: 8,
         children: [
           Flexible(
-            child: MentionPicker(
+            child: _mentioning(
               session: widget.session,
               channelId: widget.channelId,
               controller: _text,

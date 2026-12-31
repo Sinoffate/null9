@@ -45,7 +45,7 @@ That includes the server's part of [direct connections](direct-connections.md).
 | Field | Meaning |
 | --- | --- |
 | `server_key` | The key that the server makes proposals with, the same as for calls |
-| `who_may_write` | `ask` at the start, `everyone` or `nobody` |
+| `who_may_write` | `ask` at the start, `everyone` or `nobody`. Friends can write with each of them |
 | `connect_directly` | `null` until the person chose, then `true` or `false`. Only `true` counts as on |
 | `state` | Of this device: `new`, `waiting` or `approved` |
 | `own_conversation` | An id, or `null` if the person never started |
@@ -294,7 +294,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `my_devices` | `device_keys`: a list. The author says that these devices in the conversation are its person's. Only keys that the own group approved, and only of members with the author's own user id | yes |
 | `device_revoked` | `device_keys`: a list of the author's person's devices that nobody should trust any more. In the own conversation and in every other one | yes |
 | `backup` | `key`: the backup key, or `null` when it was turned off or waits for a new code. Only in the own conversation, from an approved device | yes |
-| `history` | `session_id`: the device it is for, `file`. Only in the own conversation | yes |
+| `history` | `session_id`: the device it is for, `file`. Only in the own conversation, from an approved device | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
 a higher `v`. Something about a message that the app doesn't have is kept for when it arrives.
@@ -328,9 +328,24 @@ last one has 0 to 65,536. Each is sealed with AES-256-GCM and grows by a tag of 
 last piece, otherwise `0`. That is `EncryptorBE32` in `aead-stream`. The zero bytes are safe because a
 key seals one file, once. Sealing anything again takes a new key.
 
-**The history file** holds one JSON text for each line, sealed like any other file. The first line is `{"v": 1}`. The others
-have `conversation_id`, `number`, `sent_at`, `from`, `device_key` and `message`, which is what was in the MLS
-message. Nothing else from the old device goes along. The new device skips ids that it has.
+**The history file** holds one JSON text for each line, sealed like any other file. The first line is `{"v": 1}`. An app refuses
+a higher `v`, and says that it needs a newer version. Then each conversation has one line about itself, before its messages:
+
+```json
+{ "conversation_id": "<id>", "kind": "pair", "people": ["<user id>", "<user id>"], "number": 340, "seen_at": 1798617600000, "read": 331, "missing": [] }
+{ "conversation_id": "<id>", "number": 1, "sent_at": 1798617600000, "from": { "user_id": "<user id>", "session_id": "<session id>" }, "device_key": "<base64>", "message": "{\"v\":1, ...}" }
+```
+
+- Times are in milliseconds since 1970.
+- `kind` is `pair` or `group`, never `own`. `people` is empty for a group.
+- `number` is the last entry that the old device knows of, `seen_at` its time, and `read` how far the person has read.
+- `missing` has what the old device doesn't have itself: `first` and `last`, the entries, `until`, and `since`, which is `null`
+  if that device wasn't there before.
+- `message` is the text that was in the MLS message, letter for letter. `doubtful` is `true` for one from a device that nobody
+  vouched for, if it would change something older. It is left out otherwise.
+- Only messages that people see go along, and what corrects, deletes or reacts to them. Deleted ones don't.
+- The new device skips ids and numbers that it has. It ignores a line without `kind` and `message`. Anything else
+  that doesn't fit makes the whole file unusable.
 
 ## The locked backup
 
@@ -350,7 +365,7 @@ Explained in [direct-messages.md](direct-messages.md#the-locked-backup). For app
   goes after 24 hours.
 
 **The keys.** The code is 20 random bytes, written in Crockford's Base32 as 32 characters. When reading it, the app ignores
-spaces, hyphens and capitals. All keys are made with HKDF-SHA256, and have 32 bytes:
+spaces, hyphens and capitals, and takes an O for a 0 and an I or L for a 1. All keys are made with HKDF-SHA256, and have 32 bytes:
 
 | Key | Secret | Salt | Info |
 | --- | --- | --- | --- |
@@ -363,15 +378,29 @@ No slow function for passwords is needed, because nobody chooses the code and 16
 **The sealed form,** version 2, for the index and each part: the byte `0x02`, 32 random bytes, then the pieces as in version 1. The
 random bytes are new each time that anything is sealed, so no key seals two things.
 
-**A part** has the lines of the history file. **The index** is one JSON text: `{ "v": 1, "parts": [...] }`, and for each part
-`id`, `sha256` of the sealed part, and `numbers`: for each conversation id a list of `[from, to]`, the entries that it covers.
+**A part** has the lines of the history file. **The index** is one JSON text, with every part:
 
-- Both are filled up with spaces to a multiple of 16 KB before sealing. The app refuses a part whose `sha256` doesn't fit.
+```json
+{ "v": 1, "parts": [{ "id": "<part id>", "sha256": "<base64>", "size": 16433, "numbers": { "<conversation id>": [[1, 340]] }, "deleted": { "<conversation id>": [[17, 17]] } }] }
+```
+
+- `sha256` and `size` are those of the sealed part.
+- `numbers` are the entries that the part covers, as a list of `[from, to]` for each conversation. That includes entries without a
+  line in it, such as commits.
+- `deleted` are those among them that the part leaves out because they were deleted. It is left out when empty.
+- The line of a conversation about itself can come more than once in a part. `numbers` counts instead of its `number` and `missing`.
+
+- Both are filled up with spaces to a multiple of 16 KB before sealing. The app refuses a part whose `sha256` or
+  `size` doesn't fit, and one with an entry that `numbers` doesn't have.
 - An app adds only entries that it has itself and that no part covers. An entry that it couldn't read isn't covered,
   so that another device can add it.
-- It packs small parts into one when there are more than 100. A message that was deleted is left out when its part is packed again,
-  which happens the next time that the app adds something.
-- **The key for the person's other devices** goes through the own conversation as `backup`, also after each `device_approved`.
+- A part ends at 8 MB, so that little has to be sent again for one deletion.
+- No part changes. To pack one again, the app loads it and makes a new one from it. It does that with small parts when there are more
+  than 100, which become one, and with up to 5 at a time that still have a message that was deleted.
+- **The key for the person's other devices** goes through the own conversation as `backup`, also after each `device_approved`. The
+  last one from an approved device counts. A key never counts again once another one, or `null`, came after it, nor does a key that a
+  device sent which is revoked now. An app that sent such a key in the same moment sends what counts now once more.
+- `null` goes out also while an unapproved device is in the own group. A key waits until it is gone or approved.
 
 ## Live updates
 

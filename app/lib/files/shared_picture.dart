@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
-import '../api/null9_api.dart';
+import 'file_source.dart';
 import 'image_check.dart';
 
 /// A shared file that can't be shown as a picture.
@@ -19,7 +19,7 @@ class NotAPicture implements Exception {
 class SharedPicture extends ImageProvider<SharedPicture> {
   const SharedPicture(this.api, this.fileId, {required this.maxSide});
 
-  final Null9Api api;
+  final FileSource api;
   final String fileId;
 
   /// The longest side to draw it with, in the screen's own pixels.

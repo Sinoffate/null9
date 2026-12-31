@@ -134,6 +134,8 @@ class _PeoplePageState extends State<PeoplePage> {
               detail: [
                 momentText(context, ban.createdAt),
                 if (ban.bannedBy case final by?) 'By ${_session.nameOf(by)}',
+                if (ban.until case final until?)
+                  'Ends ${momentText(context, until)}',
                 if (ban.reason.isNotEmpty) ban.reason,
               ].join('. '),
               trailing: !mayUndo

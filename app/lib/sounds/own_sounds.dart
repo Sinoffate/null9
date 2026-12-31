@@ -41,22 +41,32 @@ class OwnSounds {
         );
       }
       final bytes = read.takeBytes();
-      final kept = _bytes(await _decode(bytes));
-      final id = '${sha256.convert(kept)}';
-      final folder = await _folder();
-      await folder.create(recursive: true);
-      final half = File('${folder.path}/$id.part');
-      await half.writeAsBytes(kept, flush: true);
-      await half.rename('${folder.path}/$id');
       // On Windows, this can begin with a part of the folder.
       final name = file.name.split(RegExp(r'[/\\]')).last;
-      return OwnSound(id: id, name: name);
+      return await keep(await _decode(bytes), name);
     } on SoundProblem {
       rethrow;
     } on Object {
       throw const SoundProblem('Null9 could not read this file.');
     }
   }
+
+  /// Keeps [samples] themselves, for which people see [name].
+  Future<OwnSound> keep(Int16List samples, String name) async {
+    final kept = _bytes(samples);
+    final id = _idOf(kept);
+    final folder = await _folder();
+    await folder.create(recursive: true);
+    final half = File('${folder.path}/$id.part');
+    await half.writeAsBytes(kept, flush: true);
+    await half.rename('${folder.path}/$id');
+    return OwnSound(id: id, name: name);
+  }
+
+  /// What [samples] are kept under. Equal sounds have the same one.
+  static String idOf(Int16List samples) => _idOf(_bytes(samples));
+
+  static String _idOf(Uint8List bytes) => '${sha256.convert(bytes)}';
 
   static Future<Int16List> _decode(Uint8List bytes) =>
       Isolate.run(() => readWav(bytes));
