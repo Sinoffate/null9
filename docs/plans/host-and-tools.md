@@ -66,6 +66,7 @@ hosting, and its rules hold here too. The owner approved this plan the same day.
 - **An account is tied to the login's own fixed id,** never to a name or email address, which could be given to someone else later. Someone who has an account already ties it once, while signed in.
 - **New people** still need an invite, unless the host allows everyone who can sign in there.
 - **Someone removed there** is out of Null9 within an hour, or at once if the login system tells it.
+  With Authelia it can take [a day](../own-login.md#authelia).
 - **Serious steps,** such as updating the server or deleting an account, ask for a fresh sign-in there.
 - **One host account keeps its Null9 password,** so that a broken login system doesn't lock out everyone.
 - **Private messages and call codes don't depend on it.** Whoever runs the login system can sign in as someone, as a host can today. The others then see a new device.

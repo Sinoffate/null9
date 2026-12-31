@@ -150,7 +150,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
       cancel: 'Go back',
       onAction: _save,
       children: [
-        _People(
+        AffectedPeople(
           session: session,
           icon: Icons.close,
           isBad: lose.isNotEmpty,
@@ -161,7 +161,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
               : '${lose.length} people lose access',
           people: lose,
         ),
-        _People(
+        AffectedPeople(
           session: session,
           icon: Icons.check,
           text: gain.isEmpty
@@ -172,7 +172,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
           people: gain,
         ),
         if (others.isNotEmpty)
-          _People(
+          AffectedPeople(
             session: session,
             icon: Icons.tune,
             text:
@@ -234,8 +234,10 @@ class _Fact extends StatelessWidget {
   );
 }
 
-class _People extends StatelessWidget {
-  const _People({
+/// Some of the people whom a change affects, under a line that says how.
+class AffectedPeople extends StatelessWidget {
+  const AffectedPeople({
+    super.key,
     required this.session,
     required this.icon,
     required this.text,

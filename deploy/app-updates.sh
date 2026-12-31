@@ -29,6 +29,8 @@ helper() { docker compose --project-name "$NULL9_UPDATER" -f updater/compose.yam
 if [ "$1" = off ]; then
     helper down
     rm -f update/status/alive
+    # The helper may have been in the middle of trying a version.
+    COMPOSE_PROJECT_NAME=${NULL9_PROJECT:-null9} ./try-update.sh clear
     echo "Off. The server can only be updated on this machine now."
     exit 0
 fi

@@ -15,6 +15,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, present},
     log::Entry,
+    move_in::MoveIn,
     permissions::Permissions,
     role_limits::{Limit, Limits},
     roles::{self, Role},
@@ -122,6 +123,8 @@ pub struct Details {
     has_polls: bool,
     /// The same, for tasks.
     has_tasks: bool,
+    /// The same, for messages that are marked as decisions.
+    has_decisions: bool,
     /// Whether this server rolls dice, in calls and in messages.
     has_dice: bool,
     /// The same for counters.
@@ -131,8 +134,10 @@ pub struct Details {
 }
 
 #[derive(Deserialize)]
-pub struct Name {
+pub struct Create {
     name: String,
+    /// What it starts with instead of the first two channels.
+    move_in: Option<MoveIn>,
 }
 
 #[derive(Deserialize)]
@@ -174,9 +179,13 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
 pub async fn create(
     app: State,
     caller: Caller,
-    Json(body): Json<Name>,
+    Json(body): Json<Create>,
 ) -> Result<(StatusCode, Json<Details>)> {
     let name = text::name("The server name", &body.name, 60)?;
+    if body.move_in.is_some() {
+        app.limits.move_in(caller.user_id)?;
+    }
+    let move_in = body.move_in.map(MoveIn::check).transpose()?;
     let mut tx = app.db.begin().await?;
     // Waits if the account is being deleted at this moment.
     let is_admin: bool =
@@ -203,8 +212,14 @@ pub async fn create(
         .execute(&mut *tx)
         .await?;
     events::wake_user(&mut tx, caller.user_id).await?;
-    channels::insert_first(&mut tx, id).await?;
     Entry::new("server_created").add_by(&mut tx, id, Some(caller.user_id)).await?;
+    match move_in {
+        Some(wanted) => {
+            let access = Access::load(&mut tx, id, caller.user_id).await?;
+            wanted.make(&mut tx, access).await?;
+        }
+        None => channels::insert_first(&mut tx, id).await?,
+    }
     tx.commit().await?;
     let details = details(&app, caller.user_id, id).await?;
     Ok((StatusCode::CREATED, Json(details)))
@@ -256,6 +271,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_pins: true,
         has_polls: true,
         has_tasks: true,
+        has_decisions: true,
         has_dice: true,
         has_counters: true,
         away,
