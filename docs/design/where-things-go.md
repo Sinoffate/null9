@@ -24,7 +24,8 @@ builds the feature corrects the older page.
    this comes first.
 6. **Mute, deafen, leave, "Encrypted" and warnings** never move and are never covered.
    On a phone, mute, deafen and leave stay in view on every page opened from a call, and a
-   sheet from the bottom ends above them.
+   sheet from the bottom ends above them. The one exception is
+   [car mode](third-calls-and-streams-screens.md#car-mode), which has only two buttons and no "Deafen".
 7. **Quiet unless it is for you.** Yellow is for what waits for this person. Everything else is
    muted text or nothing.
 
@@ -73,7 +74,7 @@ these, in this order:
 
 | Line | Tabs on its page | Beside it |
 | --- | --- | --- |
-| Streams | | How many are live |
+| Streams | | How many are live. Planned streams are on its page, below those that are live |
 | Threads | | Unread, and mentions in yellow |
 | Events | Events and game night votes, Tournaments | When the next one starts that the person said yes to |
 | Games | Shelf, Servers, Club, In common | How many play on the servers |
@@ -83,7 +84,8 @@ these, in this order:
 - **The tabs of a page** follow rule 4. A page with one tab has none, and takes that tab's name. With
   only game servers, the line says "Game servers". Plex has "New on Plex" and "Requests on Plex" then, because
   "Requests" alone means private messages.
-- **Events has one button,** "Plan", with what the person may plan: an event, "Find a time or a game", a tournament.
+- **Events has one button,** "Plan", with what the person may plan: an event, "Find a time or a game", a tournament, a stream. Planned streams
+  are listed there too, with a mark. Their home is the Streams page.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
   to hear about updates (patch day).
@@ -124,6 +126,7 @@ to favorites".
 | "AI allowed here", a press on it explains it | Beside the name of the channel. On Android, below it |
 | What is going on in a call | Below the title of the call's page |
 | Knock | On the page of a channel that the person can't join |
+| Join in car mode (Android) | The menu of a voice channel |
 
 ### Kept here
 
@@ -176,7 +179,7 @@ timeline" there too.
 ## Menu of a person
 
 Profile, message, poke, the volume and "Report" stay in the menu itself, and so does "Pass the controller" for
-someone who watches the person's own stream. Three groups take the rest:
+someone who watches the person's own stream. A button beside the volume tunes the voice. Three groups take the rest:
 
 - **"Only for you":** add to favorites, your own name and note, tell me when they go live, pokes and
   whispers off. The name of the group says what they share: nobody else learns of it.
@@ -209,14 +212,16 @@ calls](everyday-call-screens.md#rules-for-these-screens).
 | **Speaker** | The choice of speaker, how loud the mood and the music are, and "Place people around you" |
 | **Activities** | What people do together, [below](#activities) |
 | **Share,** in the call panel | A screen or window, a terminal, a pull request. The window also has the camera in the picture, who is told, and a counter or run timer on the stream |
-| **More,** in the call panel | Raise hand, be right back, sleep timer. Type to talk, soundboard. Step aside, whispers, priority speaker. Record |
+| **More,** in the call panel | Raise hand, be right back, sleep timer. Type to talk, soundboard. "Talk to a few", with step aside and whispers. Priority speaker. Record |
+| **The ping,** in the call panel | The details of the connection, and "Find out why it sounds bad" |
 
 - **One's own share** has the pause card and the zoom beside "Stop", and hotkeys for both.
 - **"Take the call with you"** is a question on the other device, where the call panel would be.
 - **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the
   tooltip and for screen readers. "Dice and turns" opens in that panel.
 - **On Android** the row above the call panel is Camera, Share, Raise hand, Be right back and "More". "More" starts
-  with "Activities", "Microphone" and "Speaker", and holds the rest under the same names. It is full with these.
+  with "Activities", "Microphone" and "Speaker", and holds the rest under the same names, and "Car mode" after the sleep timer. It is full with these.
+- **"Talk to a few"** is there for someone who may use both of its entries. With only one, that one stands in "More" itself.
 
 ### Activities
 
@@ -256,8 +261,8 @@ The pages stand under four headings, and new features join a page that exists.
 | Heading | Pages | What joins them |
 | --- | --- | --- |
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
-| **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound |
-| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game |
+| **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, car mode, and "Find out why it sounds bad" for when there is no call |
+| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen |
 | **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
