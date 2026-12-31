@@ -5,6 +5,8 @@ import '../call/call_service.dart';
 import '../cameras/camera_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
+import '../sound_packs/app_sounds.dart';
+import '../sound_packs/sound_packs.dart';
 import '../soundboard/soundboard_page.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../sounds/tone_player.dart';
@@ -94,6 +96,10 @@ class _SoundPageState extends State<SoundPage> {
             callLevel: _level,
             isForMusic: _isForMusic,
             sounds: TonePlayer.forThisSystem(),
+            appSounds: switch (SoundPackScope.of(context)) {
+              final packs? when packs.player != null => AppSounds(packs),
+              _ => null,
+            },
             usesButton: voice.usesButton,
           ),
           if (widget.settings.triesNext)
