@@ -70,7 +70,7 @@ const roles = [
     position: 2,
     permissions: {'kick_members', 'from_a_newer_server'},
   ),
-  Role(id: 'builder', name: 'Builder', position: 1),
+  Role(id: 'builder', name: 'Builder', position: 1, isHiddenInList: false),
   Role(id: 'all', name: 'everyone', position: 0, permissions: _member),
 ];
 

@@ -356,6 +356,13 @@ may change the role picks a ready-made colour, one of their own, or none. None o
 ready-made ones is close to the yellow of talking or the coral of warnings. An example
 shows a name on a dark and on a light theme. The role that everyone has cannot have one.
 
+![Hiding a role in the people list](desktop-role-hidden.png)
+
+"Hide in the people list" stands below the color and is off at first. The [people
+list](main-screens.md#people-list) then puts people under their next highest role. It is only
+about looks: the color still counts, and profiles still show the role. The role that everyone
+has is never a group, so it has no switch. Nor has any role on a server that is too old for it.
+
 ## Acting on one person
 
 ![The menu for one person on desktop](desktop-person-menu.png)

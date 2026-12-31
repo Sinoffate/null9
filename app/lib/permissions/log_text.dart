@@ -259,6 +259,8 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'position') != null) 'moved it',
     if (_change(details, 'color') case (_, final to))
       to == null ? 'took its color away' : 'gave it the color $to',
+    if (_change(details, 'hidden_in_list') case (_, final to))
+      to == true ? 'hid it in the people list' : 'showed it in the people list',
   ];
   if (_change(details, 'permissions') case (final from, final to)) {
     final old = _names(from), now = _names(to);

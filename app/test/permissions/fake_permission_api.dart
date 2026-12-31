@@ -83,6 +83,7 @@ class FakePermissionApi implements PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) async => _save(
@@ -97,6 +98,7 @@ class FakePermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (isHiddenInList != null) 'hidden $isHiddenInList',
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );

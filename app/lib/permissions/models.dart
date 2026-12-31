@@ -27,6 +27,7 @@ class Role {
     required this.position,
     this.permissions = const {},
     this.color,
+    this.isHiddenInList,
     this.limits = const {},
   });
 
@@ -39,6 +40,7 @@ class Role {
         final String code => readColour(code),
         _ => null,
       },
+      isHiddenInList = json['hidden_in_list'] as bool?,
       limits = limitsIn(json['limits']);
 
   final String id;
@@ -50,6 +52,9 @@ class Role {
 
   /// The colour that names have, as it was picked. `Palette` makes it readable.
   final Color? color;
+
+  /// Whether the people list puts nobody under it. Null on a server that is too old for that.
+  final bool? isHiddenInList;
 
   /// The most that it lets its people do. Only those that are set.
   final Map<String, int> limits;

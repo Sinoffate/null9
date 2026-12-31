@@ -40,6 +40,8 @@ pub struct Role {
     /// What its people may not do, whatever else allows it. Never in `permissions`.
     pub never: Permissions,
     pub color: Option<Color>,
+    /// Whether the list of people has no group for it. Only for looks: everyone can still read it.
+    pub hidden_in_list: bool,
     #[sqlx(flatten)]
     pub limits: Limits,
 }
@@ -76,6 +78,7 @@ pub struct Update {
     position: Option<i32>,
     #[serde(default, deserialize_with = "present")]
     color: Option<Option<Color>>,
+    hidden_in_list: Option<bool>,
     /// Only those to change.
     #[serde(default)]
     limits: Changes,
@@ -155,7 +158,7 @@ pub async fn insert(
 ) -> Result<Role> {
     let role = sqlx::query_as(concat!(
         "INSERT INTO roles (id, server_id, name, position, permissions, color)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, always, never, color, ",
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, always, never, color, hidden_in_list, ",
         limit_columns!(),
     ))
     .bind(Uuid::now_v7())
@@ -171,7 +174,7 @@ pub async fn insert(
 
 pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
     let roles = sqlx::query_as(concat!(
-        "SELECT id, name, position, permissions, always, never, color, ",
+        "SELECT id, name, position, permissions, always, never, color, hidden_in_list, ",
         limit_columns!(),
         " FROM roles WHERE server_id = $1 ORDER BY position DESC",
     ))
@@ -209,7 +212,7 @@ pub async fn everyone(db: &mut PgConnection, server_id: Uuid) -> Result<Uuid> {
 /// Fails with `NotFound` when the role belongs to another server.
 pub async fn find(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Role> {
     let role = sqlx::query_as(concat!(
-        "SELECT id, name, position, permissions, always, never, color, ",
+        "SELECT id, name, position, permissions, always, never, color, hidden_in_list, ",
         limit_columns!(),
         " FROM roles WHERE server_id = $1 AND id = $2",
     ))
@@ -310,6 +313,12 @@ pub async fn update(
         }
         role.color = color;
     }
+    if let Some(hidden) = body.hidden_in_list {
+        if hidden && role.position == 0 {
+            return invalid("The role that everyone has is never a group in the list of people.");
+        }
+        role.hidden_in_list = hidden;
+    }
     if let Some(position) = body.position.filter(|p| *p != role.position) {
         if role.position == 0 {
             return invalid("The role that everyone has cannot be moved.");
@@ -338,10 +347,11 @@ pub async fn update(
         true => holders(&mut tx, server_id, &role).await?,
         false => limited_holders(&mut tx, &access, &role).await?,
     };
-    sqlx::query("UPDATE roles SET name = $2, color = $3 WHERE id = $1")
+    sqlx::query("UPDATE roles SET name = $2, color = $3, hidden_in_list = $4 WHERE id = $1")
         .bind(role_id)
         .bind(&role.name)
         .bind(role.color)
+        .bind(role.hidden_in_list)
         .execute(&mut *tx)
         .await?;
     save_says(&mut tx, role_id, says).await?;
@@ -364,6 +374,7 @@ pub async fn update(
         .change("always", old.always, role.always)
         .change("never", old.never, role.never)
         .change("color", old.color, role.color)
+        .change("hidden_in_list", old.hidden_in_list, role.hidden_in_list)
         .change("limits", old.limits, role.limits)
         .add_if_changed(&mut tx, &access)
         .await?;

@@ -172,10 +172,12 @@ void main() {
     await api.updateRole('s1', 'r1', name: 'new');
     await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));
     await api.updateRole('s1', 'r1', color: (to: null));
+    await api.updateRole('s1', 'r1', isHiddenInList: false);
     expect(requests.map((request) => request.$3), [
       {'name': 'new'},
       {'color': '#00ff7f'},
       {'color': null},
+      {'hidden_in_list': false},
     ]);
   });
 

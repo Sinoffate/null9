@@ -56,6 +56,13 @@ extension Ranks on Session {
   Role? colourRoleOf(String userId) =>
       rolesOf(userId).where((role) => role.color != null).firstOrNull;
 
+  /// The role that they stand under in the people list. Null if they have none, or only hidden
+  /// ones.
+  Role? listRoleOf(String userId) =>
+      rolesOf(userId)
+          .where((role) => !(role.isHiddenInList ?? false))
+          .firstOrNull;
+
   String nameOfSubject(Subject subject) => !subject.isPerson
       ? roleName(subject.id)
       : memberOf(subject.id)?.displayName ?? 'Someone who left';

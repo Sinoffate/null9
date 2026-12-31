@@ -40,6 +40,7 @@ abstract interface class PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits,
     Map<String, int?> expectedLimits,
   });

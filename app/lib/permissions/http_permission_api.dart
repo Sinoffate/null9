@@ -79,6 +79,7 @@ class HttpPermissionApi implements PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) => _ask(
@@ -95,6 +96,7 @@ class HttpPermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => null,
         },
+      'hidden_in_list': ?isHiddenInList,
       if (limits.isNotEmpty) ...{
         'limits': limits,
         'expected_limits': expectedLimits,
