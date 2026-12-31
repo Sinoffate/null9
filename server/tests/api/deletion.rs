@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
-    direct::Device,
+    direct::{self, Device},
     emoji,
     files::wait_until_empty,
     looks::banner,
@@ -62,6 +62,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
@@ -160,6 +161,7 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+        in_backup
     file_waits: file_id session_id
     friend_requests: created_at declined withdrawn
     friends: since
@@ -170,6 +172,7 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    locked_backups: version index updated_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
@@ -365,6 +368,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.delete(&format!("/events/{event}")).await.ok(204);
     // Two pairs: the older account of the two has the lower id.
     let mut zans = Device::first(zan.clone()).await;
+    direct::back_up(&zans).await;
     Device::first(ann.clone()).await;
     let cy = server.join(ann, id, "cy").await;
     Device::first(cy.clone()).await;

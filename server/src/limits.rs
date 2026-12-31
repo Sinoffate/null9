@@ -100,6 +100,7 @@ pub struct Limits {
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     signals: Bucket<Uuid>,
+    backups: Bucket<Uuid>,
     direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
@@ -165,6 +166,7 @@ impl Default for Limits {
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             // Each address that a device finds can be one.
             signals: Bucket::new(60.0, 2.0),
+            backups: Bucket::new(10.0, 1.0 / 300.0),
             // Everyone whom this person writes with may be told.
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
@@ -409,6 +411,11 @@ impl Limits {
     /// Everyone whom this person writes with is warned about it.
     pub fn start_over(&self, user: Uuid) -> Result<()> {
         self.start_over.take(user)
+    }
+
+    /// Changing or deleting the locked backup.
+    pub fn backup(&self, user: Uuid) -> Result<()> {
+        self.backups.take(user)
     }
 
     pub fn direct_settings(&self, user: Uuid) -> Result<()> {
