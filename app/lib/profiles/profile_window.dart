@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
+import '../friends/friend_actions.dart';
 import '../permissions/ranks.dart';
 import '../pokes/poke_dialog.dart';
 import '../screens/parts.dart';
@@ -81,7 +84,7 @@ class _ProfileWindowState extends State<ProfileWindow> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.session,
+    listenable: Listenable.merge([widget.session, widget.session.friends]),
     builder: (context, _) {
       final ProfileWindow(:session, :userId) = widget;
       final palette = context.palette;
@@ -187,6 +190,39 @@ class _ProfileWindowState extends State<ProfileWindow> {
           ),
         ),
         actions: [
+          if (friendAction(context, session, userId, name) case final action?)
+            action.isEnd
+                ? TextButton(onPressed: action.act, child: Text(action.text))
+                : OutlinedButton(
+                    onPressed: action.act,
+                    child: Text(action.text),
+                  ),
+          if (session.readyDirect case final direct? when !isMe) ...[
+            TextButton(
+              onPressed: () => unawaited(
+                session.hasBlocked(userId)
+                    ? tryDirect(
+                        context,
+                        () =>
+                            session.setWhispersBlocked(userId, blocked: false),
+                      )
+                    : showBlock(
+                        context,
+                        session,
+                        DirectPerson(
+                          id: userId,
+                          name: name,
+                          username: username ?? '',
+                        ),
+                      ),
+              ),
+              child: Text(session.hasBlocked(userId) ? 'Unblock' : 'Block'),
+            ),
+            FilledButton(
+              onPressed: () => session.showChat(direct.chatWith(userId)),
+              child: const Text('Message'),
+            ),
+          ],
           if (session.mayPoke(userId))
             OutlinedButton(
               onPressed: () => unawaited(

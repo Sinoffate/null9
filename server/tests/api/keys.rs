@@ -34,8 +34,11 @@ impl Phone {
         let sessions = person.get("/me/sessions").await.ok(200);
         let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
         let identity = format!("{}:{}", person.id, text(&current["id"]));
+        Self::on(identity, person.live(json!({})).await, channel)
+    }
+
+    pub fn on(identity: String, live: Live, channel: &str) -> Self {
         let app = clients::App::new(&identity);
-        let live = person.live(json!({})).await;
         let (group, list) = (Value::Null, Vec::new());
         Self { app, live, identity, channel: channel.into(), group, list }
     }
@@ -78,7 +81,7 @@ impl Phone {
         }
     }
 
-    async fn hear_of(&mut self, kind: &str) -> Value {
+    pub async fn hear_of(&mut self, kind: &str) -> Value {
         let message = self.hear().await;
         assert_eq!(message["type"], kind, "{message}");
         assert_eq!(message["channel_id"], json!(self.channel));

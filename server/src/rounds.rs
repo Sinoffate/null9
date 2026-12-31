@@ -264,7 +264,7 @@ pub async fn watch(app: App) {
         often.tick().await;
         let channels: Vec<Uuid> = app.rounds.lock().keys().copied().collect();
         for channel_id in channels {
-            app.rounds.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
+            app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
         }
     }
 }
@@ -307,7 +307,7 @@ pub async fn start_ready_check(
         .await?;
     // Again, because they may have left meanwhile.
     require_in_call(&app, &caller, channel_id)?;
-    let people = app.keys.people_in(channel_id);
+    let people = app.keys.accounts_in(channel_id);
     if people.len() < 2 {
         return Err(Error::Conflict("You are the only one here."));
     }

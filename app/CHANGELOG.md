@@ -28,7 +28,7 @@ The first version of the app, for testing calls between a few people.
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
-  games to show. Discord may miss a game's details while this is on.
+  games to show, one by one or all at once. Discord may miss a game's details while this is on.
 - Poke someone who is online, with a few words if you like: right-click them in the list of
   people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
   pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
@@ -43,6 +43,11 @@ The first version of the app, for testing calls between a few people.
   Press a permission to see its parts, or look for one by name. Copy what another role says,
   or the permissions of another channel or group. The person who runs the server has to
   update it first. Nobody gains or loses anything with that.
+- Set how much a role's people may do: their longest timeout or ban, the size of their files,
+  how many temporary channels they have at once, how far their invites go, and the quality of
+  what they share. With several roles, the most generous limit counts. The person who runs the
+  server has to update it first.
+- Choose when a ban ends by itself, for example after 3 days. That needs the server update too.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -76,11 +81,16 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- See what is being built, what is planned and new ideas: "Open the feature list" on the
+  Updates page opens it in your browser.
 - Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
+- Mute the notifications of one text channel, or of all text channels at once: right-click a
+  channel or the "Text" heading, or press the bell at the top of a channel. Unmuting brings your
+  earlier choices back. The person who runs the server has to update it first.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
 - Click a voice channel to join it, and click another one to move there, as muted as you
@@ -256,6 +266,8 @@ The first version of the app, for testing calls between a few people.
   with who is in the call and the call buttons. Not under Wayland.
 - The settings, search, streams and every menu and window now match the interface you chose,
   with its colors, headings and backdrop.
+- The title bar of the window has the colors of your theme too, or the look of your interface.
+  To get the system's own back, go to Window in Null9 settings.
 
 ### For people who run a server
 
@@ -269,6 +281,10 @@ The first version of the app, for testing calls between a few people.
 - Updating from the app no longer tries to install an older version on a server that you built by
   hand, if its machine is set to a time zone west of Greenwich. To get this, update by hand and
   turn updates from the app on again.
+- Let the server back itself up every night, to a second disk too if you like. Once a week it
+  tries whether the newest backup works. It is off until you turn it on: "Back up every night"
+  in the guide for running your own server says how. If you update from the app, turn that on
+  again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
