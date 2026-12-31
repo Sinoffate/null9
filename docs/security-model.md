@@ -355,6 +355,22 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Hearing oneself back
+
+The server can open a private room in which someone hears their own voice come back from it, as
+[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+
+- **The server can't listen.** The app makes a key for each check, gives it only to its own two
+  connections, and never sends, saves or logs it. There is no call key in it.
+- **Nobody else gets in.** The two ways in go only to the device that asked, one only sends and the
+  other only receives, and the media server refuses a third connection. The app stops sending when it sees
+  anyone else, in case the server doesn't keep to this.
+- **The call can't hear it.** The server closes the person's microphone for the call before the
+  check starts, so a mistake in the app can't let the test into the call.
+- **It ends by itself.** The server closes the room after a minute at the latest, also if the
+  app crashed or the server started anew.
+- **What the server can see:** who runs a check, when, and how the connection does.
+
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out

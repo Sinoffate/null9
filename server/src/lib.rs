@@ -83,6 +83,7 @@ mod servers;
 pub mod setup;
 mod slow_mode;
 mod sound;
+mod sound_check;
 mod sound_packs;
 mod spacers;
 mod statuses;
@@ -123,6 +124,7 @@ pub struct Shared {
     phones: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
+    sound_checks: sound_check::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
@@ -190,6 +192,7 @@ impl App {
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
+            sound_checks: sound_check::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
@@ -511,6 +514,7 @@ fn router(app: App) -> Router {
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
+        .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
