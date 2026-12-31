@@ -19,7 +19,8 @@ cmake -S "$work/leptonica" -B "$work/build-leptonica" "${common[@]}" -DSW_BUILD=
 cmake --build "$work/build-leptonica" --target install --config Release --parallel 4
 cmake -S "$work/tesseract" -B "$work/build-tesseract" "${common[@]}" -DSW_BUILD=OFF -DBUILD_TRAINING_TOOLS=OFF -DGRAPHICS_DISABLED=ON \
   -DDISABLED_LEGACY_ENGINE=ON -DDISABLE_TIFF=ON -DDISABLE_ARCHIVE=ON -DDISABLE_CURL=ON -DOPENMP_BUILD=OFF -DENABLE_NATIVE=OFF \
-  -DENABLE_CCACHE=OFF -DINSTALL_CONFIGS=OFF -DUSE_SYSTEM_ICU=OFF
+  -DENABLE_CCACHE=OFF -DINSTALL_CONFIGS=OFF -DUSE_SYSTEM_ICU=OFF \
+  -DLEPT_TIFF_RESULT=1 -DLEPT_TIFF_RESULT__TRYRUN_OUTPUT=
 cmake --build "$work/build-tesseract" --target install --config Release --parallel 4
 cmake -S "$here/reader-tesseract" -B "$work/build-reader" "${common[@]}"
 cmake --build "$work/build-reader" --config Release --parallel 4
