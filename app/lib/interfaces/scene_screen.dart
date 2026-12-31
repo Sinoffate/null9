@@ -66,15 +66,16 @@ bool mayWatch(InterfaceHost host, Sharer sharer) {
       };
 }
 
-/// Whether there is a moving picture on a [SceneScreen], so that the rest can stand still.
-bool isScreenOn(InterfaceHost host, {String? channelId}) => _watched(
-  host.session.calls.watching.state.value,
-  channelId,
-).any((one) => one.hasPicture);
+/// Whether a [SceneScreen] has something to show.
+bool isWatching(InterfaceHost host, {String? channelId}) =>
+    _watched(host, channelId).isNotEmpty;
 
-List<WatchedShare> _watched(WatchState state, String? channelId) => [
-  for (final one in state.watched)
-    if (channelId == null || one.channelId == channelId) one,
+/// Without those that ended. The app says above the interface why one did.
+List<WatchedShare> _watched(InterfaceHost host, String? channelId) => [
+  for (final one in host.session.calls.watching.state.value.watched)
+    if (one.phase != WatchPhase.ended &&
+        (channelId == null || one.channelId == channelId))
+      one,
 ];
 
 /// Lets "Watch" in [child] put a stream on a [SceneScreen] there, in place of opening the
@@ -136,22 +137,57 @@ class SceneScreen extends StatefulWidget {
 }
 
 class _SceneScreenState extends State<SceneScreen> {
+  late final Watching _watching = widget.host.session.calls.watching;
+
   /// The one they chose of several, until another one is opened.
   int? _chosen;
-  int? _last;
+  int _newest = 0;
+  int? _preferred;
+
+  @override
+  void initState() {
+    super.initState();
+    _watching.state.addListener(_look);
+    // It can change what others show, which must not happen while they are made.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _look();
+    });
+  }
+
+  @override
+  void dispose() {
+    _watching.state.removeListener(_look);
+    super.dispose();
+  }
+
+  WatchedShare? _shownOf(List<WatchedShare> all) =>
+      all.where((one) => one.id == _chosen).firstOrNull ?? all.lastOrNull;
+
+  /// On a slow connection, the one that they see is the last to pause.
+  void _look() {
+    final all = _watched(widget.host, widget.channelId);
+    if (all.lastOrNull case final last? when last.id > _newest) {
+      _newest = last.id;
+      _chosen = null;
+    }
+    final shown = _shownOf(all);
+    if (shown?.id == _preferred) return;
+    _preferred = shown?.id;
+    if (shown != null) _watching.prefer(shown);
+  }
+
+  void _choose(WatchedShare share) {
+    setState(() => _chosen = share.id);
+    _look();
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: widget.host.session.calls.watching.state,
-    builder: (context, state, _) {
-      final all = _watched(state, widget.channelId);
-      if (all.isEmpty) return widget.whenOff;
-      if (all.last.id != _last) {
-        _last = all.last.id;
-        _chosen = null;
-      }
-      final shown =
-          all.where((one) => one.id == _chosen).firstOrNull ?? all.last;
+    valueListenable: _watching.state,
+    builder: (context, _, _) {
+      final all = _watched(widget.host, widget.channelId);
+      final shown = _shownOf(all);
+      if (shown == null) return widget.whenOff;
       return LayoutBuilder(
         builder: (context, box) {
           final text = MediaQuery.textScalerOf(context).scale(1);
@@ -218,7 +254,7 @@ class _SceneScreenState extends State<SceneScreen> {
         MenuRow(
           icon: Icons.visibility_outlined,
           text: screenOf(one),
-          onPressed: () => setState(() => _chosen = one.id),
+          onPressed: () => _choose(one),
         ),
       for (final sharer in sharersOf(host, channelId: widget.channelId))
         if (!isWatched(sharer) && mayWatch(host, sharer))
