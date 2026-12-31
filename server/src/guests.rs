@@ -33,6 +33,7 @@ use crate::{
     events,
     extract::{Json, Path},
     live::Connections,
+    lockdown,
     log::Entry,
     media::Device,
     names::name_shapes,
@@ -810,6 +811,7 @@ pub async fn join(
         done => done?,
     }
     let pass = find_open(&app, &mut tx, &body.code).await?;
+    lockdown::require_open(&mut tx, server_id).await?;
     let name = text::name("The name", &body.name, NAME_CHARS)?;
     require_new_name(&mut tx, server_id, &name).await?;
     let here = app.talking.devices().into_iter().filter(|device| device.0 == pass.channel_id);

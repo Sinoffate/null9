@@ -202,6 +202,76 @@ async fn nobody_writes_through_the_title_of_a_stream(db: PgPool) {
     bob.post(&path, stream("game")).await.ok(201);
 }
 
+#[sqlx::test]
+async fn only_moderators_vote_while_it_is_read_only(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mod_ = server.join(&ann, &id, "mod").await;
+    let reader = server.join(&ann, &id, "reader").await;
+    ann.give_role(&id, &mod_, json!(["manage_messages"])).await;
+    let rule = json!({ "deny": ["send_messages"] });
+    ann.put(&format!("/channels/{channel}/overrides/members/{}", reader.id), rule).await.ok(204);
+    let poll = json!({ "answers": ["Yes", "No"], "several": false, "minutes": 60 });
+    let poll = ann.post_message(&channel, json!({ "body": "Tonight?", "poll": poll })).await;
+    let path = format!("/messages/{}/vote", text(&poll.ok(201)["id"]));
+    let vote = |answers: &[i16]| json!({ "answers": answers });
+    bob.put(&path, vote(&[0])).await.ok(200);
+
+    start(&ann, &id, true).await.ok(201);
+    refused(bob.put(&path, vote(&[1])).await, "read_only");
+    // Also someone who reads and votes here, and never writes.
+    refused(reader.put(&path, vote(&[1])).await, "read_only");
+    for who in [&ann, &mod_] {
+        who.put(&path, vote(&[1])).await.ok(200);
+    }
+    // As in a timeout, a vote can be taken back.
+    let after = bob.put(&path, vote(&[])).await.ok(200);
+    assert_eq!(after["poll"]["voters"], 2);
+    end(&ann, &id).await.ok(204);
+    reader.put(&path, vote(&[1])).await.ok(200);
+}
+
+/// What a role says always or never comes before it, and doesn't open or close anything else.
+#[sqlx::test]
+async fn it_holds_with_roles_that_say_always_or_never(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let role = async |name: &str, body: Value| {
+        let who = server.join(&ann, &id, name).await;
+        let role = ann.post(&format!("/servers/{id}/roles"), body).await.ok(201);
+        let role = text(&role["id"]);
+        ann.put(&format!("/servers/{id}/members/{}/roles/{role}", who.id), Value::Null)
+            .await
+            .ok(204);
+        who
+    };
+    let writer =
+        json!({ "name": "a", "permissions": ["send_messages"], "always": ["send_messages"] });
+    let writer = role("writer", writer).await;
+    let keeper =
+        json!({ "name": "b", "permissions": ["manage_messages"], "always": ["manage_messages"] });
+    let keeper = role("keeper", keeper).await;
+    let silent = json!({ "name": "c", "permissions": [], "never": ["send_messages"] });
+    let silent = role("silent", silent).await;
+    // Their first role would let them write on.
+    let demoted = json!({ "name": "d", "permissions": [], "never": ["manage_messages"] });
+    let demoted = role("demoted", demoted).await;
+    ann.give_role(&id, &demoted, json!(["manage_messages"])).await;
+
+    start(&ann, &id, true).await.ok(201);
+    refused(say(&writer, &channel).await, "read_only");
+    refused(say(&demoted, &channel).await, "read_only");
+    say(&keeper, &channel).await.ok(201);
+    refused(say(&silent, &channel).await, "forbidden");
+    end(&ann, &id).await.ok(204);
+    say(&writer, &channel).await.ok(201);
+    say(&demoted, &channel).await.ok(201);
+    refused(say(&silent, &channel).await, "forbidden");
+}
+
 /// Someone who may not write anyway hears the usual reason.
 #[sqlx::test]
 async fn it_is_not_blamed_for_other_limits(db: PgPool) {
