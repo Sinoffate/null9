@@ -385,7 +385,7 @@ see it, in the account, the profile and the list of members:
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - Their answers to [events](#events) go with the memberships.
-- The server then erases messages, files, reactions, the titles of [tasks](#tasks) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions, the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -600,6 +600,7 @@ or name of a person.
 | `guest_muted`, `guest_unmuted` | `pass_id` |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
@@ -1165,7 +1166,7 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1303,7 +1304,7 @@ Each text channel has a short list of tasks. A task often comes from a message.
   `task_given` whatever the person's [settings](#notifications) are, so the app applies them as for a mention.
 - **Deleting the message** takes the link out of its tasks, and sets `message_deleted`. The title
   is emptied if it has words from the message or the name of one of its files: 10 letters in a
-  row, or the whole of a shorter message or title. The server compares them whenever a title is written. The
+  row, or the whole of a shorter message or title. The answers of a poll count as its words too. The server compares them whenever a title is written. The
   app says so when someone makes a task. A title is also emptied when the account of whoever
   wrote it is deleted. Show something in place of an empty title.
 - **History.** `GET /tasks/{task}` also has the last 100 changes in `history`, the oldest first. Each
@@ -1312,6 +1313,40 @@ Each text channel has a short list of tasks. A task often comes from a message.
   `reopened`. It never says what a title was. Nothing about tasks is in the server's log.
 - **Limits.** A channel holds 200 open tasks, and another one answers `409`. Channels for voice
   have none.
+
+### Decisions
+
+Each text channel keeps a list of what was decided. Every decision is a message that someone marked.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/decisions?before=&limit=` | | `view_channel` |
+| `PUT /messages/{message}/decision` | `line`?, `replaces`? | `send_messages` |
+| `DELETE /decisions/{decision}` | | Only `view_channel` for whoever marked it, `manage_messages` for others |
+
+- **List.** The newest comes first in `decisions`, with `has_more`. Page with the `seq` of the last
+  one as `before`. Each has `id`, `seq`, `line`, `marked_by`, `marked_by_name`, `marked_at`,
+  `replaces`, `replaced_by` and the whole `message`, which is `null` once it is deleted. For a
+  deleted account, `marked_by` and `marked_by_name` are as in a message.
+- **In a message,** `decision` has the `id`, `line`, `marked_by`, `marked_by_name` and
+  `replaced_by`. It is left out in every other message.
+- **Marking.** `line` is up to 200 characters on one line that say what was decided, or empty.
+  The app must treat it as untrusted. It mentions nobody. Replies can be marked too, but
+  nothing in a voice channel. `PUT` answers with the decision.
+- **Changing.** Whoever marked a message can send `PUT` again. It sets both fields, so send the one
+  that stays as well. The place in the list stays, and repeating it changes nothing. For anyone else,
+  a message that is marked already answers `409`.
+- **Replacing.** `replaces` is the id of an older decision of the same channel, which then has this one
+  in `replaced_by`. Show it crossed out. One that is newer, already replaced or gone answers
+  `409`.
+- **Taking off** a decision makes the one that it replaced hold again. If it was replaced itself, the
+  newer one now replaces that one. Those of others are in the [server's log](#the-log).
+- **Deleting the message** leaves the decision without it. The `line` is emptied if it has words
+  from the message, by the same rule as the title of a [task](#tasks). It is also emptied when the
+  account of whoever wrote it is deleted. Show something in place of an empty one.
+- **Live.** Each change arrives as `decisions_changed`, and as `message_updated` for every message whose
+  `decision` is different now. That leaves `edited_at` alone, makes nothing unread and notifies
+  nobody.
 
 ### Counters
 
@@ -2190,6 +2225,7 @@ start from now. The server then sends:
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) and [tournaments](#tournaments) again: the person is in none of them any more |
 | `tournament_changed` | `channel_id`, `tournament_id` | It was made, changed or deleted. Load it again if it shows |
+| `decisions_changed` | `channel_id` | Load the [decisions](#decisions) again if those of the channel are shown |
 | `task_changed` | `channel_id`, `task_id` | Load the [task](#tasks) again if the channel's tasks are shown |
 | `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
@@ -2437,7 +2473,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins, votes and answers about free times by one person, together | 20, then 1 a second |
+| Reactions, pins, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

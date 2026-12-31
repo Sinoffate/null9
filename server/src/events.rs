@@ -15,6 +15,7 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const DECISIONS_CHANGED: &str = "decisions_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
@@ -165,6 +166,11 @@ pub enum Event {
         channel: Uuid,
         task: Uuid,
     },
+    /// What counts as decided in this channel, or something about it. Says no more, so apps
+    /// load the list again.
+    DecisionsChanged {
+        channel: Uuid,
+    },
     /// Made, changed or deleted.
     TournamentChanged {
         channel: Uuid,
@@ -195,6 +201,7 @@ impl Event {
                 ("message_updated", Some(channel), Some(message))
             }
             Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::DecisionsChanged { channel } => (DECISIONS_CHANGED, Some(channel), None),
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
