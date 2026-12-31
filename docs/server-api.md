@@ -128,6 +128,7 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `memory` | The same three as for a disk. `free` is what programs can still get, as "available" in `free` |
 | `processor` | `used`, in percent since the last look, and `state` |
 | `network` | `sent` and `received` in bytes a second since the last look, `most` that the host said the line can send, and `state` |
+| `backups` | How the [nightly backups](#nightly-backups) do. `null` while they are off |
 | `calls` | How many `people` are in calls, and how many `streams` run, with shared screens |
 | `warnings` | See below |
 
@@ -146,12 +147,47 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `files`, `database` | 15% free or less | 5% or less | 17% or more |
 | `memory` | 10% free or less for 10 minutes | 5% or less for 10 minutes | 15% or more for 10 minutes |
 | `upload` | 85% of `most` or more for 10 minutes | 95% or more for 10 minutes | 75% or less for 10 minutes |
+| `backup` | The last try failed | None for 3 days | The next good backup |
+| `backup_copy` | The last copy to the second folder failed, or one there is damaged | None for 3 days | The next good copy, or no second folder |
+| `backup_test` | The test could not be done: `none`, `space`, `start` or `no_answer` | The backup did not pass | The next good test |
 
 Each warning has `about`, `id`, `level`, which is `watch` or `act`, and `at`. It keeps its `id`, also after a
 restart, until it is over or gets worse. So an app shows each `id` once. If both disks are the same one, only
 `database` comes. Devices of accounts with `is_admin` hear of warnings at once, over `/live` and the
 [quiet connection](#the-quiet-connection-for-phones). If no `health` message follows `ready`, there are no
-warnings, so forget the ones from before.
+warnings, so forget the ones from before. More kinds of `about` can come, so leave out the ones that an app doesn't know.
+
+#### Nightly backups
+
+`backups` in the answer of `GET /health` has:
+
+| Part | Meaning |
+| --- | --- |
+| `last` | When the last good backup was made, or `null` |
+| `problem` | Why the last try failed, or `null` |
+| `last_test` | When a backup last passed the weekly test, or `null` |
+| `test_problem` | Why the last test failed, or `null` |
+| `copy` | The second folder: `last` and `problem`. `null` without one, and then a broken disk takes the backups with it |
+| `lost_files` | How many shared files the server itself was missing at the last good backup |
+
+A problem is one of these words. A newer server can have more.
+
+| Word | Meaning |
+| --- | --- |
+| `space` | Not enough space on the disk |
+| `database` | The database did not answer |
+| `write` | It could not be written |
+| `missing` | The second folder's disk is not there |
+| `open` | Others on the machine could read the second folder |
+| `none` | There is no backup to test or copy |
+| `damaged` | The backup is damaged |
+| `file_damaged`, `file_missing` | A shared file in the backup is damaged or missing |
+| `start` | The database for the test did not start |
+| `restore` | The backup could not be restored |
+| `counts` | It does not have as many rows as the server had |
+| `server` | The Null9 server does not run on it |
+| `no_answer` | The server's own check did not answer |
+| `other` | Anything else |
 
 ### Several machines
 
@@ -2655,6 +2691,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_UPLOAD_MBPS` | How much the line can send, in Mbit/s, to warn before it is full. Without it, there is no such warning |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
+| `NULL9_BACKUP_STATUS` | Folder where the [nightly backups](self-hosting.md#back-up-every-night) say how they went, to [warn](#nightly-backups) the host. Without it, they count as off |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
