@@ -125,6 +125,24 @@ impl Ask {
     }
 }
 
+impl Ask {
+    /// Whether a guest's app may ask for it. New ones have to be opened for them.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::CallJoin { .. }
+            | Self::CallLeave
+            | Self::CallGroupCreated { .. }
+            | Self::CallCommit { .. }
+            | Self::CallReady { .. }
+            | Self::CallRejected { .. }
+            | Self::CallOutOfStep { .. }
+            | Self::CallResume { .. }
+            | Self::CallRecordSeen { .. } => true,
+            Self::CallRecord { .. } | Self::CallRecordStop { .. } => false,
+        }
+    }
+}
+
 /// A message about a whisper group.
 #[derive(Deserialize)]
 pub struct WhisperFromApp {
@@ -361,6 +379,23 @@ impl WatchAsk {
     }
 }
 
+impl WatchAsk {
+    /// Whether a guest's app may ask for it. The others are for whoever shares.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::WatchAsk { .. }
+            | Self::WatchReady { .. }
+            | Self::WatchLeave
+            | Self::WatchResume { .. } => true,
+            Self::WatchStart { .. }
+            | Self::WatchLetIn { .. }
+            | Self::WatchTakeOut { .. }
+            | Self::WatchCommit { .. }
+            | Self::WatchSending { .. } => false,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct WatchToApp {
     pub group_id: Uuid,
@@ -417,6 +452,25 @@ pub enum WatchSay {
         about: &'static str,
         code: Code,
     },
+}
+
+impl WatchSay {
+    /// Whether a guest hears it. The others are for whoever shares.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::WatchCommit { .. }
+            | Self::WatchWelcome { .. }
+            | Self::WatchEveryoneReady { .. }
+            | Self::WatchSending { .. }
+            | Self::WatchResumed { .. }
+            | Self::WatchEnded { .. }
+            | Self::WatchRefused { .. } => true,
+            Self::WatchStarted
+            | Self::WatchOffer { .. }
+            | Self::WatchOfferEnded { .. }
+            | Self::WatchProposals { .. } => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -500,6 +554,27 @@ pub enum Say {
         about: &'static str,
         code: Code,
     },
+}
+
+impl Say {
+    /// Whether a guest hears it. New ones have to be opened for them.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::CallCreateGroup { .. }
+            | Self::CallWait { .. }
+            | Self::CallProposals { .. }
+            | Self::CallCommit { .. }
+            | Self::CallWelcome { .. }
+            | Self::CallEveryoneReady { .. }
+            | Self::CallResumed { .. }
+            | Self::CallRejoin { .. }
+            | Self::CallEnded { .. }
+            | Self::CallRecordings { .. }
+            | Self::CallRefused { .. } => true,
+            // They can't record.
+            Self::CallRecordSeen { .. } => false,
+        }
+    }
 }
 
 /// That someone records.

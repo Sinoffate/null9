@@ -172,6 +172,7 @@ class WatchPerson {
     late final WatchPerson person;
     final session = Session(
       knownDevices: KnownDevices(null),
+      triesNext: () => true,
       address: address,
       api: api,
       account: await api.me(),

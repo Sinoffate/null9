@@ -10,7 +10,7 @@ The rules from [main screens](main-screens.md) hold here too. Names, addresses a
 
 ## Where to find them
 
-The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/675).
+The places follow [the map of the app](where-things-go.md).
 
 | What | Where | Who |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ the wrong name for one that took over.
 - **"It is hard to undo"** has a warning sign and stands in bold with the rest of what happens.
 - **"The copy is from 21:13:52"** and how many servers it counts for are always there.
 - **The password and the second step** are in the same window. The second field is there only for people who have one. A security key asks when the button is pressed.
-- **An account that is tied to an own login service** ([#740](https://github.com/Sinoffate/null9/pull/740)) has no Null9 password. In place of the field there is "Confirm in the
+- **An account that is tied to an own login service** ([own login](../own-login.md)) has no Null9 password. In place of the field there is "Confirm in the
   browser", and the page there names the step. If that service doesn't answer either, the account that keeps its password can do it, or it is done on the machine.
 - **Someone who is in a call** keeps the call panel in view beside the window, not dimmed, as with every window. It says "Reconnecting" if the call is cut off. Mute,
   deafen and leave work until the call ends.

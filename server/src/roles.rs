@@ -33,7 +33,12 @@ pub struct Role {
     pub name: String,
     /// Higher roles can manage lower ones. 0 is the role every member has.
     pub position: i32,
+    /// Everything it allows, also what it always allows.
     pub permissions: Permissions,
+    /// What no channel can deny.
+    pub always: Permissions,
+    /// What its people may not do, whatever else allows it. Never in `permissions`.
+    pub never: Permissions,
     pub color: Option<Color>,
     #[sqlx(flatten)]
     pub limits: Limits,
@@ -47,6 +52,8 @@ pub struct Create {
     /// Whether the app knows the parts of the broad permissions. See `Rules::read_older_app`.
     #[serde(default)]
     knows_parts: bool,
+    always: Option<Permissions>,
+    never: Option<Permissions>,
     color: Option<Color>,
     #[serde(default)]
     limits: Changes,
@@ -61,6 +68,11 @@ pub struct Update {
     knows_parts: bool,
     /// What the role allowed when the person started changing it.
     expected_permissions: Option<Permissions>,
+    always: Option<Permissions>,
+    never: Option<Permissions>,
+    /// What these were when the person started changing them.
+    expected_always: Option<Permissions>,
+    expected_never: Option<Permissions>,
     position: Option<i32>,
     #[serde(default, deserialize_with = "present")]
     color: Option<Option<Color>>,
@@ -70,6 +82,58 @@ pub struct Update {
     /// What these limits were when the person started changing them.
     #[serde(default)]
     expected_limits: Changes,
+}
+
+/// What a role says about each permission. Always is part of what it allows, so that apps that
+/// don't know it show it as allowed.
+#[derive(Clone, Copy, Default)]
+struct Says {
+    allow: Permissions,
+    always: Permissions,
+    never: Permissions,
+}
+
+impl Says {
+    fn of(role: &Role) -> Self {
+        Self { allow: role.permissions, always: role.always, never: role.never }
+    }
+
+    /// The same with a new list for some of the three. An app that does not know always and
+    /// never sends only what the role allows, so that beats what the role said before.
+    fn change(
+        self,
+        allow: Option<Permissions>,
+        always: Option<Permissions>,
+        never: Option<Permissions>,
+    ) -> Result<Self> {
+        let allow = allow.unwrap_or(self.allow);
+        let always = always.unwrap_or(self.always & allow);
+        let never = never.unwrap_or(self.never & !allow);
+        if !allow.contains(always) {
+            return invalid("What a role always allows has to be in its permissions too.");
+        }
+        if !(allow & never).is_empty() {
+            return invalid("A role cannot allow something and also say never.");
+        }
+        if !Permissions::CHANNEL.contains(always) {
+            return invalid("Always is only for permissions that a channel can deny.");
+        }
+        if never.contains(Permissions::ADMINISTRATOR) {
+            return invalid("Never does not count for administrators.");
+        }
+        Ok(Self { allow, always, never })
+    }
+
+    /// Checks that this person may make the change to `new`.
+    fn require_change(self, access: &Access, new: Self) -> Result<()> {
+        require_grantable(access.server, (self.allow ^ new.allow) | (self.never ^ new.never))?;
+        if self.always != new.always && !access.server.contains(Permissions::ADMINISTRATOR) {
+            return Err(Error::Forbidden(
+                "Only administrators can change what a role always allows.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// What a role should allow, from what the app sent and what the role allows now.
@@ -91,7 +155,7 @@ pub async fn insert(
 ) -> Result<Role> {
     let role = sqlx::query_as(concat!(
         "INSERT INTO roles (id, server_id, name, position, permissions, color)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, color, ",
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, always, never, color, ",
         limit_columns!(),
     ))
     .bind(Uuid::now_v7())
@@ -107,7 +171,7 @@ pub async fn insert(
 
 pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
     let roles = sqlx::query_as(concat!(
-        "SELECT id, name, position, permissions, color, ",
+        "SELECT id, name, position, permissions, always, never, color, ",
         limit_columns!(),
         " FROM roles WHERE server_id = $1 ORDER BY position DESC",
     ))
@@ -115,6 +179,22 @@ pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
     .fetch_all(db)
     .await?;
     Ok(roles)
+}
+
+async fn save_says(db: &mut PgConnection, role_id: Uuid, says: Says) -> Result<()> {
+    sqlx::query("UPDATE roles SET permissions = $2, always = $3, never = $4 WHERE id = $1")
+        .bind(role_id)
+        .bind(says.allow)
+        .bind(says.always)
+        .bind(says.never)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// None when it is empty, which the log leaves out.
+fn some(permissions: Permissions) -> Option<Permissions> {
+    (!permissions.is_empty()).then_some(permissions)
 }
 
 /// The id of the role that every member has.
@@ -129,7 +209,7 @@ pub async fn everyone(db: &mut PgConnection, server_id: Uuid) -> Result<Uuid> {
 /// Fails with `NotFound` when the role belongs to another server.
 pub async fn find(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Role> {
     let role = sqlx::query_as(concat!(
-        "SELECT id, name, position, permissions, color, ",
+        "SELECT id, name, position, permissions, always, never, color, ",
         limit_columns!(),
         " FROM roles WHERE server_id = $1 AND id = $2",
     ))
@@ -152,7 +232,8 @@ pub async fn create(
     let access = manage(&mut tx, server_id, caller).await?;
     access.require_above(0)?;
     let permissions = wanted(body.permissions, body.knows_parts, Permissions::NONE);
-    require_grantable(access.server, permissions)?;
+    let says = Says::default().change(Some(permissions), body.always, body.never)?;
+    Says::default().require_change(&access, says)?;
     let limits = body.limits.change(Limits::NONE)?;
     let nothing = (Permissions::NONE, &Limits::NONE);
     require_settable(&access.limits, nothing, (permissions, &limits))?;
@@ -165,12 +246,17 @@ pub async fn create(
         .execute(&mut *tx)
         .await?;
     let mut role = insert(&mut tx, server_id, &name, 1, permissions, body.color).await?;
+    (role.always, role.never) = (says.always, says.never);
+    if !(says.always | says.never).is_empty() {
+        save_says(&mut tx, role.id, says).await?;
+    }
     role.limits = limits;
     if !limits.is_empty() {
         limits.save(&mut tx, role.id).await?;
     }
     let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
     let entry = entry.detail("permissions", role.permissions).detail_if("color", role.color);
+    let entry = entry.detail_if("always", some(role.always)).detail_if("never", some(role.never));
     let entry = entry.detail_if("limits", role.limits.set());
     entry.add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
@@ -195,17 +281,23 @@ pub async fn update(
     if body.expected_permissions.is_some_and(|expected| expected != role.permissions) {
         return Err(Error::Conflict("Someone else changed what this role allows."));
     }
+    if body.expected_always.is_some_and(|expected| expected != role.always)
+        || body.expected_never.is_some_and(|expected| expected != role.never)
+    {
+        return Err(Error::Conflict(
+            "Someone else changed what this role says about always or never.",
+        ));
+    }
     if !body.expected_limits.are(&role.limits)? {
         return Err(Error::Conflict("Someone else changed the limits of this role."));
     }
     if let Some(name) = body.name {
         role.name = text::name("The role name", &name, 40)?;
     }
-    if let Some(sent) = body.permissions {
-        let permissions = wanted(sent, body.knows_parts, role.permissions);
-        require_grantable(access.server, role.permissions ^ permissions)?;
-        role.permissions = permissions;
-    }
+    let allow = body.permissions.map(|sent| wanted(sent, body.knows_parts, role.permissions));
+    let says = Says::of(&role).change(allow, body.always, body.never)?;
+    Says::of(&role).require_change(&access, says)?;
+    (role.permissions, role.always, role.never) = (says.allow, says.always, says.never);
     role.limits = body.limits.change(role.limits)?;
     require_settable(
         &access.limits,
@@ -246,27 +338,31 @@ pub async fn update(
         true => holders(&mut tx, server_id, &role).await?,
         false => limited_holders(&mut tx, &access, &role).await?,
     };
-    sqlx::query("UPDATE roles SET name = $2, permissions = $3, color = $4 WHERE id = $1")
+    sqlx::query("UPDATE roles SET name = $2, color = $3 WHERE id = $1")
         .bind(role_id)
         .bind(&role.name)
-        .bind(role.permissions)
         .bind(role.color)
         .execute(&mut *tx)
         .await?;
+    save_says(&mut tx, role_id, says).await?;
     if role.limits != old.limits {
         role.limits.save(&mut tx, role_id).await?;
     }
     let after = again(&mut tx, server_id, &before).await?;
     access.require_nobody_lifted(&before, &after)?;
     if trial.dry_run {
+        // Those that the caller sees without the change, so that trying one shows no others.
+        let channels = access.visible_channels(&mut tx).await?;
         tx.rollback().await?;
-        return Ok(Json(previews::role_effect(&before, &after)).into_response());
+        return Ok(Json(previews::role_effect(&before, &after, &channels)).into_response());
     }
     Entry::new("role_updated")
         .role(role_id)
         .change("name", &old.name, &role.name)
         .change("position", old.position, role.position)
         .change("permissions", old.permissions, role.permissions)
+        .change("always", old.always, role.always)
+        .change("never", old.never, role.never)
         .change("color", old.color, role.color)
         .change("limits", old.limits, role.limits)
         .add_if_changed(&mut tx, &access)
@@ -304,6 +400,8 @@ pub async fn delete(
         .role(role_id)
         .detail("name", &role.name)
         .detail("permissions", role.permissions)
+        .detail_if("always", some(role.always))
+        .detail_if("never", some(role.never))
         .detail("position", role.position)
         .detail("people", people)
         .detail_if("color", role.color)
@@ -521,7 +619,8 @@ async fn manage(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Resul
 /// channel, or one that restricts the caller, would be a way around the rules.
 async fn require_control(db: &mut PgConnection, access: &Access, role: &Role) -> Result<()> {
     access.require_above(role.position)?;
-    require_grantable(access.server, role.permissions)?;
+    require_grantable(access.server, role.permissions | role.never)?;
+    access.require_always(role.always)?;
     let overrides: Vec<(Option<Uuid>, Option<Uuid>, Permissions, Permissions)> = sqlx::query_as(
         "SELECT channel_id, group_id, allow, deny FROM overrides
          WHERE server_id = $1 AND role_id = $2",

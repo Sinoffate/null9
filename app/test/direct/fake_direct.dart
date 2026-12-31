@@ -1,0 +1,422 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/two_factor/models.dart';
+
+const tess = DirectPerson(id: 'tess', name: 'Tess', username: 'tess');
+const mako = DirectPerson(id: 'mako', name: 'Mako', username: 'mako');
+const vee = DirectPerson(id: 'vee', name: 'Vee', username: 'vee');
+
+DirectDevice deviceOf(
+  DirectPerson person, {
+  DirectTrust trust = DirectTrust.notCompared,
+  String key = '1',
+}) => DirectDevice(
+  userId: person.id,
+  deviceKey: '${person.id}-$key',
+  trust: trust,
+);
+
+/// Private conversations without keys or a server. A test says what is there.
+class FakeDirect extends ChangeNotifier implements DirectMessages {
+  final log = <String>[];
+
+  @override
+  DirectAccess access = DirectAccess.ready;
+
+  @override
+  List<FakeChat> chats = [];
+
+  /// Those that nobody wrote in yet.
+  final started = <FakeChat>[];
+  final people = {
+    for (final person in [tess, mako, vee]) person.id: person,
+  };
+
+  final arriving = StreamController<DirectArrival>.broadcast();
+  final clearing = StreamController<String>.broadcast();
+  ApiException? problem;
+  bool? hasErased;
+
+  void change(void Function() how) {
+    how();
+    notifyListeners();
+  }
+
+  FakeChat add(FakeChat chat) {
+    change(() => chats = [chat, ...chats]);
+    return chat;
+  }
+
+  Future<void> did(String what) async {
+    log.add(what);
+    if (problem case final problem?) throw problem;
+  }
+
+  @override
+  FakeChat chatWith(String userId) =>
+      [...chats, ...started]
+          .where((chat) => !chat.isGroup && chat.others.single.id == userId)
+          .firstOrNull ??
+      _start(FakeChat(others: [people[userId]!], direct: this, id: null));
+
+  @override
+  FakeChat newGroup(Set<String> userIds, {String name = ''}) => _start(
+    FakeChat(
+      others: [for (final id in userIds) people[id]!],
+      isGroup: true,
+      name: name,
+      direct: this,
+      id: null,
+    ),
+  );
+
+  FakeChat _start(FakeChat chat) {
+    started.add(chat);
+    return chat;
+  }
+
+  @override
+  Stream<DirectArrival> get arrivals => arriving.stream;
+
+  @override
+  Stream<String> get cleared => clearing.stream;
+
+  List<DirectFound> found = [];
+
+  @override
+  Future<List<DirectFound>> search(String words) async {
+    await did('search $words');
+    return found;
+  }
+
+  @override
+  WhoMayWrite whoMayWrite = WhoMayWrite.accepted;
+
+  @override
+  Future<void> setWhoMayWrite(WhoMayWrite choice) async {
+    await did('who may write ${choice.name}');
+    change(() => whoMayWrite = choice);
+  }
+
+  @override
+  List<OwnDevice> ownDevices = const [
+    OwnDevice(
+      sessionId: 'here',
+      name: 'Computer',
+      state: OwnDeviceState.approved,
+      isThis: true,
+    ),
+  ];
+  final codes = <String, String>{};
+
+  @override
+  Future<void> askToBeApproved() async {
+    await did('ask to be approved');
+    change(() => access = DirectAccess.waiting);
+  }
+
+  @override
+  Future<void> beginApproval(OwnDevice device) =>
+      did('begin approval ${device.sessionId}');
+
+  @override
+  String? ownCode(OwnDevice device) => codes[device.sessionId];
+
+  @override
+  Future<bool> confirmOwnCode(OwnDevice device, {required String seen}) async {
+    await did('confirm own ${device.sessionId}');
+    return codes[device.sessionId] == seen;
+  }
+
+  @override
+  Future<List<OwnDevice>> endDevice(OwnDevice device) async {
+    await did('end ${device.sessionId}');
+    return letIn[device.sessionId] ?? const [];
+  }
+
+  /// The devices that only the one with this id had let in.
+  final letIn = <String, List<OwnDevice>>{};
+
+  @override
+  Future<void> startOver({required String password, Proof? proof}) =>
+      did('start over with $password');
+
+  @override
+  Future<void> close({required bool erases}) async => hasErased = erases;
+
+  @override
+  Future<Uint8List> readFile(String fileId, {required int limit}) async =>
+      throw const ApiException(ApiProblem.notFound, 'It is not here.');
+
+  @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) => did('download $fileId');
+}
+
+int _keys = 0;
+
+class FakeChat extends ChangeNotifier implements DirectChat {
+  FakeChat({
+    required this.others,
+    required this.direct,
+    this.isGroup = false,
+    this.name = '',
+    this.runBy,
+    this.state = DirectState.open,
+    this.unread = 0,
+    this.lastAt,
+    this.entries = const [],
+    this.hold,
+    String? id = '',
+  }) {
+    this.id = id == '' ? 'chat-$key' : id;
+    devices = [
+      const DirectDevice(
+        userId: 'ann',
+        deviceKey: 'ann-1',
+        trust: DirectTrust.verified,
+        isMine: true,
+        isThis: true,
+        name: 'Computer',
+      ),
+      for (final person in others) deviceOf(person),
+    ];
+  }
+
+  final FakeDirect direct;
+  @override
+  final String key = '${_keys++}';
+  @override
+  String? id;
+  @override
+  bool isGroup;
+  @override
+  List<DirectPerson> others;
+  @override
+  String name;
+  @override
+  String? runBy;
+  @override
+  DirectState state;
+  @override
+  int unread;
+  @override
+  DateTime? lastAt;
+  @override
+  int newest = 0;
+  @override
+  bool notifies = true;
+  @override
+  List<DirectEntry> entries;
+  @override
+  bool isLoaded = false;
+  @override
+  bool hasOlder = false;
+  @override
+  List<FakeOutgoing> outgoing = [];
+  @override
+  String draft = '';
+  @override
+  final draftFiles = ValueNotifier<List<OutgoingFile>>([]);
+  @override
+  DirectHold? hold;
+  @override
+  late List<DirectDevice> devices;
+  final codes = <String, DirectCode>{};
+
+  void change(void Function() how) {
+    how();
+    notifyListeners();
+    direct.notifyListeners();
+  }
+
+  Future<void> did(String what) => direct.did(what);
+
+  @override
+  Future<void> setNotifies(bool notifies) async {
+    await did('notifies $notifies');
+    change(() => this.notifies = notifies);
+  }
+
+  @override
+  Future<void> open() async {
+    direct.log.add('open $key');
+    if (!isLoaded) change(() => isLoaded = true);
+  }
+
+  @override
+  Future<void> loadOlder() async => direct.log.add('load older');
+
+  @override
+  Future<void> loadTo(String id) async => direct.log.add('load to $id');
+
+  @override
+  void send(
+    String body, {
+    String? replyTo,
+    List<OutgoingFile> files = const [],
+  }) {
+    direct.log.add(
+      ['send $body', if (replyTo != null) 'to $replyTo'].join(' '),
+    );
+    change(
+      () => outgoing = [
+        ...outgoing,
+        FakeOutgoing(body, replyTo: replyTo, files: files),
+      ],
+    );
+  }
+
+  @override
+  void retry(DirectOutgoing message) => direct.log.add('retry ${message.body}');
+
+  @override
+  void discard(DirectOutgoing message) => change(
+    () => outgoing = [
+      for (final one in outgoing)
+        if (one != message) one,
+    ],
+  );
+
+  @override
+  Future<void> edit(DirectMessage message, String body) =>
+      did('edit ${message.id} $body');
+
+  @override
+  Future<void> delete(DirectMessage message) => did('delete ${message.id}');
+
+  @override
+  Future<void> react(
+    DirectMessage message,
+    String emoji, {
+    required bool reacted,
+  }) => did('react ${message.id} $emoji $reacted');
+
+  @override
+  void markRead() {
+    if (unread == 0) return;
+    direct.log.add('read $key');
+    // As a real one, it may be asked while the screen is being built.
+    change(() => unread = 0);
+  }
+
+  @override
+  Future<void> accept() async {
+    await did('accept');
+    change(() => state = DirectState.open);
+  }
+
+  @override
+  Future<void> decline() async {
+    await did('decline');
+    direct.change(
+      () => direct.chats = [
+        for (final chat in direct.chats)
+          if (chat != this) chat,
+      ],
+    );
+  }
+
+  @override
+  Future<void> rename(String name) => did('rename $name');
+
+  @override
+  Future<void> add(Set<String> userIds) => did('add ${userIds.join(',')}');
+
+  @override
+  Future<void> takeOut(String userId) => did('take out $userId');
+
+  @override
+  Future<void> leave({required bool keepsMessages}) =>
+      did('leave, keeps $keepsMessages');
+
+  @override
+  Future<void> emptyHere() => did('empty');
+
+  @override
+  DirectCode? codeOf(DirectDevice device) => codes[device.deviceKey];
+
+  @override
+  Future<bool> confirmCode(DirectDevice device, DirectCode seen) async {
+    await did('confirm ${device.deviceKey}');
+    return codes[device.deviceKey] == seen;
+  }
+
+  @override
+  Future<void> goOn() async {
+    await did('go on');
+    change(() => hold = null);
+  }
+
+  @override
+  Future<void> sendAnyway(HoldNewDevice hold) async {
+    await did('send anyway');
+    change(() => this.hold = null);
+  }
+
+  @override
+  Future<void> removeUnknown(DirectDevice device) =>
+      did('remove ${device.deviceKey}');
+}
+
+class FakeOutgoing implements DirectOutgoing {
+  FakeOutgoing(
+    this.body, {
+    this.replyTo,
+    this.files = const [],
+    this.state = OutgoingState.sending,
+    this.progress,
+  });
+
+  @override
+  late final String id = 'outgoing-$body';
+  @override
+  final String body;
+  @override
+  final String? replyTo;
+  @override
+  final List<OutgoingFile> files;
+  @override
+  final DateTime createdAt = DateTime.now();
+  @override
+  OutgoingState state;
+  @override
+  double? progress;
+}
+
+/// A message at [minute] past 18:00 today.
+DirectMessage wrote(
+  DirectPerson? person,
+  String body, {
+  int number = 1,
+  int minute = 40,
+  String? replyTo,
+  List<Reaction> reactions = const [],
+  bool isEdited = false,
+  DateTime? saidAt,
+}) => DirectMessage(
+  number,
+  at(18, minute),
+  id: 'm$number',
+  authorId: person?.id ?? 'ann',
+  body: body,
+  replyTo: replyTo,
+  reactions: reactions,
+  isEdited: isEdited,
+  saidAt: saidAt,
+);
+
+DateTime at(int hour, int minute) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day, hour, minute);
+}

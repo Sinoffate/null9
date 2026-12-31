@@ -10,7 +10,7 @@ The rules from [main screens](main-screens.md) hold here too. Names, addresses a
 
 ## Where to find them
 
-The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/675). Nothing is added to the main window.
+The places follow [the map of the app](where-things-go.md). Nothing is added to the main window.
 
 | What | Where |
 | --- | --- |
@@ -32,7 +32,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 ![The pass as a picture code and a link](desktop-guest-pass.png)
 
-- **The code is made on the device,** as for [other invites](https://github.com/Sinoffate/null9/pull/720). The link says less than the pass: it holds the address and
+- **The code is made on the device,** as for [other invites](tasks-and-newcomers-screens.md). The link says less than the pass: it holds the address and
   the code, and no name.
 - **The link is shown only now,** and the window says so. The server keeps no more than a hash of the code, so nobody can show it again later. Whoever lost it ends
   the pass and makes another.

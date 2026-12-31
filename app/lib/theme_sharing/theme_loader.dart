@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../files/file_source.dart';
 import '../files/file_settings.dart';
 import '../theme/look.dart';
 import '../theme/theme_file.dart';
@@ -31,7 +32,7 @@ class ThemeLoader extends StatefulWidget {
     required this.builder,
   });
 
-  final Null9Api api;
+  final FileSource api;
 
   /// Under which [loadTheme] keeps it.
   final String id;

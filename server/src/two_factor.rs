@@ -150,7 +150,11 @@ impl Seal {
         let key = key.ok_or(Error::Unavailable(
             "This server is not set up for authenticator apps. Ask the person who runs it.",
         ))?;
-        Ok(Self(XChaCha20Poly1305::new(&key.into())))
+        Ok(Self::with(key))
+    }
+
+    fn with(key: [u8; 32]) -> Self {
+        Self(XChaCha20Poly1305::new(&key.into()))
     }
 
     /// Bound to the account, so that a key can't be moved to someone else's.
@@ -167,12 +171,15 @@ impl Seal {
         Ok([&nonce[..], &sealed].concat())
     }
 
-    fn open(&self, user_id: Uuid, sealed: &[u8]) -> Result<Vec<u8>> {
+    /// `None` if it was sealed with another key, or for someone else.
+    fn try_open(&self, user_id: Uuid, sealed: &[u8]) -> Option<Vec<u8>> {
         let aad = Self::purpose(user_id);
-        let opened = sealed.split_first_chunk::<NONCE_BYTES>().and_then(|(nonce, sealed)| {
-            self.0.decrypt(&(*nonce).into(), Payload { msg: sealed, aad: &aad }).ok()
-        });
-        opened.ok_or_else(|| {
+        let (nonce, sealed) = sealed.split_first_chunk::<NONCE_BYTES>()?;
+        self.0.decrypt(&(*nonce).into(), Payload { msg: sealed, aad: &aad }).ok()
+    }
+
+    fn open(&self, user_id: Uuid, sealed: &[u8]) -> Result<Vec<u8>> {
+        self.try_open(user_id, sealed).ok_or_else(|| {
             tracing::error!("cannot read an authenticator key: was NULL9_TWO_FACTOR_KEY changed?");
             Error::Unavailable(
                 "The server can no longer check codes from your app. Use a recovery code, or \
@@ -584,6 +591,35 @@ pub async fn turn_off_for(db: &PgPool, username: &str) -> Result<bool> {
     remove_all(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(was_on)
+}
+
+/// For the command line, when `NULL9_TWO_FACTOR_KEY` is replaced. Seals every key again, all
+/// or none, and returns how many. No server may run meanwhile, because it has the old key.
+/// Doing it twice does no harm: what is sealed with the new key already stays.
+///
+/// Leaves alone what neither key opens. Those people need a recovery code either way.
+pub async fn reseal(db: &PgPool, old: [u8; 32], new: [u8; 32]) -> Result<usize> {
+    let (old, new) = (Seal::with(old), Seal::with(new));
+    let mut tx = db.begin().await?;
+    let rows: Vec<(Uuid, Vec<u8>)> =
+        sqlx::query_as("SELECT user_id, sealed_key FROM two_factor FOR UPDATE")
+            .fetch_all(&mut *tx)
+            .await?;
+    let mut count = 0;
+    for (user_id, sealed) in rows {
+        if new.try_open(user_id, &sealed).is_some() {
+            continue;
+        }
+        let Some(key) = old.try_open(user_id, &sealed) else { continue };
+        sqlx::query("UPDATE two_factor SET sealed_key = $2 WHERE user_id = $1")
+            .bind(user_id)
+            .bind(new.close(user_id, &key)?)
+            .execute(&mut *tx)
+            .await?;
+        count += 1;
+    }
+    tx.commit().await?;
+    Ok(count)
 }
 
 #[cfg(test)]

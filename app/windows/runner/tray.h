@@ -5,7 +5,9 @@
 
 #include <shellapi.h>
 
+#include <functional>
 #include <optional>
+#include <utility>
 
 // Hides the app's window in the tray, beside the clock, when it is minimized or
 // closed, if the person wants that. The other half is lib/ui/tray.dart.
@@ -21,6 +23,12 @@ class Tray {
   void Stop();
 
   void Set(bool minimizes, bool closes);
+
+  // Says in the icon's menu that others see the person, with an entry that
+  // calls |on_stop|. Null while the camera is off.
+  void SetCamera(std::function<void()> on_stop) {
+    on_stop_camera_ = std::move(on_stop);
+  }
 
   // Brings the window to the front, also out of the tray.
   void Open();
@@ -41,6 +49,7 @@ class Tray {
   bool minimizes_ = false;
   bool closes_ = false;
   bool has_icon_ = false;
+  std::function<void()> on_stop_camera_;
   // Nothing may keep the window from closing.
   bool is_ending_ = false;
 };

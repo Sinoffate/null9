@@ -9,7 +9,7 @@ The rules from [main screens](main-screens.md) and [watching a share](watch-scre
 
 ## Where to find it
 
-The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/675). There is no new button.
+The places follow [the map of the app](where-things-go.md). There is no new button.
 
 | What | Where |
 | --- | --- |
