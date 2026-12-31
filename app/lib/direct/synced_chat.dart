@@ -40,6 +40,7 @@ class _Outgoing implements DirectOutgoing {
 
   /// Those that the server has already.
   final sealed = <OutgoingFile, SealedFile>{};
+  bool get isUploaded => files.every(sealed.containsKey);
 }
 
 /// One conversation of [SyncedDirect].
@@ -438,6 +439,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       try {
         await _writeAll();
       } finally {
+        // Before anything is sent, which can take long. What is written meanwhile has to
+        // be in the file at once, or it would be lost if the app closed.
         _isWriting = false;
         // Also after an error, or what came meanwhile would not even be in the file.
         if (_writesAgain) {
@@ -445,6 +448,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
           writeOut();
         }
       }
+      if (line case final line? when !line.isGone) await line.sync();
     });
   }
 
@@ -458,7 +462,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     while (true) {
       final next = _ready.firstOrNull;
       if (next == null) break;
-      if (_direct.isClosed) return;
+      // What needs no server still gets into the file.
+      if (_direct.isClosed && (line == null || !next.isUploaded)) return;
       next.state = OutgoingState.sending;
       try {
         await _write(next);
@@ -494,7 +499,6 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         _changed();
       }
     }
-    if (line case final line? when !line.isGone) await line.sync();
   }
 
   /// Why the conversation could not begin.

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/direct/synced_chat.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/random_id.dart';
 
@@ -102,6 +103,47 @@ void main() {
       await after.shows(['Hello', 'Kept']);
     },
   );
+
+  test('a text is kept while the one before is still on its way', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    final slowness = server.slowness = Completer();
+    addTearDown(() {
+      if (!slowness.isCompleted) slowness.complete();
+    });
+    final before = server.log.length;
+    chat.send('First');
+    await until(
+      () => server.log
+          .skip(before)
+          .any((one) => one.contains(' POST ') && one.endsWith('/messages')),
+      'the first is on its way',
+    );
+    chat.send('Second');
+    // In the file, where also a crash leaves it.
+    await until(
+      () =>
+          chat.outgoing.length == 2 &&
+          !(chat as SyncedChat).isWaiting(chat.outgoing.last.id),
+      'both are kept',
+    );
+    final closing = a.restart();
+    slowness.complete();
+    server.slowness = null;
+    await closing;
+    await there.shows(['Hello', 'First', 'Second']);
+  });
+
+  test('a text written at the last moment is kept', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    a.goOffline();
+    chat.send('First');
+    chat.send('Second');
+    final again = await a.restart();
+    again.goOnline();
+    await there.shows(['Hello', 'First', 'Second']);
+  });
 
   test('the first message waits for a server that only just started', () async {
     final a = signIn(ann), t = signIn(tess);
@@ -316,6 +358,8 @@ void main() {
       await chat.edit(chat.message('Hello'), 'Hello Tess');
       await there.shows(['Hello Tess']);
       expect(there.message('Hello Tess').isEdited, isTrue);
+      // Her own app reads it from its file, and Tess can be faster.
+      await chat.shows(['Hello Tess']);
       await there.react(there.message('Hello Tess'), '👍', reacted: true);
       await until(
         () => chat.message('Hello Tess').reactions.isNotEmpty,
@@ -453,7 +497,10 @@ void main() {
       await chat.takeOut(bo.id);
       await there.shows(['Hi']);
       await until(
-        () => there.others.length == 1 && b.cleared.contains(line.id),
+        () =>
+            there.others.length == 1 &&
+            b.cleared.contains(line.id) &&
+            b.direct.chats.isNotEmpty,
         'everyone knows',
       );
     });
