@@ -116,12 +116,20 @@ pub struct Details {
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
+    /// The same, for streams that people plan.
+    has_stream_plans: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// The same for forms of a channel.
+    has_forms: bool,
+    /// The same for messages that ask when people are free.
+    has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
+    /// The same, for messages that are marked as decisions.
+    has_decisions: bool,
     /// Whether this server rolls dice, in calls and in messages.
     has_dice: bool,
     /// The same for counters.
@@ -255,9 +263,13 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_permission_parts: true,
         has_tournaments: true,
         has_events: true,
+        has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_forms: true,
+        has_free_times: true,
         has_tasks: true,
+        has_decisions: true,
         has_dice: true,
         has_counters: true,
         has_picks: true,

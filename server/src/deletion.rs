@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
-    counters, direct,
+    counters, decisions, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -248,6 +248,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
+         WHERE d.marked_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -268,8 +270,8 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     // Empty records stay, so that threads hold together. Those that were deleted before
     // lose their author too.
     let messages: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, author_id = NULL, edited_at = NULL,
-             deleted_at = coalesce(deleted_at, now())
+        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, form = NULL, author_id = NULL,
+             edited_at = NULL, deleted_at = coalesce(deleted_at, now())
          WHERE id = ANY(ARRAY(
              SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id
              WHERE m.author_id = $1 AND c.server_id = $2 LIMIT $3))
@@ -286,10 +288,12 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM reactions WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
         "DELETE FROM polls WHERE message_id = ANY($1)",
+        "DELETE FROM free_times WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
     tasks::forget_messages(&mut tx, &messages).await?;
+    decisions::forget_messages(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         for query in [
@@ -308,6 +312,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false
              WHERE title_by = $1 AND server_id = $2",
+            // So do the decisions, for everyone else.
+            "UPDATE decisions d SET line = '', is_copied = false, marked_by = NULL
+             FROM channels c
+             WHERE d.marked_by = $1 AND c.id = d.channel_id AND c.server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

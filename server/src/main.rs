@@ -362,6 +362,7 @@ fn explain(error: Error) -> String {
         | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests | Error::SlowMode(_) => "Too many requests.".into(),
+        Error::FormWrong(_) => "A form is not filled in right.".into(),
     }
 }
 
