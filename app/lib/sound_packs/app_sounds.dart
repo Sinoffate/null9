@@ -71,7 +71,7 @@ class AppSounds extends StatelessWidget {
           choices: settings.tones,
           onChanged: (tones) => voice.change(voice.settings.withTones(tones)),
           player: TonePlayer(packs.player!, packs.own),
-          speakerId: settings.speakerId,
+          speakerId: voice.speakerForSounds,
           above: SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Play a sound when I mute or deafen'),

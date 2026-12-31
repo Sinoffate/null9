@@ -163,6 +163,25 @@ void main() {
       }
       expect(settings.microphoneId, 'desk');
       expect(settings.speakerId, 'phones');
+      expect(settings.soundsSpeakerId, isNull);
+    });
+
+    testWidgets("Null9's own sounds can have another speaker", (tester) async {
+      await show(tester);
+      speakers = const [headphones];
+      await look(tester);
+      await tester.tap(menu("Null9's own sounds"));
+      await tester.pumpAndSettle();
+      expect(find.text('The same as the call'), findsWidgets);
+      await tester.tap(find.text('Headphones').last);
+      await tester.pumpAndSettle();
+      expect(settings.soundsSpeakerId, 'phones');
+      expect(settings.speakerId, isNull);
+    });
+
+    testWidgets('a phone has no other speaker to offer', (tester) async {
+      await show(tester, usesButton: true);
+      expect(find.text("Null9's own sounds"), findsNothing);
     });
 
     testWidgets('what the system uses on Linux is listed once', (tester) async {

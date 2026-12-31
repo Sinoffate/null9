@@ -327,7 +327,7 @@ class ReadAloud extends ChangeNotifier {
       final playback = reading.playback = _player.start(
         louder(Int16List.sublistView(sound, at), choices.volume),
         name: 'Messages',
-        speakerId: _app.voice.settings.speakerId,
+        speakerId: _app.voice.speakerForSounds,
       );
       await playback.done;
       reading.playback = null;

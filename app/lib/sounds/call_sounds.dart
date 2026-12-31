@@ -84,7 +84,7 @@ class CallSounds {
           personId,
           // Whoever they turned down or off in the call is so here too.
           volume: voice.settings.joinSounds * min(person.volume, 1),
-          speakerId: voice.settings.speakerId,
+          speakerId: voice.speakerForSounds,
           onFailed: () => _announce(person.isMe ? Tone.join : Tone.arrive),
         ) ??
         false;
@@ -118,7 +118,7 @@ class CallSounds {
       await player.play(
         tone,
         settings.tones[tone] ?? const ToneChoice(),
-        speakerId: settings.speakerId,
+        speakerId: voice.speakerForSounds,
       );
     }
   }

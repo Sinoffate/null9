@@ -159,7 +159,7 @@ Future<void> main(List<String> arguments) async {
               .start(
                 recordingSound(),
                 name: 'Recording',
-                speakerId: voice.settings.speakerId,
+                speakerId: voice.speakerForSounds,
               )
               .done,
     idleTime: phone == null

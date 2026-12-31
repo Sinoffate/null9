@@ -101,6 +101,13 @@ class VoiceInput extends ChangeNotifier {
   String? get notice => _notice;
   String? _notice;
 
+  /// Where Null9's own sounds go now. While their speaker is unplugged during a call, they
+  /// go where the voices go.
+  String? get speakerForSounds => _isSoundsSpeakerGone
+      ? _settings.speakerId
+      : _settings.soundsSpeakerId ?? _settings.speakerId;
+  var _isSoundsSpeakerGone = false;
+
   late final _microphone = _Device(
     'microphone',
     calls.microphones,
@@ -411,12 +418,20 @@ class VoiceInput extends ChangeNotifier {
         // Nobody talks to them without a call.
         if (_use == _Use.call) await _speaker.check(_settings.speakerId),
       ].nonNulls;
+      await _checkSoundsSpeaker();
       if (messages.isNotEmpty) _tell(messages.join(' '));
     } on CallException catch (error) {
       _tell(error.message);
     } finally {
       _isCheckingDevices = false;
     }
+  }
+
+  Future<void> _checkSoundsSpeaker() async {
+    final chosen = _settings.soundsSpeakerId;
+    final all = chosen == null ? null : await calls.speakers();
+    _isSoundsSpeakerGone =
+        all != null && !all.any((device) => device.id == chosen);
   }
 
   /// Nobody chose the microphone that comes next, so it must not open by itself. Answers

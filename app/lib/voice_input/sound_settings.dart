@@ -199,6 +199,18 @@ class _SoundSettingsState extends State<SoundSettings> {
           chosen: settings.speakerId,
           onChosen: (id) => _changeAndStopTest(settings.withSpeaker(id)),
         ),
+        // Phones play everything in one place.
+        if (widget.sounds != null)
+          _DeviceMenu(
+            label: "Null9's own sounds",
+            help:
+                'For muting, joining and leaving, recordings, and messages that '
+                'are read out.',
+            unchosen: 'The same as the call',
+            devices: _speakers.devices,
+            chosen: settings.soundsSpeakerId,
+            onChosen: (id) => _change(settings.withSoundsSpeaker(id)),
+          ),
         Text('Background noise', style: text.titleSmall),
         SegmentedButton<NoiseSuppression>(
           segments: const [
@@ -337,7 +349,7 @@ class _SoundSettingsState extends State<SoundSettings> {
               choices: settings.tones,
               onChanged: (tones) => _change(widget.settings.withTones(tones)),
               player: player,
-              speakerId: settings.speakerId,
+              speakerId: settings.soundsSpeakerId ?? settings.speakerId,
             ),
           Text('Sounds for joining and leaving', style: text.titleSmall),
           Text(
@@ -351,7 +363,7 @@ class _SoundSettingsState extends State<SoundSettings> {
             choices: settings.tones,
             onChanged: (tones) => _change(widget.settings.withTones(tones)),
             player: player,
-            speakerId: settings.speakerId,
+            speakerId: settings.soundsSpeakerId ?? settings.speakerId,
           ),
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
@@ -384,12 +396,18 @@ class _DeviceMenu extends StatelessWidget {
     required this.devices,
     required this.chosen,
     required this.onChosen,
+    this.unchosen = "The system's choice",
+    this.help,
   });
 
   final String label;
   final List<AudioDevice> devices;
   final String? chosen;
   final ValueChanged<String?> onChosen;
+
+  /// What choosing none is called.
+  final String unchosen;
+  final String? help;
 
   @override
   Widget build(BuildContext context) {
@@ -399,13 +417,14 @@ class _DeviceMenu extends StatelessWidget {
       // The menu does not notice a new name for the same choice.
       key: ValueKey(isHere),
       label: Text(label),
+      helperText: help,
       // Null is a choice of its own here, so an unplugged device shows as such.
       initialSelection: chosen,
       width: 360,
       requestFocusOnTap: false,
       onSelected: onChosen,
       dropdownMenuEntries: [
-        const DropdownMenuEntry(value: null, label: "The system's choice"),
+        DropdownMenuEntry(value: null, label: unchosen),
         for (final device in devices)
           if (!device.isSystemChoice)
             DropdownMenuEntry(value: device.id, label: device.name),

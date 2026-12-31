@@ -211,6 +211,10 @@ class FakeCallService implements CallService {
 
   /// The code to compare with someone, by the id of their connection.
   final personCodes = <String, String>{};
+  List<AudioDevice> speakerList = const [
+    AudioDevice(id: 's1', name: 'Desk speakers'),
+    AudioDevice(id: 's2', name: 'Headset speakers'),
+  ];
   List<AudioDevice> microphoneList = const [
     AudioDevice(id: 'm1', name: 'Desk microphone'),
     AudioDevice(id: 'm2', name: 'Headset microphone'),
@@ -520,10 +524,7 @@ class FakeCallService implements CallService {
   bool systemMovesMicrophone = false;
 
   @override
-  Future<List<AudioDevice>> speakers() async => const [
-    AudioDevice(id: 's1', name: 'Desk speakers'),
-    AudioDevice(id: 's2', name: 'Headset speakers'),
-  ];
+  Future<List<AudioDevice>> speakers() async => speakerList;
 
   @override
   Future<void> useMicrophone(AudioDevice device) async => microphone = device;

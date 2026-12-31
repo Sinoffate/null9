@@ -351,7 +351,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await widget.app.soundPlayer?.play(switch (news) {
       WhisperNews.heard => whisperSound(),
       WhisperNews.nobodyHears => nobodyHearsSound(),
-    }, speakerId: choices.speakerId);
+    }, speakerId: _session.voice.speakerForSounds);
   }
 
   void _onAway() {

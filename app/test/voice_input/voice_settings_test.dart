@@ -12,6 +12,7 @@ void main() {
     const settings = VoiceSettings(
       microphoneId: 'mic',
       speakerId: 'speaker',
+      soundsSpeakerId: 'other speaker',
       mode: VoiceMode.pushToTalk,
       threshold: 0.3,
       talkKey: HoldButton.back,

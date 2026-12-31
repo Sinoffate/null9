@@ -83,7 +83,7 @@ class _PackWindowState extends State<_PackWindow> {
         // Someone who turned a sound off still wants to know what it would be.
         louder(_samples(tone), volume > 0 ? volume : const ToneChoice().volume),
         name: 'Call sounds',
-        speakerId: settings.speakerId,
+        speakerId: widget.packs.voice.speakerForSounds,
       );
       setState(() {
         _playback = playback;
