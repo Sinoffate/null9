@@ -18,8 +18,8 @@ const _check = 'lib/call/livekit_check_room.dart';
 /// - [_incoming] has the tracks of others.
 /// - [_calls] opens what the kit calls the `mediaStreamTrack` of a track. That of a
 ///   microphone is always one from [_gates].
-/// - [_check] listens to the track that came back from the server, which is no microphone.
-///   The one that it sends is from [_gates].
+/// - [_check] opens its microphone in the same way, and it is from [_gates] too. What it listens
+///   to is the track that came back from the server, which is no microphone.
 final _ways = <RegExp, Set<String>>{
   RegExp('getUserMedia|getDisplayMedia|mediaDevices'): {},
   RegExp(r'\bcreateStream\('): {_gates},
@@ -35,7 +35,7 @@ final _ways = <RegExp, Set<String>>{
   RegExp('addAudioRenderer|MediaRecorder|createVisualizer'): {_gates, _check},
   // Closing is always fine. Opening is, through a track that knows of the noise remover.
   RegExp(r'(?<!mediaStreamTrack)[!?]?\.enabled\s*(\?\?)?=(?!=)(?!\s*false\b)'):
-      {_gates, _incoming, _calls},
+      {_gates, _incoming, _calls, _check},
   RegExp(r'\b(sender|receiver)[!?]?\.track[!?]?\s*\.'): {_incoming},
 };
 
