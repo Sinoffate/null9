@@ -14,6 +14,7 @@ mod deletion;
 mod direct;
 mod emoji;
 mod files;
+mod free_times;
 mod friends;
 mod guests;
 mod health;

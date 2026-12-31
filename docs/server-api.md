@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -1073,7 +1073,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1083,6 +1083,8 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
+| `GET /messages/{message}/free-times` | | `view_channel` |
+| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1163,7 +1165,7 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1201,6 +1203,68 @@ as unread like other text. A poll holds no files and can't be edited, which answ
   moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
 - A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
   nothing unread.
+
+### Finding a time
+
+A message can ask when people are free. Each person marks the half hours of up to 14 days, and
+everyone sees which of them suit most. Send it like any other message, with what it is for as its
+`body` and `free_times`:
+
+```json
+{
+  "days": [
+    { "starts_at": "2027-01-05T17:00:00Z", "half_hours": 12 },
+    { "starts_at": "2027-01-06T17:00:00Z", "half_hours": 12 }
+  ]
+}
+```
+
+- `days` has 1 to 14 of them, in any order. **They are moments, not dates.** The app of whoever asks
+  works out when 18:00 is on each day, and every other app shows the same moments in its own time
+  zone. So a change of the clocks breaks nothing. A day has up to 50 half hours, because the one on
+  which the clocks go back has 25 hours. None may be over yet, begin more than 366 days from now,
+  or overlap another one. Each starts at a quarter of an hour.
+- The `body` has up to 100 characters on one line. It mentions people, is searched and counts as
+  unread like other text. Such a message holds no files and no poll, and can't be edited, which
+  answers `409`.
+- The message then has it in `free_times`, and `null` stands there in any other. It has the `title`,
+  `days`, `ends_at`, `answered` (how many people did), `people`, the first 10 of them with their
+  `user_id` and `name`, `mine` (whether the caller did), [`event`](#planning-an-event-from-it) and
+  `answers_deleted`.
+- **Older apps** only know `body`. In such a message it is a text with the title, the first and the
+  last moment in UTC, and a line that says to update. Show `title` instead, and never `body`.
+- **`GET`** gives the same with `answers` and `version`. Each answer has `user_id`, `name` and `days`: one
+  text for each day of the question, with a digit for each half hour. `2` is free, `1` is "if need be" and
+  `0` is not free. Who has not answered yet are the `people` of the [channel](#channels) without those here.
+- **`PUT`** replaces the caller's whole answer, with `days` in the same form, and answers like `GET`. An empty
+  list takes it back. `instead_of` is the `version` that the app started from, or `null` for none. If
+  the answer was changed on another device since, nothing is saved and the answer is `409` with the
+  code `answer_changed`. The app then asks again, and puts the person's changes into the new one.
+  Sending the same answer again changes nothing.
+- **Who may.** Whoever may read the channel may answer. A timeout only lets them take an answer back.
+  After `ends_at` it can still be taken back, and anything else answers `409`.
+- **Answers are not secret.** Everyone who can read the message sees who is free when. An app has to say
+  so before someone answers.
+- **Answers go** a week after `ends_at`. The question stays, with `answers_deleted` set. Nobody is told,
+  so apps look at the time themselves. Someone's answer also goes when they leave the server. An app
+  that shows the answers takes it out after `member_left`.
+- An answer arrives live as `message_updated`. It leaves `edited_at` alone and makes nothing unread. An
+  app that shows everyone's answers then asks for them again.
+
+#### Planning an event from it
+
+`POST /servers/{server}/events` with the id of such a message as `from_message` plans an
+[event](#events) and ties it to the message.
+
+- **Everyone who marked all of the event's time as free comes to it,** and can say no like anyone else.
+  Without an `ends_at`, the half hour in which it starts counts. Someone who can only if need
+  be is not put down. Neither is someone who can't see the voice channel or is in a timeout.
+- The server works this out by itself, so nobody can put down others who did not say that they are free.
+- **`event` in the message** then has the `id` and `starts_at` of the event. Everyone who can read the message
+  gets these two, also someone who can't see the event's voice channel. It follows when the event moves,
+  and is `null` again once the event is called off or deleted.
+- Another event from the same message answers `409` until then. A message that doesn't ask for free times
+  in this server answers `400`, and one that the caller can't see `404`.
 
 ### Tasks
 
@@ -1560,8 +1624,8 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce` | `make_events` |
-| `PUT /events/{event}` | The same without `nonce` | Having planned it, or `make_events` |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)? | `make_events` |
+| `PUT /events/{event}` | The same without `nonce` and `from_message` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
 | `PUT /events/{event}/answer` | `coming` | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
@@ -2373,7 +2437,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins and votes added or removed by one person, together | 20, then 1 a second |
+| Reactions, pins, votes and answers about free times by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
