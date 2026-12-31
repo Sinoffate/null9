@@ -51,6 +51,9 @@ without the switch "Try what comes after 0.5.0", which
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
+- **Easier reading.** The page "Look" now begins with more space between letters, words and lines, in three
+  steps, and a second font, OpenDyslexic. Choose them for messages only or for the whole app. It is
+  yours alone: no theme changes it, and it is not shared with one.
 
 ## For hosts
 
