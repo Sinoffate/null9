@@ -58,7 +58,9 @@ class Link {
       if (data.size() == 1 && data[0] >= rtc::byte{1} && data[0] <= rtc::byte{4} && on_word) on_word(static_cast<Word>(data[0]));
     }, [](rtc::string) {});
   }
-  ~Link() {
+  ~Link() { stop(); }
+  // After this, it calls nothing any more.
+  void stop() {
     peer_->resetCallbacks();
     for (auto &channel : {sound_, words_}) channel->resetCallbacks();
     peer_->close();

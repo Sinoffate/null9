@@ -324,7 +324,6 @@ int run(const Options &options) {
   Result result;
   std::unique_ptr<Link> link;
   Jam jam([&link](const uint8_t *data, size_t size) { link->send_sound(data, size); });
-  struct Closing { std::unique_ptr<Link> &link; ~Closing() { if (link) link->on_end = nullptr; } } closing{link};
   const Sounds sounds{[&jam](float *out, int count) { jam.play(out, count); },
                       [&jam](const float *in, int inputs, int count) { jam.hear(in, inputs, count); }};
   const auto card = options.made_up ? made_up_card(options.block, options.fast, options.cable, sounds)
@@ -354,6 +353,7 @@ int run(const Options &options) {
 
   std::atomic<bool> over{false};
   CableTest cable(jam, *link, result, mine->fingerprint > theirs->fingerprint);
+  struct Closing { Link &link; ~Closing() { link.stop(); } } closing{*link};  // Before anything that it calls goes.
   link->on_sound = [&jam](const uint8_t *data, size_t size) { jam.got(data, size); };
   link->on_word = [&](Word word) {
     if (word == Word::bye) { if (!over.exchange(true)) print("\n  The other person has ended it. Type q for the result."); }
