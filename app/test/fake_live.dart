@@ -101,6 +101,7 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
     'is_stream': true,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
   },
+  'pinned': message.isPinned,
   'files': [
     for (final file in message.files)
       {'id': file.id, 'name': file.name, 'size': file.size},

@@ -6,11 +6,15 @@ import 'package:flutter/widgets.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/server_address.dart';
+import '../direct/direct_messages.dart';
+import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../ui/raise_window.dart';
+import 'direct_notice.dart';
+import 'host_warnings.dart';
 import 'notification_settings.dart';
 import 'notifier.dart';
 import 'phone.dart';
@@ -25,20 +29,23 @@ class AppNotifications {
   /// [phone] is for a device that stops apps in the background.
   AppNotifications({
     required this._app,
-    required Settings device,
+    required this._device,
     SystemNotices? system,
     this._phone,
     Future<LiveSocket> Function(ServerAddress address, String token)
         connectQuiet =
         connectQuiet,
     this._isInFront = _isAppInFront,
-  }) : _store = ServerNotificationSettings(device) {
+    this.readAloud,
+  }) : _store = ServerNotificationSettings(_device) {
     if (system != null) {
       _notifier = Notifier(
         system: system,
         settings: _store.settings,
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
-        open: (arrival) => _open(arrival.message),
+        open: (arrival) => _opened.add(arrival.message),
+        openHealth: () => _healthOpened.add(null),
+        openDirect: _onDirectOpened,
         textOf: (arrival) => readMentions(
           arrival.message.body,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
@@ -49,20 +56,45 @@ class AppNotifications {
       if (_phone case final phone?) {
         this.phone = PhoneNotifications(
           phone: phone,
-          device: device,
+          device: _device,
           connect: connectQuiet,
-          onNotices: (notices, known) =>
-              unawaited(_notifier!.replace(notices, known)),
+          onNotices: (notices, known) => unawaited(
+            _notifier!.replace(
+              notices.messages,
+              known,
+              direct: notices.direct.where(_wantsDirect).toList(),
+            ),
+          ),
           onTurnedOff: _onTurnedOff,
         );
       }
     }
+    if (_notifier case final notifier?) {
+      _warnings = HostWarnings(
+        device: _device,
+        mayShow: _mayWarn,
+        show: (warning) => unawaited(notifier.warned(warning)),
+        clear: (about) => unawaited(notifier.clearWarning(about)),
+      );
+      _mayWarnNow = Listenable.merge([
+        _device,
+        _store.settings,
+        _store.isLoaded,
+        _app.streamerMode,
+      ])..addListener(_warnings!.tell);
+    }
     _app.addListener(_onApp);
+    _device.addListener(_useDirect);
     _app.streamerMode.addListener(_onStreamerMode);
     _onApp();
   }
 
+  final Settings _device;
+
   final AppModel _app;
+
+  /// Reads messages out loud. This only hands it to the settings and the hotkeys.
+  final ReadAloud? readAloud;
   final bool Function() _isInFront;
 
   static bool _isAppInFront() =>
@@ -87,18 +119,33 @@ class AppNotifications {
   /// Messages that arrived before the settings were known.
   final Set<ArrivedMessage> _waiting = {};
 
-  /// Clicked before there was a screen to open it on.
-  Message? _unopened;
-  late final StreamController<Message> _opened =
-      StreamController<Message>.broadcast(
-        onListen: () {
-          if (_unopened case final message?) _opened.add(message);
-          _unopened = null;
-        },
-      );
+  final _opened = _Clicks<Message>();
+  final _healthOpened = _Clicks<void>();
 
-  void _open(Message message) =>
-      _opened.hasListener ? _opened.add(message) : _unopened = message;
+  /// Both are null where the app shows no notifications.
+  HostWarnings? _warnings;
+  Listenable? _mayWarnNow;
+
+  bool _mayWarn() =>
+      _session!.triesLater &&
+      phone?.isOn != false &&
+      !_app.streamerMode.holdsBack &&
+      (phone?.isQuiet == true ||
+          _store.isLoaded.value && !_store.settings.value.doNotDisturb);
+
+  void _onWarnings() => _warnings?.hear(_session!.healthWarnings.value);
+
+  final _openedChats = _Clicks<DirectChat>();
+
+  /// Private conversations, as long as the app shows them.
+  DirectMessages? _direct;
+  List<StreamSubscription<void>> _listeningDirect = const [];
+
+  /// Private messages that arrived before the settings were known.
+  final Set<DirectArrival> _waitingDirect = {};
+
+  /// Clicked before the conversation was there.
+  String? _unopenedChat;
 
   NotificationSettingsStore get store => _store;
 
@@ -107,6 +154,12 @@ class AppNotifications {
 
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
+
+  /// Warnings about the machine whose notification was clicked.
+  Stream<void> get healthOpened => _healthOpened.stream;
+
+  /// Private conversations whose notification was clicked.
+  Stream<DirectChat> get openedChats => _openedChats.stream;
 
   void _onApp() {
     final session = _app.session;
@@ -118,16 +171,23 @@ class AppNotifications {
     _listening = const [];
     _session?.removeListener(_onCall);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.healthWarnings.removeListener(_onWarnings);
+    _warnings?.hear(const []);
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
     _waiting.clear();
-    _unopened = null;
+    _opened.forget();
+    _healthOpened.forget();
+    _openedChats.forget();
     if (_session != null) unawaited(_notifier?.clearAll());
     _session = session;
     _store.use(session?.api);
+    _useDirect();
     if (session == null) return;
     session.addListener(_onCall);
+    session.healthWarnings.addListener(_onWarnings);
+    _onWarnings();
     session.calls.watching.state.addListener(_onWatching);
     final notifier = _notifier;
     _listening = [
@@ -146,6 +206,77 @@ class AppNotifications {
         }),
       ],
     ];
+  }
+
+  /// Follows the private conversations. The person can turn on what is coming at any time.
+  void _useDirect() {
+    final direct = _notifier == null ? null : _session?.direct;
+    if (direct == _direct) return;
+    for (final subscription in _listeningDirect) {
+      unawaited(subscription.cancel());
+    }
+    _direct?.removeListener(_openChat);
+    _listeningDirect = const [];
+    _waitingDirect.clear();
+    _unopenedChat = null;
+    _direct = direct;
+    if (direct == null) return unawaited(_notifier?.clearDirect());
+    direct.addListener(_openChat);
+    _listeningDirect = [
+      direct.arrivals.listen(_onDirectArrival),
+      direct.cleared.listen((id) {
+        _waitingDirect.removeWhere((arrival) => arrival.chat.id == id);
+        unawaited(_notifier!.directCleared(id));
+      }),
+    ];
+  }
+
+  Future<void> _onDirectArrival(DirectArrival arrival) async {
+    final DirectArrival(:chat, :message) = arrival;
+    final session = _session!;
+    if (phone?.isOn == false) return;
+    _waitingDirect.add(arrival);
+    await _store.current;
+    if (!_waitingDirect.remove(arrival)) return;
+    if (!chat.notifies ||
+        (session.whisperChoices?.blocked.contains(message.authorId) ?? false) ||
+        session.chatsInView.contains(chat)) {
+      return;
+    }
+    final author = chat.others
+        .where((one) => one.id == message.authorId)
+        .firstOrNull;
+    await _notifier!.directArrived(
+      DirectNotice(
+        chatId: chat.id!,
+        number: message.number,
+        author: author?.name ?? 'Someone',
+        isGroup: chat.isGroup,
+        isRequest: chat.state == DirectState.request,
+      ),
+      message.at,
+    );
+  }
+
+  DirectChat? _chatOf(String id) =>
+      _direct?.chats.where((chat) => chat.id == id).firstOrNull;
+
+  /// The server chose it, but what this device knows counts too.
+  bool _wantsDirect(DirectNotice notice) =>
+      _direct != null && (_chatOf(notice.chatId)?.notifies ?? true);
+
+  void _onDirectOpened(String id) {
+    _unopenedChat = id;
+    _openChat();
+  }
+
+  void _openChat() {
+    final id = _unopenedChat;
+    if (id == null) return;
+    if (_chatOf(id) case final chat?) {
+      _unopenedChat = null;
+      _openedChats.add(chat);
+    }
   }
 
   void _onStreamerMode() {
@@ -224,6 +355,7 @@ class AppNotifications {
   /// Once nothing runs in the background, nothing would hide them on a locked phone.
   void _onTurnedOff() {
     _waiting.clear();
+    _waitingDirect.clear();
     unawaited(_notifier!.clearAll());
   }
 
@@ -236,14 +368,42 @@ class AppNotifications {
 
   void dispose() {
     _app.removeListener(_onApp);
+    _device.removeListener(_useDirect);
+    _direct?.removeListener(_openChat);
+    for (final subscription in _listeningDirect) {
+      unawaited(subscription.cancel());
+    }
     _app.streamerMode.removeListener(_onStreamerMode);
+    _mayWarnNow?.removeListener(_warnings!.tell);
     _session?.removeListener(_onCall);
+    _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
     }
     phone?.dispose();
     _store.use(null);
-    unawaited(_opened.close());
+    _opened.close();
+    _healthOpened.close();
+    _openedChats.close();
   }
+}
+
+/// What the person clicked. Keeps the last one until there is a screen to open it on.
+class _Clicks<T> {
+  (T,)? _waiting;
+  late final StreamController<T> _all = StreamController<T>.broadcast(
+    onListen: () {
+      if (_waiting case (final click,)) _all.add(click);
+      _waiting = null;
+    },
+  );
+
+  Stream<T> get stream => _all.stream;
+
+  void add(T click) => _all.hasListener ? _all.add(click) : _waiting = (click,);
+
+  void forget() => _waiting = null;
+
+  void close() => unawaited(_all.close());
 }

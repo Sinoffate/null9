@@ -26,6 +26,7 @@ use crate::{
     config::CallConfig,
     error::{Error, Result},
     extract::{Json, Path, Query},
+    guests::{self, GuestCaller},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
     servers::ScreenLimits,
@@ -42,9 +43,12 @@ pub struct Call {
     url: String,
     room: String,
     token: String,
-    /// What the app must keep to when sharing a screen.
-    screen_limits: ScreenLimits,
-    /// Whether this server knows raised hands and breaks. Older ones leave it out.
+    /// What the app must keep to when sharing a screen. A guest never does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    screen_limits: Option<ScreenLimits>,
+    /// Whether this server knows raised hands and breaks. Older ones leave it out, and so do the
+    /// calls of guests, who have neither.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_signs: bool,
 }
 
@@ -108,13 +112,27 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
         }
     }
 
-    let permissions = access.channel(channel_id);
+    let device = (caller.user_id, caller.session_id);
+    let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
+    call.screen_limits = Some(screen_limits);
+    call.has_signs = true;
+    Ok(Json(call))
+}
+
+/// A token for the call of a channel, for a device that may be in it.
+fn let_in(
+    config: &CallConfig,
+    channel_id: Uuid,
+    (user, session): (Uuid, Uuid),
+    name: String,
+    permissions: Permissions,
+) -> Result<Call> {
     let sources = media::sources(permissions);
     let room = channel_id.to_string();
     let now = get_current_timestamp();
     let grant = Grant {
         iss: config.api_key.clone(),
-        sub: format!("{}:{}", caller.user_id, caller.session_id),
+        sub: format!("{user}:{session}"),
         nbf: now,
         exp: now + SECONDS,
         name,
@@ -130,7 +148,21 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits, has_signs: true }))
+    Ok(Call { url: config.public_url.clone(), room, token, screen_limits: None, has_signs: false })
+}
+
+/// The same for a guest, for the only call that they may be in.
+pub async fn join_as_guest(app: State, guest: GuestCaller) -> Result<Json<Call>> {
+    let channel_id = guest.channel_id;
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    let mut db = app.db.acquire().await?;
+    let permissions = guest.permissions;
+    temporary::require_seat_for(&app, &mut db, guest.id, permissions, channel_id).await?;
+    temporary::note_joining(&mut db, channel_id).await?;
+    // The media server doesn't have to know what they typed. Apps don't look there.
+    let_in(config, channel_id, (guest.id, guest.session_id), String::new(), permissions).map(Json)
 }
 
 /// What this person's app has to keep to.
@@ -494,6 +526,14 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     let continuing = continuing_streams(app, &mut db).await?;
     let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
 
+    let others: Vec<Uuid> = devices
+        .iter()
+        .filter_map(|device| device.owner())
+        .filter(|owner| !sessions.contains(owner))
+        .map(|owner| owner.1)
+        .collect();
+    let without_account = guests::rights(app, &mut db, &others).await?;
+
     // Everyone's permissions, by server. They are only for this round.
     let mut people = HashMap::<Uuid, Vec<Uuid>>::new();
     for device in &devices {
@@ -515,7 +555,9 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     // They take no place of their own.
     let mut sharing = Vec::new();
     for device in devices {
-        let owner = device.owner().filter(|owner| sessions.contains(owner));
+        let owner = device
+            .owner()
+            .filter(|owner| sessions.contains(owner) || without_account.contains_key(owner));
         let channel = channels.get(&device.channel_id);
         let (Some((user, session)), Some(&(server, max_cameras, max_people, allows_visitors))) =
             (owner, channel)
@@ -525,12 +567,20 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             continue;
         };
         let access = known.get(&server).and_then(|people| people.get(&user));
-        let permissions =
-            access.map_or(Permissions::NONE, |access| access.channel(device.channel_id));
-        let is_let_in = app.knocks.is_visitor(device.channel_id, user);
+        let guest = without_account.get(&(user, session));
+        let permissions = match guest {
+            Some(guest) => guest.in_channel(device.channel_id),
+            None => access.map_or(Permissions::NONE, |access| access.channel(device.channel_id)),
+        };
+        // A guest has only their pass, and can't be let in to anything else.
+        let is_let_in = guest.is_none() && app.knocks.is_visitor(device.channel_id, user);
         // A visit is only for the call itself.
         let visits = allows_visitors && is_let_in && !device.is_of_share();
-        if !access.is_some_and(|access| access.may_be_in_call(device.channel_id, visits)) {
+        let may_be_in = match guest {
+            Some(_) => permissions.contains(Permissions::CONNECT),
+            None => access.is_some_and(|access| access.may_be_in_call(device.channel_id, visits)),
+        };
+        if !may_be_in {
             fixes.push((device, Fix::Remove));
             continue;
         }

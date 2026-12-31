@@ -133,6 +133,9 @@ the strikes that came only from their reports are cancelled. Moderators are told
 and who rejected it. Either could be lying, so a strike only takes away the job of
 committing. It does not remove anyone.
 
+[Guests](guests.md) come after everyone else who can commit, and make a new group only when no member is
+there to do it. What a guest reports about a member counts for nothing.
+
 ### Starting a new group during a call
 
 The server names a new group id, picks someone to create the group, and proposes everyone

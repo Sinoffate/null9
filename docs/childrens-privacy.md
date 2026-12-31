@@ -19,6 +19,7 @@ before opening a server to the public.
 | --- | --- |
 | Username, display name and a hash of the password | The account is [deleted](self-hosting.md#delete-an-account) |
 | What they write about themselves, and their profile picture. Both are optional, and only people who share a server with them can see them | They change or remove it, or the account is deleted |
+| The effect for their name, the frame around their picture and the banner on their profile, which can be a picture they chose. All are optional, and only people who share a server with them can see them | They change or remove them, or the account is deleted |
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
@@ -29,13 +30,20 @@ before opening a server to the public.
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
 | Whom they have blocked, and who may write to them | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
+| Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
+| Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
+| Events they planned, and to which events they said yes. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server |
+| Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
+| Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
+| Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
+| Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
@@ -43,13 +51,15 @@ before opening a server to the public.
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| The name that a [guest](guests.md) typed, the pass they used, and a hash of their token | The pass ends, for whatever reason. The server deletes them within a minute. The log keeps for 90 days that a pass was made and used, without the name |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
 The server does not record calls. A [voice message](security-model.md#voice-messages) in a channel
 is different: it is a recording that the host keeps and can listen to, until someone deletes it.
 COPPA counts a recording of a child's voice as personal information. The app says who can listen
 each time someone records one. Backups hold copies of everything in the database, for as long as
-the host keeps them. People's own devices keep what they saved, and a host cannot delete that.
+the host keeps them. [Nightly backups](self-hosting.md#back-up-every-night), if the host turned them on, are
+deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that.
 
 ## Rules for every feature
 
@@ -86,7 +96,8 @@ For a private server among people you know:
 - If you learn that someone is younger than you allow, or a parent asks you to remove
   their child, [delete the account](self-hosting.md#delete-an-account) at once. That signs
   out every device and erases what they wrote on every server on the machine, but not in your
-  backups, so delete old ones too. Then delete any invite they could use to come back.
+  backups, so delete old ones too, also in `deploy/nightly` and the second folder. Then make a new one with
+  `./backups.sh now`. Then delete any invite they could use to come back.
 - If the reason is sexual abuse of a child, delete nothing yet. Follow the last point of
   this page's next list first, because the law may say what to keep.
 - Never write an age, or that someone is a child, as the reason for a ban or a timeout. It

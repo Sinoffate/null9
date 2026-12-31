@@ -498,9 +498,13 @@ review.
 ![A conversation of two, with the conversations above the channels](desktop-direct.png)
 
 - **"Direct messages"** stands above the channels, in every server tab of the same address. It
-  has those with something unread and the three used last. "All conversations" has the rest,
-  with a search. The heading can be folded, and then shows the number of unread messages.
+  has at most three conversations. The open one has a place first, then those with something
+  unread, then the last ones used. "All conversations" has the rest, with a search, and counts
+  what is unread among them.
+- **The heading** closes like a group of channels, and then shows the number of unread messages.
+- **The picture of a person** has the sign of their [status](#a-status). A group has none.
 - **Unread** is a number for every message, not only for mentions.
+- In another interface, a button with an envelope in the bar at the top leads there.
 - A conversation can stand [beside a channel](main-screens.md#two-channels-side-by-side).
 
 ### Starting one
@@ -571,9 +575,13 @@ itself:
   [#494](https://github.com/Sinoffate/null9/issues/494). It gets the question in the second
   picture, and a line that shows how far it is.
 - **"A device that you don't know can read this conversation"** is about a device under the person's
-  own name. It stands in place of the message box in each conversation it is in, and a sign at the
-  person's own picture leads there. Nothing is sent before "Remove it", or before both devices
-  showed the same code.
+  own name. It stands in place of the message box in each conversation it is in, and a note at the top
+  of every page leads there with "Look". Nothing is sent before "Remove it", or before both
+  devices showed the same code.
+- **When a device is ended,** the app names the devices that only that one had let in, and offers
+  to end those too.
+- **"This conversation is not private any more"** stands there when its list of people or devices
+  broke a rule. "Go on here" has this device put back. A group also has "Start a new one".
 - **Signing out of the last device** warns first, with the button in coral. On any other device,
   the question says that the messages stay on the others.
 - **Without a safe place for keys** on a computer, "Direct messages" says what to install, in place
@@ -652,6 +660,8 @@ messages, and it is always in the settings, under "Direct messages".
 | Everyone who shares a server with me | It arrives like any other |
 | Nobody new | They read "You can't write to Ann now" |
 
+Friends are never new: they can write at once with each choice.
+
 - **A request** shows the name, the username, the servers both are on, and when it came. The text is
   covered until "Show it" or "Accept", so that nobody can force words on someone. Showing it
   accepts nothing. Links stay closed, and files can't be sent yet.
@@ -727,6 +737,26 @@ messages, and it is always in the settings, under "Direct messages".
   screens come with that issue.
 - Whether a blocked person still sees the status of whoever blocked them. These screens change
   nothing there, because both are in the same channels.
+
+## Friends
+
+For [#511](https://github.com/Sinoffate/null9/issues/511). Friends are the same on every server of an
+address. Two people are friends once both agreed.
+
+- **"Friends"** stands above "Direct messages", in every server tab. It has the number of requests that
+  wait. Nothing else announces a request: no sound, no window and no notification. In the other
+  interfaces, a button on the page with all conversations leads there.
+- **The page** has requests first, then friends who are online, with their status and what they play,
+  then the others, and last the people this person asked. "Message" is on each row. A row without a
+  server in common says so, and never shows that friend as online.
+- **Asking** is in the menu of a person, in the profile, and behind "Add a friend", which lists everyone
+  who shares a server.
+- **Before accepting,** the app says that friends can write to each other without asking first. On the
+  page, this stands above the requests. In a menu or a profile, a question with these words opens.
+- **"Delete"** says that nobody is told. Whoever asked still sees "You asked", with "Take back". The app
+  never says "waiting for an answer", because there may be none coming.
+- **Removing** asks first, and says that this person is gone from the other's list too.
+- **Blocking** is on each row and ends the friendship.
 
 ## Link previews
 

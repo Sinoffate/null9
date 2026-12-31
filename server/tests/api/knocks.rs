@@ -7,6 +7,7 @@ use sqlx::PgPool;
 
 use crate::{
     common::{Client, TestServer, text},
+    guests::{self, Guest},
     keys::Phone,
     permissions::claims,
     presence::{Media, device},
@@ -457,4 +458,40 @@ async fn a_restart_ends_visits(db: PgPool) {
     dans.live = dan.live(json!({})).await;
     dans.resume().await;
     assert_eq!(dans.wait_for("call_ended").await["reason"], "removed");
+}
+
+/// Someone who came with a guest pass belongs there no more than a visitor does.
+#[sqlx::test]
+async fn a_guest_is_no_host(db: PgPool) {
+    let mut s = Scene::private(db).await;
+    let mut dans = s.visit().await;
+    let pass = s.ann.post(&s.path("/guest-passes"), json!({})).await.ok(201);
+    let gus = guests::join(&s.server, &text(&pass["code"]), "Gus").await.ok(201);
+    let gus = Guest::new(&s.server, &gus);
+    let mut gust = Phone::on(gus.identity.clone(), gus.live().await, &s.channel);
+    gust.join().await;
+    s.bobs.commit().await;
+    s.cats.follow().await;
+    dans.follow().await;
+    gust.wait_for_welcome().await;
+    for phone in [&mut s.bobs, &mut s.cats, &mut dans, &mut gust] {
+        phone.wait_for("call_everyone_ready").await;
+    }
+
+    let own = s.path("/call/knock");
+    gus.client.put(&own, json!({})).await.ok(401);
+    gus.client.get(&s.path("/call/knocks")).await.ok(401);
+    gus.client.post(&s.let_in(), Value::Null).await.ok(401);
+
+    s.cats.leave().await;
+    s.bobs.commit().await;
+    dans.follow().await;
+    gust.follow().await;
+    for phone in [&mut s.bobs, &mut dans, &mut gust] {
+        phone.wait_for("call_everyone_ready").await;
+    }
+    s.bobs.leave().await;
+    let ended = tokio::time::timeout(Duration::from_secs(40), dans.wait_for("call_ended"));
+    let ended = ended.await.expect("the guest did not keep the visit going");
+    assert_eq!(ended["reason"], "removed");
 }

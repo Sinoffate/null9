@@ -22,6 +22,7 @@ class SoundSettings extends StatefulWidget {
     this.callLevel,
     this.isForMusic = false,
     this.sounds,
+    this.appSounds,
     this.usesButton = false,
   });
 
@@ -40,6 +41,9 @@ class SoundSettings extends StatefulWidget {
 
   /// Plays the sounds for muting, deafening, joining and leaving. Null where the system can't.
   final TonePlayer? sounds;
+
+  /// Shown in place of those sounds, for who can share them.
+  final Widget? appSounds;
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
   final bool usesButton;
@@ -314,7 +318,9 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         ],
-        if (widget.sounds case final player?) ...[
+        if (widget.appSounds case final sounds?)
+          sounds
+        else if (widget.sounds case final player?) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Play a sound when I mute or deafen'),

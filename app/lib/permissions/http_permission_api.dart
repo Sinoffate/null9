@@ -54,12 +54,14 @@ class HttpPermissionApi implements PermissionApi {
     String serverId, {
     required String name,
     Set<String> permissions = const {},
+    Map<String, int> limits = const {},
   }) => _ask(
     'POST',
     '/servers/$serverId/roles',
     body: {
       'name': name,
       'permissions': [...permissions],
+      if (limits.isNotEmpty) 'limits': limits,
       ..._knowsParts,
     },
   );
@@ -77,6 +79,8 @@ class HttpPermissionApi implements PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    Map<String, int?> limits = const {},
+    Map<String, int?> expectedLimits = const {},
   }) => _ask(
     'PATCH',
     '/servers/$serverId/roles/$roleId',
@@ -91,6 +95,10 @@ class HttpPermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => null,
         },
+      if (limits.isNotEmpty) ...{
+        'limits': limits,
+        'expected_limits': expectedLimits,
+      },
     },
   );
 
@@ -321,8 +329,16 @@ class HttpPermissionApi implements PermissionApi {
       readAnswers(_ask('GET', '/servers/$serverId/bans'), Ban.fromJson);
 
   @override
-  Future<void> ban(String serverId, String userId, {String reason = ''}) =>
-      _ask('PUT', '/servers/$serverId/bans/$userId', body: {'reason': reason});
+  Future<void> ban(
+    String serverId,
+    String userId, {
+    String reason = '',
+    int? minutes,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/bans/$userId',
+    body: {'reason': reason, 'minutes': ?minutes},
+  );
 
   @override
   Future<void> undoBan(String serverId, String userId) =>

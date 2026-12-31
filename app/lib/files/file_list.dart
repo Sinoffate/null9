@@ -7,6 +7,9 @@ import 'package:voice_messages/voice_messages.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/parts.dart' show Problem;
+import '../sound_packs/pack_card.dart';
+import '../sound_packs/sound_pack.dart';
+import '../sound_packs/sound_packs.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/theme_attachment.dart';
@@ -17,6 +20,7 @@ import '../voice_messages/voice_file.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'file_saver.dart';
+import 'file_source.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
 import 'shared_picture.dart';
@@ -46,8 +50,8 @@ bool mayBePicture(SharedFile file) =>
       'webp',
     }.contains(file.name.split('.').last.toLowerCase());
 
-/// The files that came with a message. Pictures, themes and voice messages show as what
-/// they are.
+/// The files that came with a message. Pictures, themes, sound packs and voice
+/// messages show as what they are.
 class FileList extends StatelessWidget {
   const FileList({
     super.key,
@@ -57,10 +61,10 @@ class FileList extends StatelessWidget {
     this.saver = const SystemFileSaver(),
   });
 
-  final Null9Api api;
+  final FileSource api;
   final List<SharedFile> files;
 
-  /// The name of whoever shared them, for a screen reader.
+  /// The name of whoever shared them.
   final String? author;
 
   final FileSaver saver;
@@ -75,6 +79,24 @@ class FileList extends StatelessWidget {
           _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
+        else if ((
+              mayBeSoundPack(name: file.name, size: file.size),
+              SoundPackScope.of(context),
+            )
+            case (true, final packs?))
+          PackCard(
+            key: ValueKey(file.id),
+            packs: packs,
+            api: api,
+            id: file.id,
+            read: () => api.readFile(file.id, limit: largestSoundPack),
+            name: file.name.substring(
+              0,
+              file.name.length - soundPackEnding.length - 1,
+            ),
+            from: author,
+            save: _SaveButton(api, file, saver),
+          )
         else if ((claimedLength(file), VoiceMessageScope.of(context)) case (
           final length?,
           final voice?,
@@ -142,7 +164,7 @@ class _FileRow extends StatelessWidget {
 class _SaveButton extends StatefulWidget {
   const _SaveButton(this.api, this.file, this.saver);
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -215,7 +237,7 @@ class _Picture extends StatefulWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -322,7 +344,7 @@ class _Theme extends StatelessWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -352,7 +374,7 @@ class _Voice extends StatefulWidget {
     required this.player,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
   final Duration claimed;
@@ -443,7 +465,7 @@ class _LargePicture extends StatelessWidget {
     required this.save,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final Widget save;
 

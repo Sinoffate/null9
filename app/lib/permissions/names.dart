@@ -238,6 +238,13 @@ const _groups = [
       alsoFor: 'delete emoji',
     ),
     PermissionInfo._(
+      'pin_messages',
+      _Reach.text,
+      'Pin messages',
+      detail: 'Also those of other people',
+      alsoFor: 'unpin moderate',
+    ),
+    PermissionInfo._(
       'remove_themes',
       _Reach.serverOnly,
       'Remove themes',

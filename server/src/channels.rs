@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query, present},
+    guests,
     log::{self, Entry},
     order,
     overrides::{self, Override, Place},
@@ -631,6 +632,7 @@ pub async fn remove(
         .detail("messages", messages)
         .add_by(db, server_id, actor)
         .await?;
+    guests::end_in_channel(db, channel_id, actor).await?;
     log::before_deleting(db, server_id, place).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
     events::emit(db, server_id, Event::ChannelsChanged).await?;

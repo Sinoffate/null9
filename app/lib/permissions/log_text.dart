@@ -1,5 +1,6 @@
 import '../api/models.dart';
 import '../state/session.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'ranks.dart';
@@ -24,8 +25,11 @@ const logActions = {
   'join_sound_allowed': 'Join sounds allowed again',
   'member_moved_out': 'People moved between calls',
   'message_deleted': 'Messages deleted',
+  'message_pinned': 'Messages pinned',
+  'message_unpinned': 'Messages unpinned',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'sound_pack_removed': 'Sound packs taken out',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
@@ -89,7 +93,10 @@ String logText(Session session, LogEntry entry) {
     },
     'timeout_ended' => 'ended the timeout of $whom',
     'member_kicked' => 'removed $whom from the server',
-    'member_banned' => 'banned $whom',
+    'member_banned' => switch (details['minutes']) {
+      final int minutes => 'banned $whom for ${minutesText(minutes)}',
+      _ => 'banned $whom',
+    },
     'member_unbanned' => 'undid the ban of $whom',
     'member_muted' => 'muted $whom in $place',
     'member_unmuted' => 'ended the mute of $whom in $place',
@@ -102,6 +109,8 @@ String logText(Session session, LogEntry entry) {
     'join_sound_turned_off' => 'turned off the join sound of $whom',
     'join_sound_allowed' => 'allowed the join sound of $whom again',
     'message_deleted' => 'deleted a message by $whom in $place',
+    'message_pinned' => 'pinned a message by $whom in $place',
+    'message_unpinned' => 'unpinned a message by $whom in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
@@ -110,6 +119,7 @@ String logText(Session session, LogEntry entry) {
       null => 'renamed an emoji',
     },
     'theme_removed' => 'took out a theme that $whom shared',
+    'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role',
@@ -259,6 +269,18 @@ String _roleChange(Session session, LogEntry entry) {
     if (dropped.isNotEmpty) {
       parts.add('no longer allows: ${_words(session, dropped, isHere: false)}');
     }
+  }
+  if (_change(details, 'limits') case (final Json from, final Json to)) {
+    final changed = {
+      for (final MapEntry(:key, :value) in to.entries)
+        if (from[key] != value) key: value,
+    };
+    parts.addAll([
+      for (final limit in limitsText(changed)) 'set a limit: $limit',
+      for (final key in from.keys)
+        if (!to.containsKey(key))
+          'took away the limit: ${RoleLimit.named(key)?.title ?? key}',
+    ]);
   }
   return 'changed the role $name${parts.isEmpty ? '' : ': '}'
       '${parts.join('; ')}';

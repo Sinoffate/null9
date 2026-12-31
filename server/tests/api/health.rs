@@ -88,7 +88,10 @@ async fn the_numbers_are_kept_for_seven_days(db: PgPool) {
 #[sqlx::test]
 async fn a_warning_reaches_every_device_of_the_host_and_nobody_else(db: PgPool) {
     let warnings = warned_before(&db).await;
-    let server = TestServer::start(db).await;
+    // This machine can't tell its memory. Looked at as often as usual in tests, that would end
+    // the warning after half a second.
+    let machine = Machine { every: Duration::from_secs(60), ..machine_with(|| 50) };
+    let server = TestServer::start_on(db, machine).await;
     let ann = server.admin("ann").await;
     let (id, _) = ann.create_server().await;
     let ben = server.join(&ann, &id, "ben").await;

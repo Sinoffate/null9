@@ -271,13 +271,24 @@ pub async fn require_seat(
     person: &Access,
     channel_id: Uuid,
 ) -> Result<()> {
+    require_seat_for(app, db, person.user_id, person.channel(channel_id), channel_id).await
+}
+
+/// The same for someone who is not a member. A guest takes a seat like anyone.
+pub async fn require_seat_for(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    permissions: Permissions,
+    channel_id: Uuid,
+) -> Result<()> {
     let Some(temporary) = find(db, channel_id).await? else { return Ok(()) };
     app.seats.require(&Guest {
         channel_id,
-        user_id: person.user_id,
+        user_id,
         max_people: temporary.max_people,
-        permissions: person.channel(channel_id),
-        is_let_in: app.knocks.is_visitor(channel_id, person.user_id),
+        permissions,
+        is_let_in: app.knocks.is_visitor(channel_id, user_id),
     })
 }
 
@@ -401,6 +412,7 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            guests: true,
             machine: crate::health::Machine::real(None, None, None),
         };
         let app = App::new(db.clone(), config);
