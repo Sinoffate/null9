@@ -48,6 +48,8 @@ permission to reuse it beyond what GitHub's terms allow.
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
+| How a quiz with buzzers, bingo, pick and ban, who picks next and the campaign journal look | [Screens for quiz nights, bingo and campaigns](docs/design/quiz-night-screens.md) |
+| How easier reading and a theme for each server look | [Screens for easier reading](docs/design/easier-reading-screens.md) |
 | How voice effects, placing people, moods and music look | [Screens for sound](docs/design/sound-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How name effects, sound packs, settings for each game and arranging the app look | [Screens to make Null9 yours](docs/design/make-it-yours-screens.md) |

@@ -63,6 +63,7 @@ picture. The sign for streamer mode is there only while it is on.
 | Host an evening, move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
 | Sign in with your own login | The form for joining a server |
 | Welcome page and message of the day, to read again | The menu of the server's tab |
+| Theme for this server | The menu of the server's tab, which leads to "Look" |
 
 ## Lines above the channels
 
@@ -86,7 +87,7 @@ these, in this order:
 - **Events has one button,** "Plan", with what the person may plan: an event, a vote, a tournament.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
-  to hear about updates (patch day).
+  to hear about updates (patch day), and the journal of a campaign.
 - **People can hide a line** for themselves, with "Arrange the app". It is then still in "Search".
   "Moderation" and "Direct messages" can't be hidden, because they say what waits for the person.
 - **"Something broke"** is also on the page of game servers, beside a server that doesn't answer.
@@ -188,7 +189,7 @@ The page has five parts, from the top. None of them grows into another.
 | Part | What it holds |
 | --- | --- |
 | **Title** | The name, the line of what is going on, "Kept here" and the settings |
-| **One row of signs** | Timer, run timer, whose turn, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
+| **One row of signs** | Timer, run timer, whose turn, who picks next, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
 | **One large thing** | A share, a camera, watching together, a whiteboard, a game, the wheel, a pull request or a terminal. Others that are open stand as small tiles, as with several shared screens |
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
@@ -225,9 +226,11 @@ the call panel.
 | Spin a wheel | Small games | Whiteboard |
 | Split into teams | Secret roles | Music |
 | Timer | Prediction | Counter |
-| Run timer | | |
+| Run timer | Pick and ban | |
 
 - **A new thing to do in a call** goes here, and nowhere else.
+- **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
+  both ways to play it, and bingo.
 - What can't be started now is dimmed, with the reason.
 - **Whatever runs** has its own way to stop it, in the row of signs or on the large thing.
 
@@ -238,7 +241,7 @@ the call panel.
 | **Below the picture** | Volume, 10 seconds back, clip, react, more, own window, full screen |
 | **"More"** | Draw on it, a lighter picture, cast, details, hide what lies on the picture |
 | **On the picture** | One corner that the person who streams picks, for a counter and the run timer together. Reactions float up at the other side. A warning always wins |
-| **Beside the picture** | The chat, with an open prediction above it |
+| **Beside the picture** | The chat, and above it one open block, a prediction or bingo. If both run, the second is a single line that opens with a press |
 
 A clip goes where the person sends it: into a channel, or on the photo wall.
 
@@ -251,7 +254,7 @@ There are 15 pages today, in one row. They get four headings, and new features j
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
+| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: easier reading, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
