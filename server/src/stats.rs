@@ -22,6 +22,7 @@ use crate::{
     access::Access,
     auth::Caller,
     error::{Error, Result, invalid},
+    events,
     extract::{Json, Path, Query},
     overrides, presence,
 };
@@ -45,6 +46,8 @@ const LONGEST_STEP: Duration = Duration::from_secs(30);
 const LONGEST_BREAK: Duration = Duration::from_secs(120);
 /// Any app can claim any game, so this keeps someone from filling the database with names.
 const GAMES_PER_MONTH: i64 = 500;
+/// So that one person can't use up all of those.
+const GAMES_PER_PERSON: i64 = 50;
 
 #[derive(Deserialize)]
 pub struct Agreed {
@@ -304,18 +307,39 @@ pub async fn watch(app: App) {
 /// for a year.
 async fn tidy(db: &PgPool, month: Date) -> Result<()> {
     let oldest = month.replace_year(month.year() - 1).unwrap_or(month);
-    let mut tx = db.begin().await?;
-    for (query, before) in [
-        ("DELETE FROM stats_players WHERE month < $1", month),
-        // Nobody can get to see these any more.
-        ("DELETE FROM stats_games WHERE month < $1 AND players < 3", month),
-        ("DELETE FROM stats_games WHERE month < $1", oldest),
-        ("DELETE FROM stats_own WHERE month < $1", oldest),
-        ("DELETE FROM stats_calls WHERE month < $1", oldest),
-    ] {
-        sqlx::query(query).bind(before).execute(&mut *tx).await?;
+    let servers: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT server_id FROM stats_people UNION SELECT server_id FROM stats_games",
+    )
+    .fetch_all(db)
+    .await?;
+    for server in servers {
+        let mut tx = db.begin().await?;
+        // Leaving takes the same lock, or the two could wait for each other.
+        match events::lock_server(&mut tx, server).await {
+            // Deleted just now, with everything in it.
+            Err(Error::NotFound) => continue,
+            other => other?,
+        }
+        for (query, before) in [
+            ("DELETE FROM stats_players WHERE server_id = $1 AND month < $2", month),
+            // Nobody can get to see these any more.
+            ("DELETE FROM stats_games WHERE server_id = $1 AND month < $2 AND players < 3", month),
+            ("DELETE FROM stats_games WHERE server_id = $1 AND month < $2", oldest),
+            (
+                "DELETE FROM stats_own o USING stats_people p
+                 WHERE p.id = o.person_id AND p.server_id = $1 AND o.month < $2",
+                oldest,
+            ),
+            (
+                "DELETE FROM stats_calls c USING channels h
+                 WHERE h.id = c.channel_id AND h.server_id = $1 AND c.month < $2",
+                oldest,
+            ),
+        ] {
+            sqlx::query(query).bind(server).bind(before).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
     }
-    tx.commit().await?;
     Ok(())
 }
 
@@ -356,7 +380,18 @@ struct Running {
     month: Date,
     seconds: i64,
     people: HashSet<Uuid>,
+    /// Everyone in the stats of the server when it began.
+    joined_before: HashSet<Uuid>,
     counted_at: Instant,
+}
+
+impl Running {
+    /// Whether `people` can be named on all of it. Someone who joined in since then can't, and
+    /// once fewer than two of those who were in it are left, its hours are nobody's any more.
+    fn goes_on_with(&self, people: &People, joined: &HashSet<Uuid>) -> bool {
+        people.keys().all(|person| self.joined_before.contains(person))
+            && self.people.intersection(joined).count() >= 2
+    }
 }
 
 impl Counter {
@@ -450,12 +485,23 @@ impl Counter {
         for (name, players) in games {
             add_game(&mut tx, server, month, &name, &players, seconds).await?;
         }
+        let joined: HashSet<Uuid> =
+            sqlx::query_scalar("SELECT id FROM stats_people WHERE server_id = $1")
+                .bind(server)
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect();
         for (channel, people) in calls {
+            if self.calls.get(&channel).is_some_and(|call| !call.goes_on_with(&people, &joined)) {
+                self.calls.remove(&channel);
+            }
             let call = self.calls.entry(channel).or_insert_with(|| Running {
                 id: Uuid::new_v4(),
                 month,
                 seconds: 0,
                 people: HashSet::new(),
+                joined_before: joined.clone(),
                 counted_at: now,
             });
             call.seconds += seconds;
@@ -506,6 +552,23 @@ async fn add_game(
     players: &[Uuid],
     seconds: i64,
 ) -> Result<()> {
+    let players: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM unnest($4) id
+         WHERE EXISTS (SELECT FROM stats_players WHERE server_id = $1 AND month = $2
+                 AND name = $3 AND person_id = id)
+             OR (SELECT count(*) FROM stats_players WHERE server_id = $1 AND month = $2
+                 AND person_id = id) < $5",
+    )
+    .bind(server)
+    .bind(month)
+    .bind(name)
+    .bind(players)
+    .bind(GAMES_PER_PERSON)
+    .fetch_all(&mut *db)
+    .await?;
+    if players.is_empty() {
+        return Ok(());
+    }
     let added = sqlx::query(
         "INSERT INTO stats_games AS g (server_id, month, name, seconds)
          SELECT $1, $2, $3, $4
@@ -833,6 +896,8 @@ mod tests {
         assert_eq!(world.calls().await, [(30, 2)]);
         world.after(STEP, &all).await;
         assert_eq!(world.own().await, [(0, 40), (1, 40), (2, 10)]);
+        // They were in the first call too, but the new start must not put them there.
+        assert_eq!(world.calls().await, [(30, 2), (10, 3)]);
 
         for person in 0..2 {
             world.leave(person).await;
@@ -842,6 +907,53 @@ mod tests {
         world.after(STEP, &all).await;
         world.after(STEP, &all).await;
         assert_eq!((world.calls().await, world.own().await), (vec![], vec![(2, 10)]));
+    }
+
+    /// The saved call is deleted when one name is left, and must not come back from memory.
+    #[sqlx::test]
+    async fn a_call_deleted_by_leaving_starts_from_zero(db: PgPool) {
+        let mut world = World::new(db).await;
+        for person in 0..3 {
+            world.join(person).await;
+        }
+        let both = [(0, 0, ""), (0, 1, "")];
+        for _ in 0..4 {
+            world.after(STEP, &both).await;
+        }
+        assert_eq!(world.calls().await, [(30, 2)]);
+        world.leave(1).await;
+        assert_eq!(world.calls().await, []);
+        // Someone else, who joined in long ago, for hours that were not theirs.
+        for _ in 0..2 {
+            world.after(STEP, &[(0, 0, ""), (0, 2, "")]).await;
+        }
+        assert_eq!(world.calls().await, [(10, 2)]);
+
+        // The same person again.
+        world.leave(2).await;
+        world.join(1).await;
+        for _ in 0..2 {
+            world.after(STEP, &both).await;
+        }
+        assert_eq!(world.calls().await, [(10, 2)]);
+    }
+
+    #[sqlx::test]
+    async fn joining_in_during_a_call_names_nobody_on_what_was_before(db: PgPool) {
+        let mut world = World::new(db).await;
+        for person in 0..2 {
+            world.join(person).await;
+        }
+        let all = [(0, 0, ""), (0, 1, ""), (0, 2, "")];
+        for _ in 0..4 {
+            world.after(STEP, &all).await;
+        }
+        world.join(2).await;
+        for _ in 0..3 {
+            world.after(STEP, &all).await;
+        }
+        // The look right after still counts for the two.
+        assert_eq!(world.calls().await, [(40, 2), (20, 3)]);
     }
 
     #[sqlx::test]
@@ -957,6 +1069,41 @@ mod tests {
                 .unwrap();
         assert_eq!(seven, 11);
         assert_eq!(world.own().await, [(0, 10), (1, 10)]);
+    }
+
+    #[sqlx::test]
+    async fn one_person_cannot_use_up_the_games_of_everyone(db: PgPool) {
+        let mut world = World::new(db).await;
+        for person in 0..2 {
+            world.join(person).await;
+        }
+        for number in 0..52 {
+            let game = format!("game {number}");
+            for _ in 0..2 {
+                world.after(STEP, &[(0, 0, &game), (0, 1, "")]).await;
+            }
+        }
+        assert_eq!(world.rows("stats_games").await, 50);
+        // One that they played before goes on, and others can still add one.
+        for _ in 0..2 {
+            world.after(STEP, &[(0, 0, "game 0"), (0, 1, "game 51")]).await;
+        }
+        let games = world.games().await;
+        assert!(games.contains(&("game 0".to_owned(), 20, 1)), "{games:?}");
+        assert!(games.contains(&("game 51".to_owned(), 10, 1)), "{games:?}");
+    }
+
+    /// Leaving the stats holds this lock. Without waiting for it, the two could block each other.
+    #[sqlx::test]
+    async fn tidying_waits_for_changes_to_the_server(db: PgPool) {
+        let world = World::new(db).await;
+        world.join(0).await;
+        let mut held = world.db.begin().await.unwrap();
+        events::lock_server(&mut held, world.server).await.unwrap();
+        let wait = Duration::from_millis(300);
+        assert!(clock::timeout(wait, tidy(&world.db, NOW)).await.is_err());
+        held.commit().await.unwrap();
+        tidy(&world.db, NOW).await.unwrap();
     }
 
     #[test]

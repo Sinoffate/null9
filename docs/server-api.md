@@ -727,10 +727,10 @@ Hours together in calls, the games played most and the longest calls, for member
   [what someone plays](#what-someone-plays).
 - **`calls`** has the 10 longest of all months that the caller may see, the longest first. `people` are
   those who joined in, at least two. A call goes on through a break of up to 2 minutes. If the server starts again,
-  a new one begins.
+  a new one begins. So it does when someone is counted who joined in during the call.
 - **What counts** is time with at least two people who joined in in one voice channel, but not in the [away
   channel](#away-channel). The server looks every 10 seconds. A game counts for as long as the person shows it. A server counts up to 500
-  different games in a month.
+  different games in a month, and up to 50 from one person.
 - **Nothing announces a change,** so load the page when it opens.
 - An older server answers `404` to all of this.
 

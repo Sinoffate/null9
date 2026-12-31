@@ -447,8 +447,8 @@ A game that they add by hand counts as picked.
 ## Stats of a group
 
 People can join in the stats of a server: hours together in calls, the games played most and the longest
-calls. Nothing is counted or stored about anyone who did not. The app part is not built yet
-([#715](https://github.com/Sinoffate/null9/issues/715)), so for now nobody can join in.
+calls. Nothing is counted or stored about anyone who did not. No app offers it yet
+([#715](https://github.com/Sinoffate/null9/issues/715)).
 
 - **What counts:** the time while at least two people who joined in are in the same call, from then on. The
   channel for people who are away does not count, nor does a game that the person does not
@@ -472,7 +472,12 @@ calls. Nothing is counted or stored about anyone who did not. The app part is no
 - **Leaving** deletes at once the person's own totals, their name on the calls, and what they played this
   month. A call with fewer than two names left goes too. Leaving the server or deleting the
   account does the same. The totals of games stay, because nobody can tell whose they were.
-- **What others can still work out:** the hours of a month are the sum of those who are in the stats
+- **A call names nobody for time from before they joined in.** When someone who joined in during it is counted, a new
+  call begins in the list. One also begins when fewer than two of those who were in it are left in the stats, so a
+  deleted call can't come back.
+- **What others can still work out:** someone who asks for the page again and again sees when a rounded number
+  changes, and then knows the exact sum at that moment. Two of three people who put their own hours
+  together can then work out those of the third. The hours of a month are also the sum of those who are in the stats
   now. When someone leaves, that rounded sum gets smaller, also for past months. Someone who looked before
   and after can guess roughly how much that person had.
 - **After a year,** the server deletes the totals of a month and its calls. A game that fewer than three
