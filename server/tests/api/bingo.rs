@@ -29,7 +29,7 @@ async fn fill_line(s: &Scene, path: &str, person: &Client) {
     let seen = see(s, person).await;
     let line = &seen["your_card"]["fields"].as_array().unwrap()[..3];
     let marks = json!({ "deal": seen["deal"], "set": line });
-    person.patch(&format!("{path}/card"), marks).await.ok(204);
+    person.patch(&format!("{path}/bingo/card"), marks).await.ok(204);
 }
 
 /// The first round that this phone is told of and `is_it` is true for.
@@ -54,19 +54,19 @@ async fn a_game_from_the_first_card_to_the_winner(db: PgPool) {
     // Nobody gets a card without asking.
     assert_eq!((asked.get("your_card"), asked.get("things")), (None, None));
     assert_eq!(asked["players"], json!([s.bob.id]));
-    let card = format!("{path}/card");
+    let card = format!("{path}/bingo/card");
     s.cat.patch(&card, json!({ "deal": 1, "set": [0] })).await.ok(409);
     s.cat.put(&card, Value::Null).await.ok(204);
     s.cat.put(&card, Value::Null).await.ok(204);
 
     fill_line(&s, &path, &s.cat).await;
-    s.bob.post(&format!("{path}/bingo"), Value::Null).await.ok(409);
-    s.cat.post(&format!("{path}/bingo"), Value::Null).await.ok(204);
+    s.bob.post(&format!("{path}/bingo/call"), Value::Null).await.ok(409);
+    s.cat.post(&format!("{path}/bingo/call"), Value::Null).await.ok(204);
     let called = hear(&mut s.bobs, |round| round["called"][0].is_object()).await;
     assert_eq!(called["called"][0]["user_id"], s.cat.id);
     assert_eq!(called["called"][0]["line"].as_array().unwrap().len(), 3);
 
-    let verdict = format!("{path}/verdict");
+    let verdict = format!("{path}/bingo/verdict");
     let counts = json!({ "user_id": s.cat.id, "counts": true });
     s.cat.post(&verdict, counts.clone()).await.ok(403);
     s.bob.post(&verdict, counts.clone()).await.ok(204);
@@ -74,8 +74,8 @@ async fn a_game_from_the_first_card_to_the_winner(db: PgPool) {
     let won = hear(&mut s.cats, |round| round["winners"][0].is_string()).await;
     assert_eq!((&won["winners"], &won["called"]), (&json!([s.cat.id]), &json!([])));
 
-    s.cat.post(&format!("{path}/deal"), Value::Null).await.ok(403);
-    s.bob.post(&format!("{path}/deal"), Value::Null).await.ok(204);
+    s.cat.post(&format!("{path}/bingo/deal"), Value::Null).await.ok(403);
+    s.bob.post(&format!("{path}/bingo/deal"), Value::Null).await.ok(204);
     let again = hear(&mut s.cats, |round| round["deal"] == 2).await;
     assert_eq!(again["your_card"]["marked"], json!(vec![false; 9]));
     s.cat.delete(&path).await.ok(403);
@@ -87,7 +87,7 @@ async fn a_game_from_the_first_card_to_the_winner(db: PgPool) {
 async fn nobody_is_sent_the_card_of_someone_else(db: PgPool) {
     let mut s = Scene::start(db).await;
     let path = deal(&s).await;
-    s.cat.put(&format!("{path}/card"), Value::Null).await.ok(204);
+    s.cat.put(&format!("{path}/bingo/card"), Value::Null).await.ok(204);
     fill_line(&s, &path, &s.bob).await;
     let bobs = see(&s, &s.bob).await["your_card"].clone();
     let told = hear(&mut s.cats, |round| {
@@ -118,15 +118,15 @@ async fn whoever_may_not_write_there_can_only_look_on(db: PgPool) {
     let path = deal(&s).await;
     let seen = see(&s, &s.cat).await;
     assert_eq!((&seen["kind"], seen.get("things")), (&json!("bingo"), None));
-    s.cat.put(&format!("{path}/card"), Value::Null).await.ok(403);
-    s.cat.put(&format!("{path}/judge"), Value::Null).await.ok(403);
+    s.cat.put(&format!("{path}/bingo/card"), Value::Null).await.ok(403);
+    s.cat.put(&format!("{path}/bingo/judge"), Value::Null).await.ok(403);
 
     // Losing it during the game counts at once.
     s.ann.put(&hide, json!({ "deny": [] })).await.ok(204);
-    s.cat.put(&format!("{path}/card"), Value::Null).await.ok(204);
+    s.cat.put(&format!("{path}/bingo/card"), Value::Null).await.ok(204);
     s.ann.put(&hide, json!({ "deny": ["send_messages"] })).await.ok(204);
-    s.cat.patch(&format!("{path}/card"), json!({ "deal": 1 })).await.ok(403);
-    s.cat.post(&format!("{path}/bingo"), Value::Null).await.ok(403);
+    s.cat.patch(&format!("{path}/bingo/card"), json!({ "deal": 1 })).await.ok(403);
+    s.cat.post(&format!("{path}/bingo/call"), Value::Null).await.ok(403);
 }
 
 #[sqlx::test]
@@ -135,11 +135,11 @@ async fn nobody_outside_the_call_plays(db: PgPool) {
     s.ann.post(&s.path("/bingo"), list()).await.ok(409);
     let path = deal(&s).await;
     s.ann.get(&s.path("")).await.ok(409);
-    let card = format!("{path}/card");
+    let card = format!("{path}/bingo/card");
     s.ann.put(&card, Value::Null).await.ok(409);
     s.ann.patch(&card, json!({ "deal": 1 })).await.ok(409);
-    s.ann.post(&format!("{path}/bingo"), Value::Null).await.ok(409);
-    s.ann.put(&format!("{path}/judge"), Value::Null).await.ok(409);
+    s.ann.post(&format!("{path}/bingo/call"), Value::Null).await.ok(409);
+    s.ann.put(&format!("{path}/bingo/judge"), Value::Null).await.ok(409);
     // Someone who can't see the channel does not even learn that it is there.
     let dan = s.server.join(&s.ann, &s.id, "dan").await;
     let hide = format!("/channels/{}/overrides/members/{}", s.channel, dan.id);
@@ -152,7 +152,7 @@ async fn nobody_outside_the_call_plays(db: PgPool) {
     eve.put(&card, Value::Null).await.ok(204);
     assert_eq!(see(&s, &eve).await["your_card"]["marked"], json!(vec![false; 9]));
     // Bob is still there, so nobody else judges.
-    eve.put(&format!("{path}/judge"), Value::Null).await.ok(409);
+    eve.put(&format!("{path}/bingo/judge"), Value::Null).await.ok(409);
     // The ready check is another kind of round.
     eve.put(&format!("{path}/ready"), Value::Null).await.ok(409);
 }

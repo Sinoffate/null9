@@ -128,7 +128,6 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `memory` | The same three as for a disk. `free` is what programs can still get, as "available" in `free` |
 | `processor` | `used`, in percent since the last look, and `state` |
 | `network` | `sent` and `received` in bytes a second since the last look, `most` that the host said the line can send, and `state` |
-| `backups` | How the [nightly backups](#nightly-backups) do. `null` while they are off |
 | `calls` | How many `people` are in calls, and how many `streams` run, with shared screens |
 | `warnings` | See below |
 
@@ -147,47 +146,12 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `files`, `database` | 15% free or less | 5% or less | 17% or more |
 | `memory` | 10% free or less for 10 minutes | 5% or less for 10 minutes | 15% or more for 10 minutes |
 | `upload` | 85% of `most` or more for 10 minutes | 95% or more for 10 minutes | 75% or less for 10 minutes |
-| `backup` | The last try failed | None for 3 days | The next good backup |
-| `backup_copy` | The last copy to the second folder failed, or one there is damaged | None for 3 days | The next good copy, or no second folder |
-| `backup_test` | The test could not be done: `none`, `space`, `start` or `no_answer` | The backup did not pass | The next good test |
 
 Each warning has `about`, `id`, `level`, which is `watch` or `act`, and `at`. It keeps its `id`, also after a
 restart, until it is over or gets worse. So an app shows each `id` once. If both disks are the same one, only
 `database` comes. Devices of accounts with `is_admin` hear of warnings at once, over `/live` and the
 [quiet connection](#the-quiet-connection-for-phones). If no `health` message follows `ready`, there are no
-warnings, so forget the ones from before. More kinds of `about` can come, so leave out the ones that an app doesn't know.
-
-#### Nightly backups
-
-`backups` in the answer of `GET /health` has:
-
-| Part | Meaning |
-| --- | --- |
-| `last` | When the last good backup was made, or `null` |
-| `problem` | Why the last try failed, or `null` |
-| `last_test` | When a backup last passed the weekly test, or `null` |
-| `test_problem` | Why the last test failed, or `null` |
-| `copy` | The second folder: `last` and `problem`. `null` without one, and then a broken disk takes the backups with it |
-| `lost_files` | How many shared files the server itself was missing at the last good backup |
-
-A problem is one of these words. A newer server can have more.
-
-| Word | Meaning |
-| --- | --- |
-| `space` | Not enough space on the disk |
-| `database` | The database did not answer |
-| `write` | It could not be written |
-| `missing` | The second folder's disk is not there |
-| `open` | Others on the machine could read the second folder |
-| `none` | There is no backup to test or copy |
-| `damaged` | The backup is damaged |
-| `file_damaged`, `file_missing` | A shared file in the backup is damaged or missing |
-| `start` | The database for the test did not start |
-| `restore` | The backup could not be restored |
-| `counts` | It does not have as many rows as the server had |
-| `server` | The Null9 server does not run on it |
-| `no_answer` | The server's own check did not answer |
-| `other` | Anything else |
+warnings, so forget the ones from before.
 
 ### Several machines
 
@@ -2092,8 +2056,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are three kinds: the
-ready check, the wheel and bingo. The app does not use them yet.
+A round is something short that the people in one call do together. There are five kinds: the
+ready check, the wheel, four in a row, the quiz and bingo. The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2102,12 +2066,17 @@ ready check, the wheel and bingo. The app does not use them yet.
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call |
 | `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
+| `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |
+| `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
 | `POST /channels/{channel}/round/bingo` | This device in the call, `send_messages`, and someone else with an account there |
-| `PUT`, `PATCH /channels/{channel}/rounds/{round}/card` | This device in the call, and `send_messages`, as for all that follows about bingo |
-| `POST /channels/{channel}/rounds/{round}/bingo` | A full line |
-| `POST /channels/{channel}/rounds/{round}/verdict` | Being the judge |
-| `POST /channels/{channel}/rounds/{round}/deal` | Being the judge |
-| `PUT /channels/{channel}/rounds/{round}/judge` | The judge being gone for a minute |
+| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
+| `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
+| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2134,9 +2103,10 @@ ready check, the wheel and bingo. The app does not use them yet.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
-  account were left in a ready check, or nobody in another round. Splitting a call into teams can do that too. An app whose
+  account were left in a ready check, or nobody at a wheel or in a game,
+  or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
   `seconds_left` ran out without that message loads the round again.
 - **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
@@ -2154,14 +2124,84 @@ ready check, the wheel and bingo. The app does not use them yet.
 - `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
-- A wheel goes away 10 minutes after the last spin, with `time_up`.
-- **[Bingo](#bingo)** goes away 10 minutes after the last thing that anyone did in it.
+- A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
+  last move.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound, and never touches the call.
 
-### Bingo
+#### Four in a row
 
-Bingo is a kind of [round](#rounds). It starts with a list of 9 to 100 different `things`, of up to 40
+A round of the kind `four_in_a_row` has these too:
+
+```json
+{
+  "places": [
+    { "user_id": "<user id>", "kept_seconds": null },
+    { "user_id": "<user id>", "kept_seconds": 42 }
+  ],
+  "columns": [[], [], ["second"], ["first", "first"], [], [], []],
+  "turn": "second",
+  "last": { "column": 3, "row": 1 },
+  "over": null
+}
+```
+
+- **Whoever starts it is `first`** and has the first of the `places`. The other one is `null` until someone takes it
+  with `PUT …/place`. The first press counts, and everyone after that gets `409`.
+- **`columns`** has the pieces of each of the 7 columns, from below. There is room for 6 in each. Columns and rows count from 0.
+- **`turn`** is `null` while a place is free, and once the game is over. `POST …/pieces` with `{ "column": 3 }` drops a piece. The
+  answer is `409` if it is not this person's turn or the column is full, and `403` for someone who only watches.
+- **`over`** says how a game ended: `{ "how": "won", "user_id": "…", "cells": […] }`, `{ "how": "full" }`, or
+  `{ "how": "gave_up", "user_id": "…", "winner_id": "…" }`. `cells` are all that are in a line, which can be
+  more than four. The round goes on after that. `POST …/again` empties the board, and this time the other one begins.
+- **Someone who leaves the call** keeps their place for a minute, and `kept_seconds` says how much of it is left. Then
+  the place is `null`. Anyone can take it, and goes on with the pieces that are there.
+
+#### Quiz
+
+To start one, send all questions: 1 to 30 of up to 200 characters, each with 2 to 4 answers of up to 80. `right` is the place of the right answer,
+counted from 0. Each question is open for `seconds`, which is 10, 20, 30 or 60.
+
+```json
+{
+  "seconds": 20,
+  "questions": [{ "text": "Which map do we always lose?", "answers": ["Dust", "Mill"], "right": 1 }]
+}
+```
+
+The first question opens at once. A round of the kind `quiz` has these too:
+
+```json
+{
+  "number": 3,
+  "questions": 8,
+  "counted": 2,
+  "time_left": 14,
+  "question": { "text": "Which map do we always lose?", "answers": ["Dust", "Mill"] },
+  "may_answer": true,
+  "answered": 2,
+  "your_answer": 1,
+  "your_points": 1
+}
+```
+
+- **Whoever started it asks,** and does not answer. `questions` says how many there are, and `counted` how many count so far.
+- **To answer,** send `{ "question": 3, "answer": 1 }`. `question` is the `number`, so that an answer that comes late does not
+  count for the next one, and gets `409`. Another answer replaces it while the question is open.
+- **A question closes** when its time is up. If everyone who can answer has done so, it closes earlier, but not in the first 5 seconds.
+  `time_left` is then missing.
+- **Which answer is `right`** is sent only once the question is closed, together with `took`, how many people took each answer. Whoever asks
+  gets `right` from the start. No later question is ever sent.
+- **Who answered what is never sent.** But if only one person has answered, `took` says what it was. So don't call the answers secret.
+- **Someone who came while a question was open** gets no `question` until the next one opens.
+- **`next`** opens the next question. After the last one it ends the quiz. While a question is open, the answer is `409`.
+- **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
+- **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
+  first. Each right answer is one point. A question that was still open does not count.
+
+#### Bingo
+
+A round of the kind `bingo` starts with a list of 9 to 100 different `things`, of up to 40
 characters each, a `size` of 3, 4 or 5 fields in each direction, and optionally a `title` of up to
 40 characters. A card of 4 by 4 needs at least 16 things, and one of 5 by 5 needs 25. The server
 shuffles a card for each person.
@@ -2186,7 +2226,7 @@ shuffles a card for each person.
 }
 ```
 
-The round also has what every round has. A person is sent this and nothing more:
+A person is sent this and nothing more:
 
 - **Their own card,** and never the card of someone else. `fields` are places in `things`, counted from
   0 and row by row. `has_line` says that they can call bingo, and nobody else is told.
@@ -2202,7 +2242,7 @@ How it goes on:
 - **`PATCH …/card`** marks things and takes marks back: `{ "deal": 1, "set": [4], "clear": [0] }`, by
   their places in `things`. An app that was offline can send many at once. If there are new cards
   since then, `deal` is another one, and the answer is `409`.
-- **`POST …/bingo`** shows a full line of the person to everyone in the call, in `called`. A line goes
+- **`POST …/call`** shows a full line of the person to everyone in the call, in `called`. A line goes
   across, down or from corner to corner. Of several full lines, one that did not count before comes last.
   If two people call, the first one to reach the server comes first.
 - **`POST …/verdict`** takes `{ "user_id": "<user id>", "counts": true }` about the first line in
@@ -2719,7 +2759,7 @@ nobody else, not even the person themselves:
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds by one person | 20, then 1 a second |
+| Answers to rounds, spins and moves in games by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
@@ -2767,7 +2807,6 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_UPLOAD_MBPS` | How much the line can send, in Mbit/s, to warn before it is full. Without it, there is no such warning |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
-| `NULL9_BACKUP_STATUS` | Folder where the [nightly backups](self-hosting.md#back-up-every-night) say how they went, to [warn](#nightly-backups) the host. Without it, they count as off |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |

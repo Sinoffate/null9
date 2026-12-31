@@ -25,8 +25,8 @@ const KEPT: Duration = Duration::from_secs(60);
 
 const NO_CARD: Error = Error::Conflict("You have no card.");
 
-/// As it comes from whoever deals the cards. Like `Bingo`, it is not `Debug`, so that nothing
-/// that people wrote can end up in a log.
+/// As it comes from whoever deals the cards. It is not `Debug`, so that nothing that people
+/// wrote can end up in a log.
 #[derive(Deserialize)]
 pub struct Written {
     #[serde(default)]
@@ -84,12 +84,6 @@ pub struct Bingo {
     winners: Vec<Uuid>,
 }
 
-impl fmt::Debug for Bingo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Bingo")
-    }
-}
-
 /// Bingo as one person may see it.
 #[derive(Serialize)]
 pub struct Shown {
@@ -134,6 +128,18 @@ struct ShownCard {
 struct ShownCall {
     user_id: Uuid,
     line: Vec<Thing>,
+}
+
+impl fmt::Debug for Bingo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Bingo")
+    }
+}
+
+impl fmt::Debug for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Shown")
+    }
 }
 
 impl Card {
@@ -638,6 +644,7 @@ mod tests {
 
     #[test]
     fn nothing_that_people_wrote_gets_into_a_log() {
-        assert_eq!(format!("{:?}", scene().bingo), "Bingo");
+        let s = scene();
+        assert_eq!(format!("{:?} {:?}", s.bingo, s.see(s.ann)), "Bingo Shown");
     }
 }
