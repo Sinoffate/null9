@@ -143,7 +143,11 @@ class _BridgeInterfaceState extends State<BridgeInterface> {
                     ],
                   ),
                 ),
-                CallDock(host: host, style: BridgeLook.label),
+                CallDock(
+                  host: host,
+                  style: BridgeLook.label,
+                  holdsButtonsStill: true,
+                ),
               ],
             ),
           );
@@ -159,38 +163,50 @@ class _BridgeInterfaceState extends State<BridgeInterface> {
               host.session.calls.watching.state.value.watched.isNotEmpty ||
               sharersOf(host).isNotEmpty;
           final rooms = host.session.voiceChannels;
+          final bridge = hasBridge
+              ? SizedBox(
+                  height: _Bridge.heightOnPhone(context, host, box),
+                  child: _Bridge(
+                    host: host,
+                    places: _stations,
+                    time: time,
+                    isPhone: true,
+                  ),
+                )
+              : null;
+          // On a phone held sideways, the people in the call come first.
+          final isLow = hasBridge && _isLow(context);
           return ColoredBox(
             color: BridgeLook.seam,
             child: ListView(
               children: [
+                if (isLow) ?bridge,
                 ColoredBox(
                   color: BridgeLook.log.main,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 8, 12),
+                    padding: isLow
+                        ? const EdgeInsets.fromLTRB(12, 4, 8, 4)
+                        : const EdgeInsets.fromLTRB(12, 4, 8, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(
+                          spacing: 12,
                           children: [
-                            Expanded(child: Text('Log', style: _label(20))),
+                            if (isLow) ...[
+                              Text('Log', style: _label(20)),
+                              Expanded(child: _keysInRow()),
+                            ] else
+                              Expanded(child: Text('Log', style: _label(20))),
                             _pages(host),
                           ],
                         ),
-                        _LogKeys(host: host),
+                        if (!isLow) _LogKeys(host: host),
                       ],
                     ),
                   ),
                 ),
-                if (hasBridge)
-                  SizedBox(
-                    height: _Bridge.heightOnPhone(context, host, box),
-                    child: _Bridge(
-                      host: host,
-                      places: _stations,
-                      time: time,
-                      isPhone: true,
-                    ),
-                  ),
+                if (!isLow) ?bridge,
                 if (rooms.isEmpty) const _NoDecks(),
                 for (final (index, room) in rooms.indexed)
                   _Deck(
@@ -204,7 +220,21 @@ class _BridgeInterfaceState extends State<BridgeInterface> {
           );
         },
       );
+
+  Widget _keysInRow() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      spacing: 8,
+      children: [
+        for (final one in textChannels(host.session))
+          _LogKey(one, isOpen: false, onTap: () => host.open(one)),
+      ],
+    ),
+  );
 }
+
+/// As on a phone held sideways.
+bool _isLow(BuildContext context) => MediaQuery.sizeOf(context).height < 480;
 
 Widget _pages(InterfaceHost host) =>
     ScenePages(host: host, colour: BridgeLook.ink, style: _label(16));
@@ -408,7 +438,7 @@ class _DeckState extends State<_Deck> {
         switch (door) {
           RoomDoor.joining => 'Joining…',
           RoomDoor.inside => 'Here',
-          RoomDoor.canJoin => 'Board',
+          RoomDoor.canJoin => 'Join',
           RoomDoor.shut => 'Look',
         },
         semanticsLabel: door.spoken(widget.room),
@@ -540,7 +570,11 @@ class _Bridge extends StatelessWidget {
       host.session.callers(call.id).length,
       _inRowOnPhone(box.maxWidth - 24),
     );
-    return screen + rows * (_Station.heightIn(context, 0.9) + _gap) + 14;
+    final crew = rows * (_Station.heightIn(context, 0.9) + _gap) + 14;
+    // Held sideways, everyone is in view below the stars, and the log begins there too.
+    return !isOn && _isLow(context)
+        ? crew + max(90, min(screen, box.maxHeight - crew - 56))
+        : crew + screen;
   }
 
   /// How large the people are, and how many places there are for them: the largest that seat
