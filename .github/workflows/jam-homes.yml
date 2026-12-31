@@ -1,0 +1,90 @@
+name: Jam between homes
+
+on:
+  pull_request:
+    paths: ["tests/jam/homes/**", ".github/workflows/jam-homes.yml", "scripts/scan_for_viruses.ps1"]
+  push:
+    branches: [main]
+    paths: ["tests/jam/homes/**", ".github/workflows/jam-homes.yml", "scripts/scan_for_viruses.ps1"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # The oldest one that GitHub has, so that the program also starts on older systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build libssl-dev
+      - name: Build
+        working-directory: tests/jam/homes
+        run: |
+          cmake -G Ninja -B build .
+          cmake --build build
+          strip build/jam-homes
+      - name: Test the parts
+        working-directory: tests/jam/homes
+        run: build/jam-homes-test
+      - name: Let two of them play together
+        working-directory: tests/jam/homes
+        run: python3 try.py build/jam-homes
+      - name: Pack
+        working-directory: tests/jam/homes
+        # A plain upload would lose the right to start the program.
+        run: tar -czf jam-homes-linux.tar.gz README.md -C build jam-homes LICENSES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jam-homes-linux
+          path: tests/jam/homes/jam-homes-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 90
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the recipe for OpenSSL 3.5.10
+        run: |
+          git -C "$env:VCPKG_INSTALLATION_ROOT" fetch --depth 1 https://github.com/microsoft/vcpkg a602f2aac26f11ab0dad19d1f0e506d6fdfcaaa1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C "$env:VCPKG_INSTALLATION_ROOT" checkout --force FETCH_HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          exit $LASTEXITCODE
+      - name: Build
+        working-directory: tests/jam/homes
+        run: |
+          $toolchain = "$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          cmake -B build . "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - name: Test the parts
+        working-directory: tests/jam/homes
+        run: build/Release/jam-homes-test.exe
+      - name: Let two of them play together
+        working-directory: tests/jam/homes
+        run: python try.py build/Release/jam-homes.exe
+      - name: Let Microsoft Defender look at it
+        run: scripts/scan_for_viruses.ps1 tests/jam/homes/build/Release/jam-homes.exe
+      - name: Pack
+        working-directory: tests/jam/homes
+        run: |
+          mkdir out
+          copy README.md, build/LICENSES.txt, build/Release/jam-homes.exe out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jam-homes-windows
+          path: tests/jam/homes/out
+          if-no-files-found: error
+          retention-days: 90
