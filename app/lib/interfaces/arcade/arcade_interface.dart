@@ -940,11 +940,7 @@ class _Screen extends StatelessWidget {
               ],
             ),
           );
-    final isOn =
-        isOfCall &&
-        host.session.calls.watching.state.value.watched.any(
-          (one) => one.channelId == room.id,
-        );
+    final isOn = isOfCall && isWatching(host, channelId: room.id);
     final sharers = sharersOf(host, channelId: room.id);
     Widget shared(Widget whenOff) => !isOfCall
         ? whenOff
