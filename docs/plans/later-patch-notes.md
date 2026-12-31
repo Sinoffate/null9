@@ -37,6 +37,11 @@ without the switch "Try what comes after 0.5.0", which
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
 - Only people who can see the voice channel of an event see the event.
+- **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
+  teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
+- Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
+  planned it enters the results, and can let the players enter their own.
+- Null9 tells you when you can play, and against whom.
 
 ## New people
 

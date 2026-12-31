@@ -57,7 +57,7 @@ impl World {
     fn enter(&mut self, channel: Uuid, device: Device) -> Device {
         self.next_line += 1;
         let line = *self.lines.entry(device).or_insert(self.next_line);
-        let place = Place { line: Some(line), member: true };
+        let place = Place { line: Some(line), member: true, guest: false };
         self.calls.entry(channel).or_default().insert(device, place);
         self.set_call(channel);
         device

@@ -159,8 +159,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
-- `lib/screens/` has the screens. To add a page to the settings, add it to
-  `settingsPages` in `settings_view.dart`.
+- `lib/screens/` has the screens. To add a page to the settings, add it to its
+  heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
+  stand above the channels, is in [where things go](../docs/design/where-things-go.md).
   `temporary_channel.dart` has all of what a temporary channel shows.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
   not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
@@ -202,6 +203,8 @@ first.
   the list of a server's themes.
 - `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
   screens. `AppSounds` is the section in the settings.
+- `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
+  uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
