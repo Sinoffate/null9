@@ -8,6 +8,7 @@ import '../screens/watch_parts.dart';
 import '../screens/watched_share_source.dart';
 import '../screens/watching_view.dart';
 import '../stream_windows/stream_picture.dart';
+import '../theme/reading.dart';
 import 'interface_host.dart';
 
 /// Someone who shows their screen in a voice channel, where this person may know of it: in
@@ -94,6 +95,7 @@ class WatchesHere extends StatelessWidget {
       priority: places.priority,
       recordings: places.recordings,
       whispers: places.whispers,
+      sleepTimer: places.sleepTimer,
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,
@@ -190,7 +192,7 @@ class _SceneScreenState extends State<SceneScreen> {
       if (shown == null) return widget.whenOff;
       return LayoutBuilder(
         builder: (context, box) {
-          final text = MediaQuery.textScalerOf(context).scale(1);
+          final text = ReadingScope.room(context);
           if (box.maxWidth < 280 * text || box.maxHeight < 170 * text) {
             return _small(context, shown);
           }

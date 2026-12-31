@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/interfaces/arcade/arcade_interface.dart';
+import 'package:null9/interfaces/bridge/bridge_interface.dart';
 import 'package:null9/interfaces/campfire/campfire_interface.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_people.dart';
@@ -16,7 +17,7 @@ void main() {
     () => Future.wait([for (final font in SceneFont.values) font.load()]),
   );
 
-  for (final scene in [campfireInterface, arcadeInterface]) {
+  for (final scene in [campfireInterface, bridgeInterface, arcadeInterface]) {
     testDesktop('${scene.name} keeps the call while another server is open', (
       tester,
     ) async {

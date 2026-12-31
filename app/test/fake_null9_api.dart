@@ -8,6 +8,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/events/planned_event.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
@@ -20,9 +21,25 @@ import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
+import 'tournaments/fake_tournament_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
+
+/// A poll as [FakeNull9Api] keeps it.
+class FakePoll {
+  FakePoll(this.question, this.asked)
+    : endsAt = DateTime.now().add(Duration(minutes: asked.minutes)),
+      votes = [for (final _ in asked.answers) []];
+
+  final String question;
+  final NewPoll asked;
+  DateTime endsAt;
+  bool isEnded = false;
+
+  /// Who chose each answer.
+  final List<List<String>> votes;
+}
 
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api {
@@ -33,6 +50,9 @@ class FakeNull9Api implements Null9Api {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+
+  @override
+  late final FakeTournamentApi tournaments = FakeTournamentApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -150,7 +170,12 @@ class FakeNull9Api implements Null9Api {
     String? nonce,
     String? root,
     List<SharedFile> files = const [],
+    NewPoll? poll,
   }) {
+    if (poll != null) {
+      _polls['m${seq + 1}'] = FakePoll(body, poll);
+      body = '$body\n\nUpdate Null9 to vote.';
+    }
     final names = {
       ...?emojiList?.byName.map((name, one) => MapEntry(name, one.id)),
     };
@@ -165,6 +190,7 @@ class FakeNull9Api implements Null9Api {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      poll: _pollOf('m$seq'),
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1108,19 +1134,100 @@ class FakeNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) async {
     _check('send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
-    return post(
+    final sent = post(
       channelId,
       body,
       by: account.id,
       nonce: nonce,
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
+      poll: poll,
     );
+    if (losesNextAnswer) {
+      losesNextAnswer = false;
+      throw const ApiException(ApiProblem.offline, 'No answer.');
+    }
+    return sent;
+  }
+
+  final Map<String, FakePoll> _polls = {};
+
+  /// Takes the next message, but fails as if the answer never came.
+  bool losesNextAnswer = false;
+
+  /// Holds back the answers to votes until it completes.
+  Completer<void>? holdVotes;
+
+  Poll? _pollOf(String messageId) {
+    final poll = _polls[messageId];
+    if (poll == null) return null;
+    return Poll(
+      question: poll.question,
+      several: poll.asked.several,
+      endsAt: poll.endsAt,
+      isEnded: poll.isEnded,
+      voters: {...poll.votes.expand((people) => people)}.length,
+      answers: [
+        for (final (at, text) in poll.asked.answers.indexed)
+          PollAnswer(
+            text: text,
+            votes: poll.votes[at].length,
+            mine: poll.votes[at].contains(account.id),
+            people: [
+              for (final id in poll.votes[at])
+                (
+                  id: id,
+                  name: memberList.firstWhere((m) => m.id == id).displayName,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// As if [userId] chose this in the poll of a message.
+  Message castVote(String messageId, String userId, Set<int> answers) {
+    for (final (at, people) in _polls[messageId]!.votes.indexed) {
+      if (!answers.contains(at)) {
+        people.remove(userId);
+      } else if (!people.contains(userId)) {
+        people.add(userId);
+      }
+    }
+    return _change(messageId, null);
+  }
+
+  Message closePoll(String messageId, {DateTime? at}) {
+    _polls[messageId]!
+      ..isEnded = true
+      ..endsAt = at ?? DateTime.now();
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) async {
+    _check('vote $messageId ${(answers.toList()..sort()).join(' ')}'.trim());
+    await holdVotes?.future;
+    if (failure case final failure?) throw failure;
+    return castVote(messageId, account.id, answers);
+  }
+
+  @override
+  Future<Poll> votes(String messageId) async {
+    _check('votes $messageId');
+    return _pollOf(messageId)!;
+  }
+
+  @override
+  Future<Message> endPoll(String messageId) async {
+    _check('end poll $messageId');
+    return closePoll(messageId);
   }
 
   /// Who reacted with what to each message.
@@ -1246,6 +1353,7 @@ class FakeNull9Api implements Null9Api {
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
+      poll: isDeleted ? null : _pollOf(messageId),
     );
   }
 
@@ -1387,6 +1495,124 @@ class FakeNull9Api implements Null9Api {
   Future<void> setAcceptsPokes(bool on) async {
     _check('accepts pokes $on');
     notifications = notifications.copyWith(acceptsPokes: on);
+  }
+
+  /// What people plan on every server.
+  List<PlannedEvent> planned = [];
+
+  PlannedEvent _replaced(PlannedEvent changed) {
+    planned = [
+      for (final event in planned)
+        if (event.id != changed.id) event,
+      changed,
+    ];
+    return changed;
+  }
+
+  PlannedEvent _copy(
+    PlannedEvent old, {
+    List<String>? people,
+    bool? reminder,
+  }) => _replaced(
+    PlannedEvent(
+      id: old.id,
+      channelId: old.channelId,
+      title: old.title,
+      words: old.words,
+      startsAt: old.startsAt,
+      endsAt: old.endsAt,
+      madeBy: old.madeBy,
+      mayChange: old.mayChange,
+      people: people ?? old.people,
+      reminder: reminder,
+    ),
+  );
+
+  PlannedEvent _planned(String id, EventPlan plan) => _replaced(
+    PlannedEvent(
+      id: id,
+      channelId: plan.channelId,
+      title: plan.title,
+      words: plan.words,
+      startsAt: plan.startsAt,
+      endsAt: plan.endsAt,
+      madeBy: account.id,
+      mayChange: true,
+    ),
+  );
+
+  PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
+
+  @override
+  Future<List<PlannedEvent>> plannedEvents(String serverId) async {
+    _check('events $serverId');
+    return planned;
+  }
+
+  @override
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  }) async {
+    _check('plan $serverId ${plan.title} in ${plan.channelId}');
+    return _planned(nonce, plan);
+  }
+
+  @override
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) async {
+    _check('change $eventId ${plan.title}');
+    return _planned(eventId, plan);
+  }
+
+  @override
+  Future<void> callOffEvent(String eventId) async {
+    _check('call off $eventId');
+    final old = _event(eventId);
+    _replaced(
+      PlannedEvent(
+        id: old.id,
+        channelId: old.channelId,
+        title: old.title,
+        startsAt: old.startsAt,
+        people: old.people,
+        reminder: old.reminder,
+        isCalledOff: true,
+        calledOffBy: account.id,
+      ),
+    );
+  }
+
+  @override
+  Future<PlannedEvent> answerEvent(
+    String eventId, {
+    required bool isComing,
+  }) async {
+    _check('coming $eventId $isComing');
+    final old = _event(eventId);
+    return _copy(
+      old,
+      reminder: isComing ? true : null,
+      people: [
+        ...old.people.where((id) => id != account.id),
+        if (isComing) account.id,
+      ],
+    );
+  }
+
+  @override
+  Future<PlannedEvent> setEventReminder(
+    String eventId, {
+    required bool on,
+  }) async {
+    _check('reminder $eventId $on');
+    return _copy(_event(eventId), reminder: on);
+  }
+
+  @override
+  Future<void> setEventReminders(bool on) async {
+    _check('event reminders $on');
+    notifications = notifications.copyWith(eventReminders: on);
   }
 
   WhisperChoices whispers = const WhisperChoices();

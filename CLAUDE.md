@@ -47,8 +47,16 @@ python3 -I release/test_release.py <folder with the files>
 # After a change in tests/gamepad/. Needs no gamepad. The whole trial is in its README.
 (cd tests/gamepad && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
   && cargo test --locked && cargo deny check)
+# After a change in tests/front-window/. Needs Docker. Also with kde, gnome-x11 and kde-x11.
+tests/front-window/desktop.sh gnome
+# After a change in tests/never_show/. The whole trial needs Windows.
+(cd tests/never_show && cargo fmt --check \
+  && cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings \
+  && cargo test --locked && cargo deny check)
 # After a change in tests/voices/. Set up first, as its README says.
 (cd tests/voices && .venv/bin/python -m unittest)
+# After a change in tests/jam/. Set up tests/media/ first. The whole trial is in its README.
+(cd tests/jam && PYTHONPATH=../media ../media/.venv/bin/python -m unittest)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 ```
@@ -76,6 +84,9 @@ For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 For changes in `app/packages/soundboard/rust/`, `app/packages/speech/rust/`,
 `app/packages/call_recorder/rust/` or `app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
 need no database.
+
+For changes in `tests/extensions/`, run the same four there, also with `--release`. They need
+no database.
 
 For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
 

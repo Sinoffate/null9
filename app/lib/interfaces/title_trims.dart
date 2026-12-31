@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/palette.dart';
 import 'arcade/arcade_look.dart';
+import 'bridge/bridge_look.dart';
 import 'campfire/campfire_look.dart';
 import 'dive/dive_look.dart';
 import 'game/game_colours.dart';
@@ -218,6 +219,30 @@ void arcadeTrim(Canvas canvas, Size size, Palette palette) {
             ? ArcadeLook.lamp.withValues(alpha: 0.8)
             : ArcadeLook.dust.withValues(alpha: 0.5),
       ),
+    );
+  }
+}
+
+/// Stars that fly by, over a strip of lights.
+void bridgeTrim(Canvas canvas, Size size, Palette palette) {
+  final middle = _middle(size);
+  final random = Random(11);
+  for (var x = middle.left; x < middle.right - 30; x += 28) {
+    final at = Offset(
+      x + random.nextDouble() * 20,
+      5 + random.nextDouble() * 18,
+    );
+    canvas.drawLine(
+      at,
+      at.translate(3 + random.nextDouble() * 9, 0),
+      _line(BridgeLook.ink.withValues(alpha: 0.35), 1.4),
+    );
+  }
+  _under(canvas, size, BridgeLook.panel, 4);
+  for (var x = 14.0; x < size.width; x += 46) {
+    canvas.drawRect(
+      Rect.fromLTWH(x, size.height - 3, 18, 2),
+      _fill(BridgeLook.mint.withValues(alpha: 0.6)),
     );
   }
 }

@@ -4340,7 +4340,7 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
       final last = find.text('Paste a theme');
-      for (var n = 0; n < 20 && last.evaluate().isEmpty; n++) {
+      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

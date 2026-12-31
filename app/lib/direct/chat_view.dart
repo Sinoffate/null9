@@ -150,6 +150,7 @@ class _ChatViewState extends State<ChatView> {
         hint: 'Message ${nameOfChat(_chat)}',
         files: _chat.draftFiles,
         maxFileBytes: _session.server?.maxFileBytes,
+        onMakePoll: null,
         onSend: _send,
         // Nobody sees who is typing in a private conversation.
         onTyped: (_) {},
@@ -217,10 +218,7 @@ class _ChatViewState extends State<ChatView> {
           iconColor: palette.muted,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           minimumSize: const Size(48, 28),
-          textStyle: const TextStyle(
-            fontFamily: Palette.textFont,
-            fontSize: 15,
-          ),
+          textStyle: TextStyle(fontFamily: palette.buttonFont, fontSize: 15),
         ),
         onPressed: () => unawaited(showWhoCanRead(context, _session, _chat)),
         icon: const Icon(Icons.lock_outline, size: 16),

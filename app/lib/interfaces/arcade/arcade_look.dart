@@ -4,6 +4,7 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
+import '../scene_fonts.dart';
 
 /// Every colour and font of the arcade hall. They are its own and not those of the theme,
 /// because a dark room full of lit machines is the point of it.
@@ -52,21 +53,19 @@ abstract final class ArcadeLook {
     Color(0xFFF08F9B),
   ];
 
-  static const _font = 'Oswald';
-
   /// The one weight that this font has here.
   static const _weight = FontWeight.w600;
-  static const label = TextStyle(
-    fontFamily: _font,
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get label => TextStyle(
+    fontFamily: SceneFont.oswald.family,
+    fontFamilyFallback: const [Palette.textFont],
     fontWeight: _weight,
     height: 1.2,
     letterSpacing: 0.3,
     color: ink,
   );
-  static const title = TextStyle(
-    fontFamily: _font,
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get title => TextStyle(
+    fontFamily: SceneFont.oswald.family,
+    fontFamilyFallback: const [Palette.textFont],
     fontWeight: _weight,
     height: 1.15,
     letterSpacing: 0.6,
@@ -91,6 +90,6 @@ abstract final class ArcadeLook {
       scene: Scene.grid,
       sceneColour: const Color(0xFF2E6A6B),
     ),
-    lettering: const Lettering(title: title, label: label),
+    lettering: () => Lettering(title: title, label: label),
   );
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/call_bar.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'interface_host.dart';
 
 /// The call along the bottom of a scene: the app's own panel about it, and the buttons.
@@ -88,7 +89,7 @@ class CallDock extends StatelessWidget {
   ) => LayoutBuilder(
     builder: (context, box) {
       final buttons = callControls(host.call, host.session, channel).length;
-      final text = MediaQuery.textScalerOf(context).scale(1);
+      final text = ReadingScope.room(context);
       final room = box.maxWidth - _panelWidth - 12;
       final isWide = room - buttons * 145 * text >= 300 * text;
       Widget shares(double height) => ConstrainedBox(

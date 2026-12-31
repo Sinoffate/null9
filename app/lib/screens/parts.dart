@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
+import '../theme/reading.dart';
 
 /// The Null9 sign: a crossed zero and a nine.
 class Mark extends StatelessWidget {
@@ -226,6 +227,9 @@ class Note extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final colour = isError ? palette.danger : palette.warning;
+    // Beside a button, such words could get one letter to a line.
+    final isBelow =
+        this.isBelow || ReadingScope.isRoomy(context) && hasLargeText(context);
     return Semantics(
       container: true,
       liveRegion: true,
@@ -373,5 +377,4 @@ String dayInWords(DateTime day, {bool withYear = false}) {
 }
 
 /// Whether text is so large that things side by side on a phone need lines of their own.
-bool hasLargeText(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(14) > 16;
+bool hasLargeText(BuildContext context) => ReadingScope.room(context, 14) > 16;

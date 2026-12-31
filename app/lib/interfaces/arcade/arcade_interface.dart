@@ -6,6 +6,7 @@ import '../../api/models.dart';
 import '../../call/watching.dart' show WatchPhase, WatchedShare;
 import '../../recording/recording_parts.dart';
 import '../../theme/backdrop.dart';
+import '../../theme/reading.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../interface_host.dart';
@@ -44,8 +45,7 @@ Widget _withFont(Widget child) =>
     SceneFonts(fonts: const [SceneFont.oswald], child: child);
 
 /// How much larger than usual the person has text, and 1 for smaller text.
-double _grown(BuildContext context) =>
-    max(1, MediaQuery.textScalerOf(context).scale(1));
+double _grown(BuildContext context) => max(1, ReadingScope.room(context));
 
 /// The app as a hall of arcade machines: each voice channel is one, with its people around
 /// it, and text channels are lit signs on the wall.
