@@ -15,7 +15,7 @@ use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use null9_server::{
     config::Config,
-    spare::{Settings, Spare, take_over},
+    spare::{Settings, Spare, sign_again, take_over},
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -213,14 +213,18 @@ impl Machine {
         sql(&self.options, &self.spares, change).await;
     }
 
-    fn spare(&self) -> Result<Spare, String> {
-        Spare::open(Settings {
+    fn settings(&self) -> Settings {
+        Settings {
             machine: self.number,
             key: KEY,
             dir: self.dir.clone(),
             list: self.dir.join("list"),
             database: self.spares.clone(),
-        })
+        }
+    }
+
+    fn spare(&self) -> Result<Spare, String> {
+        Spare::open(self.settings())
     }
 
     /// Runs its server, without waiting for anything.
@@ -778,6 +782,33 @@ async fn a_machine_does_not_start_with_a_record_it_cannot_read(db: PgPool) {
         fs::write(main.dir.join("record"), broken).unwrap();
         assert!(main.spare().err().unwrap().contains("not from this group"));
     }
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn a_new_key_signs_the_same_record_again(db: PgPool) {
+    const NEW: [u8; 32] = [6; 32];
+    let claims = |token: &str| -> Value {
+        let middle = BASE64_URL_SAFE_NO_PAD.decode(token.split('.').nth(1).unwrap());
+        serde_json::from_slice(&middle.unwrap()).unwrap()
+    };
+    let machines = Machines::new(db, 1).await;
+    let main = machines.on(1);
+    let again = || sign_again(main.settings(), &NEW);
+    assert!(!again().unwrap(), "there is no record yet");
+    let kept = main.dir.join("record");
+    fs::write(&kept, record(3, 2)).unwrap();
+    // The second time is after a power cut.
+    for _ in 0..2 {
+        assert!(again().unwrap());
+        assert_eq!(claims(&fs::read_to_string(&kept).unwrap()), claims(&record(3, 2)));
+    }
+    assert!(Spare::open(main.settings()).is_err());
+    assert!(Spare::open(Settings { key: NEW, ..main.settings() }).is_ok());
+    let made_up = record_of([7; 32], GROUP, 4, 1);
+    fs::write(&kept, &made_up).unwrap();
+    assert!(again().is_err());
+    assert_eq!(fs::read_to_string(&kept).unwrap(), made_up);
     machines.end().await;
 }
 

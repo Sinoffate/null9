@@ -77,6 +77,10 @@ is_new=true
 if [ "$is_new" = true ] && elsewhere; then
     fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
 fi
+# People's security keys and the other machines go by this name.
+if grep -qs '^NULL9_MACHINE_NUMBER=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
+    fail "this server has a spare, or is one, so its name has to stay $(sed -n 's/^NULL9_DOMAIN=//p' .env)"
+fi
 mkdir -p secrets files update/request update/status nightly
 # The Null9 server looks through the first and reads the second, whoever made them.
 chmod 755 update update/status

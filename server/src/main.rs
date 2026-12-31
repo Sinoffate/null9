@@ -32,13 +32,15 @@ Usage: null9-server [command]
                               Delete an account and everything the person wrote
   reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
                               server is stopped
+  sign-record-again           Sign the record of who is in charge with a new key, while the
+                              server is stopped
   take-over [--main-is-off]   On a spare, take the place of the machine in charge
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
 delete-account reads the username from it once more, to confirm.
-reseal-two-factor reads the new key from it. deploy/spare.sh uses it.
+reseal-two-factor and sign-record-again read the new key from it. deploy/spare.sh uses them.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -60,6 +62,7 @@ async fn main() -> ExitCode {
             delete_account(username, Some(heir)).await
         }
         ["reseal-two-factor"] => reseal_two_factor().await,
+        ["sign-record-again"] => sign_record_again(),
         ["take-over"] => take_over(false).await,
         ["take-over", "--main-is-off"] => take_over(true).await,
         ["healthcheck"] => healthcheck().await,
@@ -243,14 +246,26 @@ async fn turn_off_two_factor(username: &str) -> Result<(), String> {
 
 async fn reseal_two_factor() -> Result<(), String> {
     let old = config::two_factor_key()?.ok_or("Set NULL9_TWO_FACTOR_KEY to the key until now.")?;
+    let new = new_key()?;
+    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
+    println!("Sealed {count} keys of authenticator apps again.");
+    Ok(())
+}
+
+fn new_key() -> Result<[u8; 32], String> {
     let mut new = String::new();
     std::io::stdin()
         .take(100)
         .read_to_string(&mut new)
         .map_err(|e| format!("Cannot read the new key: {e}"))?;
-    let new = config::read_key(new.trim()).ok_or("The new key must be 64 hexadecimal digits.")?;
-    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
-    println!("Sealed {count} keys of authenticator apps again.");
+    config::read_key(new.trim()).ok_or_else(|| "The new key must be 64 hexadecimal digits.".into())
+}
+
+fn sign_record_again() -> Result<(), String> {
+    let settings = config::spare_settings()?.ok_or("This machine is the only one.")?;
+    if spare::sign_again(settings, &new_key()?)? {
+        println!("Signed the record again.");
+    }
     Ok(())
 }
 
