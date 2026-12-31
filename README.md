@@ -46,6 +46,9 @@ permission to reuse it beyond what GitHub's terms allow.
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How game servers and "New on Plex" look | [Screens for the home server](docs/design/home-server-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
+| How guest passes look, for members and guests | [Screens for guests](docs/design/guest-screens.md) |
+| How a spare server and taking over look | [Screens for a spare server](docs/design/spare-server-screens.md) |
+| How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
 | How voice effects, placing people, moods and music look | [Screens for sound](docs/design/sound-screens.md) |

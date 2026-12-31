@@ -35,6 +35,8 @@ const _labels = {
   'position': 'Rank',
   'people': 'People who had it',
   'permissions': 'Allows',
+  'always': 'Always allows',
+  'never': 'Never',
   'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
@@ -58,6 +60,7 @@ const _labels = {
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'starts_at': 'Start, before',
 };
 
 const _times = {
@@ -67,8 +70,10 @@ const _times = {
   'joined_at',
   'sent_at',
   'expires_at',
+  'starts_at',
 };
-const _permissionLists = {'permissions', 'allow', 'deny'};
+const _ofRole = {'permissions', 'always', 'never'};
+const _permissionLists = {..._ofRole, 'allow', 'deny'};
 
 /// Everything that is known about [entry], each with a label. What only a newer server knows
 /// is there too, in the server's own words.
@@ -171,7 +176,7 @@ String _value(
   String name,
   Object? value,
 ) {
-  final isHere = name != 'permissions';
+  final isHere = !_ofRole.contains(name);
   return switch (value) {
     null || '' || [] => 'None',
     _ when name == 'seerr_address' && StreamerScope.hidesDetails(context) =>

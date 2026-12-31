@@ -71,6 +71,9 @@ Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
   bool replaces = false,
+
+  /// Whether a click beside it closes it.
+  bool closesBeside = true,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -82,6 +85,7 @@ Future<T?> showCallWindow<T>(
   if (replaces) navigator.pop();
   return showDialog<T>(
     context: navigator.context,
+    barrierDismissible: closesBeside,
     builder: (_) => CallPlaces(
       session: places.session,
       priority: places.priority,

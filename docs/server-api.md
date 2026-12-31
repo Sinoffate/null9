@@ -11,8 +11,9 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
-  [sound pack](#sound-packs) or an [emoji](#emoji), or
-  [testing the upload](#testing-the-upload).
+  [sound pack](#sound-packs) or an [emoji](#emoji),
+  [testing the upload](#testing-the-upload), or [moving in](#moving-in) with `POST /servers` or
+  `move-in`.
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -102,12 +103,15 @@ helper that installs them runs. Older servers leave it out.
 | `detail` | One word for the step or the reason. Show a general sentence for one you don't know |
 | `version` | The version it is about, or empty |
 | `at` | When it said this, in seconds since 1970 |
+| `change_seconds` | How long the change of the database took on a copy. Missing until the version was tried, and with older helpers |
 
-- While `working`, `detail` is `looking`, `downloading`, `stopping`, `backing-up`,
+- While `working`, `detail` is `looking`, `downloading`, `checking`, `stopping`, `backing-up`,
   `installing`, `starting` or `going-back`.
 - After `failed`, it is `machine`, `failed`, `download`, `nothing-newer`, `not-trusted`,
-  `database`, `space`, `database-version`, `did-not-start`, `interrupted`, `stuck`,
-  `too-soon` or `proxy`.
+  `database`, `space`, `database-version`, `check-failed`, `check-space`, `did-not-start`,
+  `interrupted`, `stuck`, `too-soon` or `proxy`.
+- `check-space` means that there was no space to try the version on a copy of the database. Say
+  that asking again goes on without that, because it does.
 - `POST /version/update` answers a wrong password or proof like the changes to
   [two-factor sign-in](#two-factor-sign-in), and `409` if updates are off or one is on its way.
 - `204` only means that the helper was asked. Read `GET /version` every few seconds to follow
@@ -486,7 +490,8 @@ see it, in the account, the profile and the list of members:
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers` | | |
-| `POST /servers` | `name` | `is_admin` |
+| `POST /servers` | `name`, `move_in`? | `is_admin`. `move_in` is what [moves in](#moving-in) |
+| `POST /servers/{server}/move-in` | [See below](#moving-in) | A permission for each kind of thing in it |
 | `GET /servers/{server}` | | Membership |
 | `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`? | `manage_server` for the name and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
@@ -706,6 +711,7 @@ or name of a person.
 | `member_joined` | `invite_id`. `user_id` is who made the invite |
 | `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
 | `owner_changed`, `server_created` | |
+| `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
@@ -1200,6 +1206,57 @@ the `channels` they can see.
 
 All of these leave out channels that the person asking cannot see. Apps say so every
 time, because saying it only sometimes would give a hidden channel away.
+
+### Moving in
+
+`POST /servers/{server}/move-in` makes roles, groups, channels and spacers in one step, for a
+group that comes from Discord or TeamSpeak. All of it is made, or nothing. `POST /servers`
+takes the same as `move_in`, and the new server then starts with it instead of its first
+two channels.
+
+The app reads the old server and sends only the result. This server never gets an address,
+key or password of the old one.
+
+```json
+{
+  "from": "discord",
+  "everyone": ["view_channel", "connect"],
+  "roles": [{ "name": "Raiders", "permissions": ["speak"], "color": "#ffd24d" }],
+  "rows": [
+    { "channel": { "name": "welcome", "kind": "text", "topic": "Say hi" } },
+    { "spacer": { "style": "heading", "kind": "text", "text": "Games" } }
+  ],
+  "groups": [
+    {
+      "name": "Raids",
+      "overrides": [
+        { "to": "everyone", "deny": ["view_channel"] },
+        { "to": { "role": 0 }, "allow": ["view_channel"] }
+      ],
+      "rows": [{ "channel": { "name": "Raid 1", "kind": "voice", "overrides": [] } }]
+    }
+  ]
+}
+```
+
+- `from` is `discord` or `teamspeak`, and only the log uses it. Everything else is optional.
+- `everyone` replaces what every member may do. Left out, that stays as it is.
+- `roles` has the highest first. They come above "everyone" and below every role that is there.
+  Nobody has them yet. `{ "role": 0 }` means the first of them.
+- `rows` are channels and spacers in order, outside every group or in one. They come after those
+  that are there, and so do the groups. A spacer has the same fields as [elsewhere](#spacers).
+- A channel in a group follows it if `overrides` is left out. Otherwise it has exactly those, even
+  when there are none, and gets nothing from its group. A voice channel can have a `sound`.
+- An override always says who it is for. The same role twice in one place is refused.
+- It takes `manage_roles` for `everyone` and `roles`, `make_channels` for channels,
+  `arrange_channels` for groups and spacers, `change_channel_sound` for a sound other than the
+  normal one, and `change_channel_permissions` for overrides. These count in the server as a whole.
+  Nobody can give a role or allow in a channel what they can't do themselves.
+- `administrator` is refused everywhere in it. Someone has to give that by hand.
+- Names, topics and colors have the same rules as elsewhere, and the server's largest numbers of
+  roles, groups, channels and spacers apply. At most 2,000 overrides and 1 MB fit in one request.
+
+The answer to `move-in` has the ids of the new `roles`, in the same order.
 
 ## Messages
 
@@ -1903,7 +1960,7 @@ Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_na
 ## Calls
 
 `POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
-`url`, `room`, `token` and `screen_limits`. Pass `url` and `token` to LiveKit.
+`url`, `room`, `token`, `screen_limits` and [`rounds`](#rounds). Pass `url` and `token` to LiveKit.
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
@@ -2145,6 +2202,55 @@ While a priority speaker talks, each app plays the others more quietly for its o
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
 
+### Rounds
+
+A round is something short that the people in one call do together. So far there is one kind, the
+ready check. The app does not use it yet.
+
+| Request | Needs |
+| --- | --- |
+| `GET /channels/{channel}/round` | This device in the call |
+| `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
+| `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
+
+`GET` answers with the round, or `null` if there is none:
+
+```json
+{
+  "id": "<round id>",
+  "kind": "ready_check",
+  "started_by": "<user id>",
+  "text": "Mako asks if everyone is ready. Update Null9 to answer.",
+  "seconds_left": 118,
+  "people": [
+    { "user_id": "<user id>", "ready": true },
+    { "user_id": "<user id>", "ready": false }
+  ]
+}
+```
+
+- **Joining a call** answers with `rounds`, the kinds that this server knows. It is missing on
+  older servers, and then the app offers none.
+- **An app that does not know the `kind`** shows the `text`. Apps from before there were rounds
+  show nothing.
+- **There is one round at a time** in a channel. Starting another answers `409`.
+- **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
+  does. After joining, a lost connection or a `resync`, load the round again.
+- **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
+  `time_up` after 2 minutes, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  id of the person who stopped it. It is missing if it stopped because fewer than two people with
+  an account were left, which splitting a call into teams can do too. An app whose `seconds_left` ran out without
+  that message loads the round again.
+- **A ready check** asks everyone with an account in the call. Whoever starts it is ready. Those who come later are
+  added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
+  an answer back while the check goes on. After that, the answer is `409`.
+- **[Guests](guests.md) take no part.** They can't start a round or answer one, no round lists or counts
+  them, and they don't hear of any. So someone alone with guests can't start a ready check. Joining a call as a guest answers without `rounds`.
+- **It belongs to a person,** so an answer on one of their devices in the call counts for all.
+- The server keeps rounds in memory only. They are never stored or logged, and a restart ends
+  them without a message. It sends no sound, and never touches the call.
+
 ### Dice and turns
 
 For playing at a table together: dice that everyone in the call sees, a game master with rolls
@@ -2361,6 +2467,7 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `round_changed` | The `round` in the call in `channel_id` started, changed or ended | Replace what it showed before. See [Rounds](#rounds) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
@@ -2649,6 +2756,8 @@ nobody else, not even the person themselves:
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
+| Rounds started by one person | 5, then 1 every 20 seconds |
+| Answers to rounds by one person | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
@@ -2663,6 +2772,7 @@ nobody else, not even the person themselves:
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
+| Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |

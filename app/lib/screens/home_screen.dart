@@ -17,6 +17,10 @@ import '../direct/direct_list.dart';
 import '../direct/direct_messages.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
+import '../events/event_page.dart';
+import '../events/event_parts.dart';
+import '../events/events_view.dart';
+import '../events/planned_event.dart';
 import '../friends/friends_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
@@ -103,6 +107,7 @@ enum _Pane {
   streams,
   requests,
   threads,
+  events,
   search,
   settings,
   server,
@@ -147,6 +152,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The stream on screen, as it was when it was opened. Null for the list of them.
   Message? _openedStream;
 
+  /// The event that was opened, and its server. Null for the list of them.
+  (String, String)? _openedEvent;
+
   /// The share that is large, of those that this person watches. Null for none of them.
   int? _watchedId;
 
@@ -167,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
+  late final StreamSubscription<EventNotice> _fromEventNotices;
   late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
@@ -240,6 +249,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     _fromWindows = _session.chatRequests.listen(showChat);
     _fromChatNotices = widget.notifications.openedChats.listen(showChat);
+    _fromEventNotices = widget.notifications.openedEvents.listen(_openNews);
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
@@ -306,6 +316,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         askStillThere: widget.app.askStillThere,
       )..addListener(_onAway);
     }
+  }
+
+  /// Shows the event that a notification was about.
+  void _openNews(EventNotice notice) {
+    if (!mounted ||
+        !_session.servers.any((server) => server.id == notice.serverId)) {
+      return;
+    }
+    // A dialog would cover it.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (_session.serverId != notice.serverId) {
+      _session.selectServer(notice.serverId);
+    }
+    _showEvents(notice.eventId);
   }
 
   /// Whether this person's camera was on when we last looked.
@@ -415,6 +439,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    unawaited(_fromEventNotices.cancel());
     unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
@@ -439,6 +464,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _interfaceBefore;
 
   void _onSettings() {
+    _session.lookForEvents();
+    if (_pane == _Pane.events && !_session.showsEvents) {
+      setState(() => _pane = _Pane.channel);
+    }
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
     _interfaceBefore = chosen;
@@ -487,6 +516,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
       return;
     }
+    // The run timer hears about its own.
+    if (use is RunHotkey) return;
     switch (use as HotkeyAction) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -770,6 +801,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openedStream = null;
   });
 
+  /// The event on screen. Null for none, and once another server is on screen.
+  String? get _shownEventId => switch (_openedEvent) {
+    (final serverId, final eventId)
+        when _pane == _Pane.events && serverId == _session.serverId =>
+      eventId,
+    _ => null,
+  };
+
+  void _showEvents([String? eventId]) => setState(() {
+    _pane = _Pane.events;
+    _openedEvent = eventId == null ? null : (_session.serverId!, eventId);
+  });
+
   void _openStream(Message stream) {
     setState(() {
       _pane = _Pane.streams;
@@ -977,6 +1021,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       });
     } else if (_pane == _Pane.streams && _openedStream != null) {
       _showStreams();
+    } else if (_shownEventId != null) {
+      _showEvents();
     } else if (_pane != _Pane.channel) {
       _closePane();
     } else if (_pinsChannel != null) {
@@ -1410,6 +1456,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
+    final eventId = _shownEventId;
+    final event = _session.events.find(_session.serverId, eventId);
     final (title, detail, body) = switch (_pane) {
       _Pane.server when place != null => (
         _session.titleOf(place),
@@ -1446,6 +1494,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'in $name',
         ThreadsView(session: _session, onOpen: _openThread),
       ),
+      _Pane.events when eventId != null => (
+        'Event',
+        'in $name',
+        EventPage(
+          key: ValueKey(eventId),
+          session: _session,
+          eventId: eventId,
+          onJoin: _choose,
+        ),
+      ),
+      _Pane.events => (
+        'Events',
+        'Times are in your time zone',
+        EventsView(
+          session: _session,
+          onOpen: (event) => _showEvents(event.id),
+          onJoin: _choose,
+          hasButton: !_hasWideHeader,
+        ),
+      ),
       _Pane.friends when _session.friends != null => (
         'Friends',
         '',
@@ -1479,9 +1547,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PageHeader(
           title: title,
           detail: detail!,
-          onBack: isPhone ? _back : null,
+          onBack: isPhone || eventId != null ? _back : null,
           actions: [
             if (_pane == _Pane.streams && _hasWideHeader) _startButton(),
+            if (event != null)
+              EventMenu(_session, event)
+            else if (_pane == _Pane.events &&
+                _hasWideHeader &&
+                _session.canPlanEvents)
+              PlanButton(_session),
             if (_pane == _Pane.friends)
               TextButton.icon(
                 onPressed: () => unawaited(showAddFriends(context, _session)),
@@ -1822,6 +1896,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.search => _show(_Pane.search),
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
+        InterfacePage.events => _showEvents(),
         InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
         InterfacePage.serverSettings => _openServerSettings(isPhone: isPhone),
@@ -1911,6 +1986,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       onThreads: () => _show(_Pane.threads),
       onBeside: hasRoomBeside ? _beside.show : null,
       isInThreads: _pane == _Pane.threads,
+      onEvents: _showEvents,
+      isInEvents: _pane == _Pane.events,
       onStreams: _showStreams,
       isInStreams: _pane == _Pane.streams || _shownStream != null,
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,

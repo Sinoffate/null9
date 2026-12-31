@@ -21,6 +21,27 @@ void main() {
     expect(await phone.screenOffTime(), isNull);
   });
 
+  test('has no button to open, as a tap does that', () async {
+    const channel = MethodChannel('null9/notices');
+    Map<Object?, Object?>? shown;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      shown = call.arguments as Map;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await AndroidPhone().show(
+      const Notice(
+        id: 1,
+        title: 'Factorio starts at 20:00',
+        body: 'Today at 20:00.',
+        lockedTitle: 'News about an event',
+        actions: [NoticeAction.open, NoticeAction('no', 'No reminder')],
+      ),
+    );
+    expect(shown!['lockedTitle'], 'News about an event');
+    expect(shown!['actionLabels'], ['No reminder']);
+  });
+
   test('shows a silent notice with buttons, and hears them', () async {
     const channel = MethodChannel('null9/notices');
     final shown = <Object?>[];
@@ -55,6 +76,7 @@ void main() {
         'body': 'Your sleep timer ends.',
         'alerts': true,
         'isPrivate': false,
+        'lockedTitle': null,
         'isSilent': true,
         'actionIds': ['stay', 'leave'],
         'actionLabels': ['Stay', 'Leave now'],
