@@ -18,6 +18,7 @@ use crate::protocol::{Encoder, Format, Settings, Why};
 
 mod card;
 mod encoding;
+mod marks;
 
 /// How long the capture may give no picture before we take it as ended. The media library
 /// repeats the last picture of a window that does not change.

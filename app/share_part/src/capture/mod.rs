@@ -1,6 +1,5 @@
 //! Captures what the person chose in the desktop's own window.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -71,30 +70,6 @@ impl Wanted {
     /// The mark for an encoded picture that shows the cover, if there is one.
     pub fn mark(&self) -> Mark {
         Mark { turn: self.turn, is_cover: self.cover.is_some() }
-    }
-}
-
-/// Knows what the frames of an encoder show. Some come out long after their picture went in.
-#[derive(Default)]
-struct Marks {
-    /// Since when the pictures that go in have each mark.
-    since: VecDeque<(i64, Mark)>,
-}
-
-impl Marks {
-    /// A picture goes in at this time.
-    fn goes_in(&mut self, time: i64, mark: Mark) {
-        if self.since.back().is_none_or(|(_, last)| *last != mark) {
-            self.since.push_back((time, mark));
-        }
-    }
-
-    /// What the frame of the picture from this time shows. Frames come out in order.
-    fn comes_out(&mut self, time: i64) -> Mark {
-        while self.since.get(1).is_some_and(|(since, _)| *since <= time) {
-            self.since.pop_front();
-        }
-        self.since.front().map(|(_, mark)| *mark).unwrap_or_default()
     }
 }
 
@@ -185,19 +160,6 @@ mod tests {
         assert_eq!(encoders_that(|_, format| format != H264), []);
         let works = |encoder, format| encoder == Nvenc && format != H265 || format == H264;
         assert_eq!(encoders_that(works), [(Nvenc, H264), (Nvenc, Av1), (Card, H264)]);
-    }
-
-    #[test]
-    fn knows_what_late_frames_show() {
-        let mark = |turn| Mark { turn, is_cover: turn % 2 == 1 };
-        let mut marks = Marks::default();
-        for (time, turn) in [(10, 0), (20, 0), (30, 1), (40, 2), (50, 2), (60, 3)] {
-            marks.goes_in(time, mark(turn));
-        }
-        assert_eq!([10, 20, 30].map(|time| marks.comes_out(time)), [mark(0), mark(0), mark(1)]);
-        marks.goes_in(70, mark(3));
-        // It left one out.
-        assert_eq!([50, 60, 70].map(|time| marks.comes_out(time)), [mark(2), mark(3), mark(3)]);
     }
 
     #[test]

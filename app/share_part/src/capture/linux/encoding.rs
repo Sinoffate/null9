@@ -7,7 +7,8 @@ use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::I420Buffer;
 
 use super::card::{Card, Failed, Planes, Shape};
-use crate::capture::{Marks, Picture, Wanted};
+use super::marks::Marks;
+use crate::capture::{Picture, Wanted};
 use crate::cover::Mark;
 use crate::protocol::{Encoder, Format};
 use crate::rebuild::Rebuilder;
