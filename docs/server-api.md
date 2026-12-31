@@ -685,7 +685,7 @@ or name of a person.
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
-| `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
+| `event_changed`, `event_called_off`, `event_post_removed` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
 | `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
@@ -1676,9 +1676,10 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce` | `make_events` |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `post_in`?, `nonce` | `make_events` |
 | `PUT /events/{event}` | The same without `nonce` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
+| `DELETE /events/{event}/post` | | Having planned it, `make_events`, or `manage_messages` in the text channel |
 | `PUT /events/{event}/answer` | `coming` | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
 
@@ -1703,7 +1704,8 @@ An event looks like this:
   "called_off_by": null,
   "people": ["<user id>"],
   "reminder": true,
-  "may_change": false
+  "may_change": false,
+  "post": { "channel_id": "<text channel id>", "seq": 1042, "may_remove": false }
 }
 ```
 
@@ -1725,6 +1727,22 @@ An event looks like this:
 - `DELETE` calls the event off, which is final. A `409` says that it is called off or over.
 - A server holds 100 events that are to come, counting those that the person can see.
 - The server deletes an event with its answers a day after it is over.
+
+### Posting an event in a text channel
+
+`post_in` puts the event into a text channel. That needs `send_messages` there, and slow mode counts
+it as a message. The app shows a card at the place that `seq` has among the messages.
+
+- **It is not a message.** No page of messages, search, pin, thread or notification has it, so none
+  of them can give it to someone who can't see the event's voice channel. Nobody can answer it or react
+  to it, and older apps don't show it.
+- `post` is `null` for an event that is in no text channel, and for someone who can't see that channel.
+- In a `PUT`, `post_in` can be left out for no change, or `null` to take the card away. Another channel
+  moves the card there, after everything that was written before. Other changes keep its place.
+- `DELETE` takes only the card away. Doing that to someone else's event goes into the log.
+- `unread` of the channel doesn't count the card. An app adds those after `read_seq` from the list of
+  events. [Reading](#messages) the channel up to the `seq` of a card works as for a message.
+- The card goes when the event leaves the list, and when either channel is deleted.
 
 ### Notices about events
 

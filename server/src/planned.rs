@@ -23,11 +23,11 @@ use crate::{
     channels::Kind,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal, Wake},
-    extract::{Json, Path},
+    extract::{Json, Path, present},
     log,
     overrides::Place,
     permissions::Permissions,
-    text,
+    slow_mode, text,
 };
 
 type State = axum::extract::State<App>;
@@ -67,6 +67,9 @@ pub struct Plan {
     #[serde(default, with = "time::serde::rfc3339::option")]
     ends_at: Option<OffsetDateTime>,
     channel_id: Uuid,
+    /// The text channel to post it in. Null: none. Left out: no change.
+    #[serde(default, deserialize_with = "present")]
+    post_in: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -100,6 +103,18 @@ struct Stored {
     old_starts_at: Option<OffsetDateTime>,
     called_off_at: Option<OffsetDateTime>,
     called_off_by: Option<Uuid>,
+    posted_in: Option<Uuid>,
+    posted_seq: Option<i64>,
+}
+
+/// Where an event stands among the messages of a text channel. It is not a message, so no
+/// search, pin or notification can give it to someone who may not see the event.
+#[derive(Serialize)]
+struct Post {
+    channel_id: Uuid,
+    seq: i64,
+    /// Whether this person may take it away there.
+    may_remove: bool,
 }
 
 /// An event as one person sees it.
@@ -126,6 +141,8 @@ pub struct Shown {
     reminder: Option<bool>,
     /// Whether this person may change it or call it off.
     may_change: bool,
+    /// Null also for someone who can't see the text channel.
+    post: Option<Post>,
 }
 
 impl Plan {
@@ -153,6 +170,16 @@ impl Stored {
         access.timed_out_until.is_none()
             && (self.made_by == Some(access.user_id)
                 || access.server.contains(Permissions::MAKE_EVENTS))
+    }
+
+    fn post_for(&self, access: &Access) -> Option<Post> {
+        let (channel_id, seq) = self.posted_in.zip(self.posted_seq)?;
+        access.can_view(channel_id).then(|| Post {
+            channel_id,
+            seq,
+            may_remove: self.may_be_changed_by(access)
+                || access.require_in(channel_id, Permissions::MANAGE_MESSAGES).is_ok(),
+        })
     }
 }
 
@@ -192,6 +219,7 @@ async fn show(db: &mut PgConnection, access: &Access, found: Vec<Stored>) -> Res
     let shown = found.into_iter().map(|event| {
         let people = people.remove(&event.id).unwrap_or_default();
         Shown {
+            post: event.post_for(access),
             may_change: event.may_be_changed_by(access),
             reminder: people.iter().find(|p| p.0 == access.user_id).map(|p| p.1),
             people: people.into_iter().map(|p| p.0).collect(),
@@ -266,6 +294,42 @@ async fn check_channel(db: &mut PgConnection, access: &Access, channel_id: Uuid)
     Ok(())
 }
 
+/// Whoever posts an event in a channel must be able to write there.
+async fn check_post(db: &mut PgConnection, access: &Access, channel_id: Uuid) -> Result<()> {
+    let found: Option<(Kind, i32)> = sqlx::query_as(
+        "SELECT kind, slow_mode_seconds FROM channels WHERE id = $1 AND server_id = $2",
+    )
+    .bind(channel_id)
+    .bind(access.server_id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let (kind, seconds) = found.ok_or(Error::NotFound)?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    if kind != Kind::Text {
+        return invalid("Choose a text channel to post the event in.");
+    }
+    slow_mode::write(db, access, channel_id, seconds).await
+}
+
+/// `seq` is that of the change which posts it, so it stands after everything before.
+async fn set_post(
+    db: &mut PgConnection,
+    id: Uuid,
+    channel_id: Option<Uuid>,
+    seq: i64,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE planned_events SET posted_in = $2, posted_seq = CASE WHEN $2 IS NOT NULL THEN $3 END
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(seq)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub async fn create(
     app: State,
     caller: Caller,
@@ -296,6 +360,10 @@ pub async fn create(
     // After the check for one sent twice: its time may have passed meanwhile.
     let plan = body.plan.checked(OffsetDateTime::now_utc(), None)?;
     check_channel(&mut tx, &access, plan.channel_id).await?;
+    let post_in = plan.post_in.flatten();
+    if let Some(channel_id) = post_in {
+        check_post(&mut tx, &access, channel_id).await?;
+    }
     // Says nothing about whether there are hidden ones, because it counts only what they see.
     let channels = access.visible_channels(&mut tx).await?;
     let count: i64 = sqlx::query_scalar(concat!(
@@ -331,7 +399,9 @@ pub async fn create(
         Err(e) if is_duplicate(&e) => return Err(USED),
         other => other?,
     };
-    events::emit(&mut tx, server_id, Event::PlansChanged { channel: plan.channel_id }).await?;
+    let change = Event::PlansChanged { channel: plan.channel_id };
+    let seq = events::emit(&mut tx, server_id, change).await?;
+    set_post(&mut tx, id, post_in, seq).await?;
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, shown))
@@ -354,8 +424,14 @@ pub async fn update(
     if plan.channel_id != old.channel_id {
         check_channel(&mut tx, &access, plan.channel_id).await?;
     }
+    // Not posted again where it is already.
+    let new_post = plan.post_in.filter(|&channel| channel != old.posted_in);
+    if let Some(Some(channel_id)) = new_post {
+        check_post(&mut tx, &access, channel_id).await?;
+    }
     let has_moved = plan.starts_at != old.starts_at;
     let has_changed = has_moved
+        || new_post.is_some()
         || (&plan.title, &plan.words, plan.ends_at, plan.channel_id)
             != (&old.title, &old.words, old.ends_at, old.channel_id);
     if !has_changed {
@@ -381,7 +457,11 @@ pub async fn update(
     }
     note(&mut tx, "event_changed", &access, &old).await?;
     // People who see only one of the two channels have to hear of it as well.
-    events::emit(&mut tx, old.server_id, Event::PlansChanged { channel: old.channel_id }).await?;
+    let change = Event::PlansChanged { channel: old.channel_id };
+    let seq = events::emit(&mut tx, old.server_id, change).await?;
+    if let Some(channel_id) = new_post {
+        set_post(&mut tx, id, channel_id, seq).await?;
+    }
     if plan.channel_id != old.channel_id {
         let there = Event::PlansChanged { channel: plan.channel_id };
         events::emit(&mut tx, old.server_id, there).await?;
@@ -408,6 +488,24 @@ pub async fn call_off(app: State, caller: Caller, Path(id): Path<Uuid>) -> Resul
     note(&mut tx, "event_called_off", &access, &event).await?;
     events::emit(&mut tx, event.server_id, Event::PlansChanged { channel: event.channel_id })
         .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes an event out of the text channel that it was posted in. The event stays.
+pub async fn remove_post(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let (event, _) = seen(&mut tx, id, caller.user_id).await?;
+    events::lock_server(&mut tx, event.server_id).await?;
+    let (event, access) = seen(&mut tx, id, caller.user_id).await?;
+    let post = event.post_for(&access).ok_or(Error::NotFound)?;
+    if !post.may_remove {
+        return Err(Error::Forbidden("You do not have permission to do that."));
+    }
+    let change = Event::PlansChanged { channel: event.channel_id };
+    let seq = events::emit(&mut tx, event.server_id, change).await?;
+    set_post(&mut tx, id, None, seq).await?;
+    note(&mut tx, "event_post_removed", &access, &event).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -740,7 +838,7 @@ mod tests {
         let hour = time::Duration::HOUR;
         let plan = |starts_at, ends_at| {
             let (title, words) = (" Raid ".into(), "Bring food.\r\nAnd axes. ".into());
-            Plan { title, words, starts_at, ends_at, channel_id: Uuid::nil() }
+            Plan { title, words, starts_at, ends_at, channel_id: Uuid::nil(), post_in: None }
         };
         let tidy = plan(now + hour + time::Duration::MILLISECOND, None).checked(now, None).unwrap();
         assert_eq!((&*tidy.title, &*tidy.words), ("Raid", "Bring food.\nAnd axes."));

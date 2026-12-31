@@ -27,6 +27,8 @@ without the switch "Try what comes after 0.5.0", which
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
   time or is called off. You can turn the reminder off for one event, or for all of them in the
   settings under "Notifications".
+- "Tell people in" shows an event in a text channel too, between the messages. Only people who can
+  see its voice channel see it there.
 - While an event runs, "Join voice" takes you to where people meet.
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.

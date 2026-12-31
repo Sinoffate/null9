@@ -129,7 +129,7 @@ async fn people_plan_events_and_say_that_they_come(db: PgPool) {
         "id": id, "channel_id": s.voice, "made_by": s.ann.id, "title": "Raid",
         "words": "Bring food", "starts_at": start.format(&Rfc3339).unwrap(), "ends_at": null,
         "old_starts_at": null, "called_off": false, "called_off_by": null, "people": [],
-        "reminder": null, "may_change": true
+        "post": null, "reminder": null, "may_change": true
     });
     assert_eq!(made, expected);
     // Sent again after a lost reply.
@@ -539,4 +539,176 @@ async fn a_reminder_is_no_news_once_the_event_is_later(db: PgPool) {
     let later = plan(&s.voice, "Raid", 3);
     s.ann.put(&format!("/events/{id}"), later).await.ok(200);
     assert_eq!(s.ann.quiet().await.next().await, json!({ "notices": [] }));
+}
+
+/// An event of so many hours, posted in the text channel.
+async fn posted(s: &Scene, channel: &str, hours: i64) -> Value {
+    let mut plan = plan(channel, "Raid", hours);
+    plan["post_in"] = json!(s.text);
+    make(&s.ann, &s.id, plan).await.ok(201)
+}
+
+/// Whether the text channel says that something in it is unread.
+async fn unread(who: &Client, s: &Scene) -> Value {
+    let details = who.get(&format!("/servers/{}", s.id)).await.ok(200);
+    let channels = details["channels"].as_array().unwrap();
+    channels.iter().find(|c| c["id"] == s.text.as_str()).unwrap()["unread"].clone()
+}
+
+#[sqlx::test]
+async fn an_event_is_posted_among_the_messages(db: PgPool) {
+    let s = Scene::start(db).await;
+    let before = s.ann.say(&s.text, "before").await;
+    let mut live = connect(&s.bob).await;
+    let made = posted(&s, &s.voice, 5).await;
+    live.next_of("planned_events_changed").await;
+    let after = s.ann.say(&s.text, "after").await;
+    let seq = made["post"]["seq"].as_i64().unwrap();
+    assert!(before["seq"].as_i64().unwrap() < seq && seq < after["seq"].as_i64().unwrap());
+    assert_eq!(made["post"]["channel_id"], s.text.as_str());
+
+    let seen = events(&s.bob, &s.id).await.remove(0);
+    let post = json!({ "channel_id": s.text, "seq": seq, "may_remove": false });
+    assert_eq!(seen["post"], post);
+    // Only the messages. The app adds the events that it was given.
+    assert_eq!(unread(&s.bob, &s).await, 2);
+    let read = format!("/channels/{}/read", s.text);
+    s.bob.put(&read, json!({ "seq": seq })).await.ok(204);
+    assert_eq!(unread(&s.bob, &s).await, 1);
+
+    // A change keeps its place, and makes nothing unread again.
+    let path = format!("/events/{}", text(&made["id"]));
+    let changed = s.ann.put(&path, plan(&s.voice, "Raid 2", 6)).await.ok(200);
+    assert_eq!(changed["post"]["seq"], seq);
+    let mut same = plan(&s.voice, "Raid 3", 6);
+    same["post_in"] = json!(s.text);
+    let changed = s.ann.put(&path, same).await.ok(200);
+    assert_eq!(changed["post"]["seq"], seq);
+    let mut nobody = plan(&s.voice, "Raid 3", 6);
+    nobody["post_in"] = Value::Null;
+    assert_eq!(s.ann.put(&path, nobody).await.ok(200)["post"], Value::Null);
+    let mut again = plan(&s.voice, "Raid 3", 6);
+    again["post_in"] = json!(s.text);
+    let changed = s.ann.put(&path, again).await.ok(200);
+    assert!(changed["post"]["seq"].as_i64().unwrap() > after["seq"].as_i64().unwrap());
+
+    // The event outlives the channel that it was posted in.
+    s.ann.delete(&format!("/channels/{}", s.text)).await.ok(204);
+    assert_eq!(events(&s.bob, &s.id).await[0]["post"], Value::Null);
+}
+
+#[sqlx::test]
+async fn posting_an_event_needs_what_writing_there_needs(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.ann.give_role(&s.id, &s.bob, json!(["make_events"])).await;
+    let in_channel = |channel: &str| {
+        let mut plan = plan(&s.voice, "Raid", 5);
+        plan["post_in"] = json!(channel);
+        plan
+    };
+    make(&s.bob, &s.id, in_channel(&s.voice)).await.ok(400);
+    make(&s.bob, &s.id, in_channel(&s.hidden().await)).await.ok(404);
+    make(&s.bob, &s.id, in_channel(&Uuid::new_v4().to_string())).await.ok(404);
+    let (_, elsewhere) = s.ann.create_server().await;
+    make(&s.bob, &s.id, in_channel(&elsewhere)).await.ok(404);
+
+    let slow = json!({ "slow_mode_seconds": 60 });
+    s.ann.patch(&format!("/channels/{}", s.text), slow).await.ok(204);
+    make(&s.bob, &s.id, in_channel(&s.text)).await.ok(201);
+    make(&s.bob, &s.id, in_channel(&s.text)).await.ok(429);
+
+    let path = format!("/channels/{}/overrides/members/{}", s.text, s.bob.id);
+    s.ann.put(&path, json!({ "deny": ["send_messages"] })).await.ok(204);
+    make(&s.bob, &s.id, in_channel(&s.text)).await.ok(403);
+    let own = text(&make(&s.bob, &s.id, plan(&s.voice, "x", 5)).await.ok(201)["id"]);
+    s.bob.put(&format!("/events/{own}"), in_channel(&s.text)).await.ok(403);
+    assert_eq!(events(&s.ann, &s.id).await.len(), 2);
+}
+
+#[sqlx::test]
+async fn whoever_manages_messages_can_take_a_post_away(db: PgPool) {
+    let s = Scene::start(db).await;
+    let made = posted(&s, &s.voice, 5).await;
+    let path = format!("/events/{}/post", text(&made["id"]));
+    s.bob.delete(&path).await.ok(403);
+    s.ann.give_role(&s.id, &s.bob, json!(["manage_messages"])).await;
+    let seen = events(&s.bob, &s.id).await.remove(0);
+    assert_eq!((&seen["post"]["may_remove"], &seen["may_change"]), (&json!(true), &json!(false)));
+    // Not for one that they can't see.
+    s.hide_voice(true).await;
+    s.bob.delete(&path).await.ok(404);
+    s.hide_voice(false).await;
+    let mut live = connect(&s.ann).await;
+    s.bob.delete(&path).await.ok(204);
+    live.next_of("planned_events_changed").await;
+    assert_eq!(events(&s.ann, &s.id).await[0]["post"], Value::Null);
+    s.bob.delete(&path).await.ok(404);
+    let log = s.ann.get(&format!("/servers/{}/log", s.id)).await.ok(200);
+    assert!(log.to_string().contains("event_post_removed"), "{log}");
+}
+
+/// Someone who can read the text channel, but not see the event's voice channel, must not even
+/// learn that a hidden event exists.
+#[sqlx::test]
+async fn a_post_gives_nothing_to_those_who_cannot_see_the_event(db: PgPool) {
+    let s = Scene::start(db).await;
+    let hidden = s.hidden().await;
+    let everything = json!({ "level": "all" });
+    s.bob.put(&format!("/channels/{}/notifications", s.text), everything).await.ok(204);
+    let mut live = connect(&s.bob).await;
+    let mut phone = s.bob.quiet().await;
+    phone.next().await;
+
+    let made = posted(&s, &hidden, 5).await;
+    let id = text(&made["id"]);
+    comes(&s.ann, &id).await;
+
+    // No card, no message and no gap that the server speaks of.
+    assert_eq!(events(&s.bob, &s.id).await.len(), 0);
+    let page = s.bob.get(&format!("/channels/{}/messages", s.text)).await.ok(200);
+    assert_eq!(page, json!({ "messages": [], "has_more": false }));
+    // No unread sign.
+    assert_eq!(unread(&s.bob, &s).await, 0);
+    // Nothing in the search or the pins.
+    let query = json!({ "query": "Raid" });
+    let found = s.bob.post(&format!("/servers/{}/search", s.id), query).await.ok(200);
+    assert_eq!(found["messages"], json!([]));
+    let pins = s.bob.get(&format!("/channels/{}/pins", s.text)).await.ok(200);
+    assert!(!pins.to_string().contains(&id), "{pins}");
+    s.ann.put(&format!("/messages/{id}/pin"), json!({})).await.ok(404);
+    // No request about it says that it is there.
+    s.bob.delete(&format!("/events/{id}/post")).await.ok(404);
+    // No live update and no notification: the next that they hear of is the message.
+    s.ann.say(&s.text, "hello").await;
+    let heard = live.next_of("message_created").await;
+    assert!(!heard.to_string().contains(&id), "{heard}");
+    let notices = phone.next().await;
+    assert!(!notices.to_string().contains("Raid"), "{notices}");
+
+    // It goes and comes with the sight of the voice channel, and with the event.
+    let path = format!("/events/{id}");
+    s.ann.put(&path, plan(&s.voice, "Raid", 5)).await.ok(200);
+    live.next_of("planned_events_changed").await;
+    assert_eq!(events(&s.bob, &s.id).await[0]["post"]["channel_id"], s.text.as_str());
+    s.hide_voice(true).await;
+    live.next_of("access_changed").await;
+    assert_eq!(events(&s.bob, &s.id).await.len(), 0);
+    s.hide_voice(false).await;
+    live.next_of("access_changed").await;
+    assert_eq!(events(&s.bob, &s.id).await[0]["post"]["channel_id"], s.text.as_str());
+    s.ann.put(&path, plan(&hidden, "Raid", 5)).await.ok(200);
+    live.next_of("planned_events_changed").await;
+    assert_eq!(events(&s.bob, &s.id).await.len(), 0);
+}
+
+/// Seeing the event is not enough to hear of the text channel it was posted in.
+#[sqlx::test]
+async fn a_post_does_not_name_a_text_channel_that_someone_cannot_see(db: PgPool) {
+    let s = Scene::start(db).await;
+    let made = posted(&s, &s.voice, 5).await;
+    let path = format!("/channels/{}/overrides/members/{}", s.text, s.bob.id);
+    s.ann.put(&path, json!({ "deny": ["view_channel"] })).await.ok(204);
+    let seen = events(&s.bob, &s.id).await.remove(0);
+    assert_eq!((&seen["id"], &seen["post"]), (&made["id"], &Value::Null));
+    s.bob.delete(&format!("/events/{}/post", text(&made["id"]))).await.ok(404);
 }

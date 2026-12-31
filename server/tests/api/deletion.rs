@@ -183,6 +183,7 @@ const OTHERS: &str = "
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
+        posted_in posted_seq
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
     poll_answers: message_id position
