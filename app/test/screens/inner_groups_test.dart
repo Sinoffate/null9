@@ -284,6 +284,7 @@ void main() {
     await it.open(tester);
     await openMenu(tester, 'Games');
     expect(find.text('Make a group in Games'), findsNothing);
+    expect(find.text('Make a group'), findsNothing);
     expect(find.text('Move to a group'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

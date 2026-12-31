@@ -456,7 +456,7 @@ class _ChannelListState extends State<ChannelList> {
               unawaited(makeGroup(context, session, parent: group));
             },
           ),
-        if (mayArrange(null))
+        if (group?.parentId == null && mayArrange(null))
           MenuAction(
             Icons.create_new_folder_outlined,
             'Make a group',
