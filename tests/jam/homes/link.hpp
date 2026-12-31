@@ -79,9 +79,9 @@ class Link {
     Code code;
     code.name = *mine->iceUfrag();
     code.password = *mine->icePwd();
-    const std::string hex = mine->fingerprint()->value;  // "AB:CD:..."
-    if (mine->fingerprint()->algorithm != rtc::CertificateFingerprint::Algorithm::Sha256 || hex.size() != 95) return {};
-    for (size_t i = 0; i < 32; i++) code.fingerprint[i] = static_cast<uint8_t>(std::stoi(hex.substr(i * 3, 2), nullptr, 16));
+    const auto fingerprint = read_fingerprint(*mine->fingerprint());
+    if (!fingerprint) return {};
+    code.fingerprint = *fingerprint;
     // What the server saw comes first, because the code has room for only a few.
     for (const bool seen_by_server : {true, false}) {
       for (rtc::Candidate candidate : mine->candidates()) {
@@ -128,6 +128,12 @@ class Link {
     return open_ == 2 && !ended_;
   }
 
+  // What both people compare. From the certificate that the other side has shown, not from its code. Empty if it fails.
+  std::string digits() {
+    const auto theirs = read_fingerprint(peer_->remoteFingerprint());
+    return theirs ? same_digits(mine_.fingerprint, *theirs) : "";
+  }
+
   bool send_sound(const uint8_t *data, size_t size) { return send(*sound_, data, size); }
   bool say(Word word) {
     const auto byte = static_cast<uint8_t>(word);
@@ -167,6 +173,14 @@ class Link {
     } catch (const std::exception &) {
       return false;  // It closed in the meantime.
     }
+  }
+
+  static std::optional<std::array<uint8_t, 32>> read_fingerprint(const rtc::CertificateFingerprint &from) {
+    const std::string &hex = from.value;  // "AB:CD:..."
+    if (from.algorithm != rtc::CertificateFingerprint::Algorithm::Sha256 || hex.size() != 95) return {};
+    std::array<uint8_t, 32> out;
+    for (size_t i = 0; i < 32; i++) out[i] = static_cast<uint8_t>(std::stoi(hex.substr(i * 3, 2), nullptr, 16));
+    return out;
   }
 
   static std::string numbers(const Address &a) {

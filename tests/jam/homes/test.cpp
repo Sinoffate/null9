@@ -189,6 +189,11 @@ void connecting() {
   std::this_thread::sleep_for(std::chrono::seconds(2));  // Nobody presses Enter at the same time.
   b.connect(*code_a);
   check(a.wait_until_open(std::chrono::seconds(20)) && b.wait_until_open(std::chrono::seconds(20)), "they connect");
+  check(a.digits().size() == 24 && a.digits() == b.digits(), "both see the same digits");
+  check(a.digits() == same_digits(code_a->fingerprint, code_b->fingerprint), "the digits are those of the two certificates");
+  auto between = code_b->fingerprint;  // Of somebody in the middle.
+  between[0] ^= 1;
+  check(a.digits() != same_digits(code_a->fingerprint, between), "another certificate has other digits");
   a.say(Word::ready);
   for (int i = 0; i < 100 && !words; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
   check(words == 1, "a word arrives");

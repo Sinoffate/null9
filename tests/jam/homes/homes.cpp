@@ -366,10 +366,21 @@ int run(const Options &options) {
     throw std::runtime_error("No connection. Some home networks don't allow a direct one. Start again, both of you, with new codes.\n"
                              "If you left the server empty, give one this time.");
   }
+  const string digits = link->digits();
+  if (digits.empty()) throw std::runtime_error("The program could not make the digits to compare. Start again, both of you.");
+  print("\nConnected. Now make sure that nobody sits in between. You both see these digits. Read them to each other,\n"
+        "in a call where you know each other's voice:\n\n    " + digits + "\n");
+  for (;;) {
+    const string same = ask("Are all of them the same? (y/n)");
+    if (same == "y" || same == "Y") break;
+    if (same == "n" || same == "N")
+      throw std::runtime_error("Then somebody may have changed your codes on the way, and could listen. No sound was sent. Start again, both of\n"
+                               "you, and send the codes in another way.");
+  }
   jam.connected();
   const double start = seconds();
   const bool nearby = link->nearby();
-  print("\nConnected. Nobody hears anything yet. Put your headphones on, type 10 for a quiet start and go up from there.\n"
+  print("\nReady. Nobody hears anything yet. Put your headphones on, type 10 for a quiet start and go up from there.\n"
         "Then type p, so that the other person hears you.\n" + string(HELP));
   for (;;) {
     string line;

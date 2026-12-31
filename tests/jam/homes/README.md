@@ -24,7 +24,8 @@ and it doesn't stay on your computer: delete it afterwards.
    In the same home, leave it empty.
 5. Send your code to the other person **in a private message, and never post it**. It holds your network addresses, and it
    works for this one try only. Paste theirs.
-6. When you have both pasted, press Enter at about the same time.
+6. When you have both pasted, press Enter at about the same time. Then **read the 20 digits to each other**, in a call where you know each
+   other's voice. If they differ, type `n`: somebody may have changed your codes on the way.
 7. Type `10` for a quiet start, then a higher number until it is right. Type `p`, so that the other person hears you.
    To hear yourself, use the direct monitoring of your sound card, or your ears.
 8. Play for ten minutes or more. Type `s` to see how it goes. If it crackles, start again with bigger blocks.
@@ -36,7 +37,8 @@ and it doesn't stay on your computer: delete it afterwards.
 
 ## What happens to your sound and your addresses
 
-- Sound goes straight from one computer to the other, encrypted with DTLS from OpenSSL. Each program only talks to the one whose code you pasted.
+- Sound goes straight from one computer to the other, encrypted with DTLS from OpenSSL. Each program only talks to the one whose code you pasted,
+  and the digits show that nobody has changed the codes. No sound is sent before you have compared them.
 - Nothing is recorded, saved or sent to anyone else. The test sounds are kept in memory until they are measured.
 - No server is asked unless you type its address and agree. It sees your internet address, and never any sound.
 - The text at the end has numbers and your answers. It has no addresses, no names and no devices.
@@ -49,6 +51,11 @@ and it doesn't stay on your computer: delete it afterwards.
 - **Way between the homes** is half the ping, without anything else.
 - **Out of the own sound card and back in** is what your sound card needs, with its cable.
 - **Gaps** are moments that had to be filled in, mostly 2.5 ms long, because a packet was lost or late.
+
+## What was tried so far
+
+One of GitHub's Windows machines and one of its Linux machines met over the internet, 11.2 ms apart one way, with made-up sound cards and a
+made-up cable of 5 ms. Both measured a whole delay of 25.0 ms, with no packet lost in 86 seconds. **Nobody has tried it with a real sound card or between two homes yet.**
 
 ## If they don't find each other
 

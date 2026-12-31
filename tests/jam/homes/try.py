@@ -53,8 +53,13 @@ class Program:
         self.say(code)
         self.until("Tell each other")
 
+    def digits(self):
+        self.until("Are all of them the same?")
+        return re.search(r"^    (\d{4}(?: \d{4}){4})$", self.text, re.MULTILINE)[1]
+
     def together(self):
-        self.until("Connected.")
+        self.say("y")
+        self.until("Ready.")
         self.say("30")
         self.say("p")
 
@@ -95,6 +100,8 @@ def main(program):
     pair[0].say("")
     time.sleep(2)  # Nobody presses Enter at the same moment.
     pair[1].say("")
+    first, second = (each.digits() for each in pair)
+    assert first == second, "the two show other digits"
     for each in pair:
         each.together()
     time.sleep(TOGETHER_SECONDS)

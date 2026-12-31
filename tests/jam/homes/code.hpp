@@ -142,3 +142,27 @@ inline std::optional<Code> read_code(std::string_view typed) {
   if (bad || at != end) return {};
   return code;
 }
+
+// Digits that both people see, made from the certificates that the two programs really use. If somebody
+// in the middle has changed the codes, each side sees another certificate, and so other digits.
+//
+// That somebody may try many certificates until the digits of both sides are the same. For 20 digits it takes
+// about 2^33 tries, and scrypt makes each of them cost half a second and 128 MB. Fewer digits would not be enough.
+inline std::string same_digits(std::array<uint8_t, 32> one, std::array<uint8_t, 32> other) {
+  if (other < one) std::swap(one, other);  // Both sides have to get the same.
+  std::array<uint8_t, 64> both;
+  std::copy(one.begin(), one.end(), both.begin());
+  std::copy(other.begin(), other.end(), both.begin() + 32);
+  constexpr std::string_view PURPOSE = "null9 jam try, compare 1";
+  std::array<uint8_t, 20> out;
+  if (EVP_PBE_scrypt(reinterpret_cast<const char *>(both.data()), both.size(), reinterpret_cast<const uint8_t *>(PURPOSE.data()),
+                     PURPOSE.size(), 1 << 17, 8, 1, 256 << 20, out.data(), out.size()) != 1)
+    return "";
+  std::string text;
+  for (size_t i = 0; i < out.size(); i += 4) {
+    const uint32_t four = (uint32_t{out[i]} << 24 | uint32_t{out[i + 1]} << 16 | uint32_t{out[i + 2]} << 8 | out[i + 3]) % 10000;
+    const std::string digits = std::to_string(four);
+    text += (i ? " " : "") + std::string(4 - digits.size(), '0') + digits;
+  }
+  return text;
+}
