@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
@@ -101,6 +101,19 @@ impl Guard {
         let mut windows: Vec<HWND> = Vec::with_capacity(256);
         // SAFETY: `collect` gets the list only while this runs.
         unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize))? };
+        // Windows leaves out of that list what belongs to its own desktop, such as Windows+Tab.
+        let mut last = None;
+        // SAFETY: it only asks. A window that is gone ends the walk, and those that programs made
+        // are in the list anyway.
+        while let Ok(window) = unsafe { FindWindowExW(None, last, None, None) } {
+            windows.push(window);
+            last = Some(window);
+            if windows.len() > 20_000 {
+                return Err(Error::from_hresult(E_FAIL));
+            }
+        }
+        windows.sort_unstable_by_key(|window| window.0);
+        windows.dedup();
         let mut exists = false;
         let mut has_view = false;
         for window in windows {

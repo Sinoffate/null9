@@ -33,6 +33,9 @@ use crate::sys;
 /// How long nothing of the app is on the screen at first. What looks like its color then is not it.
 pub const BEFORE_IT_STARTS_US: i64 = 1_500_000;
 
+/// So many points in a row must have the color of the app.
+const SHORTEST: usize = 12;
+
 struct Screen {
     context: ID3D11DeviceContext,
     copy: ID3D11Texture2D,
@@ -140,9 +143,13 @@ impl Screen {
             for y in 0..self.size.1 {
                 let start = mapped.pData.cast::<u8>().add(y * mapped.RowPitch as usize);
                 let row = std::slice::from_raw_parts(start, self.size.0 * 4);
+                let mut run = 0;
                 for (x, point) in row.as_chunks::<4>().0.iter().enumerate() {
                     // Also when it is faded to a tenth.
-                    if point[0].min(point[2]) > point[1].saturating_add(16) {
+                    let is_like_it = point[0].min(point[2]) > point[1].saturating_add(16);
+                    run = if is_like_it { run + 1 } else { 0 };
+                    // Not the colored edge of a letter.
+                    if run >= SHORTEST {
                         see(x as i32, y as i32);
                     }
                 }

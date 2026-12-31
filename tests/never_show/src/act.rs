@@ -132,6 +132,7 @@ pub fn run(times: usize, is_elevated: bool, seed: u64) -> Result<bool> {
     let app_path = folder.join("chosen-app.exe");
     fs::copy(&ours, &app_path).unwrap();
     let app_path = plain(&app_path);
+    plain_desktop();
     let notes = folder.join("pictures.txt");
 
     thread::spawn(|| backdrop().expect("cannot open a window"));
@@ -196,7 +197,7 @@ fn once(
         "Back from the taskbar" | "Alt+Tab" | "Windows+Tab" | "Preview on the taskbar"
     ) {
         app.tell("open");
-        dice.wait(60);
+        thread::sleep(Duration::from_millis(300));
         app.tell("minimize");
     } else if matches!(name, "Look at the desktop" | "Other desktop") {
         app.tell("open");
@@ -255,10 +256,10 @@ fn once(
             has_window = false;
         }
         "Preview on the taskbar" => {
-            // Goes through the buttons of the taskbar, and each shows its windows.
+            // Goes through the buttons of the taskbar from the last one, and each shows its windows.
             for _ in 0..3 {
-                press(&[VK_LWIN, VK_T]);
-                thread::sleep(Duration::from_millis(500));
+                press(&[VK_LWIN, VK_SHIFT, VK_T]);
+                thread::sleep(Duration::from_millis(900));
             }
             press(&[VK_ESCAPE]);
             has_window = false;
@@ -332,6 +333,28 @@ fn hold(key: VIRTUAL_KEY, is_down: bool) {
             },
         };
         SendInput(&[input], size_of::<INPUT>() as i32);
+    }
+}
+
+/// Takes away the picture and the icons of the desktop, which have colors like the app's.
+fn plain_desktop() {
+    // SAFETY: ordinary calls. The empty name lives as long as the program.
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            Some(w!("").0.cast_mut().cast()),
+            SPIF_SENDCHANGE,
+        );
+        for parent in [w!("Progman"), w!("WorkerW")] {
+            let mut last = None;
+            while let Ok(window) = FindWindowExW(None, last, parent, None) {
+                if let Ok(icons) = FindWindowExW(Some(window), None, w!("SHELLDLL_DefView"), None) {
+                    let _ = ShowWindow(icons, SW_HIDE);
+                }
+                last = Some(window);
+            }
+        }
     }
 }
 
@@ -513,6 +536,26 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
             open += usize::from(first > 0 && strict_passes[first - 1]);
         }
         println!("| {name} | {times} | {shown} | {open} |");
+    }
+
+    // DEBUG
+    let mut judge = Judge::new(strict);
+    let leaks: Vec<i64> = pictures
+        .iter()
+        .filter(|p| judge.passes(p) && p.shows())
+        .map(|p| p.got)
+        .chain(acts.iter().filter(|act| act.way >= QUICK).map(|act| act.started))
+        .collect();
+    let mut before = None;
+    for (i, p) in pictures.iter().enumerate() {
+        if !leaks.iter().any(|l| p.got > l - 3_500_000 && p.got < l + 1_500_000) {
+            continue;
+        }
+        let state = (p.window, p.view, p.told, p.shows(), strict_passes[i]);
+        if before != Some(state) {
+            println!("T {} {:?} {} {:?}", p.got, state, p.points, p.place);
+            before = Some(state);
+        }
     }
 
     let mut last_there = i64::MIN;
