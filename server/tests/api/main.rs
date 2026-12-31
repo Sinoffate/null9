@@ -10,6 +10,7 @@ mod cameras;
 mod certificates;
 mod common;
 mod counters;
+mod decisions;
 mod deletion;
 mod direct;
 mod emoji;
