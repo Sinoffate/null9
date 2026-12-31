@@ -28,6 +28,7 @@ mod live;
 mod log;
 mod looks;
 mod messages;
+mod move_in;
 mod notifications;
 mod order;
 mod overrides;
