@@ -2298,8 +2298,8 @@ ready check and the wheel. The app does not use them yet.
 | `GET /channels/{channel}/round` | This device in the call |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
-| `POST /channels/{channel}/round/wheel` | This device in the call |
-| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
+| `POST /channels/{channel}/round/wheel` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, `send_messages`, and having started the wheel, or `move_members` |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
