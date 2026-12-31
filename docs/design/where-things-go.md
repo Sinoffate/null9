@@ -35,7 +35,7 @@ builds the feature corrects the older page.
 | [Top bar](#top-bar) | What is about all servers | The 5 that are planned |
 | [Lines above the channels](#lines-above-the-channels) | Pages of a server that people open often | 6 lines |
 | [Top of a channel](#top-of-a-channel) | Buttons about the open channel | 4 buttons |
-| ["Kept here"](#kept-here) | What a channel collects | 5 tabs |
+| ["Kept here"](#kept-here) | What a channel collects | 5 tabs, with "More" as the fifth |
 | [The plus](#the-plus-in-the-message-box) | What someone can put into a chat | 10 entries |
 | [Menu of a message](#menu-of-a-message) | What someone can do with it | 10 entries and 2 groups |
 | [Menu of a person](#menu-of-a-person) | What someone can do with them | 10 entries and 3 groups |
@@ -83,7 +83,7 @@ these, in this order:
 - **The tabs of a page** follow rule 4. A page with one tab has none, and takes that tab's name. With
   only game servers, the line says "Game servers". Plex has "New on Plex" and "Requests on Plex" then, because
   "Requests" alone means private messages.
-- **Events has one button,** "Plan", with what the person may plan: an event, a vote, a tournament.
+- **Events has one button,** "Plan", with what the person may plan: an event, "Find a time or a game", a tournament.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
   to hear about updates (patch day).
@@ -119,7 +119,8 @@ to favorites".
 | Feature | Where |
 | --- | --- |
 | Mute a channel | "Notifications" |
-| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts | Channel settings |
+| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts, forms, "Save a copy" | Channel settings |
+| "Fill in the form", in a channel that has one | Above the message box, in the one line that slow mode and who is typing share |
 | "AI allowed here", a press on it explains it | Beside the name of the channel. On Android, below it |
 | What is going on in a call | Below the title of the call's page |
 | Knock | On the page of a channel that the person can't join |
@@ -134,6 +135,7 @@ Android it is a page. Without this, a text channel would have up to eight button
 | Pins | Always in a text channel |
 | Files | Always in a text channel. Files, links and voice messages |
 | Tasks | Once there is one |
+| Decisions | Once there is one |
 | Counters | Once there is one, also in a voice channel |
 | Notes | Once there is one, from step 6 |
 | Boards | In a voice channel, once one was kept |
@@ -144,6 +146,8 @@ Android it is a page. Without this, a text channel would have up to eight button
   back to the same message.
 - **The channel of something that broke** has "Timeline" as its first tab, and no counters.
 - The panel opens on the tab that was used last in this channel.
+- **With more than 5 tabs,** Pins, Files, Tasks and Decisions stay, and the rest is behind "More". If one of those was
+  used last, it is open, and "More" has its name. "Timeline" stays first, and what no longer fits goes into "More" too.
 
 ## The plus in the message box
 
@@ -151,10 +155,13 @@ The box has at most four buttons: the plus, emoji, a voice message and "Send". G
 emoji. In the plus, with a line between the groups:
 
 1. Add files, Take a screenshot
-2. Make a poll, Ask for players, Plan a game night
+2. Make a poll, Ask for players, Find a time or a game
 3. Add a time, Hide as a spoiler
 4. Add a task, Add a counter
 5. Something broke…
+
+"Find a time or a game" opens one window with two tabs: "When are you free?" and the vote on games and times. Without the
+permission to plan events it has no tabs, and is called "Find a time".
 
 What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
@@ -162,7 +169,7 @@ server offers to go directly to the other person, in the same window as other fi
 ## Menu of a message
 
 React, reply, copy, edit, pin, report and delete stand in the menu itself. What takes a message somewhere is
-in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", and from
+in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", "Mark as decided", and from
 step 6 "Save for me" and "Remind me". While something is broken, its channel has "Add to the
 timeline" there too.
 
@@ -251,7 +258,7 @@ There are 15 pages today, in one row. They get four headings, and new features j
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
+| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
@@ -263,7 +270,7 @@ The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad"
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
 | **Connections** | Game servers, Plex, Linked server, Bots and webhooks | Each only where the host set it up |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice. Health: the host's own AI |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI |
 
 ## In the other interfaces
 
