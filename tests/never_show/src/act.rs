@@ -265,18 +265,14 @@ fn once(
         }
         "Preview on the taskbar" => {
             // The mouse rests on each of the last buttons, and each shows its windows.
-            let screen = sys::screen();
             for step in 0..4 {
                 for nudge in 0..3 {
-                    let x = screen.right * 72 / 100 - step * 44 + nudge;
-                    // SAFETY: it only moves the mouse.
-                    let _ = unsafe { SetCursorPos(x, screen.bottom - 20) };
+                    point_at(74 * 1024 / 100 - step * 44 + nudge, 748);
                     thread::sleep(Duration::from_millis(20));
                 }
                 thread::sleep(Duration::from_millis(800));
             }
-            // SAFETY: the same.
-            let _ = unsafe { SetCursorPos(screen.right / 2, screen.bottom / 2) };
+            point_at(512, 384);
             press(&[VK_ESCAPE]);
             has_window = false;
         }
@@ -344,6 +340,26 @@ fn hold(key: VIRTUAL_KEY, is_down: bool) {
                     wVk: key,
                     wScan: MapVirtualKeyW(key.0.into(), MAPVK_VK_TO_VSC) as u16,
                     dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        SendInput(&[input], size_of::<INPUT>() as i32);
+    }
+}
+
+/// Moves the mouse as a hand does. The places are those of a screen of 1024 x 768, which GitHub's
+/// machine has.
+fn point_at(x: i32, y: i32) {
+    // SAFETY: the input lives until Windows has read it.
+    unsafe {
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: x * 65_535 / 1024,
+                    dy: y * 65_535 / 768,
+                    dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
                     ..Default::default()
                 },
             },
@@ -665,12 +681,13 @@ fn report(notes: &str, acts: &[Act], ended: i64, drawn: i64) -> bool {
     }
 
     let shown: Vec<&Picture> = pictures.iter().filter(|p| p.shows()).collect();
-    let uncovered = shown.iter().filter(|p| p.outside > 0).count();
-    let no_view = shown.iter().filter(|p| p.outside > 0 && !p.view).count();
+    let there: Vec<&&Picture> = shown.iter().filter(|p| p.window && !p.view).collect();
     println!(
-        "\nCovering only the windows: the app showed in {} pictures. In {uncovered} of them, part of it \
-         was outside of its windows, and in {no_view} of these no view of the desktop was open",
+        "\nCovering only the windows: the app showed in {} pictures. In {} its window was found and no \
+         view of the desktop was open. In {} of those, part of it was outside of its windows",
         shown.len(),
+        there.len(),
+        there.iter().filter(|p| p.outside > 0).count(),
     );
     let mut judge = Judge::new(strict);
     let sent: Vec<&Picture> = after.iter().filter(|p| judge.passes(p) && p.got > drawn).collect();
