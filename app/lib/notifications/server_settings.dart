@@ -93,6 +93,12 @@ class ServerNotificationSettings implements NotificationSettingsStore {
   );
 
   @override
+  Future<void> setEventReminders(bool on) => _save(
+    (api) => api.setEventReminders(on),
+    (old) => old.copyWith(eventReminders: on),
+  );
+
+  @override
   Future<void> setHideText(bool on) async {
     _device.setChoice(_hideText, on);
     _settings.value = _settings.value.copyWith(hideText: on);

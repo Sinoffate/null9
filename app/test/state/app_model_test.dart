@@ -11,6 +11,7 @@ import 'package:null9/activity/installed_games.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
+import 'package:null9/run_timer/run.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/call_volumes.dart';
 import 'package:null9/state/known_devices.dart';
@@ -90,6 +91,13 @@ void main() {
     await app.signOut();
     expect((games.playing, settings.soundboardVolume), (null, 1));
     expect(games.games.single.people, isNotEmpty);
+  });
+
+  test('the run timer closes when the person signs out', () async {
+    await app.signIn(address, username: 'mika', password: 'a long password');
+    app.openRun.open(Run(id: 'a', name: 'Lantern Road'));
+    await app.signOut();
+    expect(app.openRun.timer, isNull);
   });
 
   test('asks to sign in the first time', () async {

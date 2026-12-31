@@ -444,7 +444,7 @@ back in who has left since. After restoring:
 
 - Everyone signs in again anyway. Their apps still have the device keys and the history.
 - Own groups and conversations get new groups. Devices that knew each other need no code.
-- Messages that were waiting for someone are lost for that person. Whoever left a group after the
+- Messages and files that were waiting for someone are lost for that person. Whoever left a group after the
   backup is in the server's list again, but no app adds them, because it goes by its last group. If they make the
   new group themselves, [the others' apps hold back everything](#in-the-code) until someone decides.
 

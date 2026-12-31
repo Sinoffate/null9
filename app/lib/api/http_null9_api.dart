@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -855,6 +856,7 @@ class HttpNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) => readAnswer(
     _ask(
       'POST',
@@ -864,8 +866,30 @@ class HttpNull9Api implements Null9Api {
         'nonce': nonce,
         'thread_root_id': ?threadRootId,
         if (fileIds.isNotEmpty) 'file_ids': fileIds,
+        if (poll case (:final answers, :final several, :final minutes))
+          'poll': {'answers': answers, 'several': several, 'minutes': minutes},
       },
     ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/vote',
+      body: {'answers': answers.toList()},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Poll> votes(String messageId) =>
+      readAnswer(_ask('GET', '/messages/$messageId/votes'), Poll.fromJson);
+
+  @override
+  Future<Message> endPoll(String messageId) => readAnswer(
+    _ask('POST', '/messages/$messageId/poll/end'),
     Message.fromJson,
   );
 
@@ -1089,6 +1113,55 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> setAcceptsPokes(bool on) =>
       _ask('PUT', '/me/pokes', body: {'on': on});
+
+  @override
+  Future<List<PlannedEvent>> plannedEvents(String serverId) => readAnswers(
+    _ask('GET', '/servers/$serverId/events'),
+    PlannedEvent.fromJson,
+  );
+
+  @override
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/events',
+      body: {...plan.toJson(), 'nonce': nonce},
+    ),
+    PlannedEvent.fromJson,
+  );
+
+  @override
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) =>
+      readAnswer(
+        _ask('PUT', '/events/$eventId', body: plan.toJson()),
+        PlannedEvent.fromJson,
+      );
+
+  @override
+  Future<void> callOffEvent(String eventId) =>
+      _ask('DELETE', '/events/$eventId');
+
+  @override
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing}) =>
+      readAnswer(
+        _ask('PUT', '/events/$eventId/answer', body: {'coming': isComing}),
+        PlannedEvent.fromJson,
+      );
+
+  @override
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on}) =>
+      readAnswer(
+        _ask('PUT', '/events/$eventId/reminder', body: {'on': on}),
+        PlannedEvent.fromJson,
+      );
+
+  @override
+  Future<void> setEventReminders(bool on) =>
+      _ask('PUT', '/me/event-reminders', body: {'on': on});
 
   @override
   Future<WhisperChoices> whisperChoices() =>

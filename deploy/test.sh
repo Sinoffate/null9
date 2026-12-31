@@ -168,7 +168,7 @@ echo "ok: starts with HTTPS, also when two network interfaces have the same addr
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '

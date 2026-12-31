@@ -44,6 +44,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("conversation_people.user_id", "goes with the row"),
     ("conversations.pair_high", "goes with the row"),
     ("conversations.pair_low", "goes with the row"),
+    ("decisions.line", "emptied if they wrote it, or if it came from their message"),
+    ("decisions.marked_by", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
@@ -75,6 +77,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("poll_answers.text", "goes with their poll"),
+    ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
@@ -95,6 +99,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
     ("stream_follows.follower_id", "goes with the row"),
+    ("takeovers.user_id", "emptied"),
     ("task_changes.changed_by", "emptied"),
     ("task_changes.person_id", "emptied"),
     ("tasks.assigned_to", "emptied"),
@@ -145,9 +150,10 @@ const OTHERS: &str = "
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
+    decisions: id channel_id seq message_id is_copied marked_at replaced_by
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
-        file_ids
+        file_ids sha256 size message_before
     direct_groups: conversation_id group_id epoch has_proposals state
     direct_handouts: id session_id conversation_id packages made_at
     direct_key_packages: reference session_id package is_last_resort expires_at
@@ -157,6 +163,7 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+    file_waits: file_id session_id
     friend_requests: created_at declined withdrawn
     friends: since
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
@@ -178,6 +185,9 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    poll_answers: message_id position
+    poll_votes: message_id position created_at
+    polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
@@ -197,6 +207,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -210,7 +221,7 @@ const OTHERS: &str = "
     tournaments: id channel_id kind players_report created_at
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes event_reminders who_may_write name_effect frame
+        accepts_pokes event_reminders who_may_write connect_directly name_effect frame
 ";
 
 fn others() -> Vec<String> {
@@ -308,8 +319,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
     }
+    for (maker, voter) in [(zan, ann), (ann, zan)] {
+        let answers = json!([format!("yes, {}", maker.id), "no"]);
+        let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
+        let poll = json!({ "body": "a poll", "poll": poll });
+        let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let answer = json!({ "answers": [0] });
+        voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
+    }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
+    }
+    // One that they marked, and one from their message.
+    for (who, message, line) in [(zan, &theirs, "as zanzibar said"), (ann, &root, "zanzibar was")] {
+        let body = json!({ "line": line });
+        who.put(&format!("/messages/{message}/decision"), body).await.ok(200);
     }
     // One that they wrote, one from their message, one that they have, and one that they did.
     let tasks = format!("/channels/{channel}/tasks");
@@ -421,6 +445,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for _ in 0..2 {
         ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
     }
+    sqlx::query(
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
+         VALUES (1, 2, now(), true, now(), '0/1', $1)",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
@@ -450,7 +482,17 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    assert_eq!(kept, ["a thread", &ask, "a poll"]);
+    // Their poll went with its votes, and their vote went from the other one.
+    let left: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
+         FROM polls",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(2, 0)]);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.
@@ -472,6 +514,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
     assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
     assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
+    // The decisions stay too, without what they wrote.
+    let list = ann.get(&format!("/channels/{channel}/decisions")).await.ok(200);
+    let list = &list["decisions"];
+    assert_eq!((&list[0]["line"], &list[0]["message"]), (&json!(""), &Value::Null));
+    assert_eq!(list[0]["marked_by"], json!(ann.id));
+    assert_eq!((&list[1]["line"], &list[1]["message"]["body"]), (&json!(""), &json!("a thread")));
+    assert_eq!(list[1]["marked_by"], json!(Uuid::nil()));
+    assert_eq!(list[1]["marked_by_name"], "Deleted account");
+    assert_eq!(list[1]["message"]["decision"]["marked_by_name"], "Deleted account");
     // The tasks stay, without them and without what they wrote.
     let open = ann.get(&format!("/channels/{channel}/tasks")).await.ok(200);
     let open: Vec<_> = open["tasks"].as_array().unwrap().iter().collect();

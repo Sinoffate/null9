@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
@@ -170,6 +171,13 @@ sealed class LiveUpdate {
       name: json['user_name'] as String,
       username: json['username'] as String?,
       message: json['message'] as String,
+    ),
+    'event_notice' => switch (EventNotice.read(json)) {
+      final notice? => LiveEventNotice(notice),
+      null => null,
+    },
+    'event_reminder_changed' => LiveEventReminderChanged(
+      json['event_id'] as String,
     ),
     'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'notifications_changed' => const LiveNotificationsChanged(),
@@ -383,6 +391,18 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// News for whoever comes to an event that people planned.
+class LiveEventNotice extends LiveUpdate {
+  const LiveEventNotice(this.notice);
+  final EventNotice notice;
+}
+
+/// Another device of this person changed whether it reminds them of an event.
+class LiveEventReminderChanged extends LiveUpdate {
+  const LiveEventReminderChanged(this.eventId);
+  final String eventId;
 }
 
 /// Another device changed a notification setting.

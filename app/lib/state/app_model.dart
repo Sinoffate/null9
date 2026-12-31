@@ -18,6 +18,7 @@ import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
+import '../run_timer/open_run.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -49,6 +50,7 @@ class AppModel extends ChangeNotifier {
     this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
+    this.now = DateTime.now,
     this.games,
     this.plex,
     this.gameSwitcher,
@@ -103,6 +105,9 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
 
+  /// The time of the day, for the sleep timer.
+  final DateTime Function() now;
+
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
 
@@ -135,6 +140,9 @@ class AppModel extends ChangeNotifier {
     voice.calls,
     addressOf: () => session?.address.toString(),
   );
+
+  /// The person's own run timer.
+  late final openRun = OpenRun(settings, presses: hotkeys?.presses);
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -350,6 +358,7 @@ class AppModel extends ChangeNotifier {
         plex?.close();
         seerr?.close();
       }
+      openRun.close();
       gameSwitcher?.close();
     } finally {
       // Whatever went wrong there, nothing of the person may stay behind.
@@ -433,6 +442,7 @@ class AppModel extends ChangeNotifier {
   void dispose() {
     session?.dispose();
     gameSwitcher?.dispose();
+    openRun.dispose();
     streamerMode.dispose();
     super.dispose();
   }

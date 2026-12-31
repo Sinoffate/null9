@@ -5,6 +5,8 @@ import '../call/call_service.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
 import '../api/null9_api.dart';
+import '../permissions/timeouts.dart' show minutesText;
+import '../sleep_timer/sleep_timer.dart';
 import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
@@ -144,8 +146,10 @@ class CommandPlaces {
     required this.search,
     required this.threads,
     required this.streams,
+    required this.events,
     required this.people,
     required this.soundboard,
+    required this.sleepTimer,
     required this.settings,
     required this.normal,
   });
@@ -175,8 +179,12 @@ class CommandPlaces {
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
+  final void Function() events;
   final void Function() people;
   final void Function()? soundboard;
+
+  /// Null without the switch for what comes after 0.5.0.
+  final SleepTimer? sleepTimer;
   final void Function() settings;
 
   /// Goes back to the normal view.
@@ -308,6 +316,40 @@ List<Command> commandsFor(
               },
             ),
       ...people,
+    ];
+  }
+
+  List<Suggestion> sleep(SleepTimer timer, String typed) {
+    final digits = typed.trimRight();
+    Said set(int minutes) {
+      if (!isIn) return _cannot(outside);
+      if (state.phase != CallPhase.inCall) {
+        return _cannot('That does not work until the call is connected.');
+      }
+      timer.set(SleepPlan.after(minutes));
+      return _did('You leave the call in ${minutesText(minutes)}.');
+    }
+
+    final typedMinutes = RegExp(r'^\d{1,4}$').hasMatch(digits)
+        ? int.parse(digits)
+        : null;
+    return [
+      if (timer.plan != null && 'off'.startsWith(digits.toLowerCase()))
+        Suggestion('/sleep off', 'Turn the sleep timer off', () {
+          timer.turnOff();
+          return _did('The sleep timer is off.');
+        }),
+      for (final minutes in {
+        if (typedMinutes != null && typedMinutes > 0 && typedMinutes < 24 * 60)
+          typedMinutes,
+        for (final one in [30, 60, 120])
+          if ('$one'.startsWith(digits)) one,
+      })
+        Suggestion(
+          '/sleep $minutes',
+          'Leave in ${minutesText(minutes)}',
+          () => set(minutes),
+        ),
     ];
   }
 
@@ -516,6 +558,13 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    if (to.sleepTimer case final timer?)
+      Command.about(
+        'sleep',
+        'minutes',
+        'Leave the call after so many minutes',
+        (typed) => sleep(timer, typed),
+      ),
     Command('leave', 'Leave the call', () async {
       // Also while it is still on its way.
       if (!isIn) return _cannot(outside);
@@ -562,6 +611,8 @@ List<Command> commandsFor(
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
+    if (session.showsEvents)
+      Command('events', 'See what is planned', () => go(to.events, '')),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (session.servers.length > 1)
       Command.about(

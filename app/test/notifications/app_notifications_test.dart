@@ -82,8 +82,8 @@ void main() {
     'message': messageJson(message, createdAt: DateTime.now()),
   });
 
-  Future<Message> arrive(String body, {String? root}) async {
-    final message = api.post('releases', body, root: root);
+  Future<Message> arrive(String body, {String? root, NewPoll? poll}) async {
+    final message = api.post('releases', body, root: root, poll: poll);
     push(message);
     await pumpEventQueue();
     return message;
@@ -285,6 +285,15 @@ void main() {
       expect(system.visible, isEmpty);
     },
   );
+
+  test('a poll that mentions someone is shown by its question', () async {
+    await connect();
+    await arrive(
+      'When, <@ann>?',
+      poll: (answers: ['Now', 'Later'], several: false, minutes: 60),
+    );
+    expect(system.visible.values.single.body, 'When, @Ann?');
+  });
 
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();

@@ -46,6 +46,9 @@ permission to reuse it beyond what GitHub's terms allow.
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How game servers and "New on Plex" look | [Screens for the home server](docs/design/home-server-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
+| How guest passes look, for members and guests | [Screens for guests](docs/design/guest-screens.md) |
+| How a spare server and taking over look | [Screens for a spare server](docs/design/spare-server-screens.md) |
+| How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
 | How voice effects, placing people, moods and music look | [Screens for sound](docs/design/sound-screens.md) |
@@ -60,6 +63,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
 | How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |
+| How the whiteboard, dice and tournaments look | [Screens for the whiteboard, dice and tournaments](docs/design/table-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |

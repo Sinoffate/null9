@@ -154,6 +154,7 @@ class _ChatViewState extends State<ChatView> {
         hint: 'Message ${nameOfChat(_chat)}',
         files: _chat.draftFiles,
         maxFileBytes: _session.server?.maxFileBytes,
+        onMakePoll: null,
         onSend: _send,
         // Nobody sees who is typing in a private conversation.
         onTyped: (_) {},
