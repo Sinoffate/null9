@@ -64,6 +64,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod picks;
 mod pins;
 mod planned;
 mod png;
@@ -128,6 +129,7 @@ pub struct Shared {
     pokes: broadcast::Sender<pokes::Poke>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
+    passes: picks::Passes,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -195,6 +197,7 @@ impl App {
             pokes: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
+            passes: picks::Passes::default(),
             erase: Notify::new(),
             guests: guests::Guests::default(),
             started: Instant::now(),
@@ -233,6 +236,7 @@ pub async fn serve(
         tokio::spawn(planned::watch(app.clone())),
         tokio::spawn(table::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
+        tokio::spawn(picks::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -467,6 +471,11 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/picks", get(picks::list))
+        .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
+        .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))
+        .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
+        .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))

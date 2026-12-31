@@ -626,7 +626,7 @@ fn shares_text(title: &str, message: &str) -> bool {
 }
 
 /// Reads a day such as 2026-12-31.
-fn day(value: &str) -> Result<Date> {
+pub fn day(value: &str) -> Result<Date> {
     let bytes = value.as_bytes();
     let has_shape = bytes.len() == 10 && bytes[4] == b'-' && bytes[7] == b'-';
     match Date::parse(value, &Iso8601::DATE) {
