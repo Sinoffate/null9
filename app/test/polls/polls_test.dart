@@ -475,6 +475,42 @@ void main() {
       expect(opened.api.posted, hasLength(1));
     });
 
+    testWidgets('leaves the buttons of a call in reach on a phone', (
+      tester,
+    ) async {
+      await opened.open(tester, size: phone);
+      await opened.session.joinCall(opened.session.channelHere('room')!);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('netcode'));
+      await openWindow(tester);
+      Finder ofCall(String label) => find.bySemanticsLabel(label).hitTestable();
+      expect(ofCall('Mute'), findsOneWidget);
+      expect(ofCall('Leave call'), findsOneWidget);
+
+      // Also while someone types.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(ofCall('Mute'), findsOneWidget);
+      expect(field('Answer 1').hitTestable(), findsOneWidget);
+      await write(tester, 'Your question', 'Tea?');
+      await tapOn(tester, ofCall('Leave call'));
+      expect(opened.calls.leaveCount, 1);
+      expect(find.text('Make a poll'), findsOneWidget);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+
+      // The arrow keeps what was typed.
+      await tapOn(tester, find.byTooltip('Back').hitTestable());
+      expect(find.text('Make a poll'), findsNothing);
+      await openWindow(tester);
+      expect(find.text('Tea?'), findsOneWidget);
+      await write(tester, 'Answer 1', 'Yes');
+      await write(tester, 'Answer 2', 'No');
+      await tapOn(tester, send);
+      expect(opened.api.posted.single.poll!.question, 'Tea?');
+    });
+
     testDesktop('works in a thread', (tester) async {
       final root = opened.api.post('netcode', 'Plans', by: 'tess');
       await opened.open(tester);

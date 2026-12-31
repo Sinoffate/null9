@@ -6,6 +6,7 @@ import '../api/null9_api.dart';
 import '../permissions/timeouts.dart' show minutesText;
 import '../random_id.dart';
 import '../screens/mentions.dart';
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
@@ -19,15 +20,9 @@ Future<bool> makePoll(
   Session session,
   Timeline timeline,
 ) async {
-  final isPhone = MediaQuery.sizeOf(context).width < phoneWidth;
-  final isSent = await showDialog<bool>(
-    context: context,
-    builder: (_) {
-      final window = _PollWindow(session: session, timeline: timeline);
-      return isPhone
-          ? Dialog.fullscreen(child: SafeArea(child: window))
-          : Dialog(child: SizedBox(width: 500, child: window));
-    },
+  final isSent = await showCallWindow<bool>(
+    context,
+    _PollWindow(session: session, timeline: timeline),
   );
   return isSent ?? false;
 }
@@ -166,148 +161,165 @@ class _PollWindowState extends State<_PollWindow> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _fields(BuildContext context) {
     final muted = context.palette.muted;
     const label = TextStyle(fontSize: 15);
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 16, 8),
-          child: Row(
-            children: [
-              Expanded(child: Text('Make a poll', style: windowTitle(context))),
-              IconButton(
-                tooltip: 'Close',
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
+        const ExcludeSemantics(child: Text('Your question', style: label)),
+        const SizedBox(height: 6),
+        Semantics(
+          label: 'Your question',
+          child: TextField(
+            controller: _question,
+            autofocus: true,
+            enabled: !_isSending,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.next,
+            onEditingComplete: () {},
+            onSubmitted: (_) => _answers.first.focus.requestFocus(),
+            onChanged: (_) => _changed(),
+          ),
+        ),
+        const SizedBox(height: 14),
+        const Text('Answers, 2 to $_mostAnswers', style: label),
+        const SizedBox(height: 6),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            for (var at = 0; at < _answers.length; at++) _answer(at),
+            if (_answers.length < _mostAnswers)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: _isSending ? null : _add,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add an answer'),
+                ),
               ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('People can choose several'),
+          value: _draft.several,
+          onChanged: _isSending
+              ? null
+              : (several) {
+                  _draft.several = several;
+                  _changed();
+                },
+        ),
+        const SizedBox(height: 4),
+        const ExcludeSemantics(child: Text('Ends', style: label)),
+        const SizedBox(height: 6),
+        Semantics(
+          label: 'Ends',
+          child: DropdownButtonFormField<int>(
+            initialValue: _draft.minutes,
+            isExpanded: true,
+            items: [
+              for (final minutes in _lengths)
+                DropdownMenuItem(
+                  value: minutes,
+                  child: Text(
+                    'After ${minutesText(minutes)}, '
+                    '${endingText(context, minutes)}',
+                  ),
+                ),
             ],
+            onChanged: _isSending
+                ? null
+                : (minutes) {
+                    _draft.minutes = minutes ?? _draft.minutes;
+                    _changed();
+                  },
           ),
         ),
-        Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const ExcludeSemantics(
-                  child: Text('Your question', style: label),
-                ),
-                const SizedBox(height: 6),
-                Semantics(
-                  label: 'Your question',
-                  child: TextField(
-                    controller: _question,
-                    autofocus: true,
-                    enabled: !_isSending,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.next,
-                    onEditingComplete: () {},
-                    onSubmitted: (_) => _answers.first.focus.requestFocus(),
-                    onChanged: (_) => _changed(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text('Answers, 2 to $_mostAnswers', style: label),
-                const SizedBox(height: 6),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
-                  children: [
-                    for (var at = 0; at < _answers.length; at++) _answer(at),
-                    if (_answers.length < _mostAnswers)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: OutlinedButton.icon(
-                          onPressed: _isSending ? null : _add,
-                          icon: const Icon(Icons.add),
-                          label: const Text('Add an answer'),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('People can choose several'),
-                  value: _draft.several,
-                  onChanged: _isSending
-                      ? null
-                      : (several) {
-                          _draft.several = several;
-                          _changed();
-                        },
-                ),
-                const SizedBox(height: 4),
-                const ExcludeSemantics(child: Text('Ends', style: label)),
-                const SizedBox(height: 6),
-                Semantics(
-                  label: 'Ends',
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _draft.minutes,
-                    isExpanded: true,
-                    items: [
-                      for (final minutes in _lengths)
-                        DropdownMenuItem(
-                          value: minutes,
-                          child: Text(
-                            'After ${minutesText(minutes)}, '
-                            '${endingText(context, minutes)}',
-                          ),
-                        ),
-                    ],
-                    onChanged: _isSending
-                        ? null
-                        : (minutes) {
-                            _draft.minutes = minutes ?? _draft.minutes;
-                            _changed();
-                          },
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Everyone who can read this channel sees who chose what. A '
-                  "poll can't be changed once it is sent.",
-                  style: TextStyle(fontSize: 15, height: 1.4, color: muted),
-                ),
-                if (_draft.hasTwins)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Problem('Two answers are the same.'),
-                  ),
-                if (_problem case final problem?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Problem(problem),
-                  ),
-              ],
-            ),
-          ),
+        const SizedBox(height: 14),
+        Text(
+          'Everyone who can read this channel sees who chose what. A '
+          "poll can't be changed once it is sent.",
+          style: TextStyle(fontSize: 15, height: 1.4, color: muted),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: _isSending ? null : _throwAway,
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: _isSending || !_draft.isReady
-                    ? null
-                    : () => unawaited(_send()),
-                child: const Text('Send the poll'),
-              ),
-            ],
+        if (_draft.hasTwins)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Problem('Two answers are the same.'),
           ),
-        ),
+        if (_problem case final problem?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Problem(problem),
+          ),
       ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const title = 'Make a poll';
+    final buttons = [
+      OutlinedButton(
+        onPressed: _isSending ? null : _throwAway,
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _isSending || !_draft.isReady
+            ? null
+            : () => unawaited(_send()),
+        child: const Text('Send the poll'),
+      ),
+    ];
+    // The buttons of a call stay in reach below it.
+    if (MediaQuery.sizeOf(context).width < phoneWidth) {
+      return CallWindow(
+        title: title,
+        actions: buttons,
+        children: [_fields(context)],
+      );
+    }
+    return Dialog(
+      child: SizedBox(
+        width: 500,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title, style: windowTitle(context))),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: _fields(context),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
+                children: buttons,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
