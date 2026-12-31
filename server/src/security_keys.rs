@@ -135,26 +135,69 @@ pub async fn check(
     purpose: Purpose,
     answer: Answer,
 ) -> Result<bool> {
+    let Some((credential, counter)) = signed(app, user_id, purpose, &answer)? else {
+        return Ok(false);
+    };
+    note_use(db, user_id, &credential, counter).await
+}
+
+/// Whether one of the account's keys signed the challenge, and its counter. That still has to
+/// be compared with the last one.
+fn signed(
+    app: &App,
+    user_id: Uuid,
+    purpose: Purpose,
+    answer: &Answer,
+) -> Result<Option<(Vec<u8>, i64)>> {
     let checker = app.security_keys.checker.as_ref().ok_or(NOT_SET_UP)?;
     let challenges = &app.security_keys.challenges;
     let task = challenges.take(answer.challenge_id, user_id, purpose, Instant::now());
-    let Some(Task::Use(state)) = task else { return Ok(false) };
+    let Some(Task::Use(state)) = task else { return Ok(None) };
     // Checks the domain, the challenge, the signature and that someone touched the key.
-    let Ok(used) = checker.finish_securitykey_authentication(&answer.credential, &state) else {
-        return Ok(false);
-    };
-    // `webauthn-rs` compared the counter with the one from when the key was added. The key may
-    // have been used since, or removed.
+    let used = checker.finish_securitykey_authentication(&answer.credential, &state);
+    Ok(used.ok().map(|used| (used.cred_id().as_slice().to_vec(), i64::from(used.counter()))))
+}
+
+/// `webauthn-rs` compared the counter with the one from when the key was added. The key may
+/// have been used since, or removed: then this is false.
+pub async fn note_use(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    credential: &[u8],
+    counter: i64,
+) -> Result<bool> {
     let updated = sqlx::query(
         "UPDATE security_keys SET counter = $3, last_used_at = now()
          WHERE user_id = $1 AND credential_id = $2 AND (counter < $3 OR (counter = 0 AND $3 = 0))",
     )
     .bind(user_id)
-    .bind(used.cred_id().as_slice())
-    .bind(i64::from(used.counter()))
+    .bind(credential)
+    .bind(counter)
     .execute(db)
     .await?;
     Ok(updated.rows_affected() == 1)
+}
+
+/// The same check for a spare server, whose database takes no changes. The use has to be
+/// noted later.
+pub async fn check_on_copy(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    answer: Answer,
+) -> Result<Option<(Vec<u8>, i64)>> {
+    let signed = signed(app, user_id, Purpose::TakeOver, &answer)?;
+    let Some((credential, counter)) = signed else { return Ok(None) };
+    let is_right: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM security_keys WHERE user_id = $1 AND credential_id = $2
+             AND (counter < $3 OR (counter = 0 AND $3 = 0)))",
+    )
+    .bind(user_id)
+    .bind(&credential)
+    .bind(counter)
+    .fetch_one(db)
+    .await?;
+    Ok(is_right.then_some((credential, counter)))
 }
 
 /// Starts adding a key. Takes the password, and the second step if there is one.

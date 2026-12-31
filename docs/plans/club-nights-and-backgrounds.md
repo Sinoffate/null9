@@ -1,8 +1,9 @@
 # Club nights and backgrounds
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Nothing of it is built.** The
-[rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
+the same day. Of the
+[run timer](#shared-run-timer), the app has the part that measures, without screens. **Nothing else is
+built.** The [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
 | --- | --- | --- | --- |
