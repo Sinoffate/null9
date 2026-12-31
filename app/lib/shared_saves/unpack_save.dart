@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -44,7 +45,7 @@ Future<void> _unpack(
     final aside = _asideFor(world);
     try {
       _removeLeftovers(aside, now);
-      final fresh = aside.createTempSync(_unpacking);
+      final fresh = _newFolder(aside);
       try {
         await writeSave(archive, fresh);
         _putInPlace(fresh, world, aside, now);
@@ -97,6 +98,20 @@ Directory _asideFor(Directory world) {
     throw const SaveFolderException();
   }
   return aside;
+}
+
+/// Not the system's way to make one for a moment, which only this person can read. A game server
+/// may run as someone else.
+Directory _newFolder(Directory aside) {
+  final random = Random.secure();
+  while (true) {
+    final number = [for (var i = 0; i < 4; i++) random.nextInt(1 << 32)];
+    final folder = Directory(p.join(aside.path, '$_unpacking${number.join()}'));
+    if (FileSystemEntity.typeSync(folder.path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return folder..createSync();
+    }
+  }
 }
 
 /// Writes all of [archive] into [folder], which should be new and empty. Never writes over
@@ -180,27 +195,46 @@ void swapFolders(Directory fresh, Directory world, Directory old) {
   }
 }
 
-/// Deletes only folders with exactly the names that Null9 gives them for this world.
-void _removeOldest(Directory aside, String name, Directory newest) {
+/// The folder with what was put aside last for the world in [folder], or null. If a computer
+/// loses its power while a save takes its place, [folder] is gone and this is where it went.
+String? lastPutAside(String folder) {
+  final path = p.normalize(folder);
+  final aside = Directory(p.join(p.dirname(path), asideName));
+  return _putAside(aside, p.basename(path)).firstOrNull?.path;
+}
+
+/// Only folders with exactly the names that Null9 gives them for this world, the newest
+/// first. None if the folder can't be read.
+List<Directory> _putAside(Directory aside, String name) {
   final ours = RegExp(
     '^${RegExp.escape(name)} '
     r'\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$',
   );
-  final others = [
-    for (final found in aside.listSync(followLinks: false))
-      if (found is Directory &&
-          ours.hasMatch(p.basename(found.path)) &&
-          !p.equals(found.path, newest.path))
-        found,
+  return [
+    for (final found in _foldersIn(aside))
+      if (ours.hasMatch(p.basename(found.path))) found,
   ]..sort((one, other) => other.path.compareTo(one.path));
-  others.skip(_keptAside - 1).forEach(_tryToDelete);
 }
+
+/// Tidying up must never look as if unpacking failed.
+List<Directory> _foldersIn(Directory folder) {
+  try {
+    return [...folder.listSync(followLinks: false).whereType<Directory>()];
+  } on FileSystemException {
+    return const [];
+  }
+}
+
+void _removeOldest(Directory aside, String name, Directory newest) =>
+    _putAside(aside, name)
+        .where((found) => !p.equals(found.path, newest.path))
+        .skip(_keptAside - 1)
+        .forEach(_tryToDelete);
 
 /// A computer that lost its power leaves the new folder behind.
 void _removeLeftovers(Directory aside, DateTime now) {
-  for (final found in aside.listSync(followLinks: false)) {
-    if (found is Directory &&
-        p.basename(found.path).startsWith(_unpacking) &&
+  for (final found in _foldersIn(aside)) {
+    if (p.basename(found.path).startsWith(_unpacking) &&
         now.difference(found.statSync().modified) > const Duration(days: 1)) {
       _tryToDelete(found);
     }

@@ -241,7 +241,10 @@ made, so the app treats it like any stranger's file:
 - **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
   each gets the mark for files from the internet.
 - **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such
-  as `.ssh`, or Null9's own. The app also checks where links lead. The list can't know every such folder.
+  as `.ssh`, or Null9's own. The app also checks where links lead, and
+  asks Windows where someone moved Documents and the like. The list can't know every such folder.
+- **If the power goes while a save takes its place,** the old one can be left next to where it was, with
+  nothing in its place. The app can find it there.
 - **Not promised:** that the game reads a save safely. A bad one could still harm the game, and the app
   has to say so and name who made it.
 

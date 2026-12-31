@@ -57,6 +57,8 @@ class SaveEntry {
 /// them. So no two programs can read different things from it, and no two files can share
 /// their bytes. It refuses extra fields, comments, passwords, sizes that come after the file, and
 /// other ways to pack than "deflate".
+///
+/// Packed data can end before the size that it gives. What is behind it is never written.
 class SaveArchive {
   SaveArchive._(this._file, this.entries);
 

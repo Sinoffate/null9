@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'windows_folders.dart';
+
 /// The folder next to a world that keeps what was in it before.
 const asideName = 'Put aside by Null9';
 
@@ -10,7 +12,7 @@ const asideName = 'Put aside by Null9';
 class FolderRules {
   FolderRules._(
     this._paths, {
-    this._home,
+    this._homes = const [],
     this._whole = const [],
     this._closed = const [],
   });
@@ -20,7 +22,12 @@ class FolderRules {
   factory FolderRules.ofThisComputer({required List<String> own}) {
     final environment = Platform.environment;
     if (Platform.isWindows) {
-      return FolderRules.windows(environment: environment, own: own);
+      return FolderRules.windows(
+        environment: environment,
+        own: own,
+        named: windowsFolders(),
+        real: _realPlace,
+      );
     }
     // Phones have no folders of games to pick.
     if (!Platform.isLinux) return FolderRules._(p.context);
@@ -29,24 +36,28 @@ class FolderRules {
       own: own,
       drives: mountsIn(_textOf('/proc/self/mounts')),
       named: _namedFolders(environment),
+      real: _realPlace,
     );
   }
 
   /// [drives] are the places where a drive begins. [named] are the folders for documents and so
-  /// on, which desktops translate.
+  /// on, which desktops translate. [real] follows the links in a path. Each folder counts by
+  /// both names, because [allows] is asked about both.
   factory FolderRules.linux({
     required Map<String, String> environment,
     List<String> own = const [],
     List<String> drives = const [],
     List<String> named = const [],
+    String Function(String path) real = _same,
   }) {
     final paths = p.Context(style: p.Style.posix, current: '/');
     final home = environment['HOME'] ?? '';
     if (!paths.isAbsolute(home)) return FolderRules._(paths);
+    final homes = {home, real(home)};
     return FolderRules._(
       paths,
-      home: home,
-      whole: [
+      homes: [...homes],
+      whole: _both(real, [
         '/home',
         '/media',
         '/mnt',
@@ -66,9 +77,9 @@ class FolderRules {
           'Public',
           'Templates',
         ])
-          paths.join(home, name),
-      ],
-      closed: [
+          for (final home in homes) paths.join(home, name),
+      ]),
+      closed: _both(real, [
         '/bin',
         '/boot',
         '/dev',
@@ -86,35 +97,57 @@ class FolderRules {
         ...own,
         for (final name in [
           ..._keys,
+          // What starts by itself, or instead of another program.
+          '.config/autostart',
+          '.config/systemd',
+          '.local/bin',
+          '.config/BraveSoftware',
+          '.config/chromium',
+          '.config/google-chrome',
+          '.config/microsoft-edge',
           '.local/share/keyrings',
           '.mozilla',
           '.password-store',
           '.pki',
           '.thunderbird',
         ])
-          paths.join(home, name),
-      ],
+          for (final home in homes) paths.join(home, name),
+      ]),
     );
   }
 
+  /// The same for Windows. [named] says where the folders for documents and so on are.
   factory FolderRules.windows({
     required Map<String, String> environment,
     List<String> own = const [],
+    List<String> named = const [],
+    String Function(String path) real = _same,
   }) {
     final paths = p.Context(style: p.Style.windows, current: r'C:\');
     final home = environment['USERPROFILE'] ?? '';
     if (!paths.isAbsolute(home)) return FolderRules._(paths);
+    final homes = {home, real(home)};
+    // Its backup moves Documents and others into it.
+    final clouds = {
+      for (final name in ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'])
+        ?environment[name],
+      for (final home in homes) paths.join(home, 'OneDrive'),
+    };
     return FolderRules._(
       paths,
-      home: home,
-      whole: [
+      homes: [...homes],
+      whole: _both(real, [
+        ...named,
+        for (final cloud in clouds) ...[
+          cloud,
+          for (final name in _everywhere) paths.join(cloud, name),
+        ],
         // Older games keep their saves inside these.
         for (final name in [
           'ProgramFiles',
           'ProgramFiles(x86)',
           'ProgramData',
           'PUBLIC',
-          'OneDrive',
           'APPDATA',
           'LOCALAPPDATA',
         ])
@@ -127,22 +160,23 @@ class FolderRules {
           'Contacts',
           'Favorites',
           'Links',
-          'OneDrive',
           'Saved Games',
         ])
-          paths.join(home, name),
-      ],
-      closed: [
+          for (final home in homes) paths.join(home, name),
+      ]),
+      closed: _both(real, [
         environment['SystemRoot'] ?? r'C:\Windows',
         ...own,
         for (final name in [
           ..._keys,
+          r'AppData\Local\BraveSoftware',
+          r'AppData\Local\Google',
           r'AppData\Local\Microsoft',
           r'AppData\Roaming\Microsoft',
           r'AppData\Roaming\Mozilla',
         ])
-          paths.join(home, name),
-      ],
+          for (final home in homes) paths.join(home, name),
+      ]),
     );
   }
 
@@ -158,8 +192,8 @@ class FolderRules {
 
   final p.Context _paths;
 
-  /// Null where no folder can be used.
-  final String? _home;
+  /// By every name that is known. Empty where no folder can be used.
+  final List<String> _homes;
 
   /// May not be picked, but folders inside may.
   final List<String> _whole;
@@ -170,8 +204,7 @@ class FolderRules {
   /// Whether a world may be in [folder]. A folder that holds one of the others counts as that
   /// one too. Ask again for the place where the links in it lead.
   bool allows(String folder) {
-    final home = _home;
-    if (home == null ||
+    if (_homes.isEmpty ||
         !_paths.isAbsolute(folder) ||
         _paths.isRootRelative(folder) ||
         // Windows' other names for drives and devices.
@@ -185,16 +218,36 @@ class FolderRules {
     }
     bool holds(String outer, String inner) =>
         _paths.equals(outer, inner) || _paths.isWithin(outer, inner);
-    if ([home, ..._whole, ..._closed].any((other) => holds(path, other))) {
+    if ([..._homes, ..._whole, ..._closed].any((other) => holds(path, other))) {
       return false;
     }
     return !_closed.any(
       (other) =>
           holds(other, path) &&
           // Some systems have the home folders in /var.
-          !(holds(other, home) && holds(home, path)) &&
+          !_homes.any((home) => holds(other, home) && holds(home, path)) &&
           !(other == '/run' && holds('/run/media', path)),
     );
+  }
+
+  static String _same(String path) => path;
+
+  static List<String> _both(
+    String Function(String path) real,
+    List<String> folders,
+  ) => [
+    ...{
+      for (final folder in folders) ...[folder, real(folder)],
+    },
+  ];
+
+  /// The path itself if nothing is there.
+  static String _realPlace(String path) {
+    try {
+      return Directory(path).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      return path;
+    }
   }
 
   static String _textOf(String path) {

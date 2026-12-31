@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/shared_saves/folder_rules.dart';
+import 'package:null9/shared_saves/windows_folders.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -66,6 +67,11 @@ void main() {
         '/home/ann/.gnupg/private-keys-v1.d',
         '/home/ann/.local/share/app.null9',
         '/home/ann/.local/share/app.null9/pictures',
+        '/home/ann/.config/autostart',
+        '/home/ann/.config/systemd/user',
+        '/home/ann/.local/bin',
+        '/home/ann/.config/google-chrome/Default',
+        '/home/ann/.config/chromium',
       ]) {
         expect(rules.allows(folder), isFalse, reason: folder);
       }
@@ -89,6 +95,46 @@ void main() {
       expect(silverblue.allows('/var/lib/game'), isFalse);
     });
 
+    /// As the system resolves links, with [from] being one to [to].
+    String Function(String) link(String from, String to) =>
+        (path) => path == from || path.startsWith('$from/')
+        ? to + path.substring(from.length)
+        : path;
+
+    test('knows a home folder by both names when it goes through a link', () {
+      final rules = FolderRules.linux(
+        environment: {'HOME': '/home/ann'},
+        own: ['/home/ann/null9'],
+        named: ['/home/ann/Dokumente'],
+        real: link('/home/ann', '/data/ann'),
+      );
+      for (final home in ['/home/ann', '/data/ann']) {
+        for (final name in [
+          '',
+          '/Documents',
+          '/Dokumente',
+          '/.ssh/old',
+          '/null9/pictures',
+        ]) {
+          expect(rules.allows('$home$name'), isFalse, reason: '$home$name');
+        }
+        expect(rules.allows('$home/saves/winter'), isTrue);
+      }
+      expect(rules.allows('/data'), isFalse);
+    });
+
+    test('takes saves where all homes go through a link into /var', () {
+      final rules = FolderRules.linux(
+        environment: {'HOME': '/home/ann'},
+        real: link('/home', '/var/home'),
+      );
+      expect(rules.allows('/home/ann/saves/winter'), isTrue);
+      expect(rules.allows('/var/home/ann/saves/winter'), isTrue);
+      expect(rules.allows('/var/home/ann/Documents'), isFalse);
+      expect(rules.allows('/var/home'), isFalse);
+      expect(rules.allows('/var/lib/game'), isFalse);
+    });
+
     test('takes nothing when it does not know the home folder', () {
       expect(
         FolderRules.linux(environment: {}).allows('/srv/worlds/winter'),
@@ -106,7 +152,9 @@ void main() {
         'ProgramFiles(x86)': r'C:\Program Files (x86)',
         'ProgramData': r'C:\ProgramData',
         'OneDrive': r'D:\Cloud',
+        'OneDriveCommercial': r'C:\Users\Ann\OneDrive - Work',
       },
+      named: [r'E:\Dokumente'],
       own: [r'C:\Users\Ann\AppData\Roaming\nullHybrid\Null9'],
     );
 
@@ -117,6 +165,8 @@ void main() {
         r'C:\Users\Ann\Documents\My Games\Game',
         r'C:\Program Files (x86)\Steam\userdata\1\2\remote',
         r'D:\Saves\winter',
+        r'D:\Cloud\Documents\My Games\Game',
+        r'E:\Dokumente\My Games\Game',
         r'\\nas\games\winter',
       ]) {
         expect(rules.allows(folder), isTrue, reason: folder);
@@ -141,6 +191,13 @@ void main() {
         r'C:\Program Files',
         r'C:\ProgramData',
         r'D:\Cloud',
+        r'D:\Cloud\Documents',
+        r'D:\Cloud\Desktop',
+        r'C:\Users\Ann\OneDrive\Documents',
+        r'C:\Users\Ann\OneDrive\Pictures',
+        r'C:\Users\Ann\OneDrive - Work\Desktop',
+        r'E:\Dokumente',
+        r'C:\Users\Ann\AppData\Local\Google\Chrome\User Data',
         r'C:\Users\Ann\.ssh',
         r'C:\Users\Ann\AppData\Roaming\nullHybrid\Null9\data',
         r'\winter',
@@ -160,6 +217,28 @@ void main() {
       ['/', '/media/My Disk'],
     );
   });
+
+  test('asks Windows where someone moved their folders', () {
+    final folders = windowsFolders();
+    final home = Platform.environment['USERPROFILE']!;
+    for (final name in [
+      'Desktop',
+      'Documents',
+      'Downloads',
+      'Music',
+      'Pictures',
+      'Videos',
+      'Saved Games',
+      r'AppData\Roaming',
+      r'AppData\Local',
+    ]) {
+      expect(folders, contains(equalsIgnoringCase('$home\\$name')));
+    }
+    final rules = FolderRules.ofThisComputer(own: const []);
+    for (final folder in folders) {
+      expect(rules.allows(folder), isFalse, reason: folder);
+    }
+  }, testOn: 'windows');
 
   test('knows this computer', () {
     final rules = FolderRules.ofThisComputer(own: const []);

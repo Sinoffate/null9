@@ -302,6 +302,25 @@ void main() {
     expect(left.existsSync(), isFalse);
   });
 
+  test('lets other programs of this computer read the world', () async {
+    final usual = Directory(p.join(temporary.path, 'usual'))..createSync();
+    await unpack([ZipEntry('a')]);
+    expect(world.statSync().mode, usual.statSync().mode);
+  }, testOn: 'linux');
+
+  test('finds what was put aside last', () async {
+    expect(lastPutAside(world.path), isNull);
+    writeWorld('old');
+    await unpack([ZipEntry('a')], at: DateTime(2026, 12, 30));
+    writeWorld('newer');
+    await unpack([ZipEntry('a')]);
+    // As if the power went before the new one took its place.
+    world.deleteSync(recursive: true);
+    final last = p.join(aside.path, 'winter 2026-12-31 09.05.07');
+    expect(lastPutAside(world.path), last);
+    expect(File(p.join(last, 'level.dat')).readAsStringSync(), 'newer');
+  });
+
   test('gives no file the right to run', () async {
     await unpack([ZipEntry('run.sh', attributes: 0x81FF0000)]);
     expect(File(p.join(world.path, 'run.sh')).statSync().mode & 0x49, 0);
