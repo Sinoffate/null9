@@ -115,6 +115,7 @@ impl Scene {
             domain: None,
             guests: true,
             machine: Machine::real(None, None, None),
+            spare: None,
         };
         App::new(self.server.db.clone(), config)
     }
@@ -477,6 +478,9 @@ async fn showing_again_brings_back_a_roll_and_a_poll_that_nobody_can_edit(db: Pg
     s.bob.put(&format!("/messages/{message}/vote"), vote).await.ok(200);
     let task = json!({ "title": "Raid? Yes or no", "message_id": message });
     let task = s.cy.post(&format!("/channels/{}/tasks", s.channel), task).await.ok(201);
+    let decided = json!({ "line": "Raid? Yes or no" });
+    let decision = format!("/messages/{message}/decision");
+    s.cy.put(&decision, decided).await.ok(200);
     let (reported, gone, shown) = hide_and_show(&message).await;
     assert_eq!(reported, "Raid?\n\n- Yes\n- No\n");
     assert_eq!((&gone["body"], &gone["poll"]), (&json!(""), &Value::Null));
@@ -484,6 +488,9 @@ async fn showing_again_brings_back_a_roll_and_a_poll_that_nobody_can_edit(db: Pg
     assert_eq!((&shown["body"], &shown["poll"]), (&sent["body"], &sent["poll"]));
     let task = s.cy.get(&format!("/tasks/{}", text(&task["id"]))).await.ok(200);
     assert_eq!((&task["title"], &task["message_deleted"]), (&json!(""), &json!(true)));
+    let all = s.cy.get(&format!("/channels/{}/decisions", s.channel)).await.ok(200);
+    let decision = &all["decisions"][0];
+    assert_eq!((&decision["line"], &decision["message"]), (&json!(""), &Value::Null));
 }
 
 #[sqlx::test]

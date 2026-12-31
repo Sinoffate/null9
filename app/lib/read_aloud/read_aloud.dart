@@ -281,7 +281,7 @@ class ReadAloud extends ChangeNotifier {
   String? _textOf(ArrivedMessage arrival) {
     final message = arrival.message;
     final body = spokenText(
-      message.body,
+      message.words,
       (id) => _session?.nameOf(id, serverId: arrival.serverId),
     );
     final files = message.files.length;

@@ -414,6 +414,7 @@ mod tests {
             domain: None,
             guests: true,
             machine: crate::health::Machine::real(None, None, None),
+            spare: None,
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

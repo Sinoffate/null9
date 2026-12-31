@@ -1,14 +1,20 @@
 //! The voices that come with Windows.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechSynthesizer, VoiceInformation};
 use windows::Storage::Streams::DataReader;
 use windows::core::HSTRING;
 
+use crate::patience::within;
 use crate::{Failure, Sound, Voice, wav};
 
-/// Making one takes about a second.
+/// Windows sometimes never answers. A text usually takes less than a second.
+const LONGEST: Duration = Duration::from_secs(6);
+
+/// The one from before, because making one takes about a second. Nobody holds this lock while
+/// Windows works.
 static SPEAKER: Mutex<Option<SpeechSynthesizer>> = Mutex::new(None);
 
 impl From<windows::core::Error> for Failure {
@@ -23,6 +29,11 @@ fn installed() -> windows::core::Result<Vec<VoiceInformation>> {
 }
 
 pub(crate) fn all() -> Result<Vec<Voice>, Failure> {
+    let once = || within(LONGEST, list);
+    once().or_else(once).unwrap_or(Err(Failure::Other))
+}
+
+fn list() -> Result<Vec<Voice>, Failure> {
     let voices = installed()?.into_iter().map(|voice| {
         Ok(Voice {
             id: voice.Id()?.to_string_lossy(),
@@ -34,18 +45,27 @@ pub(crate) fn all() -> Result<Vec<Voice>, Failure> {
 }
 
 pub(crate) fn speak(text: &str, voice: &str, speed: f64) -> Result<Sound, Failure> {
+    let once = || {
+        let (text, voice) = (text.to_owned(), voice.to_owned());
+        within(LONGEST, move || speak_now(&text, &voice, speed))
+    };
+    // The second try has a speaker of its own.
+    once().or_else(once).unwrap_or(Err(Failure::Other))
+}
+
+fn speak_now(text: &str, voice: &str, speed: f64) -> Result<Sound, Failure> {
     let voices = installed()?;
     if voices.is_empty() {
         return Err(Failure::NoVoice);
     }
-    let mut kept = SPEAKER.lock().unwrap_or_else(PoisonError::into_inner);
-    let speaker = match kept.take() {
+    let kept = SPEAKER.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let speaker = match kept {
         Some(speaker) => speaker,
         None => SpeechSynthesizer::new()?,
     };
     let sound = speak_with(&speaker, &voices, text, voice, speed)?;
     // One that failed is not used again.
-    *kept = Some(speaker);
+    *SPEAKER.lock().unwrap_or_else(PoisonError::into_inner) = Some(speaker);
     Ok(sound)
 }
 

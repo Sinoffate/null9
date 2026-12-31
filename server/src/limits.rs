@@ -57,6 +57,7 @@ pub struct Limits {
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
@@ -86,12 +87,15 @@ pub struct Limits {
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
+    move_ins: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
     whisper_messages: Bucket<Uuid>,
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    rounds: Bucket<Uuid>,
+    round_answers: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     knocks: Bucket<Uuid>,
     talking: Bucket<Uuid>,
@@ -122,6 +126,7 @@ impl Default for Limits {
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
             // the password has a chance of 1 in 1,000 for each day of trying.
             two_factor: Bucket::new(10.0, 1.0 / 300.0),
@@ -153,6 +158,8 @@ impl Default for Limits {
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
+            // Each can be many changes, with the server locked meanwhile.
+            move_ins: Bucket::new(5.0, 1.0 / 60.0),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
             // Someone may have to set up 10 groups at once, or answer 50 invites.
@@ -161,6 +168,8 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            rounds: Bucket::new(5.0, 1.0 / 20.0),
+            round_answers: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
             knocks: Bucket::new(3.0, 1.0 / 60.0),
             // Pauses between words make at most three or four in a second.
@@ -223,6 +232,16 @@ impl Limits {
     /// For a right password that has to be sent again with the second step.
     pub fn password_change_unfinished(&self, user: Uuid) {
         self.password.give_back(&user);
+    }
+
+    /// For letting a spare take over. By name, so that it says nothing about who has an account.
+    pub fn take_over(&self, username: &str) -> Result<()> {
+        self.take_over.take(username.to_owned())
+    }
+
+    /// Only failures should count.
+    pub fn take_over_unfinished(&self, username: &str) {
+        self.take_over.give_back(&username.to_owned());
     }
 
     /// Counts from every address together, because someone who has the password can try from
@@ -344,6 +363,10 @@ impl Limits {
         self.rings.take(user)
     }
 
+    pub fn move_in(&self, user: Uuid) -> Result<()> {
+        self.move_ins.take(user)
+    }
+
     pub fn call_message(&self, session: Uuid) -> Result<()> {
         self.call_messages.take(session)
     }
@@ -374,6 +397,16 @@ impl Limits {
     /// Everyone in the call hears a sound.
     pub fn knock(&self, user: Uuid) -> Result<()> {
         self.knocks.take(user)
+    }
+
+    /// For starting something in a call. Everyone there hears a sound.
+    pub fn round(&self, user: Uuid) -> Result<()> {
+        self.rounds.take(user)
+    }
+
+    /// Every app in the call hears of it.
+    pub fn round_answer(&self, user: Uuid) -> Result<()> {
+        self.round_answers.take(user)
     }
 
     pub fn dice(&self, user: Uuid) -> Result<()> {
