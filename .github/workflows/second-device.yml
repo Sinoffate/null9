@@ -1,0 +1,59 @@
+name: Second device
+
+on:
+  pull_request:
+    paths: ["app/native/second_device/**", ".github/workflows/second-device.yml"]
+  push:
+    branches: [main]
+    paths: ["app/native/second_device/**", ".github/workflows/second-device.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the sound server
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            cmake g++ libpulse-dev pkg-config pulseaudio pulseaudio-utils
+      - name: Build
+        run: |
+          cmake -S app/native/second_device -B out
+          cmake --build out
+      - name: Test
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=test \
+            sink_properties=device.description=Test_speaker
+          out/second-device-test Test_speaker
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S app/native/second_device -B out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out --config Release
+          exit $LASTEXITCODE
+      # GitHub's Windows machines have no speaker, so this tests only what needs none.
+      - name: Test without a speaker
+        run: |
+          out/Release/second-device-test.exe
+          if ($LASTEXITCODE -eq 77) {
+            echo "::warning::There is no speaker here, so nothing was played on Windows."
+            exit 0
+          }
+          exit $LASTEXITCODE
