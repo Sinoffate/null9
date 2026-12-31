@@ -14,7 +14,6 @@ import 'open_app.dart';
 /// means nothing in a channel.
 const _serverOnly = {
   'manage_emoji',
-  'make_events',
   'administrator',
   'manage_roles',
   'manage_server',
@@ -35,6 +34,7 @@ const _serverOnly = {
   'remove_themes',
   'use_join_sound',
   'poke',
+  'make_events',
 };
 const _seeing = 'See channels and read them';
 const _writing = 'Write messages';
