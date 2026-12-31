@@ -14,7 +14,7 @@ front. Nothing here is part of the app.
 
 | Desktop | Games through X11, also Windows games | Games that speak Wayland themselves |
 | --- | --- | --- |
-| GNOME under Wayland | **Yes, with [one gap](#the-gap-on-gnome)** | **No** |
+| GNOME under Wayland | **Yes, with [one gap](#the-gap-on-gnome).** Paused until Steam is tried | **No** |
 | KDE under Wayland | **Yes** | **Yes**, in a second way |
 | GNOME on X11 | **Yes** | There are none |
 | KDE on X11 | **Yes** | There are none |
@@ -137,8 +137,13 @@ holds for the feature only while:
 3. **The app tells them about the gap:** it does not pause by itself while GNOME's command box, menu or
    password question is open over the game.
 
-The first point also needs that nothing else makes keys out of the gamepad. So whoever builds it has
-to try Steam with each of those windows open. If keys arrive there, the app has to pause on GNOME.
+**Until Steam is tried, the app pauses on GNOME under Wayland.** Steam can make keys out of a gamepad, and a
+key could reach a password question. So before the feature works there, someone has to try Steam with each of
+these open over the game: the command box, the menu, a password question from the system, and `sudo` in
+a terminal. If a key arrives in any of them, the app keeps pausing on GNOME.
+
+Steam is not the only one. antimicrox, SC-Controller and others make keys out of a gamepad too, and we can't try them all. The
+app has to say that any such program takes this protection away while the gap is open.
 
 Closing the gap takes an
 extension of our own for GNOME. The person would have to install it, and we would have to adapt it

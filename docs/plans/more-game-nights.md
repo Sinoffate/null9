@@ -293,9 +293,9 @@ found on 30 December 2026:
   found: on KDE for every game, and on GNOME for games that go through X11, which most do. Under Wayland,
   GNOME doesn't tell when one of its own menus, its command box or probably a password question is open over
   the game. `security-engineer` accepts that while the friend's device is only a gamepad, the person
-  who streams can stop it by hand at any time, and the app tells them about it. Before it ships on GNOME,
-  someone has to [try it with Steam](../../tests/front-window/README.md#the-gap-on-gnome), which can turn a
-  gamepad into keys. On other desktops it stays paused.
+  who streams can stop it by hand at any time, and the app tells them about it. Until someone has
+  [tried it with Steam](../../tests/front-window/README.md#the-gap-on-gnome), which can turn a gamepad into
+  keys, it stays paused on GNOME too. On other desktops it stays paused.
 - **Works today:** Steam's own
   [Remote Play Together](https://store.steampowered.com/remoteplay) does this for local multiplayer
   games from Steam, for free.
