@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -109,12 +110,17 @@ struct Null9Capture {
           encoder_.reset();
           to_nv12_.reset();
           small_.reset();
+          cover_.reset();
           device_ = picture.device;
         }
       });
       if ((answer == Answer::kNew || answer == Answer::kSame) && picture_) {
-        Encode(wanted, take, context);
-        if (is_on_card_) Shrink(wanted, take, context);
+        shown_ = wanted.cover ? Cover(wanted) : picture_;
+        // Without the cover, there is no picture. The screen must not take its place.
+        if (shown_) {
+          Encode(wanted, take, context);
+          if (is_on_card_) Shrink(wanted, take, context);
+        }
       }
     } else {
       const auto give = [&](const hdr_share::Planes& planes) {
@@ -147,6 +153,39 @@ struct Null9Capture {
   }
 
  private:
+  // What a picture shows, for all from this time on.
+  struct Shows {
+    int64_t since;
+    uint64_t turn;
+    bool is_cover;
+  };
+  struct OnCardCover {
+    uint64_t turn;
+    Size size;
+    ComPtr<ID3D11ShaderResourceView> picture;
+  };
+
+  // Brings the cover to the graphics card, if it is not there yet. Null if that does not work.
+  ComPtr<ID3D11ShaderResourceView> Cover(const Null9Wanted& wanted) {
+    const Size size = {wanted.cover_width, wanted.cover_height};
+    if (!cover_ || cover_->turn != wanted.turn || !(cover_->size == size)) {
+      cover_.reset();
+      const CD3D11_TEXTURE2D_DESC about(DXGI_FORMAT_B8G8R8A8_UNORM, size.width, size.height, 1, 1,
+                                        D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+      D3D11_SUBRESOURCE_DATA data = {};
+      data.pSysMem = wanted.cover;
+      data.SysMemPitch = size.width * 4;
+      ComPtr<ID3D11Texture2D> texture;
+      OnCardCover cover = {wanted.turn, size, nullptr};
+      if (FAILED(device_->CreateTexture2D(&about, &data, &texture)) ||
+          FAILED(device_->CreateShaderResourceView(texture.Get(), nullptr, &cover.picture))) {
+        return nullptr;
+      }
+      cover_ = std::move(cover);
+    }
+    return cover_->picture;
+  }
+
   // Gives the last small picture, and begins the next one if it is wanted. If that does not work,
   // the share goes on without them.
   void Shrink(const Null9Wanted& wanted, Null9Take take, void* context) {
@@ -165,7 +204,7 @@ struct Null9Capture {
       }
       if (wanted.small_width <= 0 || wanted.small_height <= 0) return;
       if (!small_) small_ = std::make_unique<hw_share::SmallPicture>(device_.Get());
-      small_->Begin(picture_.Get(), size_.width, size_.height, wanted.small_width,
+      small_->Begin(shown_.Get(), size_.width, size_.height, wanted.small_width,
                     wanted.small_height);
     } catch (const Failure&) {
       small_.reset();
@@ -181,11 +220,16 @@ struct Null9Capture {
         return;
       }
       if (ID3D11Texture2D* const target = encoder_->Target()) {
-        to_nv12_->Convert(picture_.Get(), target, encoded_.width, encoded_.height);
-        encoder_->Send(std::chrono::duration_cast<std::chrono::microseconds>(
-                           Clock::now().time_since_epoch())
-                           .count(),
-                       is_key_due_);
+        to_nv12_->Convert(shown_.Get(), target, encoded_.width, encoded_.height);
+        const int64_t time = std::chrono::duration_cast<std::chrono::microseconds>(
+                                 Clock::now().time_since_epoch())
+                                 .count();
+        const bool is_cover = wanted.cover != nullptr;
+        if (shows_.empty() || shows_.back().turn != wanted.turn ||
+            shows_.back().is_cover != is_cover) {
+          shows_.push_back({time, wanted.turn, is_cover});
+        }
+        encoder_->Send(time, is_key_due_);
         is_key_due_ = false;
       }
       // Most encoders are done long before the next picture. Waiting here saves the time
@@ -203,6 +247,10 @@ struct Null9Capture {
         picture.format = format_;
         picture.encoded_width = encoded_.width;
         picture.encoded_height = encoded_.height;
+        // Frames come out in order, and some long after their picture went in.
+        while (shows_.size() > 1 && shows_[1].since <= frame.time_us) shows_.pop_front();
+        picture.turn = shows_.front().turn;
+        picture.is_cover = shows_.front().is_cover;
         take(context, &picture);
         patience = {};
       }
@@ -239,6 +287,7 @@ struct Null9Capture {
       if ((change > 0.75 && change < 1.5) || now - opened_ < kSameBitrateFor) return true;
     }
     encoder_.reset();
+    shows_.clear();
     if (!to_nv12_) to_nv12_ = std::make_unique<hw_share::ToNv12>(device_.Get());
     encoded_ = size;
     frame_rate_ = wanted.frame_rate;
@@ -281,12 +330,17 @@ struct Null9Capture {
   ComPtr<ID3D11Device> device_;
   ComPtr<ID3D11ShaderResourceView> picture_;
   Size size_ = {};
+  // That picture or the cover, whichever goes out now.
+  ComPtr<ID3D11ShaderResourceView> shown_;
+  std::optional<OnCardCover> cover_;
 
   std::unique_ptr<hw_share::SmallPicture> small_;
   bool small_failed_ = false;
 
   std::unique_ptr<hw_share::ToNv12> to_nv12_;
   std::unique_ptr<Encoder> encoder_;
+  // Only for the pictures that this encoder got. The first is about the oldest frame in it.
+  std::deque<Shows> shows_;
   Null9Encoder which_ = kProcessor;
   Null9Format format_ = kH264;
   // Once this is set, it makes nothing newer.

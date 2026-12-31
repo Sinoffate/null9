@@ -1,7 +1,7 @@
 //! Captures with Windows' own means, and encodes on the graphics card. card.cc does the work.
 
 use std::ffi::c_void;
-use std::ptr::NonNull;
+use std::ptr::{NonNull, null};
 use std::slice;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use livekit::webrtc::prelude::I420Buffer;
 
 use super::{Picture, Show, Wanted, number_of};
-use crate::previews::{LONGEST, Previews, Small};
+use crate::cover::Mark;
+use crate::previews::{LONGEST, Previews, Small, fit};
 use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
 use crate::rebuild::Rebuilder;
 
@@ -40,6 +41,10 @@ struct RawWanted {
     small_width: i32,
     small_height: i32,
     format: i32,
+    turn: u64,
+    cover: *const u8,
+    cover_width: i32,
+    cover_height: i32,
 }
 
 #[repr(C)]
@@ -55,6 +60,8 @@ struct RawPicture {
     format: i32,
     encoded_width: i32,
     encoded_height: i32,
+    turn: u64,
+    is_cover: bool,
 }
 
 #[repr(C)]
@@ -112,8 +119,15 @@ impl Capture {
         NonNull::new(unsafe { null9_capture_open(&raw const source) }).map(Self)
     }
 
-    /// Gives what there is to the taker. False if there will never be anything again.
-    fn next(&mut self, wanted: Wanted, small: Option<PreviewSize>, taker: &mut Taker) -> bool {
+    /// Gives what there is to the taker. False if there will never be anything again. Until there
+    /// is a `cover`, the pictures are marked as the screen, even if the share wants one.
+    fn next(
+        &mut self,
+        wanted: &Wanted,
+        small: Option<PreviewSize>,
+        cover: Option<&Drawn>,
+        taker: &mut Taker,
+    ) -> bool {
         let number = |value: u32| value.try_into().unwrap_or(i32::MAX);
         let wanted = RawWanted {
             frame_rate: number(wanted.frame_rate),
@@ -123,9 +137,14 @@ impl Capture {
             small_width: small.map_or(0, |most| number(most.width)),
             small_height: small.map_or(0, |most| number(most.height)),
             format: number_of(wanted.format),
+            turn: wanted.turn,
+            cover: cover.map_or(null(), |cover| cover.data.as_ptr()),
+            cover_width: cover.map_or(0, |cover| number(cover.size.0)),
+            cover_height: cover.map_or(0, |cover| number(cover.size.1)),
         };
         let context = std::ptr::from_mut(taker).cast();
-        // SAFETY: the capture is open, and `take` gets the taker only while this runs.
+        // SAFETY: the capture is open, `take` gets the taker only while this runs, and the cover has
+        // four bytes for each pixel.
         unsafe { null9_capture_next(self.0.as_ptr(), &raw const wanted, take, context) == GOES_ON }
     }
 }
@@ -134,6 +153,25 @@ impl Drop for Capture {
     fn drop(&mut self) {
         // SAFETY: it is open, and nothing uses it any more.
         unsafe { null9_capture_close(self.0.as_ptr()) }
+    }
+}
+
+/// The cover, ready for the graphics card.
+struct Drawn {
+    turn: u64,
+    size: (u32, u32),
+    data: Vec<u8>,
+}
+
+impl Drawn {
+    /// What `wanted` asks for, for a capture of this size. Keeps the one from before if it is right.
+    fn next(before: Option<Self>, wanted: &Wanted, captured: Option<(u32, u32)>) -> Option<Self> {
+        let cover = wanted.cover.as_ref()?;
+        // The card makes it larger again. One of the full size could be too much for it.
+        let size = fit(captured?, PreviewSize { width: LONGEST.0, height: LONGEST.1 });
+        let is_right = |drawn: &Self| (drawn.turn, drawn.size) == (wanted.turn, size);
+        let draw = || Self { turn: wanted.turn, size, data: cover.draw_as_captured(size) };
+        Some(before.filter(is_right).unwrap_or_else(draw))
     }
 }
 
@@ -147,6 +185,8 @@ struct Taker<'a> {
     is_only_h264: bool,
     wanted: Wanted,
     has_started: bool,
+    /// The size of the last picture, before the card made it smaller.
+    captured: Option<(u32, u32)>,
     /// Whether the last picture came from the graphics card.
     is_encoded: bool,
 }
@@ -178,6 +218,7 @@ impl Taker<'_> {
     /// The picture must be as card.h says.
     unsafe fn read(&mut self, raw: &RawPicture) -> Option<Picture> {
         let captured = (raw.width.try_into().ok()?, raw.height.try_into().ok()?);
+        self.captured = Some(captured);
         let encoder = match raw.encoder {
             NVENC => Encoder::Nvenc,
             OTHER_CARD => Encoder::Card,
@@ -198,7 +239,9 @@ impl Taker<'_> {
             self.is_only_h264 = true;
         }
         let size = (raw.encoded_width.try_into().ok()?, raw.encoded_height.try_into().ok()?);
-        Some(Picture::Encoded { encoder, format, frame: frame?, size, captured, time: raw.time })
+        let mark = Mark { turn: raw.turn, is_cover: raw.is_cover };
+        let time = raw.time;
+        Some(Picture::Encoded { encoder, format, frame: frame?, size, captured, time, mark })
     }
 }
 
@@ -253,18 +296,21 @@ impl super::Source for super::Desktop {
             is_only_h264: false,
             wanted: Wanted::first(settings),
             has_started: false,
+            captured: None,
             is_encoded: false,
         };
+        let mut drawn = None;
         let mut next = Instant::now();
         loop {
-            let mut wanted = taker.wanted;
+            let mut wanted = taker.wanted.clone();
             if taker.is_only_h264 {
                 wanted.format = Format::H264;
             }
             taker.wanted.key_frame = false;
             // The caller makes them from plain pictures.
             let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };
-            if !capture.next(wanted, small, &mut taker) {
+            drawn = Drawn::next(drawn, &wanted, taker.captured);
+            if !capture.next(&wanted, small, drawn.as_ref(), &mut taker) {
                 return if taker.has_started { Why::CaptureEnded } else { Why::CannotCapture };
             }
             // After a slow picture, carry on from now instead of catching up.

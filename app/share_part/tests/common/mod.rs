@@ -338,6 +338,17 @@ impl App {
         true
     }
 
+    /// Covers the share with a picture of one color, on another one. Waits until it is covered.
+    pub fn cover_with_picture(&mut self, [on, color]: [[u8; 3]; 2], (width, height): (u32, u32)) {
+        self.write(json!({ "cover":
+            { "color": on, "picture": { "width": width, "height": height } } }));
+        let [red, green, blue] = color;
+        let pixels = [red, green, blue, 0].repeat((width * height) as usize);
+        self.to_part.as_mut().unwrap().write_all(&pixels).unwrap();
+        self.expect(json!({ "is": "done", "n": self.n }));
+        self.expect(json!({ "is": "covered" }));
+    }
+
     pub fn write(&mut self, command: Value) {
         self.try_to_write(&command).unwrap();
     }

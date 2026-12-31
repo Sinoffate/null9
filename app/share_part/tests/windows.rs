@@ -188,6 +188,22 @@ async fn shares_a_window_that_the_card_encodes() {
         assert_eq!(preview.color(), [200, 200, 0, 255]);
     }
 
+    // The card draws what covers the share, and the app sees it too. The window has a U of 40.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    app.wait(1).await;
+    let (right, wrong) = (friend.right(), friend.wrong.load(Relaxed));
+    let previews = app.look(1920, 1080).await;
+    assert!(previews.len() >= 10, "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        let [red, green, blue, _] = preview.color();
+        assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
+    }
+    assert_eq!(friend.right(), right);
+    assert!(friend.wrong.load(Relaxed) > wrong + 10);
+    app.say(json!({ "cover": null }));
+    friend.sees_more().await;
+
     app.say(json!({ "limit": limits(90) }));
     app.wait(2).await;
     friend.sees_more().await;

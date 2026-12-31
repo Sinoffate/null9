@@ -53,7 +53,7 @@ impl Small {
 }
 
 /// The size of the small picture of one with this size. It keeps the shape.
-fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
+pub fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
     let (width, height) = (f64::from(width), f64::from(height));
     let scale = (f64::from(most.width) / width).min(f64::from(most.height) / height).min(1.0);
     let of = |length: f64| ((length * scale).round() as u32).max(1);

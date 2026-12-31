@@ -265,7 +265,7 @@ async fn shows_nothing_when_the_graphics_card_fails_while_covered() {
 
 /// Then the picture stops, for old and new viewers.
 #[tokio::test(flavor = "multi_thread")]
-async fn shows_nothing_when_the_graphics_card_can_not_draw_the_card() {
+async fn shows_nothing_when_the_graphics_card_can_not_draw_it() {
     let (mut sharer, watcher) =
         Sharer::start_with(Way::Card, |part| part.env("DRAWS_NO_COVER", "1")).await;
     sharer.least_cards = 0;
