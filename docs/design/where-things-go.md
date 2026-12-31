@@ -231,6 +231,8 @@ the call panel.
 - **A new thing to do in a call** goes here, and nowhere else.
 - **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
   both ways to play it, and bingo.
+- **Someone who streams without a call** has the same button beside the preview of their own stream, with only prediction,
+  bingo, counter and run timer.
 - What can't be started now is dimmed, with the reason.
 - **Whatever runs** has its own way to stop it, in the row of signs or on the large thing.
 

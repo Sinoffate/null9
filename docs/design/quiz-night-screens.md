@@ -127,6 +127,8 @@ For [#832](https://github.com/Sinoffate/null9/issues/832).
   and 5 by 5 needs 25. With fewer, "Deal the cards" waits and says how many are missing.
 - **"Save the list"** keeps it on this device. The cards are shuffled by the server, a different one for each person.
 - **"Also for my stream"** is there only while this person streams or shares. It is off at first.
+- **Without a call,** bingo starts from "Activities" beside the preview of one's own stream. It is then for the viewers, and the
+  switch is not there.
 - **The window says who can read the list:** everyone who plays, and whoever runs the server.
 
 ![A bingo card in a call](desktop-bingo.png)
@@ -309,6 +311,6 @@ These points came up while drawing. They are proposals by `ux-engineer`, and the
 5. **The app never says who marked a field,** neither to viewers nor in a call.
 6. **A choice in pick and ban takes two presses.**
 7. **Pages for the game master are covered** while they share a screen, like a secret role.
-8. **Still open:** bingo and predictions are started from a call. Someone who streams without a call has no
-   "Activities" yet. The proposal is to put the same button beside the preview of their own stream, with only
-   what a stream can have.
+8. **Someone who streams without a call** has "Activities" beside the preview of their own stream, with the same
+   groups and only what a stream can have: prediction, bingo, counter and run timer. It is there only while they are in no
+   call, so there are never two of them.
