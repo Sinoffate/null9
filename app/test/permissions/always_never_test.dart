@@ -14,6 +14,7 @@ import 'open_app.dart';
 /// means nothing in a channel.
 const _serverOnly = {
   'manage_emoji',
+  'make_events',
   'administrator',
   'manage_roles',
   'manage_server',
