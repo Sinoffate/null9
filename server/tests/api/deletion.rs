@@ -78,6 +78,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
+    ("picture_words.search", "follows the words"),
+    ("picture_words.words", "goes with the picture"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("poll_answers.text", "goes with their poll"),
@@ -187,6 +189,7 @@ const OTHERS: &str = "
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
     overrides: server_id channel_id group_id role_id allow deny
+    picture_words: file_id
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     emoji: id server_id name image created_at
@@ -373,6 +376,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for name in ["zanzibar.txt", "zanzibar 2.txt"] {
         let file = zan.announce(channel, name, 5).await;
         assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
+        let words = json!({ "words": "zanzibar in a picture" });
+        zan.put(&format!("/files/{file}/words"), words).await.ok(204);
         files.push(file);
     }
     zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);

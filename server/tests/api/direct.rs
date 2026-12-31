@@ -1330,6 +1330,8 @@ async fn files_belong_to_the_conversation(db: PgPool) {
     body["file_ids"] = json!([file]);
     assert_eq!(code(desk.send(&id, body.clone()).await, 400), "invalid");
     assert_eq!(ann.upload(&file, b"12345".to_vec()).await, 204);
+    // The words in a private picture are never for the server.
+    ann.put(&format!("/files/{file}/words"), json!({ "words": "x" })).await.ok(404);
     tess.get(&format!("/files/{file}")).await.ok(404);
     desk.send(&id, body.clone()).await.ok(200);
     // Once is enough.

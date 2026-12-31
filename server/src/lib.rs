@@ -75,6 +75,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod picture_words;
 mod pins;
 mod planned;
 mod png;
@@ -549,6 +550,7 @@ fn router(app: App) -> Router {
         .route("/counters/{counter}/count", post(counters::count))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/files/{file}/words", get(picture_words::show).put(picture_words::set))
         .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))

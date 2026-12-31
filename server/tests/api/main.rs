@@ -35,6 +35,7 @@ mod overrides;
 mod parts;
 mod permissions;
 mod phones;
+mod picture_words;
 mod pins;
 mod planned;
 mod pokes;

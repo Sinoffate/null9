@@ -52,6 +52,10 @@ pub struct File {
     pub id: Uuid,
     pub name: String,
     pub size: i64,
+    /// Whether it is a picture with words that the app can ask for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[sqlx(default)]
+    pub has_words: bool,
 }
 
 #[derive(Deserialize)]
