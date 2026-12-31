@@ -1144,13 +1144,11 @@ class LinkPreview {
 @immutable
 class FoundPreview {
   const FoundPreview({
-    required this.url,
     required this.title,
     this.description = '',
     this.picture,
   });
 
-  final String url;
   final String title;
   final String description;
 

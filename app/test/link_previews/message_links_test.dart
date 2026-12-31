@@ -3,7 +3,7 @@ import 'package:null9/link_previews/message_links.dart';
 
 void main() {
   List<String> links(String body) => [
-    for (final link in previewLinks(body)) '${link.uri}',
+    for (final found in previewLinks(body)) found.typed,
   ];
 
   test('finds links wherever people write them', () {
@@ -15,6 +15,19 @@ void main() {
       'https://a.example',
       'https://b.example',
     ]);
+  });
+
+  test('gives an address as it was typed', () {
+    for (final (body, typed) in [
+      ('see https://Example.com.', 'https://Example.com'),
+      ('HTTPS://a.example/x', 'HTTPS://a.example/x'),
+      ('(https://a.example/größe)', 'https://a.example/größe'),
+      ('[x](https://A.example/b_(c))', 'https://A.example/b_(c)'),
+      ('[x](https://A.example/b)c', 'https://A.example/b'),
+      ('**https://A.example**', 'https://A.example'),
+    ]) {
+      expect(links(body), [typed], reason: body);
+    }
   });
 
   test('takes each page once, and three at most', () {

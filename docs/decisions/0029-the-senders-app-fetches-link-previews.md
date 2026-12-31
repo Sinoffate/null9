@@ -1,7 +1,8 @@
 # 0029: Let the sender's app fetch link previews
 
-**Status:** Proposed, 2026-12-31. Security chose who fetches in
-[#471](https://github.com/Sinoffate/null9/issues/471). The limits below are proposed with the code.
+**Status:** Accepted, 2026-12-31. Security chose who fetches in
+[#471](https://github.com/Sinoffate/null9/issues/471), and confirmed the limits below in the review of
+[#884](https://github.com/Sinoffate/null9/pull/884).
 
 ## Context
 
@@ -30,8 +31,9 @@ address that the person hides.
 - Only `http` and `https`, on ports 80 and 443, without a name or password in the address.
 - It looks the name up once and connects to the very address that it checked. If any address of
   the name is not public, it doesn't connect. That covers homes, this device, providers' shared
-  addresses, test networks, multicast, and IPv4 inside IPv6. Addresses in the same network as the
-  device count as private too.
+  addresses, test networks, multicast, and IPv4 inside IPv6. Addresses beside one of the device's own count
+  as private too: the same /64 with IPv6, and the same /24 with IPv4. If the system doesn't name the device's own
+  addresses, the app opens nothing.
 - The certificate has to fit the name.
 - It follows three redirects at most. Each one is checked like the first address, and none leads from `https` to
   `http`. The same goes for the picture.
@@ -40,17 +42,20 @@ address that the person hides.
 person's internet address, the link, and that it was a Null9 link preview.
 
 **How much.** Three links in a message, 10 seconds for each with its picture, the first 512 KB of a page and 5 MB of a
-picture. It asks for nothing packed, and takes nothing packed.
+picture. It asks for nothing packed, and takes nothing packed. With "Load pictures by themselves" turned off, it leaves
+the picture alone. The page is read beside the app, in an isolate of its own, so that no page can make the app stand still.
 
 **What it takes.** The page's title and description become plain text of 200 and 300 characters, without
 characters that hide or turn text around. The app decodes the picture and draws it again at 420 by 240
 pixels or smaller. Only those pixels go to the server.
 
 **What the server does.** It takes a preview only from the author, within 5 minutes, and for a
-link that is in the text. It checks the outline of the picture and never decodes it. It never opens a link.
+link that is in the text as a whole, not as a part of a longer one. It checks the outline of the picture and never decodes
+it. It never opens a link. It keeps the newest 1,000 pictures of a server, which is 320 MB at most, and the newest 200 of
+each person in it, so that nobody can push out everyone else's.
 
-**What readers see.** The card names the site from the link in the text, never from the preview, and
-opens that link. All else on it is plain text. The app unpacks the picture itself, in Dart.
+**What readers see.** The card names the site from the link in the text, never from the preview and never
+cut short, and opens that link. All else on it is plain text. The app unpacks the picture itself, in Dart.
 
 **Who can take it away.** The author, and whoever may delete the message. Previews are on at first, for people
 and for servers.
@@ -60,6 +65,10 @@ and for servers.
 - A changed app can attach a false title or picture to a link. That is no more than anyone can write in
   the message itself, and the site's name stays true.
 - Opening a link can have an effect, as with a link that works only once. The sender's app does that by itself now.
+- The app gives up after 10 seconds on a site that starts a locked connection and never finishes it. Dart has no way to
+  close such a connection, so it stays open, unused, until the site hangs up or the app ends.
+- The app can't see how large its network is. Where a network with public IPv4 addresses is larger than a /24, the
+  devices outside that part count as public.
 - A proxy or VPN that is set only in the system's own settings isn't seen here. A VPN that carries all traffic
   carries this too.
 - Private messages have no previews yet. If they get them, the sender's app makes them and they

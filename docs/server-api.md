@@ -11,7 +11,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
-  [sound pack](#sound-packs) or an [emoji](#emoji), or
+  [sound pack](#sound-packs), an [emoji](#emoji) or a [preview of a link](#messages), or
   [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
@@ -1170,8 +1170,8 @@ time, because saying it only sometimes would give a hidden channel away.
 - **Previews of links.** The app of whoever sends a link looks at the page, and adds what it says
   with `POST`. This server never opens a link.
   [Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) has the rules for the app.
-  - `url` has to be in the `body` as it is written there. `title` has up to 200 characters and `description` up to 300,
-    with the same rules as a display name. `picture` is a PNG of up to 420 by 240 pixels and 320,000 bytes, with 8 bits
+  - `url` has to be in the `body` as it is written there, as a whole link. A poll or a stream has none.
+    `title` has up to 200 characters and `description` up to 300, with the same rules as a display name. `picture` is a PNG of up to 420 by 240 pixels and 320,000 bytes, with 8 bits
     for each of red, green and blue.
   - It works for 5 minutes after the message was sent, for three links in a message, and once for each. After that it
     answers `409`. With `link_previews` turned off in the server, it answers `403`.
@@ -1180,7 +1180,7 @@ time, because saying it only sometimes would give a hidden channel away.
   - All of it is untrusted. Name the site from the link in the text, and check the picture before decoding it.
   - An edit removes the previews of links that are gone, and brings none back. Both changes arrive as
     `message_updated` and leave `edited_at` alone.
-  - A server keeps the newest 2,000 pictures. Older previews go on without theirs.
+  - A server keeps the newest 1,000 pictures, and the newest 200 of each person. Older previews go on without theirs.
 - **Deleting** erases the text, files, reactions, pin, previews and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.

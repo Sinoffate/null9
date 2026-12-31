@@ -136,6 +136,58 @@ async fn only_the_author_soon_and_for_links_in_the_text(db: PgPool) {
     let gone = text(&bob.say(&channel, LINK).await["id"]);
     bob.delete(&format!("/messages/{gone}")).await.ok(204);
     add(&bob, &gone, preview(LINK)).await.ok(404);
+
+    // The question of a poll is only text.
+    let poll = json!({ "body": LINK,
+        "poll": { "answers": ["yes", "no"], "several": false, "minutes": 60 } });
+    let poll = text(&bob.post_message(&channel, poll).await.ok(201)["id"]);
+    add(&bob, &poll, preview(LINK)).await.ok(400);
+}
+
+/// The app looks at the page while its person may already take the message back.
+#[sqlx::test]
+async fn none_is_left_on_a_message_that_changes_at_that_moment(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    for (change, answer) in [("body = '', deleted_at = now()", 404), ("body = 'never mind'", 400)] {
+        let message = text(&ann.say(&channel, LINK).await["id"]);
+        // Holds the server's lock, as the change does, until the preview waits for it.
+        let mut held = server.db.begin().await.unwrap();
+        sqlx::query("SELECT FROM servers WHERE id = $1::uuid FOR NO KEY UPDATE")
+            .bind(&id)
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let adding = tokio::spawn({
+            let (ann, message) = (ann.clone(), message.clone());
+            async move { add(&ann, &message, preview(LINK)).await.status }
+        });
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(&server.db)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE messages SET {change} WHERE id = $1::uuid"
+        )))
+        .bind(&message)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+        held.commit().await.unwrap();
+        assert_eq!(adding.await.unwrap(), answer, "{change}");
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM link_previews")
+            .fetch_one(&server.db)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{change}");
+    }
 }
 
 #[sqlx::test]
@@ -209,14 +261,15 @@ async fn one_that_is_taken_away_is_gone_for_everyone(db: PgPool) {
     assert_eq!(entry["details"], json!({ "message_id": message }));
 
     // Without its link, or without its message, a preview goes too.
-    for change in ["edit", "delete"] {
+    let longer = format!("{LINK}/other");
+    for change in ["never mind", &longer, "delete"] {
         let message = text(&bob.say(&channel, LINK).await["id"]);
         add(&bob, &message, preview(LINK)).await.ok(201);
         let path = format!("/messages/{message}");
-        if change == "edit" {
-            bob.patch(&path, json!({ "body": "never mind" })).await.ok(200);
-        } else {
+        if change == "delete" {
             bob.delete(&path).await.ok(204);
+        } else {
+            bob.patch(&path, json!({ "body": change })).await.ok(200);
         }
         let left: i64 =
             sqlx::query_scalar("SELECT count(*) FROM link_previews").fetch_one(&db).await.unwrap();
@@ -260,26 +313,43 @@ async fn only_the_newest_pictures_stay(db: PgPool) {
     let server = TestServer::start(db.clone()).await;
     let ann = server.admin("ann").await;
     let (id, channel) = ann.create_server().await;
-    let message = text(&ann.say(&channel, LINK).await["id"]);
-    // As many as fit, all older than what comes next.
-    sqlx::query(
-        "INSERT INTO link_previews
-             (id, message_id, server_id, url, title, description, picture, width, height)
-         SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, $1, $2,
-             'https://' || n, 'x', '', '\\x00', 1, 1
-         FROM generate_series(1, 2000) AS n",
-    )
-    .bind(message.parse::<uuid::Uuid>().unwrap())
-    .bind(id.parse::<uuid::Uuid>().unwrap())
-    .execute(&db)
-    .await
-    .unwrap();
-    let newest = text(&ann.say(&channel, LINK).await["id"]);
-    add(&ann, &newest, preview(LINK)).await.ok(201);
-    let without: Vec<String> =
-        sqlx::query_scalar("SELECT url FROM link_previews WHERE picture IS NULL")
+    let bob = server.join(&ann, &id, "bob").await;
+    // Older than whatever comes next.
+    let fill = async |who: &Client, from: i32, to: i32| {
+        let message = text(&who.say(&channel, LINK).await["id"]);
+        sqlx::query(
+            "INSERT INTO link_previews
+                 (id, message_id, server_id, url, title, description, picture, width, height)
+             SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, $1::uuid,
+                 $2::uuid, 'https://' || n, 'x', '', '\\x00', 1, 1
+             FROM generate_series($3, $4) AS n",
+        )
+        .bind(message)
+        .bind(&id)
+        .bind(from)
+        .bind(to)
+        .execute(&db)
+        .await
+        .unwrap();
+    };
+    let without = async || -> Vec<String> {
+        sqlx::query_scalar("SELECT url FROM link_previews WHERE picture IS NULL ORDER BY id")
             .fetch_all(&db)
             .await
-            .unwrap();
-    assert_eq!(without, ["https://1"]);
+            .unwrap()
+    };
+    // Someone with as many as fit for one person loses their own oldest.
+    fill(&ann, 1, 10).await;
+    fill(&bob, 11, 210).await;
+    let newest = text(&bob.say(&channel, LINK).await["id"]);
+    add(&bob, &newest, preview(LINK)).await.ok(201);
+    assert_eq!(without().await, ["https://11"]);
+
+    // With as many as fit for the server, its oldest one goes.
+    fill(&ann, 211, 1000).await;
+    sqlx::query("UPDATE link_previews SET picture = '\\x00'").execute(&db).await.unwrap();
+    let cat = server.join(&ann, &id, "cat").await;
+    let newest = text(&cat.say(&channel, LINK).await["id"]);
+    add(&cat, &newest, preview(LINK)).await.ok(201);
+    assert_eq!(without().await, ["https://1", "https://2"]);
 }

@@ -76,6 +76,12 @@ void main() {
   test('is done at once with a page made to be slow', () {
     const size = 512 * 1024;
     final clock = Stopwatch()..start();
+    // One tag with a long row of something.
+    for (final part in [' ', '/', '\n', ' /', '=', '"', 'a ', 'a = ']) {
+      for (final start in ['<a', '<meta', '<title']) {
+        read('$start${part * (size ~/ part.length)}');
+      }
+    }
     for (final part in [
       '<',
       '<a ',

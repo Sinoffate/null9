@@ -19,12 +19,13 @@ bool isPublicAddress(InternetAddress address) {
 }
 
 /// Whether [address] is in the network that this device is in, going by its [own]
-/// addresses. With IPv6, the devices of a home have public addresses.
+/// addresses. With IPv6, the devices of a home have public addresses. A few networks have
+/// public IPv4 ones too, and nothing here tells their size, so this takes the usual one.
 bool isNearby(InternetAddress address, List<InternetAddress> own) =>
     own.any((mine) {
       final (one, other) = (address.rawAddress, mine.rawAddress);
       return one.length == other.length &&
-          _startsWith(one, other, one.length == 4 ? 32 : 64);
+          _startsWith(one, other, one.length == 4 ? 24 : 64);
     });
 
 bool _isPublic4(Uint8List bytes) =>

@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../files/file_settings.dart';
 import '../message_body/markup.dart';
 import '../message_body/message_body.dart';
+import '../permissions/parts.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -28,15 +29,16 @@ class PreviewCards extends StatelessWidget {
   final bool mayRemove;
   final OpenLink openLink;
 
-  Future<void> _remove(BuildContext context, LinkPreview preview) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    try {
-      // The live update takes it off the screen.
-      await session.api.removeLinkPreview(message.id, preview.id);
-    } on ApiException catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text(error.message)));
-    }
-  }
+  /// Asks, because it can't be undone and stands where a thumb may land by mistake.
+  Future<void> _remove(BuildContext context, LinkPreview preview) => askFirst(
+    context,
+    session,
+    title: 'Remove this preview?',
+    text: 'It goes away for everyone and does not come back. The link stays.',
+    action: 'Remove',
+    // The live update takes it off the screen.
+    onAction: () => session.api.removeLinkPreview(message.id, preview.id),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +49,7 @@ class PreviewCards extends StatelessWidget {
       spacing: 6,
       children: [
         for (final (link, preview) in session.linkPreviewsOf(message))
-          if (text.contains('${link.uri}'))
+          if (text.contains(preview.url))
             _Card(
               key: ValueKey(preview.id),
               api: session.api,
@@ -107,9 +109,8 @@ class _CardState extends State<_Card> {
           // Room for the cross.
           padding: EdgeInsets.only(right: onRemove == null ? 0 : 36),
           child: Text(
+            // All of it: what is cut off could be where the link really leads.
             site,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 13, color: palette.muted),
           ),
         ),

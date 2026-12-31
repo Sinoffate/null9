@@ -766,17 +766,18 @@ them, and they start turned on, as [decision 0029](../decisions/0029-the-senders
 
 - **The card** stands below the message, with the site, the title, up to three lines of text and
   a picture of at most 420 by 240. The site comes first, because the rest is what a stranger
-  wrote. It is plain text, with nothing to press but the card.
+  wrote. It is never cut, because the end says where the link leads. It is plain text, with nothing to press but the card.
 - **The link** itself stays as it was typed. The card opens it with the same question as the link.
 - **At most three** cards for each message. Several links to one page are one card.
-- **The author** can remove a card, with the cross on it. It is gone for everyone and does not come
-  back when the message is edited. Whoever may delete the message can do it too.
+- **The author** can remove a card, with the cross on it. The app asks first. The card is then gone
+  for everyone and does not come back when the message is edited. Whoever may delete the message can do it too.
 - **While it loads** nothing shows, so that a card never pushes away what someone reads. It
   appears when it is complete, and the list keeps its place.
 - **If there is none,** the link stays alone, without an error.
 - **Turning them off** is in the settings for the look, with a sentence on who learns what. The
   host's switch is in the settings of the server.
-- With "Load pictures by themselves" turned off, the picture waits for a press here too.
+- With "Load pictures by themselves" turned off, the picture waits for a press here too. Links that this person sends
+  get a card without a picture.
 - A screen reader reads "Preview from maps.example: Snow peaks, a map for 24 players", once.
 - In direct messages there are none yet. Decision 0029 says how they could.
 - On Android the card is as wide as the messages.

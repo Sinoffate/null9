@@ -29,6 +29,7 @@ import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
 import 'pins_view.dart';
 import 'resting_cursor.dart';
+import 'steady_list.dart';
 import 'typing_sign.dart';
 
 /// Lets an interface change how the messages below it look, without the field to write in.
@@ -152,10 +153,13 @@ class _TimelineViewState extends State<TimelineView>
     _onChange();
   }
 
+  /// How far from the newest message somebody can be and still be looking at it.
+  static const _low = 80.0;
+
   /// Whether the end of the list is on screen.
   bool get _isLow =>
       !_scroll.hasClients ||
-      _scroll.position.pixels - _scroll.position.minScrollExtent <= 80;
+      _scroll.position.pixels - _scroll.position.minScrollExtent <= _low;
 
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
@@ -246,7 +250,7 @@ class _TimelineViewState extends State<TimelineView>
       setState(() {});
       return _markRead();
     }
-    final isReadingBack = position.pixels > 80;
+    final isReadingBack = position.pixels > _low;
     if (isReadingBack == (_heldAt != null)) return;
     setState(() {
       _heldAt = isReadingBack ? _timeline.messages.lastOrNull?.seq : null;
@@ -517,7 +521,9 @@ class _TimelineViewState extends State<TimelineView>
             inset,
             target == null ? 16 : 0,
           ),
-          sliver: SliverList.builder(
+          sliver: SteadyList.builder(
+            // Below the padding, which [_isLow] counts.
+            from: _low - 16,
             itemCount: count - newer + (hasTop ? 1 : 0),
             findChildIndexCallback: (key) => switch (placeOf(key)) {
               final at? when at >= newer => at - newer,

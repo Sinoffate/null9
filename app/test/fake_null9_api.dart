@@ -1021,12 +1021,16 @@ class FakeNull9Api implements Null9Api {
   }
 
   /// What the app added, in order.
-  final addedPreviews = <(String, FoundPreview)>[];
+  final addedPreviews = <(String, String, FoundPreview)>[];
 
   @override
-  Future<void> addLinkPreview(String messageId, FoundPreview preview) async {
-    _check('preview of ${preview.url} for $messageId');
-    addedPreviews.add((messageId, preview));
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  ) async {
+    _check('preview of $url for $messageId');
+    addedPreviews.add((messageId, url, preview));
   }
 
   @override

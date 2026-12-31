@@ -17,5 +17,7 @@ CREATE TABLE link_previews (
 -- A PNG is compressed already.
 ALTER TABLE link_previews ALTER COLUMN picture SET STORAGE EXTERNAL;
 CREATE INDEX ON link_previews (server_id, id) WHERE picture IS NOT NULL;
+-- For deleting a server.
+CREATE INDEX ON link_previews (server_id);
 
 ALTER TABLE servers ADD COLUMN link_previews boolean NOT NULL DEFAULT true;

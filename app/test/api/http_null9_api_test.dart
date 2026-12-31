@@ -1611,8 +1611,8 @@ void main() {
       answer = (request, _) => reply(request, 201, _message);
       await api.addLinkPreview(
         'm1',
+        'https://a.example',
         FoundPreview(
-          url: 'https://a.example',
           title: 'Peaks',
           description: 'A map',
           picture: Uint8List.fromList([1, 2, 3]),

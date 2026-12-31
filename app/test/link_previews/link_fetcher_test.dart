@@ -100,7 +100,7 @@ void main() {
       response.add(stillPicture);
     });
     final found = (await find('http://a.example/x'))!;
-    expect((found.url, found.title), ('http://a.example/x', 'Peaks'));
+    expect(found.title, 'Peaks');
     final picture = readBackdrop(found.picture!)!;
     expect((picture.width, picture.height), (240, 240));
     expect(found.picture, isNot(stillPicture));
@@ -169,10 +169,35 @@ void main() {
   test('refuses devices in the same network', () async {
     answer = page;
     names['nas.example'] = ['2a00:1:2:3::99'];
-    final beside = fetcher(own: ['2a00:1:2:3::10']);
-    expect(await beside.find(Uri.parse('http://nas.example')), isNull);
-    expect(connected, isEmpty);
-    expect(await find('http://nas.example'), isNotNull);
+    names['door.example'] = ['8.8.4.7'];
+    final beside = fetcher(own: ['2a00:1:2:3::10', '8.8.4.200']);
+    for (final link in ['http://nas.example', 'http://door.example']) {
+      expect(await beside.find(Uri.parse(link)), isNull);
+      expect(connected, isEmpty);
+      expect(await find(link), isNotNull);
+      connected.clear();
+    }
+  });
+
+  test('opens nothing if the system does not name its addresses', () async {
+    answer = page;
+    final blind = LinkFetcher(
+      resolve: (_) async => [InternetAddress(_site)],
+      connect: (_, _) => fail('connected'),
+      ownAddresses: () => throw const SocketException('not allowed'),
+      proxyFor: (_) => 'DIRECT',
+    );
+    expect(await blind.find(Uri.parse('http://a.example')), isNull);
+  });
+
+  test('leaves the picture alone if it is not wanted', () async {
+    answer = (request) => withPicture(request, (_) async {});
+    final found = await fetcher().find(
+      Uri.parse('http://a.example/x'),
+      withPicture: false,
+    );
+    expect((found!.title, found.picture), ('Peaks', null));
+    expect(asked, ['a.example/x']);
   });
 
   test(
@@ -204,7 +229,7 @@ void main() {
     answer = (request) => left-- > 0
         ? redirect(request, 'http://${left.isEven ? 'b' : 'a'}.example/$left')
         : page(request);
-    expect((await find('http://a.example'))!.url, 'http://a.example');
+    expect(await find('http://a.example'), isNotNull);
     expect(asked, hasLength(4));
     left = 4;
     asked.clear();
@@ -405,6 +430,19 @@ void main() {
       expect(await findLocked('https://b.example/x'), isNull);
       expect(await findLocked('https://a.example/x', trusts: false), isNull);
       expect(asked, hasLength(1));
+    });
+
+    test('gives up on a site that never finishes the handshake', () async {
+      final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(silent.close);
+      silent.listen((socket) => socket.listen(null));
+      final clock = Stopwatch()..start();
+      final quick = fetcher(
+        port: silent.port,
+        limit: const Duration(milliseconds: 400),
+      );
+      expect(await quick.find(Uri.parse('https://a.example')), isNull);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
     });
 
     test('nothing leads from there to an open connection', () async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -53,28 +54,29 @@ class LinkFetcher {
   static Future<Socket> _connect(InternetAddress address, int port) =>
       Socket.connect(address, port, timeout: const Duration(seconds: 4));
 
-  static Future<List<InternetAddress>> _ownAddresses() async {
-    try {
-      return [
-        for (final network in await NetworkInterface.list())
-          ...network.addresses,
-      ];
-    } on Exception {
-      return const [];
-    }
-  }
+  /// If the system doesn't tell, nothing is opened.
+  static Future<List<InternetAddress>> _ownAddresses() async => [
+    for (final network in await NetworkInterface.list()) ...network.addresses,
+  ];
 
   /// Null if there is nothing to show, for whatever reason.
-  Future<FoundPreview?> find(Uri link) async {
+  Future<FoundPreview?> find(Uri link, {bool withPicture = true}) async {
     // Going around a proxy could show the site an address that the person hides.
     if (proxyFor(link) != 'DIRECT') return null;
     final clock = Stopwatch()..start();
+    var isOver = false;
     final client = HttpClient()
       ..autoUncompress = false
       ..userAgent = 'Mozilla/5.0 (compatible; Null9 link preview)'
       ..findProxy = ((_) => 'DIRECT')
-      ..connectionFactory = (url, _, _) async =>
-          ConnectionTask.fromSocket(_open(url), () {});
+      ..connectionFactory = (url, _, _) async {
+        final socket = await _open(url);
+        if (isOver) {
+          socket.destroy();
+          throw const _Refused('too late');
+        }
+        return ConnectionTask.fromSocket(Future.value(socket), socket.destroy);
+      };
     try {
       final page = await _get(
         client,
@@ -82,10 +84,10 @@ class LinkFetcher {
         _maxPage,
         isPage: true,
       ).timeout(limit);
-      final facts = readPage(page.bytes, charset: page.type?.charset);
+      final facts = await _read(page.bytes, page.type?.charset);
       if (facts == null) return null;
       Uint8List? picture;
-      if (facts.picture case final address?) {
+      if (facts.picture case final address? when withPicture) {
         try {
           picture = await _picture(
             client,
@@ -97,7 +99,6 @@ class LinkFetcher {
         }
       }
       return FoundPreview(
-        url: '$link',
         title: facts.title,
         description: facts.description,
         picture: picture,
@@ -106,9 +107,14 @@ class LinkFetcher {
       return null;
     } finally {
       // Whatever is still going on ends here.
+      isOver = true;
       client.close(force: true);
     }
   }
+
+  /// Beside the app, so that no page can make it stand still.
+  static Future<PageFacts?> _read(Uint8List page, String? charset) =>
+      Isolate.run(() => readPage(page, charset: charset));
 
   Future<Uint8List?> _picture(
     HttpClient client,
@@ -215,14 +221,17 @@ class LinkFetcher {
     }
     if (socket == null) throw const _Refused('no answer');
     if (!url.isScheme('https')) return socket;
+    // Closes [socket] itself if it fails.
+    final securing = SecureSocket.secure(
+      socket,
+      host: url.host,
+      context: trusted,
+    );
     try {
-      return await SecureSocket.secure(
-        socket,
-        host: url.host,
-        context: trusted,
-      );
-    } on Exception {
-      socket.destroy();
+      return await securing.timeout(limit);
+    } on TimeoutException {
+      // Dart can't close it before the site answers or hangs up.
+      securing.then((late) => late.destroy()).ignore();
       rethrow;
     }
   }

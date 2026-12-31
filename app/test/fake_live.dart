@@ -97,6 +97,20 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.previews.isNotEmpty)
+    'previews': [
+      for (final preview in message.previews)
+        {
+          'id': preview.id,
+          'url': preview.url,
+          'title': preview.title,
+          'description': preview.description,
+          'picture': switch (preview.picture) {
+            final size? => {'width': size.width, 'height': size.height},
+            null => null,
+          },
+        },
+    ],
   if (message.poll case final poll?)
     'poll': {
       'question': poll.question,

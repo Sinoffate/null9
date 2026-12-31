@@ -223,8 +223,8 @@ class Session extends ChangeNotifier {
       for (final preview in message.previews) preview.url: preview,
     };
     return [
-      for (final link in previewLinks(message.body))
-        if (byUrl['${link.uri}'] case final preview?) (link, preview),
+      for (final (:link, :typed) in previewLinks(message.body))
+        if (byUrl[typed] case final preview?) (link, preview),
     ];
   }
 
@@ -237,15 +237,18 @@ class Session extends ChangeNotifier {
   Future<void> _addPreviews(Message sent) async {
     final find = _findPreview;
     if (find == null || !_hasLinkPreviews(sent.channelId)) return;
-    final found = [for (final link in previewLinks(sent.body)) find(link.uri)];
-    for (final looking in found) {
+    final found = [
+      for (final (:link, :typed) in previewLinks(sent.body))
+        (typed, find(link.uri)),
+    ];
+    for (final (typed, looking) in found) {
       final preview = await looking;
       if (preview == null) continue;
       // Either switch can have been turned meanwhile.
       if (_isDisposed || !_hasLinkPreviews(sent.channelId)) return;
       try {
         // The live update brings it on screen.
-        await api.addLinkPreview(sent.id, preview);
+        await api.addLinkPreview(sent.id, typed, preview);
       } on ApiException {
         // The link stays alone, as if the page had nothing to show.
       }

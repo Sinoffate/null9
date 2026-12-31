@@ -234,7 +234,12 @@ abstract interface class Null9Api implements FileSource {
   Future<Message> message(String messageId);
 
   /// Adds a preview of a link to a message that the person just sent.
-  Future<void> addLinkPreview(String messageId, FoundPreview preview);
+  /// [url] as it is written in the message.
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  );
 
   /// Takes one away for everyone.
   Future<void> removeLinkPreview(String messageId, String previewId);

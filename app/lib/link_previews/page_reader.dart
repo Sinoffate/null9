@@ -159,6 +159,11 @@ const _closed = {
 /// Answers with the place after the tag.
 int _readAttributes(String page, int at, Map<String, String> into) {
   while (at < page.length) {
+    // Blanks and slashes only here, so that nothing goes through a row of them twice.
+    if (_between.contains(page[at])) {
+      at++;
+      continue;
+    }
     final start = _attribute.matchAsPrefix(page, at);
     if (start == null) {
       if (page[at] == '>') return at + 1;
@@ -183,8 +188,10 @@ int _readAttributes(String page, int at, Map<String, String> into) {
   return page.length;
 }
 
+const _between = {' ', '\n', '\t', '\r', '\f', '/'};
+
 /// The name of one, and its equals sign if it has a value.
-final _attribute = RegExp(r'''[\s/]*([^\s"'<>/=]{1,60})(\s{0,20}=\s{0,20})?''');
+final _attribute = RegExp(r'''([^\s"'<>/=]{1,60})(\s{0,20}=\s{0,20})?''');
 final _unquotedEnd = RegExp(r'[\s>]');
 
 const _entities = {

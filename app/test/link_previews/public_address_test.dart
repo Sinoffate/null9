@@ -85,6 +85,7 @@ void main() {
     expect(isBeside('2a00:1:2:3:ffff::1'), isTrue);
     expect(isBeside('2a00:1:2:4::1'), isFalse);
     expect(isBeside('81.2.69.142'), isTrue);
-    expect(isBeside('81.2.69.143'), isFalse);
+    expect(isBeside('81.2.69.143'), isTrue);
+    expect(isBeside('81.2.70.142'), isFalse);
   });
 }

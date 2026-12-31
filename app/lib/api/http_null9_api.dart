@@ -585,12 +585,16 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<void> addLinkPreview(String messageId, FoundPreview preview) => _send(
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  ) => _send(
     'POST',
     '/messages/$messageId/previews',
     utf8.encode(
       jsonEncode({
-        'url': preview.url,
+        'url': url,
         'title': preview.title,
         'description': preview.description,
         if (preview.picture case final picture?)

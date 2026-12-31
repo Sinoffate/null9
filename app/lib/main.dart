@@ -13,6 +13,7 @@ import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
@@ -148,7 +149,11 @@ Future<void> main(List<String> arguments) async {
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
-    findPreview: const LinkFetcher().find,
+    findPreview: (link) => const LinkFetcher().find(
+      link,
+      // Whoever does not load pictures does not want them for others either.
+      withPicture: FileSettings.loadsPicturesIn(settings),
+    ),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
