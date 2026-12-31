@@ -551,7 +551,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), and `has_predictions`, for those with [predictions](#predictions). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -2139,6 +2139,80 @@ ready check. The app does not use it yet.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound, and never touches the call.
 
+### Predictions
+
+Someone asks "Who wins?", and people put points on an answer. It is for the people in a call, for those
+who [watch a stream](streams.md), or for both. `has_predictions` in `GET /servers/{server}` says that this server has
+them. The app does not use it yet.
+
+| Request | Needs |
+| --- | --- |
+| `GET /channels/{channel}/predictions` | Seeing the channel. Lists only what this device may see |
+| `POST /channels/{channel}/predictions` | `send_messages`, and this device in the call or streaming there |
+| `PUT /channels/{channel}/predictions/{prediction}/guess` | `send_messages`, and this device in the call or watching the stream, whichever it is for. Not for whoever asked |
+| `POST /channels/{channel}/predictions/{prediction}/close` | Having asked |
+| `POST /channels/{channel}/predictions/{prediction}/result` | Having asked, and that it is closed |
+| `DELETE /channels/{channel}/predictions/{prediction}` | Having asked, or `move_members`. It also works from outside the call |
+
+To ask, send a `question` of up to 120 characters and 2 to 6 different `answers` of up to 60:
+
+```json
+{ "question": "Who wins?", "answers": ["Red", "Blue"], "seconds": 60, "stream_id": "<stream id>" }
+```
+
+- **`seconds`** is from 10 to 600. Without it, the prediction closes only when whoever asked says so.
+- **`stream_id`** is a stream of this device in that channel. Everyone who watches it can then guess. If the
+  device is in the channel's call too, the prediction is for both.
+- **A guess** is `{ "answer": 0, "points": 25 }`, where 0 is the first answer. Another one replaces it, until the prediction
+  closes. After that, the answer is `409`. Someone can always guess with 0 points.
+- **The result** is `{ "answer": 0 }`. It can't be taken back, so the app waits 10 seconds before it sends it.
+
+Someone who guessed sees this:
+
+```json
+{
+  "id": "<prediction id>",
+  "started_by": "<user id>",
+  "in_call": true,
+  "stream_id": "<stream id>",
+  "question": "Who wins?",
+  "answers": [{ "text": "Red" }, { "text": "Blue" }],
+  "closed": false,
+  "seconds_left": 42,
+  "guessed": 5,
+  "points": 75,
+  "own": { "answer": 0, "points": 25 }
+}
+```
+
+- **Until it closes,** each person is sent only their own guess and how many people have `guessed`. Whoever asked gets no more
+  than that. When someone changes their guess, only their own devices hear of it.
+- **Once it is `closed`,** each answer also has its `points` and `people`, without names. One that was called off
+  before never has them.
+- **`points`** is what the person has left. Everyone has 100 at the start of an evening, in each server. A new day
+  starts at 6 in the morning, by the clock in [`NULL9_TIME_ZONE`](#running-it).
+- **Devices that it is for get `prediction_changed`,** and nobody else does. Load the list again after joining a call, starting to watch or
+  stream, a lost connection or a `resync`.
+- **At the end** the prediction comes once more, with `ended`, and is then gone. `own` then has what the person `gets`, with what they
+  put in. `ended` has:
+  - `why`: `settled`, `called_off`, `stream_ended`, `call_ended`, `asker_gone` or `new_day`
+  - `by`, the id of the person who did it, if someone did
+  - `right`, the answer that whoever asked chose
+  - `returned`, whether everyone got their points back
+  - `best`, after it was settled, only for whoever asked and people who guessed. It names everyone whose guess was
+    settled in this channel this evening, with what they `gained` there. That is below 0 if they lost more than they won.
+- **All points go to those who were right,** in proportion to what each put in. Parts of a point are rounded down, and
+  nobody who was right gets less than they put in.
+- **Everyone gets their points back** if it was not settled, if nobody was right, or if those who were right put in 0
+  points.
+- **If whoever asked is gone** after it closed, or before that if it has no time, `away_seconds_left` counts down from 10 minutes. Then it
+  ends. For one on a stream they are there as long as the stream goes on.
+- **There is one in a call at a time, and one beside each stream.** Another answers `409`. [Rounds](#rounds) go on beside them.
+- **[Guests](guests.md) take no part,** and don't hear of any.
+- **Points can't be bought, given away or swapped.** There is no way to do so, and there must never be one.
+- The server keeps all of it in memory only. It is never stored or logged. A restart ends every prediction without a message, and everyone
+  has 100 points again. Whoever runs the server could read the guesses, and the app says so.
+
 ### Dice and turns
 
 For playing at a table together: dice that everyone in the call sees, a game master with rolls
@@ -2356,6 +2430,7 @@ start from now. The server then sends:
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `round_changed` | The `round` in the call in `channel_id` started, changed or ended | Replace what it showed before. See [Rounds](#rounds) |
+| `prediction_changed` | The `prediction` in `channel_id` started, changed or ended | Replace what it showed before. See [Predictions](#predictions) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
@@ -2642,8 +2717,8 @@ nobody else, not even the person themselves:
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
-| Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds by one person | 20, then 1 a second |
+| Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |
+| Answers to rounds, guesses, and closing or settling predictions by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
@@ -2697,6 +2772,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
+| `NULL9_TIME_ZONE` | Whose clock says when a [day begins](self-hosting.md#set-the-clock), such as `Europe/Berlin`. `UTC` unless set |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |

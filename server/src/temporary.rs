@@ -400,6 +400,7 @@ mod tests {
             guests: true,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

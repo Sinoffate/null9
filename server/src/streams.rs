@@ -2,7 +2,7 @@
 //! rules are in `docs/streams.md`. The picture never comes past here.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
 
@@ -271,6 +271,20 @@ pub async fn is_running(
     .fetch_one(db)
     .await?;
     Ok(found)
+}
+
+/// Which of these have not ended.
+pub async fn still_running(db: &PgPool, ids: &[Uuid]) -> Result<HashSet<Uuid>> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let running: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT message_id FROM streams WHERE message_id = ANY($1) AND ended_at IS NULL",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    Ok(running.into_iter().collect())
 }
 
 /// Ends what is still shared of streams that have ended, such as one that was ended while its

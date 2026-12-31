@@ -32,7 +32,7 @@ use crate::{
     events::{self, Personal, Wake},
     health, keys,
     messages::Message,
-    planned, pokes,
+    planned, pokes, predictions,
     presence::Present,
     quality::{self, Qualities},
     rounds, statuses, table,
@@ -129,6 +129,8 @@ enum ToApp {
     },
     /// Something that the people in this device's call do together started, changed or ended.
     RoundChanged { channel_id: Uuid, round: rounds::Shown },
+    /// A prediction that this device takes part in started, changed or ended.
+    PredictionChanged { server_id: Uuid, channel_id: Uuid, prediction: predictions::Shown },
     /// Another device wants to connect directly.
     DirectSignal {
         #[serde(flatten)]
@@ -251,6 +253,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut rounds = app.rounds.subscribe();
+    let mut predictions = app.predictions.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
@@ -384,6 +387,12 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         }
                     }
                 }
+                news = predictions.recv() => match news {
+                    Ok(news) => feed.show_prediction(news).await?,
+                    // One of them may have been the end of it.
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
@@ -644,6 +653,12 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Typing { user_id, news }).await
+    }
+
+    async fn show_prediction(&mut self, news: predictions::News) -> Result<(), End> {
+        let Some(prediction) = news.seen_by(&self.app, &self.wire.caller) else { return Ok(()) };
+        let (server_id, channel_id) = (news.server_id(), news.channel_id());
+        self.wire.send(&ToApp::PredictionChanged { server_id, channel_id, prediction }).await
     }
 
     async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {

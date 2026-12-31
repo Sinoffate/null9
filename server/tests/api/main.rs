@@ -37,6 +37,7 @@ mod pins;
 mod planned;
 mod pokes;
 mod polls;
+mod predictions;
 mod presence;
 mod previews;
 mod priority;

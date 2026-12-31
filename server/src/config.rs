@@ -31,6 +31,8 @@ pub struct Config {
     pub machine: Machine,
     /// The other machines with a copy, or that this one has a copy of.
     pub spare: Option<Arc<Spare>>,
+    /// Whose clock says when a day begins, as PostgreSQL knows it.
+    pub time_zone: String,
 }
 
 #[derive(Clone)]
@@ -138,6 +140,7 @@ impl Config {
             guests,
             machine,
             spare,
+            time_zone: setting("NULL9_TIME_ZONE")?.unwrap_or_else(|| "UTC".into()),
         })
     }
 }

@@ -175,6 +175,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         guests: true,
         machine: null9_server::health::Machine::real(None, None, None, None),
         spare: None,
+        time_zone: "UTC".into(),
     };
     let app = null9_server::App::new(db.clone(), config);
     let server = tokio::spawn(null9_server::serve(app, listener, std::future::pending()));

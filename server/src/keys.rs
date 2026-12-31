@@ -27,7 +27,7 @@ use uuid::Uuid;
 use self::{
     call::{Call, Device, Saved},
     recording::Recordings,
-    watch::{Answer, Start, Watching},
+    watch::{Answer, Audience, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
         Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
@@ -174,6 +174,11 @@ impl Calls {
     /// The channel, stream, user and watch group of every stream.
     pub fn running_streams(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).running()).unwrap_or_default()
+    }
+
+    /// Who sees the picture of this stream now. `None` while nothing of it is shared.
+    pub fn audience(&self, stream_id: Uuid) -> Option<Audience> {
+        lock(self.watching.as_ref()?).audience(stream_id)
     }
 
     /// Ends what is shared of these streams.
@@ -994,6 +999,7 @@ mod tests {
             guests: true,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
