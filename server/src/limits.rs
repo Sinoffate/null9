@@ -188,6 +188,11 @@ impl Limits {
         self.register.take(network(address))
     }
 
+    /// For the code of a guest pass that was right. Only wrong ones count.
+    pub fn code_was_right(&self, address: IpAddr) {
+        self.register.give_back(&network(address));
+    }
+
     /// For reading what is open to everyone.
     pub fn stranger(&self, address: IpAddr) -> Result<()> {
         self.strangers.take(network(address))
@@ -225,6 +230,7 @@ impl Limits {
         self.profiles.take(user)
     }
 
+    /// For a theme or a sound pack.
     pub fn theme(&self, user: Uuid) -> Result<()> {
         self.themes.take(user)
     }

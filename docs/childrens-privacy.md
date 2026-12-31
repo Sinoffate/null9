@@ -30,9 +30,11 @@ before opening a server to the public.
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
 | Whom they have blocked, and who may write to them | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
+| Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
+| Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
 | Events they planned, and to which events they said yes. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
@@ -49,6 +51,7 @@ before opening a server to the public.
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| The name that a [guest](guests.md) typed, the pass they used, and a hash of their token | The pass ends, for whatever reason. The server deletes them within a minute. The log keeps for 90 days that a pass was made and used, without the name |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
 The server does not record calls. A [voice message](security-model.md#voice-messages) in a channel

@@ -117,12 +117,13 @@ void main() {
       ];
       it.settings
         ..isTestVersion = true
-        ..triesNext = true;
+        ..triesNext = true
+        ..triesLater = true;
       expect(await open(tester), {
         'Server': ['Server', 'Emoji'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
-        'This machine': ['Updates'],
+        'This machine': ['Health', 'Updates'],
       });
     });
 

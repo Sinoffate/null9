@@ -28,7 +28,7 @@ bool _isInSight(WidgetTester tester, String name) {
 }
 
 /// Two voice channels, 40 text channels, and a group below them with one voice channel.
-ServerDetails _long({String? seerrAddress}) {
+ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
   Channel channel(String name, ChannelKind kind, {String? group}) => Channel(
     id: name,
     name: name,
@@ -39,6 +39,7 @@ ServerDetails _long({String? seerrAddress}) {
   return ServerDetails(
     id: 's1',
     seerrAddress: seerrAddress,
+    hasEvents: hasEvents,
     name: 'nullHybrid',
     seq: 100,
     ownerId: 'ann',
@@ -75,10 +76,17 @@ void main() {
           openPage: (_) async => true,
         );
         it.seerr = SeerrAccounts(plex: plex, store: FakeSecretStore());
-        it.settings.look = Look.standard.copyWith(spacing: Spacing.compact);
+        it.settings
+          ..triesLater = true
+          ..look = Look.standard.copyWith(spacing: Spacing.compact);
         it.api
           ..friendLists = const FriendLists()
-          ..serverList = [_long(seerrAddress: 'https://requests.example.org')];
+          ..serverList = [
+            _long(
+              seerrAddress: 'https://requests.example.org',
+              hasEvents: true,
+            ),
+          ];
       },
     );
     final room = it.session.server!.channels.firstWhere(
@@ -100,6 +108,7 @@ void main() {
       'Streams',
       'Requests on Plex',
       'Threads',
+      'Events',
       'Friends',
       'Direct messages',
       'Tess',

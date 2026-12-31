@@ -2,12 +2,15 @@ import 'dart:typed_data';
 
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../events/planned_event.dart';
 import '../files/file_source.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -21,6 +24,7 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -76,6 +80,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
+
+  /// How the machine of the server does. Only for an administrator. Null from a server that
+  /// is too old to say.
+  Future<MachineHealth?> machineHealth();
+
+  /// How it did in the last 7 days, oldest first.
+  Future<List<HealthRow>> healthHistory();
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.
@@ -147,6 +158,21 @@ abstract interface class Null9Api implements FileSource {
     required int limit,
   });
   Future<void> removeServerTheme(String serverId, String themeId);
+
+  /// The sound packs that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId);
+
+  /// Takes the file of a sound pack.
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  });
+  Future<void> removeServerSoundPack(String serverId, String packId);
 
   /// The emoji of a server. Null from a server that is too old to have any.
   Future<EmojiList?> serverEmoji(String serverId);
@@ -291,6 +317,21 @@ abstract interface class Null9Api implements FileSource {
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
 
+  /// The events of a server that the person can see and that are not over.
+  Future<List<PlannedEvent>> plannedEvents(String serverId);
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  });
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
+  Future<void> callOffEvent(String eventId);
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// For the reminders of all events.
+  Future<void> setEventReminders(bool on);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
@@ -372,6 +413,9 @@ enum ApiProblem {
 
   /// The same for a smart card.
   cardWrong,
+
+  /// The server can't answer yet, such as right after it started.
+  notReady,
 
   /// Anything else that the server refused or could not do.
   refused,

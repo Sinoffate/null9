@@ -336,7 +336,7 @@ impl Change<'_> {
                 self.write(id, &Content::DeviceApproved { user_id, session_id, device_key }, now)?;
             }
         }
-        Ok(())
+        self.share_backup(id, now)
     }
 
     /// The person ended the sign-in of one of their devices, and nobody should trust its key
@@ -346,6 +346,7 @@ impl Change<'_> {
             return Err(Rule::NotAllowed.into());
         }
         let approved = self.approved_only_by(key)?;
+        self.give_up_backup(now)?;
         self.distrust(self.me.identity.user, key)?;
         let mut found =
             self.db.prepare("SELECT id FROM conversation WHERE state IN ('open', 'put_back')")?;
@@ -392,6 +393,9 @@ impl Change<'_> {
         }
 
         self.tell_own_devices(&conversation, &group, now)?;
+        if matches!(conversation.kind, Kind::Own(_)) {
+            self.correct_backup(id, now)?;
+        }
         let held = self.is_held(id, &group)?;
         let message =
             self.waiting(id, if held { "about_devices = 1" } else { "what = 'message'" })?;

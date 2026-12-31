@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../emoji/emoji_page.dart';
+import '../health/health_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -35,7 +36,13 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     ],
   ),
   ('Safety', [('Log', Icons.history, LogPlace())]),
-  ('This machine', [('Updates', Icons.download_outlined, UpdatesPlace())]),
+  (
+    'This machine',
+    [
+      ('Health', Icons.monitor_heart_outlined, HealthPlace()),
+      ('Updates', Icons.download_outlined, UpdatesPlace()),
+    ],
+  ),
 ];
 
 extension ServerSettings on Session {
@@ -111,7 +118,14 @@ class ServerSettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     // Another part starts at its top.
-    key: ValueKey((session.serverId, place.runtimeType)),
+    key: ValueKey((
+      session.serverId,
+      place.runtimeType,
+      switch (place) {
+        HealthPlace(:final showsWeek) => showsWeek,
+        _ => false,
+      },
+    )),
     padding: context.palette.page(top: 8),
     child: Material(
       type: MaterialType.transparency,
@@ -145,6 +159,10 @@ class ServerSettingsView extends StatelessWidget {
               EmojiPlace() => EmojiPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
               LogPlace() => LogView(session: session),
+              HealthPlace(:final showsWeek) => HealthPage(
+                session: session,
+                showsWeek: showsWeek,
+              ),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },
     ),

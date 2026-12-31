@@ -200,6 +200,8 @@ first.
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
+- `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
+  screens. `AppSounds` is the section in the settings.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
@@ -253,6 +255,10 @@ first.
   never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/events/` has what people plan to do together: the page, the window to plan something, and
+  its notifications. Live updates have events too, which are something else.
+- `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
+  a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -303,6 +309,32 @@ app can read it.
 
 The chat shows a file with that ending as a small preview. The ending proves nothing, so a
 file that `theme_file.dart` refuses shows as any other file.
+
+## Sound packs
+
+A sound pack is a JSON file of at most 1 MB that ends in `.null9sounds`:
+
+```json
+{
+  "null9_sounds": 1,
+  "name": "Frogs",
+  "sounds": { "mute": "AAABAAIA...", "still_there": "AAABAAIA..." }
+}
+```
+
+- The sounds are `mute`, `unmute`, `deafen`, `undeafen`, `join`, `arrive`, `depart` and
+  `still_there`. A pack needs at least one. The built-in sound plays for each that is left out.
+- Each is one channel of 16-bit samples in Base64, the low byte first, with 48,000 samples a
+  second. One can have 3 seconds, and all of them together have room for about 7.
+- Packs come from strangers, so `lib/sound_packs/sound_pack.dart` refuses a file with anything
+  unknown or out of place. It is also the only way to get a pack, so every sound in one was
+  made quiet enough, and those for the microphone can be heard within half a second.
+- `lib/sound_packs/pack_window.dart` is the only place where someone can start to use a pack. The
+  chat, the list of a server and "Open a file" all lead there, and nothing plays before the
+  person asks for it.
+- The screens show only with the switch "Try what comes after 0.5.0". Once that goes, say in
+  `lib/permissions/names.dart` that "Share themes" and "Remove themes" also cover sound packs,
+  and in `lib/files/file_settings.dart` that packs load like pictures.
 
 ## Patch notes
 
@@ -400,6 +432,9 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
+  recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
+  nothing else may play meanwhile.
 - `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
   needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the

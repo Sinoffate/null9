@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../events/planned_event.dart';
+import '../health/machine_health.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -89,6 +91,7 @@ sealed class LiveUpdate {
         _ => null,
       },
       userId: json['user_id'] as String?,
+      tournamentId: json['tournament_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -170,6 +173,19 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'match_ready' => LiveMatchReady(
+      channelId: json['channel_id'] as String,
+      tournamentId: json['tournament_id'] as String,
+      number: json['number'] as int,
+    ),
+    'event_notice' => switch (EventNotice.read(json)) {
+      final notice? => LiveEventNotice(notice),
+      null => null,
+    },
+    'event_reminder_changed' => LiveEventReminderChanged(
+      json['event_id'] as String,
+    ),
+    'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
@@ -274,6 +290,12 @@ class LiveWatch extends LiveUpdate {
   final Json message;
 }
 
+/// Everything that the server warns the people about who run it.
+class LiveHealth extends LiveUpdate {
+  const LiveHealth(this.warnings);
+  final List<HealthWarning> warnings;
+}
+
 class LiveReady extends LiveUpdate {
   const LiveReady(this.cursors);
   final Map<String, int> cursors;
@@ -286,6 +308,7 @@ class LiveEvent extends LiveUpdate {
     required this.kind,
     this.message,
     this.userId,
+    this.tournamentId,
   });
 
   final String serverId;
@@ -295,6 +318,9 @@ class LiveEvent extends LiveUpdate {
 
   /// Whom it is about, if it is about someone.
   final String? userId;
+
+  /// The tournament that it is about, if it is about one.
+  final String? tournamentId;
 }
 
 /// Too much was missed: load the server again.
@@ -368,6 +394,31 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// This person can play a match of a tournament now.
+class LiveMatchReady extends LiveUpdate {
+  const LiveMatchReady({
+    required this.channelId,
+    required this.tournamentId,
+    required this.number,
+  });
+
+  final String channelId;
+  final String tournamentId;
+  final int number;
+}
+
+/// News for whoever comes to an event that people planned.
+class LiveEventNotice extends LiveUpdate {
+  const LiveEventNotice(this.notice);
+  final EventNotice notice;
+}
+
+/// Another device of this person changed whether it reminds them of an event.
+class LiveEventReminderChanged extends LiveUpdate {
+  const LiveEventReminderChanged(this.eventId);
+  final String eventId;
 }
 
 /// Another device changed a notification setting.

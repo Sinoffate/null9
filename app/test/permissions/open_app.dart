@@ -93,6 +93,8 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  bool hasTournaments = false,
+  bool hasEvents = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -101,8 +103,10 @@ ServerDetails serverWith({
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasEvents: hasEvents,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasTournaments: hasTournaments,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -190,6 +194,9 @@ class OpenApp {
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
+  /// The clock of the sleep timer. Null for the real one.
+  DateTime Function()? now;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -256,6 +263,7 @@ class OpenApp {
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      now: now ?? DateTime.now,
       games: games,
       plex: plex,
       seerr: seerr,

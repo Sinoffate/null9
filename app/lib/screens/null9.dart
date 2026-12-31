@@ -8,6 +8,8 @@ import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../notifications/app_notifications.dart';
 import '../profiles/person_picture.dart';
+import '../sound_packs/sound_packs.dart';
+import '../sounds/sound_player.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
@@ -109,13 +111,20 @@ class _Null9State extends State<Null9> {
               child: WelcomeScreen(app: app, links: links),
             );
           }
-          final home = HomeScreen(
-            key: ObjectKey(session),
-            app: app,
-            session: session,
+          final home = SoundPackScope(
             settings: settings,
-            updates: updates,
-            notifications: notifications,
+            packs: SoundPacks(
+              session: session,
+              player: SoundPlayer.forThisSystem(),
+            ),
+            child: HomeScreen(
+              key: ObjectKey(session),
+              app: app,
+              session: session,
+              settings: settings,
+              updates: updates,
+              notifications: notifications,
+            ),
           );
           return UpdateQuestion(
             checks: updates,

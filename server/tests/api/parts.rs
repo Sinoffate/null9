@@ -21,7 +21,7 @@ fn needed_with(permission: &str) -> &'static [&'static str] {
     match permission {
         "manage_invites" => &["create_invites"],
         "share_themes" | "attach_files" => &["send_messages"],
-        "share_screen" | "use_camera" => &["connect"],
+        "share_screen" | "use_camera" | "invite_guests" => &["connect"],
         "start_streams" => &["connect", "share_screen"],
         "share_sound" => &["connect", "speak", "share_screen"],
         _ => &[],
@@ -128,6 +128,15 @@ impl Scene {
                 let deleted = who.delete(&path).await.status == 204;
                 assert_eq!(listed.to_string().contains(&text(&made["id"])), deleted);
                 return deleted;
+            }
+            "invite_guests" => {
+                let path = format!("/channels/{voice}/guest-passes");
+                let made = who.post(&path, json!({})).await;
+                // Those with `manage_invites` see the passes too, and make none.
+                if made.status == 201 {
+                    who.get(&path).await.ok(200);
+                }
+                made
             }
             "manage_roles" => {
                 let made = who.post(&format!("{server}/roles"), json!({ "name": "x" })).await;
@@ -381,7 +390,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 52);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 53);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

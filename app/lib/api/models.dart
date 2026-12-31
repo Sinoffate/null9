@@ -182,6 +182,8 @@ class ServerDetails extends ServerSummary {
     this.hasPins = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
+    this.hasTournaments = false,
+    this.hasEvents = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
@@ -216,6 +218,8 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      hasTournaments = json['has_tournaments'] as bool? ?? false,
+      hasEvents = json['has_events'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
@@ -286,6 +290,12 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether the server is new enough to have tournaments.
+  final bool hasTournaments;
+
+  /// Whether people can plan events there.
+  final bool hasEvents;
 
   /// The most that the person's roles let them do. Null if this server is too old for that,
   /// and then its bans can't end either.
@@ -363,6 +373,8 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    hasTournaments: hasTournaments,
+    hasEvents: hasEvents,
     limits: limits,
   );
 }
@@ -913,6 +925,26 @@ class ServerTheme {
   });
 
   ServerTheme.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      sharedBy = json['shared_by'] as String;
+
+  final String id;
+  final String name;
+
+  /// The id of a person.
+  final String sharedBy;
+}
+
+/// A set of the app's own sounds that someone shared with everyone on a server.
+class ServerSoundPack {
+  const ServerSoundPack({
+    required this.id,
+    required this.name,
+    required this.sharedBy,
+  });
+
+  ServerSoundPack.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
       sharedBy = json['shared_by'] as String;
