@@ -495,3 +495,14 @@ async fn a_guest_is_no_host(db: PgPool) {
     let ended = ended.await.expect("the guest did not keep the visit going");
     assert_eq!(ended["reason"], "removed");
 }
+
+/// Everyone in the call reads the words of a knock.
+#[sqlx::test]
+async fn a_lockdown_takes_the_words_of_a_knock_and_not_the_knock(db: PgPool) {
+    let mut s = Scene::private(db).await;
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    let refused = s.knock("spam").await.ok(403);
+    assert_eq!(refused["error"]["code"], "read_only");
+    s.visit().await;
+}

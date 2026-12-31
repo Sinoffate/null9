@@ -11,7 +11,7 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events,
     extract::{Json, Path},
-    invites,
+    invites, lockdown,
     looks::{Frame, NameEffect},
     statuses::Status,
     text,
@@ -130,8 +130,12 @@ pub async fn register(
         text::name("The display name", body.display_name.as_deref().unwrap_or(&username), 40)?;
     let device_name = text::line("The device name", &body.device_name, 60)?;
     text::password(&body.password)?;
-    // Refuse a bad invite before doing the slow password hash.
-    invites::check(&mut *app.db.acquire().await?, &body.invite).await?;
+    // Refuse a bad invite before doing the slow password hash. `redeem` checks it all again.
+    {
+        let mut db = app.db.acquire().await?;
+        let server_id = invites::check(&mut db, &body.invite).await?;
+        lockdown::require_open(&mut db, server_id).await?;
+    }
     let password_hash = auth::hash_password(&app, body.password).await?;
 
     let mut tx = app.db.begin().await?;

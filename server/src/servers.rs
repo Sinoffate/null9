@@ -14,8 +14,10 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, present},
+    lockdown::{self, Lockdown},
     log::Entry,
     permissions::Permissions,
+    reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -128,6 +130,8 @@ pub struct Details {
     has_counters: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
+    /// The one that is on, or null.
+    lockdown: Option<Lockdown>,
 }
 
 #[derive(Deserialize)]
@@ -239,6 +243,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
+    let lockdown = lockdown::seen_by(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -259,6 +264,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_dice: true,
         has_counters: true,
         away,
+        lockdown,
     })
 }
 
@@ -395,6 +401,7 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
     tx.commit().await?;
@@ -431,6 +438,7 @@ pub async fn set_owner(
         .bind(new_owner)
         .execute(&mut *db)
         .await?;
+    reports::owner_changed(db, id, new_owner).await?;
     Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
     events::emit(db, id, Event::ServerUpdated).await?;
     events::emit(db, id, Event::AccessChanged).await?;

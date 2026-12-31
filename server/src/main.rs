@@ -1,12 +1,15 @@
 use std::{
-    io::{BufRead, IsTerminal, Read},
+    io::{BufRead, IsTerminal, Read, Write},
     net::SocketAddr,
     process::ExitCode,
     time::Duration,
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
+    App, MIGRATOR, accounts, auth, config, deletion,
+    error::Error,
+    reports::host::{self, Action},
+    serve, setup, text, two_factor,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool,
@@ -30,6 +33,13 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
+  reports                     List the reports that only you can read
+  report <code>               Show one of them
+  report <code> file <number> Write a copy of a file in it to standard output
+  report <code> hide          Take the message away from everyone
+  report <code> show-again    Bring the message back
+  report <code> close         Mark it as dealt with, and tell whoever sent it
+  report <code> keep <days>   Keep it for this many days from now, and erase it then
   reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
                               server is stopped
   healthcheck                 Exit with 0 if the server on this machine is healthy
@@ -58,6 +68,16 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["reports"] => reports().await,
+        ["report", code] => read_report(code).await,
+        ["report", code, "file", number] => copy_reported_file(code, number).await,
+        ["report", code, "hide"] => handle_report(code, Action::Hide).await,
+        ["report", code, "show-again"] => handle_report(code, Action::ShowAgain).await,
+        ["report", code, "close"] => handle_report(code, Action::Close).await,
+        ["report", code, "keep", days] => match days.parse() {
+            Ok(days) => handle_report(code, Action::Keep(days)).await,
+            Err(_) => Err(USAGE.into()),
+        },
         ["reseal-two-factor"] => reseal_two_factor().await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
@@ -102,6 +122,7 @@ async fn run() -> Result<(), String> {
             tracing::warn!("no accounts yet: make the first one with create-admin");
         }
     }
+    host::announce_if_waiting(&db).await.map_err(explain)?;
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
     tracing::info!(%listen, "ready");
@@ -333,6 +354,38 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
         "Deleted {username}. A running server removes the files from the disk within minutes."
     );
     Ok(())
+}
+
+async fn reports() -> Result<(), String> {
+    print!("{}", host::list(&database().await?).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn read_report(code: &str) -> Result<(), String> {
+    print!("{}", host::read(&database().await?, code).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn handle_report(code: &str, action: Action) -> Result<(), String> {
+    let app = App::new(database().await?, config::Config::from_env()?);
+    println!("{}", host::act(&app, code, action).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn copy_reported_file(code: &str, number: &str) -> Result<(), String> {
+    let number = number.parse().map_err(|_| USAGE)?;
+    if std::io::stdout().is_terminal() {
+        return Err("Add > and a file name, so that the file does not end up on the screen.".into());
+    }
+    let app = App::new(database().await?, config::Config::from_env()?);
+    let file = host::open_file(&app, code, number).await.map_err(explain)?;
+    let mut file = file.into_std().await;
+    let copied = tokio::task::spawn_blocking(move || {
+        let mut out = std::io::stdout().lock();
+        std::io::copy(&mut file, &mut out).and_then(|_| out.flush())
+    });
+    let copied = copied.await.map_err(|e| e.to_string())?;
+    copied.map_err(|e| format!("Cannot copy the file: {e}"))
 }
 
 fn read_password() -> Result<String, String> {

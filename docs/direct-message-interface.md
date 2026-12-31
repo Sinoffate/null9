@@ -4,8 +4,8 @@ The exact messages behind [direct-messages.md](direct-messages.md), which explai
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
-is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls).
-[Direct connections](direct-connections.md#messages-between-app-and-server) adds a few requests, which are not built yet.
+is built, apart from [the locked backup](#the-locked-backup).
+That includes the server's part of [direct connections](direct-connections.md).
 
 ## Basics
 
@@ -34,7 +34,7 @@ is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls)
 | Request | Body | Answer |
 | --- | --- | --- |
 | `GET /me/direct` | | See below |
-| `PUT /me/direct` | `who_may_write` | `204` |
+| `PUT /me/direct` | `who_may_write`?, `connect_directly`? | `204`. What is missing stays as it is |
 | `PUT /me/key-packages` | `packages`?: a list, `last_resort`? | `left`, the number of unused ones |
 | `POST /me/direct/ask` | | `204`. This device wants to be approved |
 | `POST /me/direct/start` | `group`, `nonce`, `start_over`?, `password`?, [proof](server-api.md#two-factor-sign-in)? | `201`, the own conversation |
@@ -46,6 +46,7 @@ is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls)
 | --- | --- |
 | `server_key` | The key that the server makes proposals with, the same as for calls |
 | `who_may_write` | `ask` at the start, `everyone` or `nobody`. Friends can write with each of them |
+| `connect_directly` | `null` until the person chose, then `true` or `false`. Only `true` counts as on |
 | `state` | Of this device: `new`, `waiting` or `approved` |
 | `own_conversation` | An id, or `null` if the person never started |
 | `devices` | The person's devices: `session_id`, `name`, `state` |
@@ -110,7 +111,8 @@ A conversation:
   "read": 331,
   "level": "all",
   "waiting": [{ "user_id": "<user id>", "session_id": "<session id>", "reason": "new" }],
-  "needs_group": false
+  "needs_group": false,
+  "direct": true
 }
 ```
 
@@ -121,6 +123,9 @@ A conversation:
 - `people` has everyone, also the person themselves. The server doesn't tell who hasn't accepted yet.
 - `run_by` made the group, and is `null` in the other kinds.
 - `last_message` is the last entry that counts as unread.
+- `direct` says whether [signals](#direct-connections) are passed on. That takes a pair that is open and that both accepted, with
+  `connect_directly` on for both. It is `false` in the same way for every reason. `direct_changed` comes when someone's setting
+  changed it, but not when it was a block or the other person accepting. So look again before connecting.
 - `reason` is `put_back` if the device asked for it, otherwise `started_over` if no approved device of its person is in the
   group, otherwise `new`. It is a hint only. The app decides by who may
   add whom, and by the device key.
@@ -135,6 +140,9 @@ A conversation:
 - **Handing out** a single-use key package deletes it in the same transaction.
 - **`decline`** ends a request for good. In a pair, the server goes on taking what the other one sends, up to
   the usual 3 messages, and throws it away. In a group, use `leave`, which everyone sees.
+- **In a new group for a conversation of the kind `group`,** the app leaves out people who had left the last one. A restored server may have
+  them in its list again. Everyone who comes has to come with every approved device, otherwise the answer is `409` with `stale`.
+  Whoever was left out is in `waiting`. A pair always needs both people.
 - **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
   conversation, only an approved device may make the new group. An app that was never in the
   group before has no list to compare, so it treats every device as one that it never saw.
@@ -163,7 +171,7 @@ the first request would get now, with `200` in the place of `201`.
 | --- | --- | --- |
 | `GET /conversations/{id}/entries?after=&limit=` | | `entries`, oldest first, up to 200, and `has_more` |
 | `GET /conversations/{id}/welcome` | | See below |
-| `POST /conversations/{id}/messages` | `nonce`, `group_id`, `epoch`, `message`, `quiet`?, `file_ids`? | `number`, `sent_at` |
+| `POST /conversations/{id}/messages` | `nonce`, `group_id`, `epoch`, `message`, `quiet`?, `file_ids`? Or [`sha256` and `size`](#direct-connections) in the place of `message` | `number`, `sent_at` |
 | `POST /conversations/{id}/commits` | `nonce`, `group_id`, `epoch`, `commit`, `welcome`?, `taken_out`?: user ids | `number`, `sent_at` |
 | `POST /conversations/{id}/have` | `number` | `204`. This device has stored everything up to there |
 | `POST /conversations/{id}/put-back` | `group_id`, `number` | `204`. This device can't use that entry |
@@ -191,7 +199,7 @@ An entry:
 - **`erased`** is what is left of a waiting message when its author's account is deleted: `data`, `nonce` and `from` are `null`, and
   `file_ids` is empty. Commits and proposals are never erased, because nobody could go on without them. The app says
   "The server erased a message here", because it has only the server's word for the reason.
-- `kind` is `proposal`, `commit`, `message` or `erased`. `from` is `null` for a proposal by the server. For everything
+- `kind` is `proposal`, `commit`, `message`, `erased`, or `ended`, for [a place that stayed empty](#direct-connections). `from` is `null` for a proposal by the server. For everything
   else it is only the server's word. The app goes by what is in the MLS message.
 - **`epoch`** is the one that the entry was made in, and must be the one that the line is in now. Otherwise the
   answer is `409` with `stale`. A message is also `stale` while a proposal is open.
@@ -235,6 +243,29 @@ Everything under [The rules for a group](direct-messages.md#the-rules-for-a-grou
 people can be reached by whoever adds them, that the limits hold, and that a commit with nothing in it is the first by
 that device, or 6 days after its last. It follows the public side of each group in the database, in
 the transaction that adds the entry.
+
+## Direct connections
+
+How two devices use these is in [direct-connections.md](direct-connections.md).
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /conversations/{id}/signal` | `to`: a session id, `connection`: a UUID, `data`: text of up to 16 KB | `204`, also if it was not passed on |
+| `POST /conversations/{id}/messages` | `sha256` and `size` of the sealed message in the place of `message` | `number`, `sent_at` |
+| `PUT /conversations/{id}/entries/{number}/message` | The sealed bytes themselves, not JSON | `204`, or `409` with `stale` when the place has ended |
+| `POST /files/{file}/have` | | `204`. This device has the file, or doesn't want it |
+
+- **A signal** can go to any other device in the conversation, also to one of the same person, because a message goes directly only if
+  it reaches all of them. It goes only to the device in `to`, if it is connected, and is never stored. Both devices must be approved, and `direct`
+  must be `true`. The answer is `404` only to someone who isn't in the conversation.
+- **A place** is an entry without contents: `data` is `null`, and it has `sha256` and `size`. While `direct` is `false`, the answer is
+  `409` with `stale`: load the conversation again, and send the message itself.
+- **Bringing the contents:** only the device that took the place can, and only bytes with that size and hash.
+  Every device that hasn't sent `have` for it then gets the entry again, with `data`. Doing it twice is fine.
+- **A place ends** when it is still empty after 30 seconds, or at once with a commit or a new group. Its kind becomes `ended`, with `data`,
+  `sha256` and `size` left out or `null`, and everyone gets it as `direct_entry` again, also whoever had the contents. Its number stays, so send
+  `have` for it as for any other. It no longer counts as unread. The device that took it sends the message again, with the same
+  or a new `nonce`, and may name the same files.
 
 ## Inside a message
 
@@ -281,9 +312,15 @@ As for [channels](server-api.md#files), with these differences:
 | `PUT /files/{file}/content`, `GET /files/{file}`, `DELETE /files/{file}` | As for channels. The sender may delete it also after sending |
 
 - A file belongs to the conversation once an entry names it in `file_ids`. Only people in it can load it.
+- **Until when:** each device sends `POST /files/{file}/have` once it has stored a file, or when it doesn't want it. The
+  server deletes the file when every other device that was in the conversation has done so, and 30 days after it was announced at the latest.
+  While the message is a [place](#direct-connections) without contents, the file stays.
+  A device says so as well for the files of a message that it had already.
+- **A file that goes directly** is announced first, because its id is in the sealed message. A place may name it before its
+  contents are on the server. If a device doesn't get it, the sender uploads it later, and `direct_file` tells the others.
 - `name` is left out everywhere. The server gives the download a name made from its id.
 - A file named by an entry in the own conversation is deleted by the app of the device it is for, once it has stored what is in it.
-  Otherwise the server deletes it after 7 days. The server doesn't note who loaded it.
+  Otherwise the server deletes it after 7 days. The server keeps which devices still need a file, but not who loaded it.
 
 **The sealed form,** version 1: the byte `0x01`, then the pieces. Each piece has 65,536 bytes of the file, and the
 last one has 0 to 65,536. Each is sealed with AES-256-GCM and grows by a tag of 16 bytes. The nonce has
@@ -378,6 +415,8 @@ On [`/live`](server-api.md#live-updates), without numbers of their own:
 | `direct_device` | `session_id`, `name`, `state` | One of the person's devices changed. Ask the person if it is `waiting` |
 | `direct_started_over` | `session_id`, `name` | Warn loudly. A device of this account started over |
 | `blocks_changed` | | Load `GET /me/blocks` again |
+| `direct_signal` | `conversation_id`, `from`: a session id, `connection`, `data` | [Another device](#direct-connections) wants to connect. Check that `direct` is `true`, and whose device it is |
+| `direct_file` | `conversation_id`, `file_id` | The contents of a file came after its message. Fetch it if it is missing |
 
 On the [quiet connection for phones](server-api.md#the-quiet-connection-for-phones), next to
 `notices`, for devices that are approved:
@@ -392,15 +431,62 @@ On the [quiet connection for phones](server-api.md#the-quiet-connection-for-phon
 
 ## Calls
 
-Built with [#484](https://github.com/Sinoffate/null9/issues/484), and settled in detail there.
+The rules are in [Calls in a conversation](direct-messages.md#calls-in-a-conversation). The server's part is built, and the
+app's part follows with [#484](https://github.com/Sinoffate/null9/issues/484).
 
-- `POST /conversations/{id}/call`, `/share`, and the others under `/channels/{channel}` that a call
-  needs, with the same bodies and answers. Whispers and moderation don't exist here.
-- The [call key messages](call-key-messages.md) carry `conversation_id` in the place of `channel_id`.
-  The server refuses a device that isn't in the group of the conversation as `forbidden`.
-- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person.
-- `direct_call` on `/live`, and `calls` on the quiet connection: `conversation_id`, `from`, `state` of
-  `ringing`, `answered`, `over` or `missed`, and `ends_at` while it rings.
+**A call is there as long as someone is in its key group,** so this works the same when the sound goes directly between two
+devices. An app that only needs the keys never asks for a way into the media server.
+
+- **Keys:** the [call key messages](call-key-messages.md) and `watch_start` carry `conversation_id` in the place of
+  `channel_id`. The first `call_join` makes it ring.
+- **Who may join:** a device in the group that the conversation has now, with a sign-in, that isn't about to be taken out. Its person
+  has accepted the conversation, and a pair isn't `closed`. Anyone else gets `forbidden`. The server looks again every second. Whoever may
+  not be there any more gets `call_ended` with `removed`, is disconnected from the media server, and the others get new keys.
+- **The media server:** `POST /conversations/{id}/call`, `/share`, `/share-voice` and `/watch` answer as those under
+  `/channels/{channel}`, but without `screen_limits` and `has_signs`. Whispers, streams, raised hands and moderation don't exist here.
+- `voice_state` on `/live` takes `conversation_id` as well.
+
+`direct_call` on `/live` says how a call stands:
+
+```json
+{
+  "type": "direct_call", "conversation_id": "<id>", "call_id": "<id>", "from": "<user id>",
+  "state": "ringing", "called_at": "2026-12-31T00:05:46Z", "ends_at": "2026-12-31T00:06:31Z"
+}
+```
+
+| `state` | The app of someone who is called | The app of the caller |
+| --- | --- | --- |
+| `ringing` | Rings, at most until `ends_at` | Shows that it calls |
+| `answered` | Stops ringing. Shows that a call goes on, which it can join | The same |
+| `over` | Stops ringing, or the call has ended | Everyone declined, or the call has ended |
+| `missed` | Stops ringing. Stores that a call was missed | "No answer", whatever the reason |
+
+- `answered` carries `people`: everyone in the call by user id, as in [presence](server-api.md#live-updates). It comes again when that changes, at most
+  about once a second. The parts about sharing and cameras are only there for what goes through the media server.
+- After each connection, the app hears of every call that rings or goes on, and of every missed one that it hasn't stored. It
+  forgets any other call that it knew of.
+- `POST /conversations/{id}/call/have` with `{ "call_id": "<id>" }`: this device has stored the missed call. Until then the server
+  keeps it, for 30 days at most, and the newest 100 for each device.
+- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person. The caller hears of it once
+  everyone has declined.
+- Someone with "Do not disturb", or who muted the conversation, hears nothing while it rings, and `missed` after it. Someone who
+  hasn't accepted, or who blocked the caller in a group, hears nothing at all. The caller can't tell these apart from
+  someone who doesn't answer.
+- A restart of the server ends no call. One that was ringing counts as missed.
+- **Limit:** one person can ring one conversation 5 times, then once a minute, and 10 times in all, then once a minute. After that,
+  `call_join` gets `slow_down`.
+
+The [quiet connection](server-api.md#the-quiet-connection-for-phones) carries `calls`, at once and without the usual 3 seconds:
+
+```json
+{ "calls": [{ "conversation_id": "<id>", "kind": "pair", "call_id": "<id>", "from": "<user id>", "from_name": "Ann",
+  "state": "ringing", "called_at": "2026-12-31T00:05:46Z", "ends_at": "2026-12-31T00:06:31Z" }] }
+```
+
+- `state` is `ringing` or `missed`. A missed call is there for a day, or until the person opens that conversation on any device, which sends
+  `PUT /conversations/{id}/read`. It is left out when there is none.
+- An app shows `from_name` on a locked phone only if the person allowed names there.
 
 ## Errors
 
@@ -410,7 +496,7 @@ Besides the usual ones:
 | --- | --- | --- |
 | 403 | `not_approved` | This device isn't approved yet |
 | 403 | `not_reachable` | You can't write to this person now. Never says why. Also for messages and commits in a pair that is `closed` |
-| 409 | `stale` | The line has moved on, or a removal has to come first |
+| 409 | `stale` | The line has moved on, a removal has to come first, a place has ended, or the two can't connect directly |
 | 409 | `needs_group` | The conversation needs a new group before anything else |
 | 403 | `not_accepted` | Three messages are waiting already. The same after `decline` |
 | 409 | `full` | Too many people, devices or conversations |
@@ -429,6 +515,8 @@ An answer never says more, and the server logs neither the contents nor which co
 | Messages by one person | 20, then 2 a second, together with channels |
 | Commits by one device | 200, then 1 a second, so that a new device can be added everywhere |
 | Asking for key packages of one person, by one person | 10, then 1 an hour. After that, only the last resort ones |
+| Changing `/me/direct`, by one person | 20, then 1 every 10 seconds |
+| Signals by one device | 60, then 2 a second |
 | `put-back` by one device in one conversation | 3, then 1 an hour |
 | Starting over, by one person | 3 a day |
 | Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files. Parts that no index names yet have the same limit of their own, so that a new backup fits next to the old one |
@@ -442,8 +530,9 @@ Every row goes when the account or the conversation goes, as in
 | What | Until | In a backup |
 | --- | --- | --- |
 | Conversations and who is in them, accepted or not, read marks, levels | Everyone has left | Yes |
-| `who_may_write`, blocks | The account is deleted | Yes |
-| Sealed files | The sender deletes them, or the account | Yes, as other files |
+| `who_may_write`, `connect_directly`, blocks | The account is deleted | Yes |
+| Sealed files, and which devices still need them | Every device has them, 30 days pass, or the sender deletes them or the account | Yes, as other files. After restoring, no device waits for them, so the server deletes them within an hour |
+| Signals for direct connections | Never kept | No |
 | Locked backup, its version and time | Its owner turns it off, or deletes the account | Yes |
 | Whether a device is approved | The sign-in ends | No |
 | Public side of each group | A new group, or the end of the conversation | No |

@@ -94,6 +94,15 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Only for those who can read the report that this is about.
+    ReportsChanged {
+        server_id: Uuid,
+        is_new: bool,
+    },
+    /// Someone looked at a report that the person sent.
+    ReportHandled {
+        server_id: Uuid,
+    },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
     /// Someone else gave the person a task.
@@ -354,11 +363,18 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        "DELETE FROM lockdowns WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM lockdowns WHERE until < now() LIMIT 5000))",
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        // Closed ones as long as the log, and those that nobody closed for a year.
+        "DELETE FROM reports WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host
+                 AND (closed_at < now() - interval '90 days'
+                      OR created_at < now() - interval '1 year') LIMIT 5000))",
         // They left the page before, at the latest a day after they were called off.
         "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM planned_events

@@ -124,6 +124,11 @@ enum ToApp {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+    /// Another device wants to connect directly.
+    DirectSignal {
+        #[serde(flatten)]
+        news: Arc<direct::SignalNews>,
+    },
     /// Something about an event that this person comes to.
     EventNotice {
         #[serde(flatten)]
@@ -240,6 +245,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut rings = app.rings.told.subscribe();
+    let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -346,6 +353,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(signal) = signals.recv() => {
+                    if signal.to == feed.wire.caller.session_id {
+                        feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;
+                    }
+                }
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
@@ -360,6 +372,13 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                 }
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
+                told = rings.recv() => match told {
+                    Ok(told) => if told.to.contains(&feed.wire.caller.user_id) {
+                        feed.show_call(&told.call).await?;
+                    },
+                    // It has to know which calls are over.
+                    Err(_) => return Err(End::Close(TRY_AGAIN)),
+                },
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -445,6 +464,7 @@ impl Feed {
         self.update_talkers().await?;
         self.update_qualities().await?;
         self.show_standing().await?;
+        self.show_calls().await?;
         self.update_warnings().await?;
         self.tell_devices().await
     }
@@ -478,6 +498,27 @@ impl Feed {
         drop(db);
         match standing {
             Some(standing) => self.wire.send(&standing).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Every private call that this device should know of.
+    async fn show_calls(&mut self) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let calls = direct::standing_calls(&self.app, &mut db, self.wire.caller).await?;
+        drop(db);
+        for call in calls {
+            self.wire.send(&call).await?;
+        }
+        Ok(())
+    }
+
+    async fn show_call(&mut self, call: &direct::ShownCall) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let call = direct::about_call(&mut db, self.wire.caller, call).await?;
+        drop(db);
+        match call {
+            Some(call) => self.wire.send(&call).await,
             None => Ok(()),
         }
     }

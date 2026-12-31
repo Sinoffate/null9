@@ -301,6 +301,10 @@ pub async fn knock(
     } else if app.knocks.is_visitor(channel_id, caller.user_id) {
         return Err(Error::Conflict("Someone let you in. Just join it."));
     }
+    if !message.is_empty() {
+        // Everyone inside reads the words.
+        access.require_not_read_only(channel_id)?;
+    }
     let mut inside = app.keys.people_in(channel_id);
     if inside.is_empty() {
         return Err(Error::Conflict("Nobody is in there."));

@@ -289,7 +289,7 @@ the time of the newest message that came back, so the person can notice.
 | How far someone has read, for their other devices and phone notices. It tells nobody else | |
 | Who has a locked backup, about how large it is, and when it changed | The code, and what is in it |
 | Who blocked whom, and who may write to someone | |
-| Who called whom, when and for how long, as in channels | What was said |
+| Who called whom, when and for how long, as in channels. It keeps only missed calls, until each device has stored them and for 30 days at most | What was said |
 
 **Private means the content, not who writes to whom.** The person who runs the server can see all of the left side. The app says so where a
 conversation starts, in one sentence, and in full one press away. The guide for hosts says it too.
@@ -444,7 +444,7 @@ back in who has left since. After restoring:
 
 - Everyone signs in again anyway. Their apps still have the device keys and the history.
 - Own groups and conversations get new groups. Devices that knew each other need no code.
-- Messages that were waiting for someone are lost for that person. Whoever left a group after the
+- Messages and files that were waiting for someone are lost for that person. Whoever left a group after the
   backup is in the server's list again, but no app adds them, because it goes by its last group.
 
 ## Calls in a conversation
@@ -463,10 +463,11 @@ For the build in [#484](https://github.com/Sinoffate/null9/issues/484), reviewed
   part in the call.
 - Sharing, watching, cameras and the sign for recording work as in a channel. Where their rules ask
   for a permission in the channel, being in the conversation takes its place.
-- **Ringing:** 45 seconds, on every approved device of everyone else in the conversation. It stops everywhere when someone
-  answers, declines or the caller gives up. Do not disturb, and requests that are not accepted yet,
-  don't ring: the caller sees "No answer". After that, the server stores that a call was missed, until the devices
-  have fetched it.
+- **Ringing:** 45 seconds, on every device of everyone else in the conversation. It stops everywhere when someone
+  answers, on their own devices when someone declines, and when the caller gives up. After that, the server stores that a
+  call was missed, until the devices have fetched it.
+- **These don't ring:** "Do not disturb", a muted conversation, a request that is not accepted yet, and a call from
+  someone blocked in a group. The caller sees "No answer". The last two aren't stored as missed either.
 - On a phone in the background, the call comes over the quiet connection at once, without the
   usual 3 seconds. A locked phone shows "Incoming call" without a name, unless names were allowed.
 

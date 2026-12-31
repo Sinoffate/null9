@@ -68,10 +68,12 @@ permissions! {
     PIN_MESSAGES = 46, "pin_messages";
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
+    HANDLE_REPORTS = 49, "handle_reports";
     MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
     INVITE_GUESTS = 56, "invite_guests";
+    LOCK_DOWN = 57, "lock_down";
 }
 
 impl Permissions {
@@ -153,6 +155,8 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
+            | Self::HANDLE_REPORTS.0
+            | Self::LOCK_DOWN.0
             | Self::VIEW_LOG.0
             | Self::MAKE_EVENTS.0,
     );
@@ -196,6 +200,9 @@ impl Permissions {
             | Self::CHANGE_CHANNEL_SOUND.0,
     );
 
+    /// What a lockdown can leave to moderators.
+    pub const WRITING: Self = Self(Self::SEND_MESSAGES.0 | Self::ATTACH_FILES.0);
+
     /// All that is left to someone during a timeout.
     pub const TIMED_OUT: Self = Self::VIEW_CHANNEL;
 
@@ -208,6 +215,15 @@ impl Permissions {
     /// What it takes to send the sound of a share. Nobody can check what is in it, so without
     /// `speak` it would be a way around a mute.
     pub const SEND_SHARE_SOUND: Self = Self(Self::SPEAK.0 | Self::SHARE_SOUND.0);
+
+    /// What everyone in a private conversation may do in its calls.
+    pub const PRIVATE_CALL: Self = Self(
+        Self::VIEW_CHANNEL.0
+            | Self::SHARE_IN_CALL.0
+            | Self::SEND_SHARE_SOUND.0
+            | Self::USE_CAMERA.0
+            | Self::RECORD_CALLS.0,
+    );
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -246,9 +262,11 @@ impl Rules {
         // These came later and are no part of anything. An app that doesn't know them sends them
         // back as they were, so for these the names do say what the person meant.
         let later = Permissions::POKE
+            | Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
-            | Permissions::INVITE_GUESTS;
+            | Permissions::INVITE_GUESTS
+            | Permissions::LOCK_DOWN;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -324,7 +342,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 53);
+        assert_eq!(Permissions::ALL.each().count(), 55);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -333,7 +351,10 @@ mod tests {
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
         // Nobody but the owner and administrators has these until someone gives them.
-        let nobody = Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        let nobody = Permissions::HANDLE_REPORTS
+            | Permissions::GIVE_BADGES
+            | Permissions::INVITE_GUESTS
+            | Permissions::LOCK_DOWN;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {
