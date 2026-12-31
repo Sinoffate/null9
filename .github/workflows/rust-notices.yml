@@ -11,6 +11,7 @@ on:
       - "app/packages/voice_cleaner/rust/**"
       - "app/packages/voice_messages/rust/**"
       - "app/share_part/**"
+      - "app/words_part/**"
       - "app/licenses/**"
       - "scripts/rust_notices.py"
       - ".github/workflows/rust-notices.yml"

@@ -73,6 +73,8 @@ flutter:
     - licenses/nvenc.txt
     # The voice in the Linux app.
     - licenses/flite.txt
+    # What reads the words in pictures, in the apps for Windows and Linux.
+    - licenses/tesseract.txt
 
   assets:
     # The patch notes shown in the app.

@@ -261,6 +261,9 @@ first.
   its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
+- `lib/picture_words/` reads the words in a picture, with the locked program in
+  [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
+  [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

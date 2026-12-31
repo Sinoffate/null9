@@ -2,10 +2,13 @@ name: Words part
 
 on:
   pull_request:
-    paths: ["app/words_part/**", ".github/workflows/words-part.yml"]
+    paths: &paths
+      - "app/words_part/**"
+      - "scripts/scan_for_viruses.ps1"
+      - ".github/workflows/words-part.yml"
   push:
     branches: [main, claude/project-thread-6alpre]
-    paths: ["app/words_part/**", ".github/workflows/words-part.yml"]
+    paths: *paths
   # New vulnerabilities turn up in code that has not changed.
   schedule:
     - cron: "23 6 * * 1"
@@ -44,6 +47,12 @@ jobs:
       - name: Check for mistakes
         run: cargo clippy --release --locked --all-targets -- -D warnings
       # As in the app, where a program ends at once when something goes wrong in it.
+      # As in the app. People would see its warnings, so we want to see them first.
+      - name: Scan for viruses
+        if: matrix.os == 'windows-2025'
+        run: |
+          cargo build --release --locked
+          ../../scripts/scan_for_viruses.ps1 target/release/null9-words.exe
       - name: Test
         run: cargo test --release --locked --no-fail-fast
 

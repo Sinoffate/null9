@@ -1,0 +1,218 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/picture_words/picture_words.dart';
+
+/// Stands in for the program. It has the request once its input is closed.
+class _FakeProgram implements Process {
+  _FakeProgram({this.answer = const []}) {
+    _input.stream.listen(
+      _heard.add,
+      onDone: () {
+        if (answer case final answer?) {
+          _output.add(answer);
+          _output.close();
+        }
+      },
+    );
+  }
+
+  /// Null for a program that never says anything.
+  final List<int>? answer;
+  final _input = StreamController<List<int>>();
+  final _output = StreamController<List<int>>();
+  final _heard = BytesBuilder();
+  bool wasKilled = false;
+
+  Uint8List get heard => _heard.toBytes();
+
+  @override
+  late final IOSink stdin = IOSink(_input);
+
+  @override
+  Stream<List<int>> get stdout => _output.stream;
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  Future<int> get exitCode => Completer<int>().future;
+
+  @override
+  int get pid => 1;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+      wasKilled = signal == ProcessSignal.sigkill;
+}
+
+List<int> _answer(String words, {int more = 0}) {
+  final bytes = utf8.encode(words);
+  final size = ByteData(4)..setUint32(0, bytes.length + more, Endian.little);
+  return [...size.buffer.asUint8List(), ...bytes];
+}
+
+/// A PNG with these colors, given as in [ui.PixelFormat.rgba8888].
+Future<Uint8List> _png(int width, int height, Uint8List colors) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(colors);
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: width,
+    height: height,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  final codec = await descriptor.instantiateCodec();
+  final image = (await codec.getNextFrame()).image;
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return png!.buffer.asUint8List();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Uint8List small;
+
+  setUpAll(() async {
+    // Black, white, green and clear.
+    const colors = [
+      [0, 0, 0, 255],
+      [255, 255, 255, 255],
+      [0, 255, 0, 255],
+      [0, 0, 0, 0],
+    ];
+    small = await _png(
+      2,
+      2,
+      Uint8List.fromList([for (final color in colors) ...color]),
+    );
+  });
+
+  Future<String> read(
+    _FakeProgram program,
+    Uint8List file, {
+    Duration patience = const Duration(seconds: 3),
+  }) => PictureWords(
+    program: 'words',
+    start: (_) async => program,
+    patience: patience,
+  ).read(file, language: const ui.Locale('de', 'AT'));
+
+  test('hands over the language, the size and grey pixels, no more', () async {
+    final program = _FakeProgram(answer: _answer('Übung\nmacht'));
+    expect(await read(program, small), 'Übung\nmacht');
+    expect(program.heard, [
+      5, ...ascii.encode('de-AT'), //
+      2, 0, 0, 0, 2, 0, 0, 0,
+      0, 255, 149, 255,
+    ]);
+    expect(program.wasKilled, isTrue);
+  });
+
+  test('has no words when the program says nothing or nonsense', () async {
+    for (final answer in [
+      <int>[],
+      [1, 0, 0],
+      _answer('half', more: 1),
+      _answer('more', more: -1),
+      [2, 0, 0, 0, 0xC3, 0x28],
+      _answer('a' * 40000),
+    ]) {
+      expect(await read(_FakeProgram(answer: answer), small), '');
+    }
+  });
+
+  test('ends a program that takes too long', () async {
+    final program = _FakeProgram(answer: null);
+    const patience = Duration(milliseconds: 100);
+    expect(await read(program, small, patience: patience), '');
+    expect(program.wasKilled, isTrue);
+  });
+
+  test('ends a program that starts too late', () async {
+    final program = _FakeProgram();
+    final starting = Completer<Process>();
+    final words = PictureWords(
+      program: 'words',
+      start: (_) => starting.future,
+      patience: const Duration(milliseconds: 100),
+    );
+    expect(await words.read(small), '');
+    starting.complete(program);
+    await pumpEventQueue();
+    expect(program.wasKilled, isTrue);
+    expect(program.heard, isEmpty);
+  });
+
+  test('has no words when the program does not start', () async {
+    const words = PictureWords(program: '/does/not/exist/null9-words');
+    expect(await words.read(small), '');
+  });
+
+  test('starts nothing for a file that is no safe picture', () async {
+    final huge = Uint8List.fromList(small);
+    ByteData.sublistView(huge)
+      ..setUint32(16, 60000)
+      ..setUint32(20, 60000);
+    // It says that it is a little larger than it is.
+    final liar = Uint8List.fromList(small);
+    ByteData.sublistView(liar).setUint32(20, 3);
+    final half = Uint8List.sublistView(small, 0, 40);
+    for (final file in [Uint8List(0), utf8.encode('hello'), huge, liar, half]) {
+      var starts = 0;
+      final words = PictureWords(
+        program: 'words',
+        start: (_) async {
+          starts++;
+          return _FakeProgram(answer: _answer('words'));
+        },
+      );
+      expect(await words.read(Uint8List.fromList(file)), '');
+      expect(starts, 0);
+    }
+  });
+
+  test('makes a large picture small enough for the program', () async {
+    final program = _FakeProgram(answer: _answer(''));
+    // More pixels than it takes, on sides that don't divide well.
+    const width = 5003, height = 4001;
+    final file = await _png(width, height, Uint8List(width * height * 4));
+    await read(program, file, patience: const Duration(seconds: 30));
+    final sizes = ByteData.sublistView(program.heard, 6);
+    final pixels =
+        sizes.getUint32(0, Endian.little) * sizes.getUint32(4, Endian.little);
+    expect(pixels, lessThanOrEqualTo(1 << 24));
+    expect(pixels, greaterThan(16000000));
+    expect(program.heard.length, 14 + pixels);
+  });
+
+  // app/words_part/README.md says how to build it.
+  final real = Platform.environment['NULL9_WORDS_PART'];
+  test('reads a picture with the real program', () async {
+    final file = File('words_part/tests/pictures/light.pgm');
+    final bytes = file.readAsBytesSync();
+    final [_, width, height, ...] = ascii
+        .decode(Uint8List.sublistView(bytes, 0, 15))
+        .split(RegExp(r'\s+'));
+    final count = int.parse(width) * int.parse(height);
+    final pixels = Uint8List.sublistView(bytes, bytes.length - count);
+    final png = await _png(
+      int.parse(width),
+      int.parse(height),
+      Uint8List.fromList([
+        for (final grey in pixels) ...[grey, grey, grey, 255],
+      ]),
+    );
+    final words = PictureWords(program: real!);
+    expect(
+      await words.read(png),
+      'Raid starts tonight at 20:30\n'
+      'Bring healing potions and a torch\n'
+      'error 4071: connection refused',
+    );
+  }, skip: real == null ? 'needs the program' : false);
+}
