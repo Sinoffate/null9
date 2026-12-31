@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart';
+import '../live_alerts/live_follows.dart';
 import '../share_check/share_picks.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -45,6 +46,7 @@ Future<Message?> startStream(
       channels.where((one) => one.id == session.callChannel?.id).firstOrNull ??
       channels.first;
   final title = TextEditingController();
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
   try {
     final choice = await showDialog<ShareChoice>(
       context: context,
@@ -60,6 +62,9 @@ Future<Message?> startStream(
           maySpeak: channel.may('speak'),
           maySendSound: channel.may('share_sound'),
           title: 'Start a stream',
+          tellsFollowers: tellsFollowers ? true : null,
+          aboutFollowers:
+              'They hear of it only if they can see ${channel.name}.',
           button: 'Start streaming',
           header: _About(
             title: title,
@@ -89,6 +94,7 @@ Future<Message?> startStream(
         maxKbps: choice.maxKbps,
         encoder: choice.encoder ?? const EncoderChoice(),
         withSound: choice.withSound ?? false,
+        tellFollowers: choice.tellsFollowers,
       );
     });
     return made;

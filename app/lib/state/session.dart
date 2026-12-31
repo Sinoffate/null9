@@ -64,6 +64,9 @@ class ArrivedMessage {
 
   /// Whether it is a reply in a thread that the person follows.
   final bool isFollowedThread;
+
+  /// Whether someone went live, rather than wrote something.
+  bool get isStream => message.isStream;
 }
 
 /// Why a session ended without the person signing out.
@@ -367,6 +370,7 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _liveStarts = StreamController<ArrivedMessage>.broadcast();
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
@@ -457,6 +461,9 @@ class Session extends ChangeNotifier {
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
 
+  /// Streams that just started, of people whom this person follows.
+  Stream<ArrivedMessage> get liveStarts => _liveStarts.stream;
+
   /// Matches of tournaments that this person can play from now on.
   Stream<ReadyMatch> get readyMatches => _readyMatches.stream;
 
@@ -534,6 +541,13 @@ class Session extends ChangeNotifier {
     ?_members[_callServerId]?[userId],
     for (final members in _members.values) ?members[userId],
   ].firstOrNull?.displayName;
+
+  /// Someone on any server that is loaded, and the name of that server.
+  ({String name, String server})? findPerson(String userId) => [
+    for (final server in servers)
+      if (_members[server.id]?[userId] case final member?)
+        (name: member.displayName, server: server.name),
+  ].firstOrNull;
 
   /// Everyone on the server on screen, by name.
   List<Member> get members => [...?_members[_serverId]?.values]
@@ -892,7 +906,8 @@ class Session extends ChangeNotifier {
   /// The stream whose chat [message] is in or starts. Null for any other message. Throws
   /// an [ApiException].
   Future<Message?> streamOf(Message message) async {
-    if (message.isStream) return message;
+    // A notification has only a part of it, and it may have ended since.
+    if (message.isStream) return _findRoot(message.id);
     final rootId = message.threadRootId;
     // Only streams have chats in voice channels.
     if (rootId == null ||
@@ -904,6 +919,7 @@ class Session extends ChangeNotifier {
 
   /// Opens the chat of [stream], on whichever server it is.
   void openStream(Message stream) {
+    sawStream(stream);
     if (thread?.root?.id == stream.id) return;
     if (_serverOf(stream.channelId) case final serverId?
         when serverId != _serverId) {
@@ -1137,6 +1153,8 @@ class Session extends ChangeNotifier {
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+      case LiveStreamStarted():
+        if (triesLater) unawaited(_onStreamStarted(update));
       case LiveMatchReady(:final channelId, :final tournamentId, :final number):
         unawaited(_onMatchReady(channelId, tournamentId, number));
       case LiveEventNotice(:final notice):
@@ -1300,6 +1318,48 @@ class Session extends ChangeNotifier {
                 _knownMessage(rootId)?.authorId == account.id),
       ),
     );
+  }
+
+  /// The server only tells whoever wants to hear of it and can see the channel.
+  Future<void> _onStreamStarted(LiveStreamStarted news) async {
+    final Message stream;
+    try {
+      stream = await _findRoot(news.messageId);
+    } on ApiException {
+      // It may be over already.
+      return;
+    }
+    final server = _details[news.serverId];
+    final channel = _channel(server, stream.channelId);
+    final isWatched = calls.watching.state.value.watched.any(
+      (one) => one.streamId == stream.id && one.phase != WatchPhase.ended,
+    );
+    if (_isDisposed ||
+        channel == null ||
+        !stream.isStream ||
+        stream.streamEndedAt != null ||
+        isWatched ||
+        (_whisperChoices?.blocked.contains(stream.authorId) ?? false)) {
+      return;
+    }
+    _liveStarts.add(
+      ArrivedMessage(
+        serverId: news.serverId,
+        serverName: server!.name,
+        channel: channel,
+        message: stream,
+        isMention: false,
+        isFollowedThread: false,
+      ),
+    );
+  }
+
+  /// The person knows of [stream] now, so that no device has to say it any more.
+  void sawStream(Message stream) {
+    final channel = loadedChannel(stream.channelId);
+    if (!triesLater || channel == null || channel.readSeq >= stream.seq) return;
+    _reads.add(ReadMark(channel.id, stream.seq));
+    _ignoreProblems(api.markRead(channel.id, stream.seq));
   }
 
   bool _wasReady = false;
@@ -2158,6 +2218,7 @@ class Session extends ChangeNotifier {
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
+    bool tellFollowers = false,
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
@@ -2175,6 +2236,7 @@ class Session extends ChangeNotifier {
       maxKbps: maxKbps,
       encoder: encoder,
       withSound: withSound,
+      tellFollowers: tellFollowers,
     );
   }
 
@@ -2726,6 +2788,7 @@ class Session extends ChangeNotifier {
       _arrivals,
       _chatRequests,
       _pokes,
+      _liveStarts,
       _readyMatches,
       _eventNotices,
       _reads,
