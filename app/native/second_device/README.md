@@ -37,6 +37,8 @@ without a speaker.
 
 ## Limits
 
+- In the first 3 to 5 seconds of a stream, the others hear more of its echo than with one
+  speaker. In the trial, the loudest second was about 7 dB louder.
 - If the second device plays more than about 200 ms after the first, as some Bluetooth speakers
   do, others can hear an echo. In the trial, 200 ms worked and 400 ms did not.
 - On Linux, the sound server moves the sound to another speaker by itself if this one is

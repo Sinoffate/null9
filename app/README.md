@@ -427,6 +427,9 @@ with `null9-server create-admin ann` first.
   It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
   that moves. All of it signs up more people than a Null9 server allows at once, so parts of
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `stream_speaker_test.dart` plays a soundboard on another speaker than the voices, and records both
+  speakers. It needs the same as `private_call_test.dart` and `parec`, and nothing else may play
+  meanwhile.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
 - `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
