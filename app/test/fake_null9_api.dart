@@ -3,13 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
 import 'package:null9/two_factor/models.dart';
@@ -700,6 +703,48 @@ class FakeNull9Api implements Null9Api {
     themeList = [...themeList!.where((theme) => theme.id != themeId)];
   }
 
+  /// Null for a server that is too old to keep any.
+  List<ServerSoundPack>? packList = [];
+  final Map<String, Uint8List> packFiles = {};
+
+  @override
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {
+    _check('sound packs of $serverId');
+    return packList;
+  }
+
+  @override
+  Future<ServerSoundPack> shareSoundPack(
+    String serverId,
+    Uint8List pack,
+  ) async {
+    _check('share a sound pack on $serverId');
+    final shared = ServerSoundPack(
+      id: 'p${packFiles.length + 1}',
+      name: readSoundPackHere(pack).name,
+      sharedBy: account.id,
+    );
+    packFiles[shared.id] = pack;
+    packList = [shared, ...packList!];
+    return shared;
+  }
+
+  @override
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  }) async {
+    _check('sound pack $packId of $serverId');
+    return packFiles[packId]!;
+  }
+
+  @override
+  Future<void> removeServerSoundPack(String serverId, String packId) async {
+    _check('remove sound pack $packId of $serverId');
+    packList = [...packList!.where((pack) => pack.id != packId)];
+  }
+
   @override
   Future<List<ServerSummary>> servers() async {
     _check('servers');
@@ -748,6 +793,22 @@ class FakeNull9Api implements Null9Api {
   Future<ServerVersion?> serverVersion() async {
     _check('version');
     return version;
+  }
+
+  /// Null for a server from before it could say.
+  MachineHealth? health;
+  List<HealthRow> healthRows = const [];
+
+  @override
+  Future<MachineHealth?> machineHealth() async {
+    _check('health');
+    return health;
+  }
+
+  @override
+  Future<List<HealthRow>> healthHistory() async {
+    _check('health history');
+    return healthRows;
   }
 
   /// Runs when the server is asked to update.
@@ -1465,6 +1526,23 @@ class FakeNull9Api implements Null9Api {
     String userId, {
     required bool blocked,
   }) async => _check('whispers blocked $userId $blocked');
+
+  /// Null as on a server that is too old for friends.
+  FriendLists? friendLists;
+
+  @override
+  Future<FriendLists> friends() async {
+    _check('friends');
+    return friendLists ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<void> addFriend(String userId) async => _check('add friend $userId');
+
+  @override
+  Future<void> removeFriend(String userId) async =>
+      _check('remove friend $userId');
 
   @override
   Future<WhisperGrant> whisperTo(String channelId) async {

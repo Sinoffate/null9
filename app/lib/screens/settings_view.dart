@@ -5,6 +5,7 @@ import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
+import '../read_aloud/read_aloud_settings.dart';
 import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -137,6 +138,13 @@ final settingsPages = [
       phone: notifications.phone,
       showsEvents: session.triesLater,
       servers: {for (final server in session.servers) server.id: server.name},
+      readAloud: switch (notifications.readAloud) {
+        final readAloud? => ReadAloudSettings(
+          readAloud: readAloud,
+          session: session,
+        ),
+        null => null,
+      },
     ),
   ),
   directPage,

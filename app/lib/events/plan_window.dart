@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../permissions/parts.dart';
 import '../random_id.dart';
+import '../screens/call_places.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -19,11 +20,11 @@ Future<void> showPlanWindow(
   BuildContext context,
   Session session, {
   PlannedEvent? before,
-}) => showDialog<void>(
-  context: context,
-  // A click beside it would lose what was typed.
-  barrierDismissible: false,
-  builder: (_) => PlanWindow(session: session, before: before),
+}) => showCallWindow(
+  context,
+  PlanWindow(session: session, before: before),
+  // That would lose what was typed.
+  closesBeside: false,
 );
 
 class PlanWindow extends StatefulWidget {
@@ -345,40 +346,7 @@ class _PlanWindowState extends State<PlanWindow> {
           actions: [cancel, save],
         );
       }
-      final palette = context.palette;
-      return Dialog.fullscreen(
-        backgroundColor: palette.main,
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    PageHeading(title),
-                    const SizedBox(height: 14),
-                    fields,
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: palette.line)),
-                ),
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(child: cancel),
-                    Expanded(child: save),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+      return CallWindow(title: title, actions: [save], children: [fields]);
     },
   );
 }

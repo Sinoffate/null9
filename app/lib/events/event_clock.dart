@@ -4,6 +4,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'planned_events.dart';
 
+/// Counts from the seconds. The time of the next minute can lie an hour back on the night when
+/// the clocks change.
+Duration untilNextMinute(DateTime now) =>
+    const Duration(minutes: 1) -
+    Duration(
+      seconds: now.second,
+      milliseconds: now.millisecond,
+      microseconds: now.microsecond,
+    );
+
 /// Builds again when the events change and at every full minute, so that what it says about
 /// the time stays right.
 class EventClock extends StatefulWidget {
@@ -26,15 +36,7 @@ class _EventClockState extends State<EventClock> {
   }
 
   void _wait() {
-    final now = widget.events.now();
-    final next = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      now.hour,
-      now.minute + 1,
-    );
-    _timer = Timer(next.difference(now), () {
+    _timer = Timer(untilNextMinute(widget.events.now()), () {
       setState(() {});
       _wait();
     });

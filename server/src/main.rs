@@ -30,11 +30,14 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
+  reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
+                              server is stopped
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
 delete-account reads the username from it once more, to confirm.
+reseal-two-factor reads the new key from it. deploy/spare.sh uses it.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -55,6 +58,7 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["reseal-two-factor"] => reseal_two_factor().await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
         _ => Err(USAGE.into()),
@@ -257,6 +261,19 @@ async fn turn_off_two_factor(username: &str) -> Result<(), String> {
     } else {
         println!("Two-factor sign-in was not on for {username}.");
     }
+    Ok(())
+}
+
+async fn reseal_two_factor() -> Result<(), String> {
+    let old = config::two_factor_key()?.ok_or("Set NULL9_TWO_FACTOR_KEY to the key until now.")?;
+    let mut new = String::new();
+    std::io::stdin()
+        .take(100)
+        .read_to_string(&mut new)
+        .map_err(|e| format!("Cannot read the new key: {e}"))?;
+    let new = config::read_key(new.trim()).ok_or("The new key must be 64 hexadecimal digits.")?;
+    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
+    println!("Sealed {count} keys of authenticator apps again.");
     Ok(())
 }
 

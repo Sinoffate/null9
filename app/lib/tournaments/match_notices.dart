@@ -41,8 +41,8 @@ class MatchNotices {
             : noticeText(match.title),
         body: hidesText ? 'Open Null9 to see it.' : noticeText(match.detail),
         lockedTitle: 'News about a tournament',
-        buttons: const [NoticeButton.open],
-        onPressed: (_) {
+        actions: const [NoticeAction.open],
+        onAction: (_) {
           clear(match);
           _open(match);
         },

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../health/health_text.dart';
+import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
 import 'notice_text.dart';
@@ -29,7 +31,9 @@ class Notifier {
     required this._open,
     this._openDirect,
     required this._textOf,
+    this._openHealth,
     this._isHeldBack = _never,
+    this._onSleepAnswer,
     this._now = DateTime.now,
   });
 
@@ -42,6 +46,9 @@ class Notifier {
   final bool Function(ArrivedMessage arrival) _isOnScreen;
   final void Function(ArrivedMessage arrival) _open;
 
+  /// For a warning about the machine.
+  final void Function()? _openHealth;
+
   /// Opens the private conversation with this id.
   final void Function(String chatId)? _openDirect;
 
@@ -51,6 +58,9 @@ class Notifier {
   /// Whether messages may not show now, because others can see the screen.
   final bool Function() _isHeldBack;
   final DateTime Function() _now;
+
+  /// Gets whether the person stays in the call that the sleep timer is about to leave.
+  final void Function({required bool stays})? _onSleepAnswer;
 
   static bool _never() => false;
 
@@ -64,7 +74,7 @@ class Notifier {
 
   /// What a press does on the notices that are not about messages. It gets the key of the
   /// button.
-  final _others = <int, void Function(String key)>{};
+  final _others = <int, void Function(String action)>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -74,7 +84,7 @@ class Notifier {
   ValueListenable<bool> get working => _working;
 
   Future<void> start() =>
-      _inOrder(() => _system.start(onOpened: _opened, onButton: _pressed));
+      _inOrder(() => _system.start(onOpened: _opened, onAction: _onAction));
 
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
@@ -308,11 +318,11 @@ class Notifier {
     required String title,
     required String body,
     required String lockedTitle,
-    required List<NoticeButton> buttons,
-    required void Function(String key) onPressed,
+    required List<NoticeAction> actions,
+    required void Function(String action) onAction,
   }) {
     final id = _ids.putIfAbsent(key, () => _ids.length + 1);
-    _others[id] = onPressed;
+    _others[id] = onAction;
     return _inOrder(
       () => _system.show(
         Notice(
@@ -320,7 +330,7 @@ class Notifier {
           title: title,
           body: body,
           lockedTitle: lockedTitle,
-          buttons: buttons,
+          actions: actions,
         ),
       ),
     );
@@ -330,6 +340,54 @@ class Notifier {
     final id = _ids[key];
     if (id == null || _others.remove(id) == null) return;
     await _inOrder(() => _system.clear(id));
+  }
+
+  static const _sleepId = -4;
+  static const _stay = 'stay';
+  static const _leave = 'leave';
+
+  /// Says that the sleep timer is about to leave the call. This and [leftToSleep] name no
+  /// channel and nobody in it, and ignore do not disturb: they make no sound.
+  Future<void> leavingToSleep({required bool isWholeMinute}) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: isWholeMinute
+            ? 'Leaving in 1 minute'
+            : 'Leaving in less than a minute',
+        body: 'Your sleep timer ends.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+        actions: const [
+          NoticeAction(_stay, 'Stay'),
+          NoticeAction(_leave, 'Leave now'),
+        ],
+      ),
+    ),
+  );
+
+  /// [time] is in words.
+  Future<void> leftToSleep(String time) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: 'You left the call at $time',
+        body: 'Your sleep timer ended.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+      ),
+    ),
+  );
+
+  Future<void> clearSleep() => _inOrder(() => _system.clear(_sleepId));
+
+  void _onAction(int id, String action) {
+    if (id == _sleepId && const [_stay, _leave].contains(action)) {
+      _onSleepAnswer?.call(stays: action == _stay);
+    }
+    _others[id]?.call(action);
   }
 
   static const _pokeId = -3;
@@ -348,6 +406,23 @@ class Notifier {
   );
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
+
+  /// These go on downwards, so nothing else may have an id below -4.
+  static int _healthId(HealthPart about) => -5 - about.index;
+
+  /// Warns the person who runs the server. A newer warning about the same thing replaces
+  /// the one before.
+  Future<void> warned(HealthWarning warning) {
+    final (:title, :text) = noticeOf(warning);
+    return _inOrder(
+      () => _system.show(
+        Notice(id: _healthId(warning.about), title: title, body: text),
+      ),
+    );
+  }
+
+  Future<void> clearWarning(HealthPart about) =>
+      _inOrder(() => _system.clear(_healthId(about)));
 
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
@@ -387,10 +462,11 @@ class Notifier {
     };
   }
 
-  void _pressed(int id, String key) => _others[id]?.call(key);
-
   void _opened(int id) {
-    if (_others[id] case final press?) return press(NoticeButton.open.key);
+    if (_others[id] case final press?) return press(NoticeAction.open.id);
+    if (HealthPart.values.any((about) => _healthId(about) == id)) {
+      return _openHealth?.call();
+    }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);
     }

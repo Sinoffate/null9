@@ -21,12 +21,12 @@ class LinuxNotices implements SystemNotices {
   @override
   Future<void> start({
     required void Function(int id) onOpened,
-    required void Function(int id, String key) onButton,
+    required void Function(int id, String action) onAction,
   }) async {
     await _plugin.initialize(
       settings: const LinuxInitializationSettings(defaultActionName: 'Open'),
       onDidReceiveNotificationResponse: (response) =>
-          pressNotice(response.id, response.actionId, onOpened, onButton),
+          pressNotice(response.id, response.actionId, onOpened, onAction),
     );
     await _plugin.cancelAll();
     _readsMarkup = (await _plugin.getCapabilities()).bodyMarkup;
@@ -39,11 +39,12 @@ class LinuxNotices implements SystemNotices {
     title: notice.title,
     body: _readsMarkup ? escapeMarkup(notice.body) : notice.body,
     notificationDetails: LinuxNotificationDetails(
+      suppressSound: notice.isSilent || !notice.alerts,
+      urgency: notice.isSilent ? LinuxNotificationUrgency.low : null,
       actions: [
-        for (final button in notice.buttons)
-          LinuxNotificationAction(key: button.key, label: button.text),
+        for (final NoticeAction(:id, :label) in notice.actions)
+          LinuxNotificationAction(key: id, label: label),
       ],
-      suppressSound: !notice.alerts,
     ),
   );
 
@@ -60,7 +61,7 @@ class WindowsNotices implements SystemNotices {
   @override
   Future<void> start({
     required void Function(int id) onOpened,
-    required void Function(int id, String key) onButton,
+    required void Function(int id, String action) onAction,
   }) async {
     final ready = await _plugin.initialize(
       settings: const WindowsInitializationSettings(
@@ -70,16 +71,12 @@ class WindowsNotices implements SystemNotices {
         // Without this, an app that is not an MSIX package can't clear its notices.
         groupName: 'messages',
       ),
-      // Windows gives back the payload, or what stands for a button, but not the id.
-      onDidReceiveNotificationResponse: (response) {
-        final parts = (response.payload ?? '').split(':');
-        pressNotice(
-          int.tryParse(parts.first),
-          parts.elementAtOrNull(1),
-          onOpened,
-          onButton,
-        );
-      },
+      // Windows gives back the payload, but not the id.
+      onDidReceiveNotificationResponse: (response) => answerNotice(
+        response.payload ?? '',
+        onOpened: onOpened,
+        onAction: onAction,
+      ),
     );
     if (!ready) throw StateError('Windows refused to start notifications.');
     await _plugin.cancelAll();
@@ -92,13 +89,12 @@ class WindowsNotices implements SystemNotices {
     body: notice.body,
     payload: '${notice.id}',
     notificationDetails: WindowsNotificationDetails(
-      audio: notice.alerts ? null : WindowsNotificationAudio.silent(),
+      audio: notice.isSilent || !notice.alerts
+          ? WindowsNotificationAudio.silent()
+          : null,
       actions: [
-        for (final button in notice.buttons)
-          WindowsAction(
-            content: button.text,
-            arguments: '${notice.id}:${button.key}',
-          ),
+        for (final NoticeAction(:id, :label) in notice.actions)
+          WindowsAction(content: label, arguments: '${notice.id} $id'),
       ],
     ),
   );
@@ -110,16 +106,34 @@ class WindowsNotices implements SystemNotices {
   Future<void> clearAll() => _plugin.cancelAll();
 }
 
-/// [key] is null for a click on the notice itself.
+/// What Windows gives back: the id of a notice, and that of its button if one was pressed.
+@visibleForTesting
+void answerNotice(
+  String payload, {
+  required void Function(int id) onOpened,
+  required void Function(int id, String action) onAction,
+}) {
+  final parts = payload.split(' ');
+  pressNotice(
+    int.tryParse(parts.first),
+    parts.length == 2 ? parts.last : null,
+    onOpened,
+    onAction,
+  );
+}
+
+/// [action] is null for a click on the notice itself.
 @visibleForTesting
 void pressNotice(
   int? id,
-  String? key,
+  String? action,
   void Function(int id) onOpened,
-  void Function(int id, String key) onButton,
+  void Function(int id, String action) onAction,
 ) {
   if (id == null) return;
-  if (key != null && key != NoticeButton.open.key) return onButton(id, key);
+  if (action != null && action != NoticeAction.open.id) {
+    return onAction(id, action);
+  }
   // The system does not bring the app to the front by itself.
   unawaited(raiseWindow());
   onOpened(id);

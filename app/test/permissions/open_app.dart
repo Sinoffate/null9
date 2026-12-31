@@ -193,6 +193,9 @@ class OpenApp {
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
+  /// The clock of the sleep timer. Null for the real one.
+  DateTime Function()? now;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -259,6 +262,7 @@ class OpenApp {
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      now: now ?? DateTime.now,
       games: games,
       plex: plex,
       seerr: seerr,

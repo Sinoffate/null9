@@ -134,26 +134,26 @@ class EventNotices {
         title: title,
         body: problem ?? body,
         lockedTitle: 'News about an event',
-        buttons: [
-          NoticeButton.open,
+        actions: [
+          NoticeAction.open,
           ...switch (notice.news) {
             EventNews.reminder => const [
-              NoticeButton(_noReminder, 'No reminder'),
+              NoticeAction(_noReminder, 'No reminder'),
             ],
-            EventNews.moved => const [NoticeButton(_notComing, 'Not coming')],
+            EventNews.moved => const [NoticeAction(_notComing, 'Not coming')],
             EventNews.calledOff => const [],
           },
         ],
-        onPressed: (key) => unawaited(_onPressed(notice, key)),
+        onAction: (action) => unawaited(_onAction(notice, action)),
       ),
     );
   }
 
-  Future<void> _onPressed(EventNotice notice, String key) async {
+  Future<void> _onAction(EventNotice notice, String action) async {
     _clear(notice);
     final events = _session()?.events;
     try {
-      switch (key) {
+      switch (action) {
         case _noReminder:
           await events?.setReminder(notice.serverId, notice.eventId, on: false);
         case _notComing:

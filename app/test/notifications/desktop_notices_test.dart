@@ -22,6 +22,19 @@ void main() {
     expect(calls, ['raise']);
   });
 
+  test('Windows tells a button from a click', () async {
+    messenger.setMockMethodCallHandler(window, (_) async => null);
+    final heard = <String>[];
+    for (final payload in ['7', '-4 stay', '', 'x stay']) {
+      answerNotice(
+        payload,
+        onOpened: (id) => heard.add('open $id'),
+        onAction: (id, action) => heard.add('$action $id'),
+      );
+    }
+    expect(heard, ['open 7', 'stay -4']);
+  });
+
   test('the message opens even if the window can not be raised', () async {
     messenger.setMockMethodCallHandler(
       window,

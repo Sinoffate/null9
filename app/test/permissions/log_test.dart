@@ -175,6 +175,8 @@ void main() {
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
       entry('tournament_deleted', user: 'tess', channel: 'netcode'):
           'deleted a tournament by Tess in netcode',
+      entry('sound_pack_removed', user: 'tess'):
+          'took out a sound pack that Tess shared',
       entry('member_joined', by: 'mako', user: 'tess'):
           'joined with an invite that Tess made',
       entry('member_joined'): 'joined with an invite',

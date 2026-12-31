@@ -7,6 +7,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../events/planned_event.dart';
+import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
@@ -23,6 +24,7 @@ class QuietConnection {
     required this._phone,
     required this._onNotices,
     required this._onEvents,
+    required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
   });
@@ -42,6 +44,9 @@ class QuietConnection {
 
   /// Gets all news about events that still matters.
   final void Function(List<EventNotice> notices) _onEvents;
+
+  /// What to know about the machine, for the people who run the server.
+  final void Function(List<HealthWarning> warnings) _onWarnings;
   final void Function() _onSignedOut;
   final void Function() _onAccountDeleted;
 
@@ -103,6 +108,7 @@ class QuietConnection {
           if (readNotices(json) case final notices?) {
             _onNotices(notices);
             _onEvents(readEventNotices(json));
+            _onWarnings(HealthWarning.readAll(json['warnings']));
           }
         } on Object {
           // From a server that this app does not understand. The text goes nowhere.

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:speech/speech.dart';
 
 import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
@@ -26,6 +27,7 @@ import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'plex/plex_account.dart';
+import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
 import 'screens/title_bar.dart';
@@ -185,6 +187,11 @@ Future<void> main(List<String> arguments) async {
     device: settings,
     system: phone ?? desktopNotices(),
     phone: phone,
+    readAloud: ReadAloud(
+      app: app,
+      maker: SpeechMaker.forThisSystem(),
+      player: SoundPlayer.forJoinSounds(),
+    ),
   );
   runApp(
     Null9(

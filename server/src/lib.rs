@@ -45,6 +45,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+mod guests;
 pub mod health;
 mod invites;
 mod join_sounds;
@@ -57,6 +58,7 @@ mod looks;
 mod media;
 mod members;
 mod messages;
+mod names;
 mod notifications;
 mod order;
 mod overrides;
@@ -66,6 +68,7 @@ mod pins;
 mod planned;
 mod png;
 mod pokes;
+mod polls;
 mod presence;
 mod previews;
 mod priority;
@@ -80,12 +83,14 @@ mod servers;
 pub mod setup;
 mod slow_mode;
 mod sound;
+mod sound_packs;
 mod spacers;
 mod statuses;
 mod stream_follows;
 mod streams;
 mod table;
 mod talking;
+mod tasks;
 mod temporary;
 pub mod text;
 mod themes;
@@ -142,6 +147,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    guests: guests::Guests,
     health: health::Health,
     started: Instant,
 }
@@ -190,6 +196,7 @@ impl App {
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
             erase: Notify::new(),
+            guests: guests::Guests::default(),
             started: Instant::now(),
         }))
     }
@@ -324,6 +331,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
+            "/servers/{server}/sound-packs/{pack}",
+            get(sound_packs::show).delete(sound_packs::remove),
+        )
+        .route(
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
@@ -405,6 +416,16 @@ fn router(app: App) -> Router {
             put(voice::take_out).delete(voice::let_in),
         )
         .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
+        .route("/channels/{channel}/guest-passes", get(guests::list).post(guests::create))
+        .route("/channels/{channel}/guest-passes/{pass}", delete(guests::delete))
+        // Everything that is open to guests. Each needs a line in `docs/guests.md` and a
+        // security review, and a test looks at all the others.
+        .route("/guest/look", post(guests::look))
+        .route("/guest/join", post(guests::join))
+        .route("/guest/leave", post(guests::leave))
+        .route("/guest/call", post(calls::join_as_guest))
+        .route("/guest/live", get(guests::live::connect))
+        .route("/guest/pictures/{picture}", get(guests::picture))
         .route(
             "/messages/{message}",
             get(messages::show).patch(messages::update).delete(messages::delete),
@@ -413,6 +434,14 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/messages/{message}/vote", put(polls::vote))
+        .route("/messages/{message}/votes", get(polls::votes))
+        .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
+        .route("/channels/{channel}/tasks/done", get(tasks::list_done))
+        .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
+        .route("/tasks/{task}/seen", put(tasks::mark_seen))
+        .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
@@ -476,6 +505,10 @@ fn router(app: App) -> Router {
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
+        .route(
+            "/api/v1/servers/{server}/sound-packs",
+            get(sound_packs::list).post(sound_packs::share),
+        )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
