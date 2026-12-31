@@ -124,6 +124,8 @@ pub struct Details {
     has_polls: bool,
     /// The same, for tasks.
     has_tasks: bool,
+    /// The same, for messages that are marked as decisions.
+    has_decisions: bool,
     /// Whether this server rolls dice, in calls and in messages.
     has_dice: bool,
     /// The same for counters.
@@ -261,6 +263,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_pins: true,
         has_polls: true,
         has_tasks: true,
+        has_decisions: true,
         has_dice: true,
         has_counters: true,
         away,

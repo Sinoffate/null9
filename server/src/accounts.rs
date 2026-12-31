@@ -214,6 +214,8 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     Ok(account)
 }
 
+pub const NOT_ADMIN: Error = Error::Forbidden("Only the people who run this server can do this.");
+
 /// Whether this person runs the installation.
 pub async fn is_admin(db: &PgPool, user_id: Uuid) -> Result<bool> {
     let query = "SELECT is_admin FROM users WHERE id = $1";
@@ -221,10 +223,7 @@ pub async fn is_admin(db: &PgPool, user_id: Uuid) -> Result<bool> {
 }
 
 pub async fn require_admin(db: &PgPool, user_id: Uuid) -> Result<()> {
-    if !is_admin(db, user_id).await? {
-        return Err(Error::Forbidden("Only the people who run this server can do this."));
-    }
-    Ok(())
+    if is_admin(db, user_id).await? { Ok(()) } else { Err(NOT_ADMIN) }
 }
 
 /// Signs out every other device, in case the old password was stolen.

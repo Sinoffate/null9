@@ -22,7 +22,14 @@ import io.flutter.plugin.common.MethodChannel
  * names or text, and puts those back when it is unlocked.
  */
 class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
-    private class Shown(val title: String, val text: String, val isPrivate: Boolean)
+    private class Shown(
+        val title: String,
+        val text: String,
+        val isPrivate: Boolean,
+        val isSilent: Boolean,
+        /** The id and the words of each button. */
+        val actions: List<Pair<String, String>>,
+    )
 
     private val channel = MethodChannel(messenger, "null9/notices")
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -65,6 +72,9 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
                     call.argument("title")!!,
                     call.argument("body")!!,
                     call.argument("isPrivate")!!,
+                    call.argument("isSilent")!!,
+                    call.argument<List<String>>("actionIds")!!
+                        .zip(call.argument<List<String>>("actionLabels")!!),
                 )
                 post(id, alerts = call.argument("alerts")!!)
             }
@@ -100,13 +110,13 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
 
     private fun post(id: Int, alerts: Boolean) {
         val notice = shown[id]!!
-        val hidden = builder(alerts).setContentTitle(context.getString(R.string.new_message))
+        val hidden = builder(alerts, notice.isSilent).setContentTitle(context.getString(R.string.new_message))
         // Android may not have said yet that the phone was locked. Only [onScreen] may change
         // [isLocked], because it then also hides the notifications from before.
         val locked = isLocked || keyguard.isKeyguardLocked
         val hides = hidesWhenLocked && notice.isPrivate
         if (locked && hides) return manager.notify(id, finish(hidden, id))
-        val builder = builder(alerts)
+        val builder = builder(alerts, notice.isSilent)
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setStyle(Notification.BigTextStyle().bigText(notice.text))
@@ -115,28 +125,58 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         } else {
             builder.setVisibility(Notification.VISIBILITY_PUBLIC)
         }
+        notice.actions.forEachIndexed { at, (action, label) ->
+            builder.addAction(
+                Notification.Action.Builder(null, label, pressed(id, at, action)).build(),
+            )
+        }
         manager.notify(id, finish(builder, id))
     }
 
-    private fun builder(alerts: Boolean): Notification.Builder {
+    /** Only this app can send it, and it does the same on a locked phone. */
+    private fun pressed(id: Int, at: Int, action: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            // One for each button of each notice, or the last one made would replace it.
+            id * MOST_ACTIONS + at,
+            Intent(context, StartReceiver::class.java)
+                .setAction(StartReceiver.NOTICE_ACTION)
+                .putExtra(NOTICE, id)
+                .putExtra(ACTION, action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    private fun builder(alerts: Boolean, isSilent: Boolean): Notification.Builder {
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
+            // Android decides by the channel whether anything makes a sound.
+            val channel = if (isSilent) {
+                NotificationChannel(
+                    SILENT_CHANNEL,
+                    context.getString(R.string.sleep_timer),
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+            } else {
                 NotificationChannel(
                     CHANNEL,
                     context.getString(R.string.messages),
                     NotificationManager.IMPORTANCE_HIGH,
-                ),
-            )
-            Notification.Builder(context, CHANNEL)
+                )
+            }
+            manager.createNotificationChannel(channel)
+            Notification.Builder(context, channel.id)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
-                .setPriority(Notification.PRIORITY_HIGH)
-                .setDefaults(if (alerts) Notification.DEFAULT_ALL else 0)
+                .setPriority(
+                    if (isSilent) Notification.PRIORITY_LOW else Notification.PRIORITY_HIGH,
+                )
+                .setDefaults(if (alerts && !isSilent) Notification.DEFAULT_ALL else 0)
         }
         return builder
             .setSmallIcon(R.drawable.ic_notice)
-            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setCategory(
+                if (isSilent) Notification.CATEGORY_STATUS else Notification.CATEGORY_MESSAGE,
+            )
             .setOnlyAlertOnce(!alerts)
     }
 
@@ -161,8 +201,18 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         if (id != 0) channel.invokeMethod("opened", id)
     }
 
+    /** Tells the Dart code which button of a notification the person pressed. */
+    fun onAction(intent: Intent) {
+        val action = intent.getStringExtra(ACTION) ?: return
+        channel.invokeMethod("action", listOf(intent.getIntExtra(NOTICE, 0), action))
+    }
+
     private companion object {
         const val CHANNEL = "messages"
+        const val SILENT_CHANNEL = "sleep_timer"
+        const val MOST_ACTIONS = 3
+        const val NOTICE = "io.github.sinoffate.null9.NOTICE"
+        const val ACTION = "io.github.sinoffate.null9.ACTION"
         const val OPENED = "io.github.sinoffate.null9.OPENED"
     }
 }

@@ -202,7 +202,7 @@ fn addresses() -> Vec<(String, Vec<Method>)> {
 }
 
 /// Open to anyone, with an account or without. They look at no token.
-const FOR_STRANGERS: [&str; 7] = [
+const FOR_STRANGERS: [&str; 10] = [
     "POST /sign-in",
     "POST /register",
     "POST /setup",
@@ -210,6 +210,10 @@ const FOR_STRANGERS: [&str; 7] = [
     "GET /healthz",
     "POST /guest/look",
     "POST /guest/join",
+    // How other machines and apps find out which machine is in charge.
+    "GET /takeover",
+    "POST /takeover/record",
+    "POST /takeover/hand-over",
 ];
 
 /// What `docs/guests.md` opens to guests. **Anything new here needs a security review.**

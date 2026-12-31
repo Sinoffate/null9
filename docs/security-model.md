@@ -7,6 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
@@ -538,6 +539,11 @@ No other company passes notifications on, so none can see them, or that there ar
   choose to show them.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+- The sleep timer of a call runs on the device alone, and tells the server nothing but that the
+  person left. To know who has been quiet, it uses only what the call already tells the app about
+  the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
+  notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
+  the phone can press "Stay" or "Leave now" there.
 
 ## Planned, not built
 
