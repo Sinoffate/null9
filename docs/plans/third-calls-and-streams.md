@@ -2,8 +2,8 @@
 
 Seven features that the project owner picked from a list on 30 December 2026, after the ones in
 [better calls and streams](calls-and-streams.md) and [more for calls and streams](more-calls-and-streams.md).
-**The owner has not agreed to this plan yet, and nothing of it is built.** The sizes and the rules for all of them
-are the same as there.
+**The owner agreed to this plan on 31 December 2026. Nothing of it is built yet.** The sizes and the rules for all of
+them are the same as there.
 
 | Joins the group | Feature | Size | Needs first |
 | --- | --- | --- | --- |
@@ -146,6 +146,11 @@ Two sizes are larger than on the list: "Buttons on your headset" was small, and 
 - **After the pause card and its trial:** never show these apps.
 - **Last:** share two things at once. It changes the most, and it needs the covering of chosen apps to work for both pictures.
 - What changes `app/lib/call/` merges one at a time, as before.
+
+**Open issues:** the drawings ([#821](https://github.com/Sinoffate/null9/issues/821)), why it sounds bad ([#822](https://github.com/Sinoffate/null9/issues/822)), tuning a voice ([#823](https://github.com/Sinoffate/null9/issues/823)), headset
+buttons ([#824](https://github.com/Sinoffate/null9/issues/824)), the trial for apps that are never shown ([#825](https://github.com/Sinoffate/null9/issues/825)), the
+calendar ([#826](https://github.com/Sinoffate/null9/issues/826)) and car mode ([#827](https://github.com/Sinoffate/null9/issues/827)). Two get theirs when their turn comes: building
+"Never show these apps", and sharing two things at once.
 
 ## What needs an answer first
 
