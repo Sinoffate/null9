@@ -989,7 +989,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     unawaited(
       showTextPage(
-        context,
+        _inside.currentContext!,
         api: source,
         file: file,
         linkTo: (_, line) => link.at(line),

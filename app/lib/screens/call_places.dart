@@ -134,7 +134,6 @@ class CallWindow extends StatelessWidget {
       children: children,
     );
     if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      final places = CallPlaces.of(context);
       final buttons = [...actions.reversed, ?before];
       final all = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -177,19 +176,7 @@ class CallWindow extends StatelessWidget {
               ),
               if (!scrolls && buttons.isNotEmpty)
                 Padding(padding: const EdgeInsets.all(20), child: all),
-              ListenableBuilder(
-                listenable: places.session,
-                builder: (_, _) => CallBar(
-                  session: places.session,
-                  priority: places.priority,
-                  recordings: places.recordings,
-                  settings: places.settings,
-                  onOpen: places.openCall,
-                  onWatch: places.openWatched,
-                  isPhone: true,
-                  isCallOpen: false,
-                ),
-              ),
+              const CallBarBelow(),
             ],
           ),
         ),
@@ -238,6 +225,35 @@ class CallWindow extends StatelessWidget {
                   ),
                 ),
               ],
+      ),
+    );
+  }
+}
+
+/// The call's buttons, for the bottom of a window that fills the screen. Needs [CallPlaces].
+class CallBarBelow extends StatelessWidget {
+  const CallBarBelow({super.key, this.isTyping = false, this.isLow = false});
+
+  /// See [CallBar]. A [Dialog] hides the keyboard from what is in it, so ask above it.
+  final bool isTyping;
+  final bool isLow;
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    return ListenableBuilder(
+      listenable: places.session,
+      builder: (_, _) => CallBar(
+        session: places.session,
+        priority: places.priority,
+        recordings: places.recordings,
+        settings: places.settings,
+        onOpen: places.openCall,
+        onWatch: places.openWatched,
+        isPhone: true,
+        isTyping: isTyping,
+        isLow: isLow,
+        isCallOpen: false,
       ),
     );
   }

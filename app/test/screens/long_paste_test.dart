@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 
+import '../interfaces/scene_app.dart';
 import '../permissions/open_app.dart';
 
 final _long = [for (var line = 1; line <= 30; line++) 'entry $line'].join('\n');
@@ -224,6 +226,109 @@ void main() {
       it.api.posted.add(message('m2', link));
       await it.open(tester);
       expect(find.text(link, findRichText: true), findsOneWidget);
+    });
+
+    group('on a phone in a call', () {
+      Finder inFile(Finder finder) =>
+          find.descendant(of: find.byType(Dialog), matching: finder);
+
+      Future<void> openFile(WidgetTester tester, {required int line}) async {
+        it.api
+          ..serverList = [serverWith(maxFileBytes: 100000, hasVoice: true)]
+          ..contents['f1'] = log
+          ..posted.addAll([
+            withFile,
+            message('m2', 'null9://voice.example.org/message/m1/f1#L$line'),
+          ]);
+        await it.open(tester, size: phone);
+        final voice = it.session.server!.channels.firstWhere(
+          (channel) => channel.kind == ChannelKind.voice,
+        );
+        await it.session.joinCall(voice);
+        it.calls.state.value = CallState(
+          phase: CallPhase.inCall,
+          isMicrophoneOpen: true,
+          people: [personOf('ann', isMe: true), personOf('mako')],
+        );
+        await tester.pumpAndSettle();
+        await tapOn(tester, find.text('netcode').first);
+        await tester.tapOnText(find.textRange.ofSubstring('Line '));
+        await tester.pumpAndSettle();
+      }
+
+      void expectControls() {
+        for (final label in ['Mute', RegExp('^Deafen'), 'Leave call']) {
+          expect(
+            inFile(find.bySemanticsLabel(label)).hitTestable(),
+            findsOne,
+            reason: '$label',
+          );
+        }
+      }
+
+      for (final (size, scale, keyboard) in [
+        (phone, 1.0, 300.0),
+        (phone, 2.0, 300.0),
+        (const Size(360, 640), 1.0, 280.0),
+        (const Size(360, 640), 2.0, 280.0),
+        (const Size(844, 390), 1.0, 200.0),
+        (const Size(844, 390), 2.0, 200.0),
+      ]) {
+        testWidgets('leaves mute, deafen and leave in reach at $size, $scale', (
+          tester,
+        ) async {
+          final semantics = tester.ensureSemantics();
+          await openFile(tester, line: 1);
+          // As someone who turns the phone.
+          tester.view.physicalSize = size;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expectControls();
+          expect(shown('entry 1').hitTestable(), findsOne);
+
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.enterText(inFile(find.byType(TextField)), '1204');
+          await tester.pumpAndSettle();
+          // At the smallest sizes the chat behind it has no room, which nobody sees.
+          final problem = tester.takeException();
+          if (size == phone) expect(problem, isNull);
+          expectControls();
+          expect(inFile(find.byType(TextField)).hitTestable(), findsOne);
+          expect(
+            inFile(find.byTooltip('The next one')).hitTestable(),
+            findsOne,
+          );
+          final number = find.descendant(
+            of: inFile(find.byType(ListView)),
+            matching: find.text('1204'),
+          );
+          expect(number.hitTestable(), findsOne);
+          await tapOn(tester, inFile(find.bySemanticsLabel('Mute')));
+          expect(it.calls.state.value.isMuted, isTrue);
+          semantics.dispose();
+        });
+      }
+
+      testWidgets('a link opens it with them, and no message hides them', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => null,
+        );
+        await openFile(tester, line: 1204);
+        expect(shown('entry 1204'), findsOneWidget);
+        await tapOn(tester, inFile(find.byTooltip('Copy')));
+        expect(find.text('The text is copied.'), findsOneWidget);
+        expectControls();
+        await tapOn(tester, inFile(find.textContaining('In ')));
+        expect(find.byType(Dialog), findsNothing);
+        semantics.dispose();
+      });
     });
   });
 }

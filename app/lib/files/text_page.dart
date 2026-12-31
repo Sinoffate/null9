@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../screens/call_places.dart';
+import '../screens/parts.dart' show phoneWidth;
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'file_list.dart' show sizeText;
@@ -25,26 +27,58 @@ Future<void> showTextPage(
   required LineLink Function(SharedFile file, int line)? linkTo,
   required Widget save,
   int? line,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => Dialog.fullscreen(
-    // So that messages from below show in front of it.
-    child: ScaffoldMessenger(
-      child: Builder(
-        builder: (context) => Scaffold(
-          backgroundColor: context.palette.main,
-          body: _TextPage(
-            api: api,
-            file: file,
-            linkTo: linkTo,
-            save: save,
-            line: line,
-          ),
+}) {
+  final page = _TextWindow(
+    page: _TextPage(
+      api: api,
+      file: file,
+      linkTo: linkTo,
+      save: save,
+      line: line,
+    ),
+  );
+  return CallPlaces.maybeOf(context) == null
+      ? showDialog<void>(context: context, builder: (_) => page)
+      : showCallWindow(context, page);
+}
+
+/// Fills the screen with [page]. On a phone the call's buttons stay below it.
+class _TextWindow extends StatelessWidget {
+  const _TextWindow({required this.page});
+
+  final Widget page;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final isLow = size.height < 480;
+    // Held sideways, a phone is wider than [phoneWidth].
+    final isPhone =
+        size.width < phoneWidth ||
+        defaultTargetPlatform == TargetPlatform.android;
+    final hasCall = isPhone && CallPlaces.maybeOf(context) != null;
+    return Dialog.fullscreen(
+      backgroundColor: context.palette.main,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              // So that messages from below show in front of it, and not over the call.
+              child: ScaffoldMessenger(
+                child: Scaffold(
+                  backgroundColor: context.palette.main,
+                  body: page,
+                ),
+              ),
+            ),
+            if (hasCall) CallBarBelow(isTyping: keyboard > 0, isLow: isLow),
+          ],
         ),
       ),
-    ),
-  ),
-);
+    );
+  }
+}
 
 class _TextPage extends StatefulWidget {
   const _TextPage({
@@ -104,44 +138,46 @@ class _TextPageState extends State<_TextPage> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = _text;
-    return SafeArea(
-      child: Column(
+    return LayoutBuilder(
+      builder: (context, box) => Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.file.name, overflow: TextOverflow.ellipsis),
-                      Text(
-                        [
-                          sizeText(widget.file.size),
-                          if (text != null) linesText(text),
-                        ].join(', '),
-                        style: TextStyle(fontSize: 14, color: palette.muted),
-                      ),
-                    ],
+          // With the keyboard open, a small phone needs the room for the search and the lines.
+          if (box.maxHeight >= 240)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.file.name, overflow: TextOverflow.ellipsis),
+                        Text(
+                          [
+                            sizeText(widget.file.size),
+                            if (text != null) linesText(text),
+                          ].join(', '),
+                          style: TextStyle(fontSize: 14, color: palette.muted),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                if (text != null)
+                  if (text != null)
+                    IconButton(
+                      tooltip: 'Copy',
+                      icon: const Icon(Icons.copy_outlined),
+                      onPressed: () => unawaited(_copy(text)),
+                    ),
+                  widget.save,
                   IconButton(
-                    tooltip: 'Copy',
-                    icon: const Icon(Icons.copy_outlined),
-                    onPressed: () => unawaited(_copy(text)),
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
                   ),
-                widget.save,
-                IconButton(
-                  tooltip: 'Close',
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (text != null && text.isCut)
+          if (box.maxHeight >= 240 && text != null && text.isCut)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
               child: Align(
@@ -154,6 +190,7 @@ class _TextPageState extends State<_TextPage> {
               ),
             ),
           Expanded(
+            key: const ValueKey('lines'),
             child: text != null
                 ? _Lines(
                     lines: _onScreen(context, text),
@@ -378,10 +415,12 @@ class _LinesState extends State<_Lines> {
         top + _rowHeight <= position.pixels + position.viewportDimension;
     if (isInSight) return;
     _scroll.jumpTo(
-      (top - position.viewportDimension * above).clamp(
-        0,
-        position.maxScrollExtent,
-      ),
+      (top -
+              min(
+                position.viewportDimension * above,
+                max(0, position.viewportDimension - _rowHeight),
+              ))
+          .clamp(0, position.maxScrollExtent),
     );
   }
 
@@ -399,16 +438,23 @@ class _LinesState extends State<_Lines> {
         const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
             _scrollBy(-0.1),
       },
-      child: Column(
-        children: [
-          _searchBar(context, takesFocus: hasKeyboard),
-          Expanded(
-            child: ColoredBox(
-              color: context.palette.code,
-              child: LayoutBuilder(builder: _list),
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight),
+              child: SingleChildScrollView(
+                child: _searchBar(context, takesFocus: hasKeyboard),
+              ),
             ),
-          ),
-        ],
+            Expanded(
+              child: ColoredBox(
+                color: context.palette.code,
+                child: LayoutBuilder(builder: _list),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
