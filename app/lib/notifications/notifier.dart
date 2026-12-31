@@ -71,6 +71,10 @@ class Notifier {
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
+
+  /// What a press does on the notices that are not about messages. It gets the key of the
+  /// button.
+  final _others = <int, void Function(String action)>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -308,6 +312,36 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
+  /// Shows a notice that is not about a message, in place of the last one for [key].
+  Future<void> showOther(
+    String key, {
+    required String title,
+    required String body,
+    required String lockedTitle,
+    required List<NoticeAction> actions,
+    required void Function(String action) onAction,
+  }) {
+    final id = _ids.putIfAbsent(key, () => _ids.length + 1);
+    _others[id] = onAction;
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: title,
+          body: body,
+          lockedTitle: lockedTitle,
+          actions: actions,
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearOther(String key) async {
+    final id = _ids[key];
+    if (id == null || _others.remove(id) == null) return;
+    await _inOrder(() => _system.clear(id));
+  }
+
   static const _sleepId = -4;
   static const _stay = 'stay';
   static const _leave = 'leave';
@@ -353,6 +387,7 @@ class Notifier {
     if (id == _sleepId && const [_stay, _leave].contains(action)) {
       _onSleepAnswer?.call(stays: action == _stay);
     }
+    _others[id]?.call(action);
   }
 
   static const _pokeId = -3;
@@ -393,6 +428,7 @@ class Notifier {
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
     _shown.clear();
+    _others.clear();
     _shownDirect.clear();
     _ids.clear();
     _read.clear();
@@ -427,6 +463,7 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();
     }

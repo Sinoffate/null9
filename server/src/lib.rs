@@ -52,6 +52,8 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
+mod four;
 mod friends;
 mod guests;
 pub mod health;
@@ -66,6 +68,7 @@ mod looks;
 mod media;
 mod members;
 mod messages;
+mod move_in;
 mod names;
 mod notifications;
 mod order;
@@ -82,6 +85,8 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
+#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
+mod quiz;
 mod reactions;
 pub mod reports;
 mod role_limits;
@@ -355,7 +360,14 @@ fn router(app: App) -> Router {
         .route("/me/blocks", get(whispers::blocks))
         .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
-        .route("/servers", get(servers::list).post(servers::create))
+        .route(
+            "/servers",
+            get(servers::list).post(servers::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
+        .route(
+            "/servers/{server}/move-in",
+            post(move_in::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
         .route(
             "/servers/{server}",
             get(servers::get).patch(servers::update).delete(servers::delete),

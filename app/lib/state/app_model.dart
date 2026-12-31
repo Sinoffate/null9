@@ -18,6 +18,7 @@ import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
+import '../run_timer/open_run.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -133,6 +134,9 @@ class AppModel extends ChangeNotifier {
     voice.calls,
     addressOf: () => session?.address.toString(),
   );
+
+  /// The person's own run timer.
+  late final openRun = OpenRun(settings, presses: hotkeys?.presses);
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -342,6 +346,7 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
     final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
+    openRun.close();
     gameSwitcher?.close();
     // Another account can't see what stays, but their own can once they are back.
     if (!isByPerson) {
@@ -391,6 +396,7 @@ class AppModel extends ChangeNotifier {
   void dispose() {
     session?.dispose();
     gameSwitcher?.dispose();
+    openRun.dispose();
     streamerMode.dispose();
     super.dispose();
   }

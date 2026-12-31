@@ -25,11 +25,8 @@ class LinuxNotices implements SystemNotices {
   }) async {
     await _plugin.initialize(
       settings: const LinuxInitializationSettings(defaultActionName: 'Open'),
-      onDidReceiveNotificationResponse: (response) {
-        final id = response.id, action = response.actionId;
-        if (id != null && action != null) return onAction(id, action);
-        openNotice(id, onOpened);
-      },
+      onDidReceiveNotificationResponse: (response) =>
+          pressNotice(response.id, response.actionId, onOpened, onAction),
     );
     await _plugin.cancelAll();
     _readsMarkup = (await _plugin.getCapabilities()).bodyMarkup;
@@ -117,14 +114,26 @@ void answerNotice(
   required void Function(int id, String action) onAction,
 }) {
   final parts = payload.split(' ');
-  final id = int.tryParse(parts.first);
-  if (id != null && parts.length == 2) return onAction(id, parts.last);
-  openNotice(id, onOpened);
+  pressNotice(
+    int.tryParse(parts.first),
+    parts.length == 2 ? parts.last : null,
+    onOpened,
+    onAction,
+  );
 }
 
+/// [action] is null for a click on the notice itself.
 @visibleForTesting
-void openNotice(int? id, void Function(int id) onOpened) {
+void pressNotice(
+  int? id,
+  String? action,
+  void Function(int id) onOpened,
+  void Function(int id, String action) onAction,
+) {
   if (id == null) return;
+  if (action != null && action != NoticeAction.open.id) {
+    return onAction(id, action);
+  }
   // The system does not bring the app to the front by itself.
   unawaited(raiseWindow());
   onOpened(id);
