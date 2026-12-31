@@ -126,6 +126,7 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    rings: direct::Rings,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
     /// Woken when there is a deleted account to erase.
@@ -193,6 +194,7 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            rings: direct::Rings::default(),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
             erase: Notify::new(),
@@ -491,7 +493,13 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
-        .route("/conversations/{conversation}/files", post(direct::announce_file));
+        .route("/conversations/{conversation}/files", post(direct::announce_file))
+        .route("/conversations/{conversation}/call", post(direct::join_call))
+        .route("/conversations/{conversation}/call/decline", post(direct::decline_call))
+        .route("/conversations/{conversation}/call/have", post(direct::have_call))
+        .route("/conversations/{conversation}/share", post(direct::share_in_call))
+        .route("/conversations/{conversation}/share-voice", post(direct::share_voice_in_call))
+        .route("/conversations/{conversation}/watch", post(direct::watch_in_call));
     Router::new()
         .route("/healthz", get(health))
         .nest("/api/v1", api)

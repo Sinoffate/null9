@@ -96,6 +96,9 @@ pub struct Limits {
     /// From the first person, for the devices of the second.
     key_packages: Bucket<(Uuid, Uuid)>,
     new_key_packages: Bucket<Uuid>,
+    rings: Bucket<Uuid>,
+    /// From this person, in this conversation.
+    rings_in_one: Bucket<(Uuid, Uuid)>,
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     start_over: Bucket<Uuid>,
@@ -158,6 +161,8 @@ impl Default for Limits {
             direct_commits: Bucket::new(200.0, 1.0),
             key_packages: Bucket::new(10.0, 1.0 / 3600.0),
             new_key_packages: Bucket::new(20.0, 0.1),
+            rings: Bucket::new(10.0, 1.0 / 60.0),
+            rings_in_one: Bucket::new(5.0, 1.0 / 60.0),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
@@ -314,6 +319,12 @@ impl Limits {
     /// For making or changing one. Every app in the server then loads its channels again.
     pub fn temporary_channel(&self, user: Uuid) -> Result<()> {
         self.temporary_channels.take(user)
+    }
+
+    /// For a private call, which rings on every device of the others.
+    pub fn ring(&self, user: Uuid, conversation: Uuid) -> Result<()> {
+        self.rings_in_one.take((user, conversation))?;
+        self.rings.take(user)
     }
 
     pub fn call_message(&self, session: Uuid) -> Result<()> {

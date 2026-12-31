@@ -38,6 +38,7 @@ mod polls;
 mod presence;
 mod previews;
 mod priority;
+mod private_calls;
 mod profiles;
 mod quality;
 mod reactions;

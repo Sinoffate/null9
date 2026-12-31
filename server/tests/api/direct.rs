@@ -165,7 +165,7 @@ impl Device {
     }
 
     /// Someone's next device, which this one lets in.
-    async fn approve(&mut self, client: Client) -> Device {
+    pub async fn approve(&mut self, client: Client) -> Device {
         let mut new = Device::new(client).await;
         new.publish(5).await;
         new.client.post("/me/direct/ask", Value::Null).await.ok(204);
@@ -308,7 +308,7 @@ impl Device {
     }
 
     /// A commit of every open proposal, and of these that are written out.
-    fn commit(&mut self, id: &str, add: &Value, remove: &[Identity]) -> Value {
+    pub fn commit(&mut self, id: &str, add: &Value, remove: &[Identity]) -> Value {
         let mut body = self.stands(id);
         let add = self.packages(add);
         let places: Vec<LeafNodeIndex> = remove.iter().map(|who| self.place(id, *who)).collect();
@@ -337,7 +337,7 @@ impl Device {
     }
 
     /// Sends a commit of its own, and uses it if it was taken.
-    async fn send_commit(&mut self, id: &str, body: Value) -> Reply {
+    pub async fn send_commit(&mut self, id: &str, body: Value) -> Reply {
         let reply = self.client.post(&format!("/conversations/{id}/commits"), body).await;
         let group = self.groups.get_mut(id).unwrap();
         if reply.status == 200 {
@@ -356,13 +356,13 @@ impl Device {
     }
 
     /// Uses every open proposal, and adds everyone that waits and that it may add.
-    async fn add_waiting(&mut self, id: &str) -> Reply {
+    pub async fn add_waiting(&mut self, id: &str) -> Reply {
         let devices = self.packages_for(id, &[]).await.ok(200)["devices"].clone();
         let body = self.commit(id, &devices, &[]);
         self.send_commit(id, body).await
     }
 
-    async fn leave(&mut self, id: &str) -> Reply {
+    pub async fn leave(&mut self, id: &str) -> Reply {
         let mut body = self.stands(id);
         let group = self.groups.get_mut(id).unwrap();
         let proposal = group.leave_group(&self.provider, &self.signer).unwrap();
@@ -396,11 +396,11 @@ pub async fn setup(db: PgPool) -> Setup {
     Setup { server, id, ann, tess }
 }
 
-async fn accept(device: &Device, id: &str) {
+pub async fn accept(device: &Device, id: &str) {
     device.client.post(&format!("/conversations/{id}/accept"), Value::Null).await.ok(204);
 }
 
-async fn next_of(live: &mut Live, kind: &str) -> Value {
+pub async fn next_of(live: &mut Live, kind: &str) -> Value {
     loop {
         let message = live.next().await;
         if message["type"] == kind {
@@ -410,7 +410,7 @@ async fn next_of(live: &mut Live, kind: &str) -> Value {
 }
 
 /// Waits for something that the server does by itself.
-async fn wait_until(mut is_done: impl AsyncFnMut() -> bool) {
+pub async fn wait_until(mut is_done: impl AsyncFnMut() -> bool) {
     for _ in 0..200 {
         if is_done().await {
             return;
@@ -420,7 +420,7 @@ async fn wait_until(mut is_done: impl AsyncFnMut() -> bool) {
     panic!("it did not happen");
 }
 
-async fn count(db: &PgPool, table: &str) -> i64 {
+pub async fn count(db: &PgPool, table: &str) -> i64 {
     let query = sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
     sqlx::query_scalar(query).fetch_one(db).await.unwrap()
 }
@@ -1244,7 +1244,7 @@ async fn after_a_restored_backup_everyone_starts_new_groups(db: PgPool) {
     .fetch_all(&db)
     .await
     .unwrap();
-    assert_eq!(tables.len(), 8);
+    assert_eq!(tables.len(), 10);
     let empty = format!("TRUNCATE {} CASCADE; DELETE FROM sessions", tables.join(", "));
     sqlx::raw_sql(sqlx::AssertSqlSafe(empty)).execute(&db).await.unwrap();
 

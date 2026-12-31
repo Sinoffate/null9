@@ -10,9 +10,10 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
-    direct::Device,
+    direct::{Device, accept},
     emoji,
     files::wait_until_empty,
+    keys::Phone,
     looks::banner,
     planned::{make, plan},
     profiles::picture,
@@ -46,6 +47,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("conversations.pair_low", "goes with the row"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
+    ("direct_missed_calls.from_id", "goes with the row"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
@@ -127,7 +129,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 
 /// Columns that say nothing about a person, or nothing without one from the list above in
 /// the same row. `call_groups.state` names the people in a call, in a form that this test
-/// cannot search. It has a test of its own in `keys.rs`. So do the groups, entries and key
+/// cannot search, and so does `direct_call_groups.state`. It has a test of its own in `keys.rs`. So do the groups, entries and key
 /// packages of private messages, in `direct.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go.
 const OTHERS: &str = "
@@ -155,6 +157,8 @@ const OTHERS: &str = "
     direct_key_packages: reference session_id package is_last_resort expires_at
     direct_members: conversation_id session_id joined_at have last_key_change is_going added_at
         welcome welcome_epoch welcome_tag
+    direct_call_groups: conversation_id state
+    direct_missed_calls: call_id session_id conversation_id called_at is_over seen
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
@@ -364,10 +368,13 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let mut zans = Device::first(zan.clone()).await;
     Device::first(ann.clone()).await;
     let cy = server.join(ann, id, "cy").await;
-    Device::first(cy.clone()).await;
-    for other in [ann, &cy] {
-        zans.pair_with(other).await;
-    }
+    let cys = Device::first(cy.clone()).await;
+    zans.pair_with(ann).await;
+    let pair = zans.pair_with(&cy).await;
+    accept(&cys, &pair).await;
+    let mut calling = Phone::private(zan, &pair).await;
+    calling.join().await;
+    calling.hear_of("call_create_group").await;
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;

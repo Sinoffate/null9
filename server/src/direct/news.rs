@@ -67,7 +67,7 @@ pub async fn tell_everywhere(db: &mut PgConnection, user: Uuid) -> Result<()> {
     Ok(())
 }
 
-async fn takes_part(db: &mut PgConnection, caller: Caller) -> Result<bool> {
+pub async fn takes_part(db: &mut PgConnection, caller: Caller) -> Result<bool> {
     let query = "SELECT EXISTS (SELECT FROM direct_devices WHERE session_id = $1)";
     Ok(sqlx::query_scalar(query).bind(caller.session_id).fetch_one(db).await?)
 }

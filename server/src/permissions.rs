@@ -209,6 +209,15 @@ impl Permissions {
     /// `speak` it would be a way around a mute.
     pub const SEND_SHARE_SOUND: Self = Self(Self::SPEAK.0 | Self::SHARE_SOUND.0);
 
+    /// What everyone in a private conversation may do in its calls.
+    pub const PRIVATE_CALL: Self = Self(
+        Self::VIEW_CHANNEL.0
+            | Self::SHARE_IN_CALL.0
+            | Self::SEND_SHARE_SOUND.0
+            | Self::USE_CAMERA.0
+            | Self::RECORD_CALLS.0,
+    );
+
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }

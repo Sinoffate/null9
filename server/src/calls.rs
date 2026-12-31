@@ -24,6 +24,7 @@ use crate::{
     cameras::{Holder, Room},
     channels::Kind,
     config::CallConfig,
+    direct,
     error::{Error, Result},
     extract::{Json, Path, Query},
     guests::{self, GuestCaller},
@@ -117,7 +118,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
 }
 
 /// A token for the call of a channel, for a device that may be in it.
-fn let_in(
+pub fn let_in(
     config: &CallConfig,
     channel_id: Uuid,
     (user, session): (Uuid, Uuid),
@@ -186,7 +187,7 @@ pub struct Extra {
 
 /// A token for a connection that sends one thing and hears nothing. Without anything to
 /// send, it is for one that only receives.
-fn extra(
+pub fn extra(
     config: &CallConfig,
     channel_id: Uuid,
     identity: String,
@@ -221,7 +222,7 @@ pub struct Wanted {
     /// Only for a share that has some, because losing `speak` or `share_sound` ends such a
     /// connection.
     #[serde(default)]
-    sound: bool,
+    pub sound: bool,
 }
 
 /// Lets a device send its screen over a connection of its own, which can send a screen, its
@@ -520,6 +521,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     })
     .collect();
 
+    let private = in_private_calls(&mut db, &devices).await?;
     let continuing = continuing_streams(app, &mut db).await?;
     let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
 
@@ -552,6 +554,28 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     // They take no place of their own.
     let mut sharing = Vec::new();
     for device in devices {
+        let private_owner = device.owner().filter(|o| private.contains(&(device.channel_id, *o)));
+        if let Some(owner) = private_owner {
+            // Everyone there may do the same, and nothing is full.
+            if device.is_of_share() {
+                sharing.push((device, owner, direct::CALL_RIGHTS));
+            } else {
+                allowed.push(device);
+                cameras.push(Holder {
+                    channel_id: device.channel_id,
+                    identity: &device.identity,
+                    is_on: device.has_camera_on,
+                    max_cameras: i32::MAX,
+                });
+                guests.push(Guest {
+                    channel_id: device.channel_id,
+                    user_id: owner.0,
+                    max_people: None,
+                    permissions: direct::CALL_RIGHTS,
+                });
+            }
+            continue;
+        }
         let owner = device
             .owner()
             .filter(|owner| sessions.contains(owner) || without_account.contains_key(owner));
@@ -632,6 +656,18 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     Ok(fixes)
 }
 
+/// The conversation and owner of each of these devices that may be in the call of a private
+/// conversation.
+async fn in_private_calls(
+    db: &mut PgConnection,
+    devices: &[&Device],
+) -> Result<HashSet<(Uuid, (Uuid, Uuid))>> {
+    let asked: Vec<(Uuid, Uuid)> =
+        devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.1))).collect();
+    let found = direct::may_call(db, &asked).await?;
+    Ok(found.into_iter().map(|(id, user, session)| (id, (user, session))).collect())
+}
+
 /// How long a stream may go on after a restart of this server before its app has started a
 /// new group.
 const START_AGAIN: Duration = Duration::from_secs(30);
@@ -694,6 +730,7 @@ pub async fn end_watching(app: &App, media: &Media, devices: &[Device]) -> Resul
         return Ok(());
     }
     let mut db = app.db.acquire().await?;
+    let private = in_private_calls(&mut db, &devices.iter().collect::<Vec<_>>()).await?;
     let mut ending = Vec::new();
     for device in devices {
         let mut may = false;
@@ -701,6 +738,9 @@ pub async fn end_watching(app: &App, media: &Media, devices: &[Device]) -> Resul
             && app.keys.is_viewer(owner, device.channel_id)
             && device.only_receives()
         {
+            if private.contains(&(device.channel_id, owner)) {
+                continue;
+            }
             let access = find_access(&mut db, owner, device.channel_id).await?;
             may = access.is_some_and(|access| {
                 access.channel(device.channel_id).contains(Permissions::CONNECT)
