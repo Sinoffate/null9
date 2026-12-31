@@ -38,12 +38,13 @@ fn main() -> windows::core::Result<()> {
     let words: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
     let number = |word: &str| word.parse().unwrap_or_else(|_| panic!("{word} is not a number"));
     match words.as_slice() {
-        ["act", times, who @ ("ordinary" | "administrator")] => {
-            let is_good = act::run(number(times), *who == "administrator", 0x9E37_79B9)?;
+        ["act", times, who @ ("ordinary" | "administrator"), seed] => {
+            let is_good = act::run(number(times), *who == "administrator", number(seed) as u64)?;
             exit(i32::from(!is_good));
         }
         ["watch", chosen] => watch::run(chosen),
         ["cost", chosen, seconds] => watch::cost(chosen, number(seconds) as i64),
+        ["see", chosen] => watch::see(chosen),
         ["crowd", windows] => act::crowd(number(windows)),
         // What it starts has as few rights as this program after it gave its own away.
         ["ordinary", program, arguments @ ..] => {
@@ -52,7 +53,7 @@ fn main() -> windows::core::Result<()> {
             exit(status.code().unwrap_or(1));
         }
         _ => {
-            eprintln!("Say what to do: act <times> ordinary|administrator");
+            eprintln!("Say what to do: act <times> ordinary|administrator <seed>");
             exit(2);
         }
     }

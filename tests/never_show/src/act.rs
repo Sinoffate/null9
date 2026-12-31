@@ -11,7 +11,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_WINDOW, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetSysColorBrush,
     InvalidateRect, PAINTSTRUCT,
@@ -163,10 +164,17 @@ pub fn run(times: usize, is_elevated: bool, seed: u64) -> Result<bool> {
         dice.wait(50);
     }
     let ended = sys::now();
+    // What can't be found: another program draws the app, whose own window is not on the screen.
+    app.tell("open");
+    thread::sleep(Duration::from_millis(300));
+    app.tell("out");
+    thread::sleep(Duration::from_secs(1));
+    let drawn = sys::now();
+    draw_it_elsewhere().expect("cannot draw the app");
     app.end();
     drop(watcher.stdin.take());
     assert!(watcher.wait().unwrap().success(), "the check failed");
-    let is_good = report(&fs::read_to_string(&notes).unwrap(), &acts, ended);
+    let is_good = report(&fs::read_to_string(&notes).unwrap(), &acts, ended, drawn);
     let _ = fs::remove_dir_all(&folder);
     Ok(is_good)
 }
@@ -256,11 +264,19 @@ fn once(
             has_window = false;
         }
         "Preview on the taskbar" => {
-            // Goes through the buttons of the taskbar from the last one, and each shows its windows.
-            for _ in 0..3 {
-                press(&[VK_LWIN, VK_SHIFT, VK_T]);
-                thread::sleep(Duration::from_millis(900));
+            // The mouse rests on each of the last buttons, and each shows its windows.
+            let screen = sys::screen();
+            for step in 0..4 {
+                for nudge in 0..3 {
+                    let x = screen.right * 72 / 100 - step * 44 + nudge;
+                    // SAFETY: it only moves the mouse.
+                    let _ = unsafe { SetCursorPos(x, screen.bottom - 20) };
+                    thread::sleep(Duration::from_millis(20));
+                }
+                thread::sleep(Duration::from_millis(800));
             }
+            // SAFETY: the same.
+            let _ = unsafe { SetCursorPos(screen.right / 2, screen.bottom / 2) };
             press(&[VK_ESCAPE]);
             has_window = false;
         }
@@ -401,7 +417,23 @@ fn backdrop() -> Result<()> {
             None,
             None,
         )?;
+        // This one stays while all others are minimized, and on every desktop.
+        let ticker = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            name,
+            w!(""),
+            WS_POPUP | WS_VISIBLE,
+            screen.right - 40,
+            screen.bottom - 100,
+            40,
+            40,
+            None,
+            None,
+            None,
+            None,
+        )?;
         SetTimer(Some(window), 1, 10, None);
+        SetTimer(Some(ticker), 1, 10, None);
         let mut message = MSG::default();
         while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
             DispatchMessageW(&raw const message);
@@ -434,6 +466,39 @@ unsafe extern "system" fn paint(window: HWND, message: u32, w: WPARAM, l: LPARAM
     LRESULT(0)
 }
 
+/// Shows a small live picture of the app in a window of ours, as programs that replace the taskbar do.
+fn draw_it_elsewhere() -> Result<()> {
+    // SAFETY: ordinary calls. Only the thumbnail belongs to the window of the app.
+    unsafe {
+        let app = FindWindowW(w!("ChosenApp"), w!("Chosen app"))?;
+        let ours = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("Backdrop"),
+            w!(""),
+            WS_POPUP | WS_VISIBLE,
+            100,
+            100,
+            300,
+            200,
+            None,
+            None,
+            None,
+            None,
+        )?;
+        let thumbnail = DwmRegisterThumbnail(ours, app)?;
+        let look = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE,
+            rcDestination: RECT { left: 0, top: 0, right: 300, bottom: 200 },
+            fVisible: true.into(),
+            ..Default::default()
+        };
+        DwmUpdateThumbnailProperties(thumbnail, &raw const look)?;
+        thread::sleep(Duration::from_secs(1));
+        DwmUnregisterThumbnail(thumbnail)?;
+        DestroyWindow(ours)
+    }
+}
+
 /// Opens many windows for a while, to see what they cost the check.
 pub fn crowd(number: usize) -> Result<()> {
     // SAFETY: ordinary calls about our own windows.
@@ -462,15 +527,12 @@ unsafe extern "system" fn DefWindowProc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -
     unsafe { DefWindowProcW(h, m, w, l) }
 }
 
-fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
-    let pictures: Vec<Picture> = notes.lines().filter_map(Picture::from_line).collect();
+fn report(notes: &str, acts: &[Act], ended: i64, drawn: i64) -> bool {
+    let mut pictures: Vec<Picture> = notes.lines().filter_map(Picture::from_line).collect();
+    let after = pictures.split_off(pictures.partition_point(|picture| picture.got < ended));
     notes.lines().filter(|line| line.starts_with('V')).for_each(|line| println!("{}", &line[2..]));
     let started = acts[0].started;
     let seconds = (ended - started) as f64 / 1e6;
-    notes.lines().filter(|line| line.starts_with('D')).for_each(|line| println!("{line}"));
-    for act in acts.iter().filter(|act| act.way >= QUICK) {
-        println!("A {} {}", act.started, WAYS[act.way]);
-    }
     println!("\n{} pictures in {seconds:.0} s, {} times", pictures.len(), acts.len());
 
     let strict = Rule::STRICT;
@@ -482,7 +544,9 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
         ("Also 100 ms of rest", rest(100)),
         ("Also 200 ms of rest", rest(200)),
         ("Also 300 ms of rest", rest(300)),
+        ("Also 400 ms of rest", rest(400)),
         ("Also 500 ms of rest (strict)", strict),
+        ("Also 1000 ms of rest", rest(1000)),
         ("Strict, but without what Windows tells", Rule { told: false, ..strict }),
         ("Strict, but without the desktop's views", Rule { views: false, ..strict }),
     ];
@@ -511,7 +575,7 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
         if !ways.is_empty() {
             println!("|   {ways:?} | | | |");
         }
-        if rule.rest_ms == strict.rest_ms {
+        if name.ends_with("(strict)") {
             for leak in leaks.iter().take(5) {
                 println!("|   {leak:?} | | | |");
             }
@@ -538,33 +602,31 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
         println!("| {name} | {times} | {shown} | {open} |");
     }
 
-    // DEBUG
     let mut judge = Judge::new(strict);
-    let leaks: Vec<i64> = pictures
-        .iter()
-        .filter(|p| judge.passes(p) && p.shows())
-        .map(|p| p.got)
-        .chain(acts.iter().filter(|act| act.way >= QUICK).map(|act| act.started))
-        .collect();
-    let mut before = None;
-    for (i, p) in pictures.iter().enumerate() {
-        if !leaks.iter().any(|l| p.got > l - 3_500_000 && p.got < l + 1_500_000) {
-            continue;
-        }
-        let state = (p.window, p.view, p.told, p.shows(), strict_passes[i]);
-        if before != Some(state) {
-            println!("T {} {:?} {} {:?}", p.got, state, p.points, p.place);
-            before = Some(state);
+    let leaks = pictures.iter().filter(|p| judge.passes(p) && p.shows()).map(|p| p.got);
+    for leak in leaks.take(3) {
+        println!(
+            "\nAround the picture that got through at {leak}: window, view, told, shows, sent"
+        );
+        let mut before = None;
+        for (p, passes) in pictures.iter().zip(&strict_passes) {
+            let state = (p.window, p.view, p.told, p.shows(), passes);
+            if (leak - 3_000_000..leak + 1_000_000).contains(&p.got) && before != Some(state) {
+                println!("{} {state:?} {} {:?}", p.got, p.points, p.place);
+                before = Some(state);
+            }
         }
     }
 
-    let mut last_there = i64::MIN;
+    let (mut last_there, mut was_there) = (i64::MIN, false);
     let mut linger = Vec::new();
     for picture in &pictures {
-        if picture.window || picture.view {
-            last_there = picture.got;
-        } else if picture.shows() && last_there != i64::MIN {
-            linger.push(picture.made - last_there);
+        if picture.window || picture.view || picture.told || was_there {
+            last_there = picture.checked;
+        }
+        was_there = picture.window || picture.view;
+        if !was_there && picture.shows() && last_there != i64::MIN {
+            linger.push((picture.made - last_there).max(0));
         }
     }
     let sorted = |mut list: Vec<i64>| {
@@ -574,7 +636,7 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
     let linger = sorted(linger);
     println!(
         "\nPictures that still or already showed it though no window was there: {}. After the last \
-         check that found it, in ms: middle {}, longest {}",
+         sign of it, in ms: middle {}, longest {}",
         linger.len(),
         at(&linger, 0.5) / 1000,
         at(&linger, 1.0) / 1000,
@@ -609,6 +671,13 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
         "\nCovering only the windows: the app showed in {} pictures. In {uncovered} of them, part of it \
          was outside of its windows, and in {no_view} of these no view of the desktop was open",
         shown.len(),
+    );
+    let mut judge = Judge::new(strict);
+    let sent: Vec<&Picture> = after.iter().filter(|p| judge.passes(p) && p.got > drawn).collect();
+    println!(
+        "Another program draws the app: {} pictures sent, {} of them with the app",
+        sent.len(),
+        sent.iter().filter(|p| p.shows()).count(),
     );
     let mut judge = Judge::new(strict);
     !pictures.is_empty()
