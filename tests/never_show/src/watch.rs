@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowW, PostMess
 use windows::core::{BOOL, Interface, Result, factory, w};
 
 use crate::guard::{Found, Guard};
-use crate::judge::{Picture, at};
+use crate::judge::{Judge, Picture, Rule, at};
 use crate::sys;
 
 /// How long nothing of the app is on the screen at first. What looks like its color then is not it.
@@ -111,6 +111,25 @@ impl Screen {
         }
     }
 
+    /// DEBUG: one point in each 4 x 4, as three hex digits.
+    fn dump(&self) -> Result<String> {
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        let mut text = format!("{} ", self.size.0 / 4);
+        // SAFETY: as in `search`.
+        unsafe {
+            self.context.Map(&self.copy, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped))?;
+            for y in (0..self.size.1 / 4 * 4).step_by(4) {
+                let start = mapped.pData.cast::<u8>().add(y * mapped.RowPitch as usize);
+                let row = std::slice::from_raw_parts(start, self.size.0 * 4);
+                for point in row.as_chunks::<4>().0.iter().step_by(4) {
+                    text += &format!("{:x}{:x}{:x}", point[2] >> 4, point[1] >> 4, point[0] >> 4);
+                }
+            }
+            self.context.Unmap(&self.copy, 0);
+        }
+        Ok(text)
+    }
+
     /// Calls `see` with the place of each point that has the color of the app.
     fn search(&self, picture: &ID3D11Texture2D, mut see: impl FnMut(i32, i32)) -> Result<()> {
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
@@ -156,6 +175,8 @@ pub fn run(chosen: &str) -> Result<()> {
     let mut number = 0u64;
     // Windows forbids it if the app runs as administrator and this doesn't.
     let mut may_send = None;
+    let mut strict = Judge::new(Rule::STRICT);
+    let (mut dumps, mut last_dump) = ([0; 2], 0);
     while !is_over.load(Ordering::Relaxed) {
         let Ok(frame) = screen.pool.TryGetNextFrame() else {
             // SAFETY: the event is open. It was set if one came after we asked.
@@ -202,6 +223,13 @@ pub fn run(chosen: &str) -> Result<()> {
             });
         }
         before = places;
+        let leaks = strict.passes(&picture) && picture.shows();
+        let which = usize::from(!leaks);
+        if (leaks || view) && dumps[which] < 6 && got - last_dump > 200_000 {
+            dumps[which] += 1;
+            last_dump = got;
+            writeln!(out, "D {leaks} {got} {}", screen.dump()?).unwrap();
+        }
         writeln!(out, "{}", picture.to_line()).expect("cannot write");
         number += 1;
         if number.is_multiple_of(256) {

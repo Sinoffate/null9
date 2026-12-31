@@ -208,7 +208,7 @@ fn once(
             press(&[VK_LWIN, key]);
         }
     }
-    thread::sleep(Duration::from_millis(if way < QUICK { 560 } else { 1200 }));
+    thread::sleep(Duration::from_millis(if way < QUICK { 560 } else { 2500 }));
     dice.wait(20);
 
     acts.push(Act { way, started: sys::now() });
@@ -444,6 +444,10 @@ fn report(notes: &str, acts: &[Act], ended: i64) -> bool {
     notes.lines().filter(|line| line.starts_with('V')).for_each(|line| println!("{}", &line[2..]));
     let started = acts[0].started;
     let seconds = (ended - started) as f64 / 1e6;
+    notes.lines().filter(|line| line.starts_with('D')).for_each(|line| println!("{line}"));
+    for act in acts.iter().filter(|act| act.way >= QUICK) {
+        println!("A {} {}", act.started, WAYS[act.way]);
+    }
     println!("\n{} pictures in {seconds:.0} s, {} times", pictures.len(), acts.len());
 
     let strict = Rule::STRICT;
