@@ -79,8 +79,9 @@ void main() {
     String channel = 'releases',
     String? root,
     Duration age = Duration.zero,
+    NewPoll? poll,
   }) {
-    final message = api.post(channel, body, root: root);
+    final message = api.post(channel, body, root: root, poll: poll);
     live.push({
       'type': 'event',
       'server_id': 's1',
@@ -130,6 +131,14 @@ void main() {
     time.elapse(const Duration(minutes: 1));
     arrive('Later');
     expect(speech.spoken.last, endsWith(' in releases: Later'));
+  });
+
+  run('reads only the question of a poll', () {
+    arrive(
+      'Tea?',
+      poll: (answers: ['Yes', 'No'], several: false, minutes: 60),
+    );
+    expect(speech.spoken.single, endsWith(' in releases: Tea?'));
   });
 
   run('uses the choices about the voice', () {
