@@ -1120,7 +1120,8 @@ These have a security design. Nothing of them is built yet, except where it says
 
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
-- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into. It is built, and
+  test versions can turn it on
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

@@ -2,7 +2,7 @@
 
 How someone can show a terminal to the people in a call as real text, while nobody can type into it and nothing that a program prints can harm those who watch. This is the security
 design for "Share a terminal" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**Built so far are [the program of its own](#a-program-of-its-own),** in [app/terminal_part](../app/terminal_part/README.md), **and the [server's half](#on-the-server).** The app doesn't use them yet. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
+**It is built, and off** unless someone turns on what comes after 0.5.0, in the settings of a test version. The parts are [the program of its own](#a-program-of-its-own) in [app/terminal_part](../app/terminal_part/README.md), the [server's half](#on-the-server), and the app's in `app/lib/terminal/`. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
 
 ## The idea
 
@@ -130,8 +130,18 @@ Its setting for the clipboard has to be turned off, because by default programs 
 
 ## How it is tested
 
-The [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) found that voice keeps its targets beside a terminal that prints as fast as it can, with 10 viewers on the same machine, and that 31 harmful sequences gave viewers nothing but rows of characters. It didn't try the real app, the program of its own, Windows 10
-and 11, a change of keys in the call meanwhile, or longer runs. So those come first:
+The [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) found that voice keeps its targets beside a terminal that prints as fast as it can, with 10 viewers on the same machine, and that 31 harmful sequences gave viewers nothing but rows of characters.
+It didn't try the real app, the program of its own, a change of keys in the call meanwhile, or longer runs. Those were tried on 31 December 2026, on one Linux machine with 4 cores that ran everything:
+
+| | Alone | Beside 10 minutes of printing, with 4 viewers |
+| --- | --- | --- |
+| Voice, delay in the middle and at 95% | 105 and 114 ms | 109 to 115 and 128 to 137 ms |
+| Voice, longest gap | 0 ms | 0 ms |
+| New keys for everyone when someone leaves the call, in the middle and the longest | 61 and 66 ms | 66 and 100 ms |
+
+Each viewer got 8.7 pictures and 10 KB a second, and the app's memory stopped growing within two minutes. After 5 minutes without a connection, a viewer had the picture back in 6 seconds. **Windows 10 and 11 were not tried yet,** only Windows Server.
+
+`app/integration_test/terminal_test.dart` has 1, 5, 6, 9 and 14 with a real shell and server, and `terminal_window_test.dart` the app's own screens. The rest is in the tests of `app/terminal_part`, `call-keys`, `server` and `app/test/terminal`. For 10, only the server has a test. The app writes nothing about terminals to its log.
 
 1. A program that prints as fast as it can for 10 minutes. The voice keeps its targets for delay and gaps, and a change of keys in the call takes no longer.
 2. Known harmful sequences, from the tests of other terminals: the sharer's clipboard and title stay as they are, no answer gets typed into the shell but the ones allowed, and viewers get only rows of characters. Each kind of event of the library is tried by name.

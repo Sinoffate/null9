@@ -3,8 +3,9 @@
 A small program that runs a shell for the app, works out the screen, and gives the app finished
 rows. It is for [sharing a terminal](../../docs/shared-terminal.md) in a call
 ([#747](https://github.com/Sinoffate/null9/issues/747)). Read that design before changing
-anything here. **The app doesn't start it yet,** and its builds leave it out. That comes with
-[#749](https://github.com/Sinoffate/null9/issues/749).
+anything here. The app starts it from its own folder, and only there. Its builds put it there if it
+was built with `--release` before. Without it, the app offers no terminal, but can still watch
+those of others.
 
 It never gets a key, a token or a connection. The app treats what it says like something from a
 stranger.
@@ -63,6 +64,15 @@ cargo test --workspace
 The tests in `tests/terminal.rs` start the whole program, with a shell that does what each test
 needs. Both are in `examples/made_up_shell.rs`. `cargo test --test terminal` alone does not
 build that again after a change. The tests need 2 GB of free memory.
+
+The reader in `picture/` is what stands between a harmful sharer and everyone who watches. After a
+change there, let [cargo-fuzz](https://crates.io/crates/cargo-fuzz) look for messages that break it.
+That needs Linux. The variable allows Rust's test features in the usual version:
+
+```sh
+cd picture
+RUSTC_BOOTSTRAP=1 cargo fuzz run read -s none -- -max_len=61440 -max_total_time=300
+```
 
 The program refuses to run as an administrator. The one for the tests doesn't, because tests
 often run as one.
