@@ -127,7 +127,20 @@ two. GNOME's questions for a password and its window switcher (Alt+Tab) are buil
 - **What we don't know:** whether Steam would turn the gamepad into keys at that moment. It is
   the only other program we know of that does so.
 
-`security-engineer` has to say whether "yes" is good enough on GNOME with this gap. Closing it takes an
+**`security-engineer` [accepts "yes" on GNOME](https://github.com/Sinoffate/null9/pull/885) with this
+gap,** because a gamepad can't type a password, run a command or press a button in those windows. That
+holds for the feature only while:
+
+1. **The friend's device stays a gamepad,** without a keyboard or a mouse. With one of those, this gap
+   would let a friend type into a password question, and the app would have to pause on GNOME.
+2. **The person who streams can stop it by hand at any time,** whatever `front.py` says.
+3. **The app tells them about the gap:** it does not pause by itself while GNOME's command box, menu or
+   password question is open over the game.
+
+The first point also needs that nothing else makes keys out of the gamepad. So whoever builds it has
+to try Steam with each of those windows open. If keys arrive there, the app has to pause on GNOME.
+
+Closing the gap takes an
 extension of our own for GNOME. The person would have to install it, and we would have to adapt it
 to each new GNOME.
 

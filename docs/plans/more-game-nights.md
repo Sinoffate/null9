@@ -291,8 +291,11 @@ found on 30 December 2026:
   a press takes less than 1 ms on the computer.
 - **The app can know which window is in front,** as a [second trial](../../tests/front-window/README.md)
   found: on KDE for every game, and on GNOME for games that go through X11, which most do. Under Wayland,
-  GNOME doesn't tell when one of its own menus is open over the game. `security-engineer` has
-  to decide whether that is good enough. On other desktops it stays paused.
+  GNOME doesn't tell when one of its own menus, its command box or probably a password question is open over
+  the game. `security-engineer` accepts that while the friend's device is only a gamepad, the person
+  who streams can stop it by hand at any time, and the app tells them about it. Before it ships on GNOME,
+  someone has to [try it with Steam](../../tests/front-window/README.md#the-gap-on-gnome), which can turn a
+  gamepad into keys. On other desktops it stays paused.
 - **Works today:** Steam's own
   [Remote Play Together](https://store.steampowered.com/remoteplay) does this for local multiplayer
   games from Steam, for free.
