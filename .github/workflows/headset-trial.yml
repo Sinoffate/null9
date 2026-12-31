@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ["tests/headset/**", ".github/workflows/headset-trial.yml"]
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-l78cmc]
     paths: ["tests/headset/**", ".github/workflows/headset-trial.yml"]
   workflow_dispatch:
 
