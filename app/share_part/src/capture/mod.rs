@@ -1,9 +1,12 @@
 //! Captures what the person chose in the desktop's own window.
 
+use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
+use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::previews::Previews;
 use crate::protocol::{Encoder, Format, Limits, Settings, Why};
@@ -19,7 +22,8 @@ pub type Show = Box<dyn FnMut(Picture) -> Wanted + Send>;
 /// A captured picture. A source can change from one kind to the other, for example when the
 /// graphics card fails. The share then connects again, so this should be rare.
 pub enum Picture {
-    /// The media library makes it smaller, and encodes it with the processor.
+    /// The media library makes it smaller, and encodes it with the processor. It always shows the
+    /// screen, and the share puts the cover in its place.
     Plain(I420Buffer),
     /// The graphics card did both already.
     Encoded {
@@ -32,11 +36,13 @@ pub enum Picture {
         captured: (u32, u32),
         /// When it was captured, in microseconds.
         time: i64,
+        /// What it shows.
+        mark: Mark,
     },
 }
 
 /// What a source should capture and encode.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Wanted {
     /// The most pictures in a second.
     pub frame_rate: u32,
@@ -48,13 +54,47 @@ pub struct Wanted {
     pub key_frame: bool,
     /// What to encode as, if there is a card that can.
     pub format: Format,
+    /// The turn for the marks of encoded pictures from now on.
+    pub turn: u64,
+    /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
+    pub cover: Option<Arc<Cover>>,
 }
 
 impl Wanted {
     /// What to begin with.
     fn first(settings: &Settings) -> Self {
         let Limits { frame_rate, height, kbps } = settings.limits;
-        Self { frame_rate, height, kbps, key_frame: false, format: settings.format }
+        let format = settings.format;
+        Self { frame_rate, height, kbps, key_frame: false, format, turn: 0, cover: None }
+    }
+
+    /// The mark for an encoded picture that shows the cover, if there is one.
+    pub fn mark(&self) -> Mark {
+        Mark { turn: self.turn, is_cover: self.cover.is_some() }
+    }
+}
+
+/// Knows what the frames of an encoder show. Some come out long after their picture went in.
+#[derive(Default)]
+struct Marks {
+    /// Since when the pictures that go in have each mark.
+    since: VecDeque<(i64, Mark)>,
+}
+
+impl Marks {
+    /// A picture goes in at this time.
+    fn goes_in(&mut self, time: i64, mark: Mark) {
+        if self.since.back().is_none_or(|(_, last)| *last != mark) {
+            self.since.push_back((time, mark));
+        }
+    }
+
+    /// What the frame of the picture from this time shows. Frames come out in order.
+    fn comes_out(&mut self, time: i64) -> Mark {
+        while self.since.get(1).is_some_and(|(since, _)| *since <= time) {
+            self.since.pop_front();
+        }
+        self.since.front().map(|(_, mark)| *mark).unwrap_or_default()
     }
 }
 
@@ -145,6 +185,19 @@ mod tests {
         assert_eq!(encoders_that(|_, format| format != H264), []);
         let works = |encoder, format| encoder == Nvenc && format != H265 || format == H264;
         assert_eq!(encoders_that(works), [(Nvenc, H264), (Nvenc, Av1), (Card, H264)]);
+    }
+
+    #[test]
+    fn knows_what_late_frames_show() {
+        let mark = |turn| Mark { turn, is_cover: turn % 2 == 1 };
+        let mut marks = Marks::default();
+        for (time, turn) in [(10, 0), (20, 0), (30, 1), (40, 2), (50, 2), (60, 3)] {
+            marks.goes_in(time, mark(turn));
+        }
+        assert_eq!([10, 20, 30].map(|time| marks.comes_out(time)), [mark(0), mark(0), mark(1)]);
+        marks.goes_in(70, mark(3));
+        // It left one out.
+        assert_eq!([50, 60, 70].map(|time| marks.comes_out(time)), [mark(2), mark(3), mark(3)]);
     }
 
     #[test]

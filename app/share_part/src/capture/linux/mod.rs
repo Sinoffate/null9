@@ -12,6 +12,7 @@ use livekit::webrtc::desktop_capturer::{
 use self::card::{Card, DriverCard, Shape};
 use self::encoding::{Captured, Encoding};
 use super::{Picture, Show, Wanted};
+use crate::cover::Mark;
 use crate::previews::{Previews, Small};
 use crate::protocol::{Encoder, Format, Settings, Why};
 
@@ -54,25 +55,41 @@ struct Taker<C> {
     previews: Previews,
     encoding: Encoding<C>,
     wanted: Wanted,
+    /// The cover as it was drawn last, for this mark and size.
+    drawn: Option<(Mark, (u32, u32), Vec<u8>)>,
 }
 
 impl<C: Card + Send + 'static> Taker<C> {
     /// Returns how many pictures to capture in a second from now on.
     fn take(&mut self, picture: Captured) -> u32 {
-        let asked = self.wanted;
+        let asked = self.wanted.clone();
         self.wanted.key_frame = false;
+        let mark = asked.mark();
+        let shown = match &asked.cover {
+            Some(cover) => {
+                let drawn = self.drawn.take();
+                let is_right = |drawn: &(_, _, _)| (drawn.0, drawn.1) == (mark, picture.size);
+                let draw = || (mark, picture.size, cover.draw_as_captured(picture.size));
+                let (_, _, data) = self.drawn.insert(drawn.filter(is_right).unwrap_or_else(draw));
+                Captured { data, stride: picture.size.0 * 4, size: picture.size }
+            }
+            None => {
+                self.drawn = None;
+                picture
+            }
+        };
         let (show, wanted) = (&mut self.show, &mut self.wanted);
         let mut give = |picture| {
             let now = show(picture);
             // There can be more than one before the encoder hears of it.
             *wanted = Wanted { key_frame: now.key_frame || wanted.key_frame, ..now };
         };
-        if self.encoding.encode(picture, asked, &mut give) {
+        if self.encoding.encode(shown, mark, &asked, &mut give) {
             if let Some(most) = self.previews.is_due(Instant::now()) {
-                self.previews.give(Small::of(&mut picture.to_i420(), most));
+                self.previews.give(Small::of(&mut shown.to_i420(), most));
             }
         } else {
-            // The caller makes the small ones of these.
+            // The caller makes the small ones of these, and covers them.
             give(Picture::Plain(picture.to_i420()));
         }
         self.wanted.frame_rate
@@ -94,6 +111,7 @@ impl super::Source for super::Desktop {
             previews: previews.clone(),
             encoding: Encoding::<DriverCard>::new(settings.encoder, settings.preset),
             wanted: Wanted::first(settings),
+            drawn: None,
         };
         capturer.start_capture(None, move |captured| {
             let now = match captured {
@@ -133,8 +151,9 @@ impl super::Source for super::Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::encoding::tests::{MadeUp, WANTED, with};
+    use super::encoding::tests::{MadeUp, WANTED, lag, sent, with};
     use super::*;
+    use crate::cover::Cover;
     use crate::protocol::PreviewSize;
 
     #[test]
@@ -154,6 +173,7 @@ mod tests {
                 previews,
                 encoding: Encoding::new(Encoder::Automatic, 5),
                 wanted: WANTED,
+                drawn: None,
             };
             taker.take(picture);
             let small: Vec<_> = pictures.try_iter().collect();
@@ -163,5 +183,49 @@ mod tests {
                 assert!(small.pixels[0] > 250 && small.pixels[1] < 5 && small.pixels[2] < 5);
             }
         }
+    }
+
+    #[test]
+    fn encodes_the_cover_and_knows_which_frames_show_it() {
+        with(&[Encoder::Nvenc]);
+        lag();
+        // The screen is black, and the cover white.
+        let data = vec![0; 320 * 180 * 4];
+        let picture = Captured { data: &data, stride: 320 * 4, size: (320, 180) };
+        let (previews, pictures) = Previews::new();
+        previews.turn(Some(PreviewSize { width: 320, height: 180 }));
+        let screen = |turn| Wanted { turn, ..WANTED };
+        let cover = Some(Arc::new(Cover::new([255; 3], None)));
+        let covered = Wanted { turn: 1, cover, ..WANTED };
+        let (tell, marks) = std::sync::mpsc::channel();
+        let mut taker = Taker::<MadeUp> {
+            show: Box::new(move |picture| {
+                let Picture::Encoded { mark, .. } = picture else { panic!() };
+                tell.send((mark.turn, mark.is_cover)).unwrap();
+                WANTED
+            }),
+            previews,
+            encoding: Encoding::new(Encoder::Automatic, 5),
+            wanted: WANTED,
+            drawn: None,
+        };
+        for wanted in [screen(0), covered.clone(), covered, screen(2), screen(2)] {
+            taker.wanted = wanted;
+            taker.take(picture);
+            // So that the times differ, and a small picture is due.
+            thread::sleep(Duration::from_millis(40));
+        }
+        assert_eq!(sent(), [16, 235, 235, 16, 16]);
+        assert_eq!(
+            marks.try_iter().collect::<Vec<_>>(),
+            [(0, false), (1, true), (1, true), (2, false)]
+        );
+        // There is room for one until somebody takes it.
+        assert!(pictures.try_iter().all(|small| small.pixels[0] < 5));
+        taker.previews.turn(Some(PreviewSize { width: 320, height: 180 }));
+        thread::sleep(Duration::from_millis(40));
+        taker.wanted = Wanted { cover: Some(Arc::new(Cover::new([255; 3], None))), ..WANTED };
+        taker.take(picture);
+        assert!(pictures.try_iter().next().unwrap().pixels[0] > 250);
     }
 }

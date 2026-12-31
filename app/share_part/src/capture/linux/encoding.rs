@@ -7,7 +7,8 @@ use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::I420Buffer;
 
 use super::card::{Card, Failed, Planes, Shape};
-use crate::capture::{Picture, Wanted};
+use crate::capture::{Marks, Picture, Wanted};
+use crate::cover::Mark;
 use crate::protocol::{Encoder, Format};
 use crate::rebuild::Rebuilder;
 
@@ -105,6 +106,7 @@ struct Open<C> {
     kbps: u32,
     since: Instant,
     rebuilder: Rebuilder,
+    marks: Marks,
 }
 
 pub struct Encoding<C> {
@@ -137,13 +139,19 @@ impl<C: Card + Send + 'static> Encoding<C> {
     }
 
     /// Gives what the encoder has done to `show`. False if the graphics card can't do it, now
-    /// or ever. Then give the picture as it is.
-    pub fn encode(&mut self, picture: Captured, wanted: Wanted, show: impl FnMut(Picture)) -> bool {
+    /// or ever. Then give the picture as it is. `mark` says what it shows.
+    pub fn encode(
+        &mut self,
+        picture: Captured,
+        mark: Mark,
+        wanted: &Wanted,
+        show: impl FnMut(Picture),
+    ) -> bool {
         self.is_key_due |= wanted.key_frame;
         if self.works && !self.prepare(picture.size, wanted) {
             self.works = false;
         }
-        if self.works && self.give(picture, wanted.frame_rate, show).is_err() {
+        if self.works && self.give(picture, mark, wanted.frame_rate, show).is_err() {
             // The next picture tries again. Closing a driver that hangs may never end, which must
             // not hold up the share.
             let was_newer =
@@ -164,12 +172,14 @@ impl<C: Card + Send + 'static> Encoding<C> {
     fn give(
         &mut self,
         picture: Captured,
+        mark: Mark,
         frame_rate: u32,
         mut show: impl FnMut(Picture),
     ) -> Result<(), Failed> {
         let Some(open) = &mut self.open else { return Err(Failed) };
         let size = open.shape.size;
         let time = self.start.elapsed().as_micros().try_into().unwrap_or(i64::MAX);
+        open.marks.goes_in(time, mark);
         if open.card.send(time, self.is_key_due, |planes| picture.draw(size, planes))? {
             self.is_key_due = false;
         }
@@ -188,13 +198,14 @@ impl<C: Card + Send + 'static> Encoding<C> {
                 size,
                 captured: picture.size,
                 time,
+                mark: open.marks.comes_out(time),
             });
         }
         Ok(())
     }
 
     /// Makes sure that there is an encoder for this. False if none works.
-    fn prepare(&mut self, captured: (u32, u32), wanted: Wanted) -> bool {
+    fn prepare(&mut self, captured: (u32, u32), wanted: &Wanted) -> bool {
         let format = if self.is_only_h264 { Format::H264 } else { wanted.format };
         let size = fit(captured, wanted.height);
         let shape = Shape { size, frame_rate: wanted.frame_rate, format };
@@ -232,6 +243,7 @@ impl<C: Card + Send + 'static> Encoding<C> {
                     kbps: wanted.kbps,
                     since: Instant::now(),
                     rebuilder: Rebuilder::new(shape.format),
+                    marks: Marks::default(),
                 })
             })
         };
@@ -273,6 +285,8 @@ pub(super) mod tests {
         bitrates: Vec<u32>,
         fails: bool,
         newer_fail: bool,
+        /// Each frame comes out only once the next picture is in.
+        lags: bool,
         /// Closing one takes until the other end is gone.
         hangs: Option<mpsc::Receiver<()>>,
     }
@@ -339,7 +353,9 @@ pub(super) mod tests {
                 Format::H265 => STILL_H265,
                 Format::Av1 => STILL_AV1,
             };
-            Ok(self.done.pop_front().map(|time| (frame, time)))
+            let waits = plan(|plan| plan.lags) && self.done.len() < 2;
+            let done = if waits { None } else { self.done.pop_front() };
+            Ok(done.map(|time| (frame, time)))
         }
 
         fn set_bitrate(&mut self, kbps: u32) -> Result<bool, Failed> {
@@ -348,8 +364,24 @@ pub(super) mod tests {
         }
     }
 
-    pub const WANTED: Wanted =
-        Wanted { frame_rate: 60, height: None, kbps: 8000, key_frame: false, format: Format::H264 };
+    pub const WANTED: Wanted = Wanted {
+        frame_rate: 60,
+        height: None,
+        kbps: 8000,
+        key_frame: false,
+        format: Format::H264,
+        turn: 0,
+        cover: None,
+    };
+
+    /// The brightness of each picture that went into the encoder.
+    pub fn sent() -> Vec<u8> {
+        plan(|plan| plan.sent.iter().map(|sent| sent.2).collect())
+    }
+
+    pub fn lag() {
+        plan(|plan| plan.lags = true);
+    }
 
     /// Encodes one white picture. Gives what came out, and whether the card did it.
     fn encode(
@@ -370,7 +402,7 @@ pub(super) mod tests {
         let data = vec![255; (width * height * 4) as usize];
         let mut out = vec![];
         let picture = Captured { data: &data, stride: width * 4, size: (width, height) };
-        let done = encoding.encode(picture, wanted, |picture| {
+        let done = encoding.encode(picture, Mark::default(), &wanted, |picture| {
             let Picture::Encoded { encoder, format, frame, captured, .. } = picture else {
                 panic!()
             };
@@ -466,7 +498,7 @@ pub(super) mod tests {
         let mut encoding = Encoding::new(Encoder::Automatic, 5);
         let wanted = Wanted { format: Format::Av1, ..WANTED };
         for size in [(320, 180), (640, 360)] {
-            let (out, done) = encode_as(&mut encoding, size, wanted);
+            let (out, done) = encode_as(&mut encoding, size, wanted.clone());
             assert_eq!((out, done), (vec![(Encoder::Nvenc, Format::H264, true)], true));
         }
         // It looked for one only once.
@@ -480,14 +512,14 @@ pub(super) mod tests {
         let mut encoding = Encoding::new(Encoder::Automatic, 5);
         let wanted = Wanted { format: Format::H265, ..WANTED };
         for _ in 0..2 {
-            assert_eq!(encode_as(&mut encoding, (320, 180), wanted), (vec![], true));
+            assert_eq!(encode_as(&mut encoding, (320, 180), wanted.clone()), (vec![], true));
         }
         let made = (vec![(Encoder::Nvenc, Format::H264, true)], true);
-        assert_eq!(encode_as(&mut encoding, (320, 180), wanted), made);
+        assert_eq!(encode_as(&mut encoding, (320, 180), wanted.clone()), made);
         // If that fails too, the processor has to do it.
         plan(|plan| plan.fails = true);
-        assert!(encode_as(&mut encoding, (320, 180), wanted).1);
-        assert!(!encode_as(&mut encoding, (320, 180), wanted).1);
+        assert!(encode_as(&mut encoding, (320, 180), wanted.clone()).1);
+        assert!(!encode_as(&mut encoding, (320, 180), wanted.clone()).1);
     }
 
     #[test]

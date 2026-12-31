@@ -12,9 +12,10 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use null9_share::capture::{Picture, Show, Source};
+use null9_share::cover::Mark;
 use null9_share::obs::h264::{Frame, Rebuilder};
 use null9_share::previews::Previews;
-use null9_share::protocol::{Encoder, Settings, Why};
+use null9_share::protocol::{Encoder, Format, Settings, Why};
 
 #[path = "../tests/covered/pattern.rs"]
 mod pattern;
@@ -24,10 +25,15 @@ use pattern::{HEIGHT, WIDTH, draw};
 /// Pictures 0 to 299, that x264 made. Only the first is a key frame.
 const CLIP: &[u8] = include_bytes!("../tests/covered/screen.h264");
 
+/// 30 pictures of the cover in tests/covered.rs, made in the same way.
+const COVER: &[u8] = include_bytes!("../tests/covered/cover.h264");
+
 struct MadeUp {
     given: File,
     /// How long a graphics card encodes, before it fails.
     encoded_for: Duration,
+    /// Whether that card goes on with the screen when it should draw the cover.
+    draws_no_cover: bool,
     /// How many pictures a slow capture is behind.
     behind: usize,
 }
@@ -42,24 +48,36 @@ impl MadeUp {
 
 impl Source for MadeUp {
     fn run(mut self, _: &Settings, mut show: Show, _: &Previews) -> Why {
-        let card = if self.encoded_for.is_zero() { vec![] } else { frames() };
+        let card = if self.encoded_for.is_zero() { vec![] } else { frames(CLIP) };
+        let covers = frames(COVER);
         let start = Instant::now();
         let mut waiting = VecDeque::new();
         // Numbers of the card's clip are never used again, so that nobody mixes them up.
         let mut number = card.len() as u16;
         let mut next = 0;
+        let mut mark = Mark::default();
         loop {
             let wanted = if start.elapsed() < self.encoded_for {
-                let Frame { data, is_key } = &card[next];
-                self.write_down(next as u16);
+                // The first picture after a change still shows what came before.
+                let clip = if mark.is_cover { &covers } else { &card };
+                let Frame { data, is_key } = &clip[next];
+                if !mark.is_cover {
+                    self.write_down(next as u16);
+                }
                 let wanted = show(Picture::Encoded {
                     encoder: Encoder::Nvenc,
+                    format: Format::H264,
                     frame: Frame { data: data.clone(), is_key: *is_key },
                     size: (WIDTH, HEIGHT),
                     captured: (WIDTH, HEIGHT),
                     time: start.elapsed().as_micros() as i64,
+                    mark,
                 });
-                next = if wanted.key_frame { 0 } else { (next + 1) % card.len() };
+                let before = mark;
+                mark = wanted.mark();
+                mark.is_cover &= !self.draws_no_cover;
+                let is_new = wanted.key_frame || mark != before;
+                next = if is_new { 0 } else { (next + 1) % clip.len() };
                 wanted
             } else {
                 waiting.push_back((number, draw(number)));
@@ -76,13 +94,13 @@ impl Source for MadeUp {
     }
 }
 
-fn frames() -> Vec<Frame> {
+fn frames(clip: &[u8]) -> Vec<Frame> {
     let mut rebuilder = Rebuilder::default();
     let mut starts: Vec<_> =
-        (0..CLIP.len() - 3).filter(|at| CLIP[*at..].starts_with(&[0, 0, 1])).collect();
-    starts.push(CLIP.len());
+        (0..clip.len() - 3).filter(|at| clip[*at..].starts_with(&[0, 0, 1])).collect();
+    starts.push(clip.len());
     // It remembers the parameter sets, which come before the first picture.
-    let units = starts.windows(2).map(|ends| &CLIP[ends[0]..ends[1]]);
+    let units = starts.windows(2).map(|ends| &clip[ends[0]..ends[1]]);
     units.filter_map(|unit| rebuilder.rebuild(unit).unwrap()).collect()
 }
 
@@ -102,6 +120,7 @@ fn main() {
     null9_share::run::run(MadeUp {
         given: File::create(std::env::var_os("GIVEN").expect("GIVEN names a file")).unwrap(),
         encoded_for: Duration::from_secs(count("ENCODED_FOR")),
+        draws_no_cover: std::env::var_os("DRAWS_NO_COVER").is_some(),
         behind: count("BEHIND") as usize,
     });
 }

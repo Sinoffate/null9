@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use livekit::webrtc::prelude::VideoBuffer;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -13,11 +14,13 @@ use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::capture::{self, Picture, Source};
+use crate::cover::{self, Cover};
 use crate::obs::receiver::{self, News};
 use crate::previews::{Previews, Small};
 use crate::process;
 use crate::protocol::{
-    Command, Format, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
+    Command, Covering, Format, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream,
+    Token, Why,
 };
 use crate::recorder::Recorder;
 use crate::share::{Ended, Share};
@@ -121,6 +124,8 @@ impl Session {
                 Err(TooLong) => return Some(Why::NotUnderstood),
             };
             let Ok(Message { n, command }) = message else { return Some(Why::NotUnderstood) };
+            // The turn that began with this message, if it covers the share.
+            let mut covers = None;
             match (command, self.share.get()) {
                 (Command::Alive, _) => {}
                 (Command::Stop, share) => {
@@ -161,6 +166,17 @@ impl Session {
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
                 }
+                (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
+                (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {
+                    let Covering { color, picture, keeps_sound } = covering;
+                    // Before the pixels, which can take a moment.
+                    share.hide(keeps_sound);
+                    let picture = match picture.map(|size| (size.width, size.height)) {
+                        Some(size) => Some((size, lines.take(cover::bytes_of(size), SILENCE)?)),
+                        None => None,
+                    };
+                    covers = Some(share.show_cover(Cover::new(color, picture)));
+                }
                 (Command::Connect { address, token, track, sound }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.has_sound()) =>
                 {
@@ -182,6 +198,14 @@ impl Session {
                 _ => return Some(Why::NotUnderstood),
             }
             self.tell(&Report::Done { n });
+            if let Some(turn) = covers {
+                let session = self.clone();
+                self.runtime.spawn(async move {
+                    if let Some(share) = session.share.get() {
+                        share.confirm_cover(turn).await;
+                    }
+                });
+            }
         }
     }
 
@@ -246,7 +270,10 @@ impl Session {
                 if let Picture::Plain(picture) = &mut picture
                     && let Some(most) = shown.previews.is_due(Instant::now())
                 {
-                    shown.previews.give(Small::of(picture, most));
+                    // The person sees what viewers see.
+                    let mut cover =
+                        share.cover().map(|cover| cover.draw((picture.width(), picture.height())));
+                    shown.previews.give(Small::of(cover.as_mut().unwrap_or(picture), most));
                 }
                 share.show(picture)
             });
@@ -318,6 +345,32 @@ impl Lines {
         Self { pipe, buffer: Zeroizing::new(Vec::with_capacity(LONGEST_LINE + 1)) }
     }
 
+    /// The next bytes, which are no line, or nothing if the app has gone or is frozen.
+    fn take(&mut self, count: usize, patience: Duration) -> Option<Vec<u8>> {
+        let have = count.min(self.buffer.len());
+        let mut bytes = Vec::with_capacity(count);
+        bytes.extend_from_slice(&self.buffer[..have]);
+        let rest = self.buffer.len() - have;
+        self.buffer.copy_within(have.., 0);
+        self.buffer[rest..].zeroize();
+        self.buffer.truncate(rest);
+        bytes.resize(count, 0);
+        let deadline = Instant::now() + patience;
+        let mut at = have;
+        while at < count {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !process::wait_for_input(&self.pipe, left) {
+                return None;
+            }
+            // An error means that the app has gone, too.
+            match self.pipe.read(&mut bytes[at..]) {
+                Ok(more) if more > 0 => at += more,
+                _ => return None,
+            }
+        }
+        Some(bytes)
+    }
+
     /// The next line, or nothing if the app has gone or is frozen.
     fn next(&mut self, patience: Duration) -> Option<Result<Zeroizing<Vec<u8>>, TooLong>> {
         let deadline = Instant::now() + patience;
@@ -374,6 +427,28 @@ mod tests {
         assert_eq!(next().unwrap(), b"two");
         to.write_all(b"ree\n").unwrap();
         assert_eq!(next().unwrap(), b"three");
+    }
+
+    #[test]
+    fn takes_bytes_between_two_lines() {
+        let (mut lines, mut to) = pipe();
+        // More than fits in the pipe, and with ends of lines in it.
+        let bytes: Vec<u8> = (0..300_000).map(|at| (at % 251) as u8).collect();
+        let all = [b"one\n", &bytes[..], b"two\nthree\n"].concat();
+        let writing = thread::spawn(move || {
+            to.write_all(&all).unwrap();
+            to
+        });
+        let patience = Duration::from_secs(5);
+        let next = |lines: &mut Lines| lines.next(patience)?.ok().map(|line| line.to_vec());
+        assert_eq!(next(&mut lines).unwrap(), b"one");
+        assert!(lines.take(bytes.len(), patience).unwrap() == bytes);
+        assert_eq!(next(&mut lines).unwrap(), b"two");
+        assert_eq!(lines.take(2, patience).unwrap(), b"th");
+        assert_eq!(next(&mut lines).unwrap(), b"ree");
+        let mut to = writing.join().unwrap();
+        to.write_all(b"half").unwrap();
+        assert!(lines.take(5, SHORT).is_none());
     }
 
     #[test]

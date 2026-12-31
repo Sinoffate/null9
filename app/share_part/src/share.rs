@@ -1,7 +1,7 @@
 //! One share: the keys, the pictures and the connection to the media server.
 
 use std::future::{Future, pending};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ use tokio::time::{interval, sleep, timeout};
 
 use crate::capture::{KeyFrames, Picture, Wanted};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
+use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
@@ -60,6 +61,13 @@ const SOUND_KBPS: u64 = 160;
 /// `SCREEN_SHARE_AUDIO` in LiveKit's protocol. The kit does not give us its name.
 const SHARE_SOUND: i32 = 4;
 
+/// How old the media library's numbers about what it sent can be.
+const STALE: Duration = Duration::from_millis(60);
+
+/// How long to wait until the media library has encoded the cover. It leaves pictures waiting
+/// while the connection can't take any, but only the newest one, and that is the cover.
+const COVERING: Duration = Duration::from_secs(1);
+
 pub struct Share {
     /// Our name in the call.
     name: String,
@@ -88,6 +96,21 @@ struct State {
     stream: Option<Stream>,
     /// Nothing for a share without sound.
     sound: Option<Sound>,
+    /// Set while nothing of the screen may go out.
+    covered: Option<Covered>,
+    /// Counts how often it was covered or uncovered.
+    turn: u64,
+    /// The size of the last picture that was not encoded.
+    plain_size: Option<(u32, u32)>,
+}
+
+/// What goes out instead of the screen.
+struct Covered {
+    /// Nothing until all of it is here. Then no pictures go out.
+    cover: Option<Arc<Cover>>,
+    /// The cover as it was drawn last, and its size.
+    drawn: Option<((u32, u32), VideoFrame<I420Buffer>)>,
+    keeps_sound: bool,
 }
 
 /// What we know of pictures that are encoded already.
@@ -177,14 +200,62 @@ impl State {
         self.outlet.as_ref().filter(takes).filter(|_| self.checks.may_send())
     }
 
-    fn send_plain(&self, mut picture: I420Buffer) {
-        let Some(outlet) = self.open() else { return };
+    /// What an encoded picture must show to go out.
+    fn mark(&self) -> Mark {
+        Mark { turn: self.turn, is_cover: self.covered.is_some() }
+    }
+
+    /// Covers the screen or shows it again. Nothing from before may go out later.
+    fn change_cover(&mut self, covered: Option<Covered>) {
+        let hears = |covered: &Option<Covered>| covered.as_ref().is_none_or(|now| now.keeps_sound);
+        if hears(&self.covered) != hears(&covered)
+            && let Some(sound) = &mut self.sound
+        {
+            sound.pace = Pace::default();
+        }
+        self.covered = covered;
+        self.turn += 1;
+        if let Some(encoded) = &mut self.encoded {
+            // The encoder has to begin anew, and at once.
+            encoded.goes_on = false;
+            encoded.keys = KeyFrames::default();
+        }
+    }
+
+    /// Sends the cover in place of a picture of this size, if it is here.
+    fn send_cover(&mut self, size: (u32, u32)) {
+        let size = shrink(size.0, size.1, self.limits.height);
+        let Some(Covered { cover: Some(cover), drawn, .. }) = &mut self.covered else { return };
+        if drawn.as_ref().is_none_or(|(drawn, _)| *drawn != size) {
+            let picture = cover.draw(size);
+            *drawn = Some((size, VideoFrame::new(VideoRotation::VideoRotation0, picture)));
+        }
+        if let (Some(outlet), Some(covered)) = (self.open(), &self.covered)
+            && let Some((_, frame)) = &covered.drawn
+        {
+            outlet.source.capture_frame(frame);
+        }
+    }
+
+    fn send_plain(&mut self, mut picture: I420Buffer) {
         let size = (picture.width(), picture.height());
+        self.plain_size = Some(size);
+        if self.covered.is_some() {
+            return self.send_cover(size);
+        }
+        let Some(outlet) = self.open() else { return };
         let sent = shrink(size.0, size.1, self.limits.height);
         if sent != size {
             picture = picture.scale(sent.0 as i32, sent.1 as i32);
         }
         outlet.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, picture));
+    }
+
+    /// Leaves out a frame, so that the next one can't build on it.
+    fn leave_out(&mut self) {
+        if let Some(encoded) = &mut self.encoded {
+            encoded.goes_on = false;
+        }
     }
 
     /// `follows` says whether everything since the last frame is here.
@@ -228,7 +299,9 @@ impl State {
     fn wanted(&mut self, now: Instant) -> Wanted {
         let Limits { frame_rate, height, kbps } = self.limits;
         let format = if self.is_only_h264 { Format::H264 } else { self.format };
-        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false, format };
+        let cover = self.covered.as_ref().and_then(|covered| covered.cover.clone());
+        let turn = self.turn;
+        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false, format, turn, cover };
         let source = self.open().map(|outlet| outlet.source.clone());
         let (Some(source), Some(encoded)) = (source, &mut self.encoded) else { return wanted };
         if let Some(rate) = source.take_rate_control_request() {
@@ -275,6 +348,9 @@ impl Share {
             is_only_h264: false,
             stream: None,
             sound: with_sound.then(Sound::default),
+            covered: None,
+            turn: 0,
+            plain_size: None,
         };
         Self { name, keys, report, state: Mutex::new(state) }
     }
@@ -416,11 +492,63 @@ impl Share {
         }
         match picture {
             Picture::Plain(picture) => state.send_plain(picture),
-            Picture::Encoded { frame, size, time, .. } => {
+            Picture::Encoded { frame, size, time, mark, .. } if mark == state.mark() => {
                 state.send_encoded(&frame, size, true, time, now);
             }
+            // It is from before a change, or the graphics card can't draw the cover.
+            Picture::Encoded { .. } => state.leave_out(),
         }
         state.wanted(now)
+    }
+
+    /// Lets nothing of the screen out from now on. No pictures go out at all until
+    /// [`Share::show_cover`].
+    pub fn hide(&self, keeps_sound: bool) {
+        self.state().change_cover(Some(Covered { cover: None, drawn: None, keeps_sound }));
+    }
+
+    /// Sends this from now on, if the screen is still hidden. Returns the turn, for
+    /// [`Share::confirm_cover`].
+    pub fn show_cover(&self, cover: Cover) -> u64 {
+        let mut state = self.state();
+        if let Some(covered) = &mut state.covered {
+            covered.cover = Some(Arc::new(cover));
+            // At once, so that the media library never repeats the last picture of the screen.
+            if state.encoded.is_none()
+                && let Some(size) = state.plain_size
+            {
+                state.send_cover(size);
+            }
+        }
+        state.turn
+    }
+
+    /// Shows the screen again.
+    pub fn uncover(&self) {
+        self.state().change_cover(None);
+    }
+
+    /// What covers the share now.
+    pub fn cover(&self) -> Option<Arc<Cover>> {
+        self.state().covered.as_ref().and_then(|covered| covered.cover.clone())
+    }
+
+    /// Tells the app once no picture of the screen waits here any more, unless the share was
+    /// covered or uncovered again since this turn.
+    pub async fn confirm_cover(&self, turn: u64) {
+        let sender = {
+            let state = self.state();
+            // A picture that was encoded already does not wait.
+            let waits = state.encoded.is_none().then(|| state.open()).flatten();
+            waits.map(|outlet| outlet.sender.clone())
+        };
+        if let Some(sender) = sender {
+            let _ = timeout(COVERING, encoded_two_more(&sender)).await;
+        }
+        let state = self.state();
+        if state.turn == turn {
+            (self.report)(Report::Covered);
+        }
     }
 
     /// Leaves out all pictures of a stream, or goes on. False if this is no stream.
@@ -453,16 +581,20 @@ impl Share {
         }
         if !is_held {
             state.send_encoded(frame, size, follows, time, now);
-        } else if let Some(encoded) = &mut state.encoded {
-            encoded.goes_on = false;
+        } else {
+            state.leave_out();
         }
         None
     }
 
     /// Takes in some sound. It goes on in `give_sound`.
     pub fn hear(&self, samples: &[i16]) {
-        if let Some(sound) = &mut self.state().sound
+        let mut state = self.state();
+        // Silence goes out instead, so that nobody can tell from the packets.
+        let is_silent = state.covered.as_ref().is_some_and(|covered| !covered.keeps_sound);
+        if let Some(sound) = &mut state.sound
             && sound.checks.may_send()
+            && !is_silent
         {
             sound.pace.add(samples);
         }
@@ -829,6 +961,29 @@ async fn agreed_codec(sender: &RtpSender) -> String {
 /// offered, and WebRTC takes them.
 fn has_only_opus(sender: &RtpSender) -> bool {
     sender.parameters().codecs.iter().all(|codec| is_allowed_for_sound(&codec.mime_type))
+}
+
+/// Waits until the media library has encoded two pictures from after this began. The first can
+/// have been in the works before. It drops all others that waited when a newer one came.
+async fn encoded_two_more(sender: &RtpSender) {
+    sleep(STALE).await;
+    let mut first = None;
+    loop {
+        if let Some(now) = encoded_so_far(sender).await
+            && now >= *first.get_or_insert(now) + 2
+        {
+            return;
+        }
+        sleep(STALE / 4).await;
+    }
+}
+
+async fn encoded_so_far(sender: &RtpSender) -> Option<u32> {
+    let stats = sender.get_stats().await.ok()?;
+    stats.iter().find_map(|stats| match stats {
+        RtcStats::OutboundRtp(outbound) => Some(outbound.outbound.frames_encoded),
+        _ => None,
+    })
 }
 
 /// The codec that pictures really go out with, or nothing before the first one.

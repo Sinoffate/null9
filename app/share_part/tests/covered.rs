@@ -40,6 +40,12 @@ const MARGIN: Duration = Duration::from_millis(50);
 /// the test, so that nobody mistakes a leak for a slow picture.
 const MOST_ON_THE_WAY: Duration = Duration::from_millis(200);
 
+/// The card has one color, because a colorful one could look like a faint rest of the screen.
+/// The made-up graphics card has a clip of the same one.
+const COLOR: [u8; 3] = [200, 60, 60];
+/// Its U and V.
+const SHADE: [f64; 2] = [107.0, 189.0];
+
 /// How long a share stays covered, at least.
 const WHILE_COVERED: u32 = 3;
 
@@ -79,8 +85,8 @@ struct Sharer {
     room: String,
     /// Where the made-up screen writes down what it gave.
     log: PathBuf,
-    /// The slot of the key in use.
-    slot: u8,
+    /// How many pictures of the card everyone must get while the share is covered.
+    least_cards: usize,
 }
 
 impl Sharer {
@@ -111,7 +117,7 @@ impl Sharer {
         }
         app.say(json!({ "use": { "slot": 0 } }));
         app.expect(json!({ "is": "encrypted" }));
-        let mut sharer = Self { app, room, log, slot: 0 };
+        let mut sharer = Self { app, room, log, least_cards: 20 };
         sharer.is_seen_by(&watcher).await;
         (sharer, watcher)
     }
@@ -134,10 +140,6 @@ impl Sharer {
     }
 
     /// Covers the share. From the moment that this returns, nothing of the screen may go out.
-    ///
-    /// The share part has no card yet. So this takes the key out of use, as the app does while
-    /// it has no group, and then nothing is sent at all. The card changes this and `uncover`,
-    /// as the README says.
     async fn cover(&mut self, watcher: &Watcher) -> Covered {
         // How long the last pictures took. Measured now, because the machine can be busy.
         let recent = now() - 2_000_000;
@@ -145,7 +147,8 @@ impl Sharer {
         seen.retain(|seen| seen.at >= recent);
         let longest = delays(&seen, &self.given()).into_iter().max().unwrap();
 
-        self.app.say(json!({ "use": { "slot": null } }));
+        self.app.say(json!({ "cover": { "color": COLOR } }));
+        self.app.expect(json!({ "is": "covered" }));
         let from = now();
         let on_the_way = (Duration::from_micros(longest) + MARGIN).min(MOST_ON_THE_WAY);
         Covered { from, to: u64::MAX, on_the_way: on_the_way.as_micros() as u64 }
@@ -154,8 +157,7 @@ impl Sharer {
     /// Lets the screen be seen again.
     fn uncover(&mut self, covered: &mut Covered) {
         covered.to = now();
-        self.app.say(json!({ "use": { "slot": self.slot } }));
-        self.app.expect(json!({ "is": "encrypted" }));
+        self.app.say(json!({ "cover": null }));
     }
 
     /// Stays covered for a while, and then shows the screen again. Gives what leaked, which the
@@ -166,6 +168,13 @@ impl Sharer {
         for watcher in watchers {
             // Otherwise a viewer who gets nothing any more would find no leaks either.
             self.is_seen_by(watcher).await;
+        }
+        for watcher in watchers {
+            // A share that just stops would have no leaks either.
+            let mut seen = watcher.seen();
+            seen.retain(|seen| (covered.from..covered.to).contains(&seen.at));
+            let cards = seen.iter().filter(|seen| seen.is_card(SHADE)).count();
+            assert!(cards >= self.least_cards, "only {cards} of {} show the card", seen.len());
         }
         let given = self.given();
         let found = watchers.iter().flat_map(|watcher| {
@@ -212,8 +221,7 @@ async fn shows_nothing_with_a_new_key() {
         let (mut sharer, watcher) = Sharer::start(way).await;
         let covered = sharer.cover(&watcher).await;
         sharer.app.say(json!({ "key": { "slot": 1, "key": hex(SECOND) } }));
-        // With a card, it has to be used here already. Now that would uncover the share.
-        sharer.slot = 1;
+        sharer.app.say(json!({ "use": { "slot": 1 } }));
         sharer.app.say(json!({ "forget": { "slot": 0 } }));
         assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
     }
@@ -226,6 +234,7 @@ async fn shows_nothing_after_connecting_again() {
         let covered = sharer.cover(&watcher).await;
         sharer.app.say(to_server(share_token(&sharer.room)));
         sharer.app.expect(json!({ "is": "connected" }));
+        sharer.app.expect(json!({ "is": "encrypted" }));
         assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
     }
 }
@@ -250,7 +259,35 @@ async fn shows_nothing_when_the_graphics_card_fails_while_covered() {
     sharer.app.expect(json!({ "is": "lost" }));
     sharer.app.say(to_server(share_token(&sharer.room)));
     sharer.app.expect(json!({ "is": "connected" }));
+    sharer.app.expect(json!({ "is": "encrypted" }));
     assert_none(&sharer.uncover_later(covered, &[&watcher]).await, Way::Card);
+}
+
+/// Then the picture stops, for old and new viewers.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_when_the_graphics_card_can_not_draw_the_card() {
+    let (mut sharer, watcher) =
+        Sharer::start_with(Way::Card, |part| part.env("DRAWS_NO_COVER", "1")).await;
+    sharer.least_cards = 0;
+    let covered = sharer.cover(&watcher).await;
+    let late = Watcher::join(&sharer.room, "late").await;
+    assert_none(&sharer.uncover_later(covered, &[&watcher, &late]).await, Way::Card);
+    assert!(!watcher.seen().iter().any(|seen| seen.is_card(SHADE)));
+}
+
+/// The app has a second card ready, and the person changes their mind quickly.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_while_the_card_changes() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        let covered = sharer.cover(&watcher).await;
+        for _ in 0..5 {
+            sharer.app.say(json!({ "cover": { "color": [60, 60, 200] } }));
+            sharer.app.say(json!({ "cover": { "color": COLOR } }));
+        }
+        assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
+        sharer.app.reports.clear();
+    }
 }
 
 /// It gives pictures from a second ago, so those from before the share was covered come after.
@@ -325,13 +362,14 @@ fn finds_one_leak_among_many_pictures() {
     let given: Vec<_> = (0..20).map(|i| Given { number: i, at: 100 * u64::from(i) }).collect();
     let on_the_way = 150;
     let covered = Covered { from: 1000, to: 1700, on_the_way };
-    let screen = |number, at| Seen { at, screen: 60.0, number: Some(number) };
-    let mut seen: Vec<_> =
-        (0..20).map(|i| Seen { at: 100 * i, screen: 0.5, number: None }).collect();
+    let screen = |number, at| Seen { at, screen: 60.0, number: Some(number), shade: [40.0, 128.0] };
+    let mut seen: Vec<_> = (0..20)
+        .map(|i| Seen { at: 100 * i, screen: 0.5, number: None, shade: [128.0; 2] })
+        .collect();
     // Before, still on the way, and after.
     seen.extend([screen(8, 850), screen(9, 1050), screen(17, 1750)]);
     assert!(leaks(&seen, &given, covered).is_empty());
-    let faint = Seen { at: 1400, screen: 3.0, number: None };
+    let faint = Seen { at: 1400, screen: 3.0, number: None, shade: [128.0; 2] };
     for leak in [
         // Given while covered, at any time.
         screen(10, 1050),

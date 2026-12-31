@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 use null9_share::capture::{Picture, Show, Source};
+use null9_share::cover::Mark;
 use null9_share::obs::h264::Frame;
 use null9_share::previews::{Previews, Small};
 use null9_share::protocol::{Encoder, Format, Settings, Why};
@@ -34,6 +35,8 @@ impl Source for MadeUp {
         let mut card = if self.encoded_for.is_zero() { vec![] } else { frames(format) };
         let start = Instant::now();
         let mut count = 0_usize;
+        // It can't draw a cover.
+        let mut mark = Mark::default();
         let mut next = 0;
         while start.elapsed() < self.ends_after {
             let wanted = if start.elapsed() < self.encoded_for {
@@ -48,11 +51,13 @@ impl Source for MadeUp {
                     size: (640, 360),
                     captured: (640, 360),
                     time: start.elapsed().as_micros() as i64,
+                    mark,
                 })
             } else {
                 show(Picture::Plain(draw(count)))
             };
             count += 1;
+            mark.turn = wanted.turn;
             next = if wanted.key_frame { 0 } else { next + 1 };
             if format != wanted.format && !card.is_empty() {
                 format = wanted.format;
