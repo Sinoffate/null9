@@ -93,6 +93,8 @@ enum ToApp {
         task: Option<ChangedTask>,
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
+        #[serde(flatten)]
+        club: Option<ChangedClub>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -136,6 +138,13 @@ enum ToApp {
 struct ChangedTournament {
     channel_id: Uuid,
     tournament_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedClub {
+    channel_id: Uuid,
+    club_id: Uuid,
 }
 
 /// The app loads it again if it shows it.
@@ -743,6 +752,11 @@ impl Feed {
                         channel_id,
                         tournament_id,
                     });
+                let club = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::CLUB_CHANGED)
+                    .map(|(channel_id, club_id)| ChangedClub { channel_id, club_id });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
                     Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
@@ -760,6 +774,7 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        club,
                     })
                     .await?;
             }

@@ -39,6 +39,14 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("channel_notify.user_id", "goes with the row"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
+    ("club_marks.user_id", "goes with the row"),
+    ("club_opens.user_id", "goes with the row"),
+    ("club_parts.name", "emptied if they wrote it"),
+    ("club_parts.name_by", "emptied"),
+    ("club_people.user_id", "goes with the row"),
+    ("clubs.made_by", "emptied"),
+    ("clubs.title", "emptied if they wrote it"),
+    ("clubs.title_by", "emptied"),
     ("counters.changed_by", "emptied"),
     ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
     ("conversation_people.user_id", "goes with the row"),
@@ -144,6 +152,11 @@ const OTHERS: &str = "
         emoji color sound_mode sound_kbps slow_mode_seconds
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for
+    club_marks: part_id club_id
+    club_opens: part_id server_id
+    club_parts: id club_id position root_id removed
+    club_people: club_id server_id shares joined_at
+    clubs: id server_id channel_id version made_at ended_at
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
@@ -174,7 +187,7 @@ const OTHERS: &str = "
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
-        emoji
+        emoji is_talk
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
@@ -418,6 +431,17 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
     }
 
+    // A game club that they started, with a talk that they opened and a part that they finished.
+    let parts = json!([{ "name": "Zanzibar's castle" }, {}]);
+    let club = json!({ "title": "Zanzibar's game", "parts": parts });
+    let club = zan.post(&format!("/channels/{channel}/clubs"), club).await.ok(201);
+    let about = json!({ "body": "zanzibar", "club_part_id": club["parts"][0]["id"] });
+    let said = zan.post_message(channel, about).await.ok(201);
+    let talk = format!("/messages/{}/talk", text(&said["thread_root_id"]));
+    zan.put(&talk, json!({ "open": true })).await.ok(204);
+    let part = format!("/club-parts/{}/finished", text(&club["parts"][1]["id"]));
+    zan.put(&part, json!({ "finished": true })).await.ok(200);
+
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;
     let code = ann.invite(&other).await;
@@ -475,6 +499,10 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     .unwrap();
     assert_eq!(left, [(2, 0)]);
     wait_until_empty(&server.files).await;
+
+    // The game club stays for the others, without a name.
+    let clubs = ann.get(&format!("/servers/{id}/clubs")).await.ok(200);
+    assert_eq!((&clubs[0]["title"], &clubs[0]["people"]), (&json!(""), &json!(0)));
 
     // Theirs is gone, and the one that they called off stays that way.
     let events = ann.get(&format!("/servers/{id}/events")).await.ok(200);

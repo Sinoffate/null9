@@ -33,6 +33,7 @@ mod cameras;
 mod certificates;
 mod challenges;
 mod channels;
+mod clubs;
 mod color;
 pub mod config;
 mod counters;
@@ -452,6 +453,12 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/servers/{server}/clubs", get(clubs::list))
+        .route("/channels/{channel}/clubs", post(clubs::create))
+        .route("/clubs/{club}", get(clubs::show).put(clubs::update).delete(clubs::end))
+        .route("/clubs/{club}/me", put(clubs::join).delete(clubs::leave))
+        .route("/club-parts/{part}/finished", put(clubs::finish))
+        .route("/messages/{message}/talk", put(clubs::open))
         .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
         .route("/servers/{server}/tournaments", get(tournaments::list_all))
         .route(

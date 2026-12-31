@@ -70,6 +70,8 @@ pub struct Limits {
     typing: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
+    clubs: Bucket<Uuid>,
+    club_steps: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
@@ -129,6 +131,9 @@ impl Default for Limits {
             typing: Bucket::new(10.0, 1.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
+            clubs: Bucket::new(10.0, 1.0 / 20.0),
+            // Someone who joins late may mark 30 parts at once.
+            club_steps: Bucket::new(40.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -286,6 +291,16 @@ impl Limits {
 
     pub fn plan_answer(&self, user: Uuid) -> Result<()> {
         self.plan_answers.take(user)
+    }
+
+    /// Starting, changing or ending a game club.
+    pub fn club(&self, user: Uuid) -> Result<()> {
+        self.clubs.take(user)
+    }
+
+    /// Joining one, finishing a part or opening a talk.
+    pub fn club_step(&self, user: Uuid) -> Result<()> {
+        self.club_steps.take(user)
     }
 
     /// Every app that shares a server with this person hears of it.

@@ -247,6 +247,9 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT server_id FROM clubs WHERE title_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM club_parts p JOIN clubs c ON c.id = p.club_id
+         WHERE p.name_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -307,6 +310,14 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false
              WHERE title_by = $1 AND server_id = $2",
+            // So do game clubs, for whoever plays along.
+            "UPDATE clubs c SET version = version + 1,
+                 title = CASE WHEN title_by = $1 THEN '' ELSE title END,
+                 title_by = nullif(title_by, $1)
+             WHERE server_id = $2 AND (title_by = $1 OR EXISTS (
+                 SELECT FROM club_parts p WHERE p.club_id = c.id AND p.name_by = $1))",
+            "UPDATE club_parts p SET name = '', name_by = NULL FROM clubs c
+             WHERE p.name_by = $1 AND c.id = p.club_id AND c.server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

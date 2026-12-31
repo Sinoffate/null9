@@ -24,6 +24,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    clubs,
     direct::{self, News},
     error::Result,
     events::{self, Personal, Wake},
@@ -105,6 +106,16 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The message is in a talk of this game club that is closed for the person. The text says
+    /// only that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed_in: Option<sqlx::types::Json<ClosedIn>>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct ClosedIn {
+    club_id: Uuid,
+    title: String,
 }
 
 pub async fn connect(
@@ -300,7 +311,9 @@ impl Phone {
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::BadgesChanged { .. }
+            // What is on the screen already stays. The next one is as it should be.
+            | Personal::ClubMarked { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
@@ -400,7 +413,14 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
-             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             (SELECT json_build_object('club_id', club.id, 'title', club.title)
+              FROM club_parts part JOIN clubs club ON club.id = part.club_id
+              WHERE part.root_id = msg.thread_root_id
+                  AND NOT EXISTS (SELECT FROM club_marks
+                      WHERE part_id = part.id AND user_id = $1)
+                  AND NOT EXISTS (SELECT FROM club_opens
+                      WHERE part_id = part.id AND user_id = $1)) AS closed_in
          FROM newest w JOIN messages msg ON msg.id = w.id
          JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
@@ -410,6 +430,12 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
     .bind(streams)
     .fetch_all(&mut *db)
     .await?;
+    for notice in &mut notices {
+        if let Some(closed_in) = &notice.closed_in {
+            notice.body = clubs::closed_text(&closed_in.title);
+            notice.names.clear();
+        }
+    }
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
     for notice in &notices {
         if let Entry::Vacant(unknown) = servers.entry(notice.server_id) {

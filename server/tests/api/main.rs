@@ -8,6 +8,7 @@ mod badges;
 mod call_signs;
 mod cameras;
 mod certificates;
+mod clubs;
 mod common;
 mod counters;
 mod deletion;

@@ -126,6 +126,8 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for game clubs.
+    has_clubs: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -258,6 +260,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_tasks: true,
         has_dice: true,
         has_counters: true,
+        has_clubs: true,
         away,
     })
 }

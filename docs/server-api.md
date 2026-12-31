@@ -385,7 +385,7 @@ see it, in the account, the profile and the list of members:
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - Their answers to [events](#events) go with the memberships.
-- The server then erases messages, files, reactions, the titles of [tasks](#tasks) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions, the titles of [tasks](#tasks) and the titles and part names of [game clubs](#game-clubs) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_counters`, for those with [counters](#counters), and `has_clubs`, for those with [game clubs](#game-clubs). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -603,6 +603,7 @@ or name of a person.
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
+| `club_changed`, `club_ended` | None. Only when someone does it to another person's [game club](#game-clubs) |
 | `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
@@ -1073,7 +1074,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`? or [`club_part_id`](#game-clubs)?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1117,6 +1118,8 @@ time, because saying it only sometimes would give a hidden channel away.
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
   `last_reply_by` instead. To open the thread of a reply that search found, ask for the
   message in its `thread_root_id`.
+- **Talks of a game club** are threads that can be closed for a person. Their messages have
+  [`talk`](#the-talks).
 - **Followed threads.** People follow a thread when someone first replies to their
   message, when they reply, and when a reply mentions them. Editing in a mention counts
   too. They can stop with `follow`, until they reply or are mentioned again. Nobody is
@@ -1242,6 +1245,8 @@ Each text channel has a short list of tasks. A task often comes from a message.
   row, or the whole of a shorter message or title. The server compares them whenever a title is written. The
   app says so when someone makes a task. A title is also emptied when the account of whoever
   wrote it is deleted. Show something in place of an empty title.
+- **The talks of a [game club](#game-clubs)** give no tasks: the answer is `409`, because everyone sees a
+  task.
 - **History.** `GET /tasks/{task}` also has the last 100 changes in `history`, the oldest first. Each
   has `what`, `changed_by`, `changed_by_name`, `person_id`, `person_name` and `changed_at`. `what` is
   `made`, `title`, `due`, `given` (to `person_id`), `freed`, `left` (`person_id` left the server), `done` or
@@ -1402,6 +1407,87 @@ see it. The server works out who meets whom, and stores only the entrants and th
   can now be played get `match_ready`. Phones with only the quiet connection hear of neither.
 - `has_tournaments` in the server's details is missing on servers that don't know them.
 
+## Game clubs
+
+A group finishes a game together, each in their own time. A club belongs to a text channel, and
+whoever can see that channel can see and join it. Each part of the game has a talk, which stays
+closed for a person until they have finished that part.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/clubs` | | Membership |
+| `POST /channels/{channel}/clubs` | `title`, `parts` | `make_events` in the server, and `send_messages` |
+| `GET /clubs/{club}` | | `view_channel` |
+| `PUT /clubs/{club}` | `version`, `title`, `parts` | Having started it, or `manage_messages`. No timeout |
+| `DELETE /clubs/{club}` | | The same. Ends it |
+| `PUT /clubs/{club}/me` | `shares` | `view_channel`. To join, also no timeout |
+| `DELETE /clubs/{club}/me` | | Nothing |
+| `PUT /club-parts/{part}/finished` | `finished` | Playing along |
+| `PUT /messages/{message}/talk` | `open` | `view_channel` |
+
+- **The list** has the clubs that go on, in every channel that the person can see, each with `id`,
+  `channel_id`, `title` and how many `people` play along.
+- **A club** has `id`, `server_id`, `channel_id`, `version`, `title`, `started_by`, `started_at`,
+  `may_change`, `people`, `steps`, `me` and `parts`. Every other answer with a body has it too.
+  `started_by` is `null` once that person deleted their account.
+- **`parts`** is a list of 1 to 30 in order, each with a `name` of up to 60 characters, which can be
+  empty. The title has up to 100. Everyone in the channel can read both from the start, so the app
+  should say that. They are empty once the account of whoever wrote them is deleted.
+- **Each part** has `finished` and `opened`, which are about the caller alone, `finished_by` and `talk`.
+- **Changing** needs the `version` that the person was looking at. An old one answers `409`. Send all
+  parts, those that stay with their `id`. A part that is missing is taken out.
+- A channel holds 10 clubs that go on.
+- `has_clubs` in the server's details is missing on servers that don't know them.
+
+### How far someone is
+
+- **Joining** with `PUT`, and `shares` left out, shares nothing. The same request changes the choice. Whoever
+  starts a club is in it, and shares nothing at first.
+- **`finished_by`** has only people who share. The server never sends others what someone who
+  doesn't share has finished, or that they don't share. It also sends nobody an event about it.
+- **`steps`** says how far everyone is together, from 0 to 10, always rounded down.
+- **People who don't share count in it as someone,** but only if there are at least two of them, in a
+  club of at least 4 people. Otherwise it leaves them out. `counts` in `me` tells the
+  person which it is.
+- **With exactly two such people,** each of them can estimate the other's progress from the bar and their
+  own. Ten steps keep that rough.
+- **Leaving** with `DELETE` deletes what the server knows about how far the person is. It always
+  answers `204`, also for someone who can't see the channel any more. Leaving the server or
+  deleting the account does the same, so load clubs again after `member_left`.
+- **Ending** a club deletes it for everyone. Taking a part out deletes it for that part.
+- **Nothing reminds anyone.** The server keeps no time at which someone finished a part.
+
+### The talks
+
+- **A talk is a [thread](#messages).** To write the first message, send `club_part_id` instead of
+  `thread_root_id`. The server then makes the message that starts the thread. It comes from no person:
+  its `author_id` is the nil id and its `author_name` is "Game club". It makes nothing unread. `talk` in
+  a part then has its `root_id`. `club_part_id` works for later messages too.
+- **Every message of a talk** has `talk`, with `club_id`, `club_title`, `part_id`, `closed` and
+  `mentions_you`.
+- **A closed one is empty.** The server takes out the text, files, emoji, dice, reactions and poll. `body`
+  says that the talk is closed, so older apps show that. `part_id` is `null`. This holds wherever the message shows: in the
+  history, live, in search, pins and the list of threads. Who wrote it and when stays.
+- **Search still finds it.** So someone who searches for a word learns that it is in some closed talk.
+- **It is open** for whoever finished the part, or opened it anyway. Everyone can read their own messages.
+- **Opening anyway** is `PUT /messages/{message}/talk` with the `root_id` and `open` set to `true`. It works
+  without playing along. Nobody else learns of it. `false` closes the talk again, unless the part is finished.
+- **It hides no secrets.** Anyone who can see the channel can open every talk. It only keeps people from
+  reading something by accident.
+- **While it is closed,** `replies` and `unread` in the `talk` of a part are `null`.
+- **After the end,** or once the part is taken out, its talk stays as a thread. It is closed for everyone
+  until they open it, and people can go on writing there.
+- **Deleting the message that starts a talk** answers `409` while the part is in the club. Later a
+  moderator can do it, which also erases the name of the part.
+
+### News about clubs
+
+- **Everyone who can see the channel** gets `club_changed` when a club starts, changes or ends, when a talk
+  gets its first message, and when something changes that they can see about its people.
+- **The person's own devices** get `club_marked` when they join, leave, share, finish a part, or open or
+  close a talk. Load the club again then, and the messages of its talks that are on the screen.
+- **Phones** get a [notice](#the-quiet-connection-for-phones) with `closed_in` for a message in a closed talk.
+
 ## Private messages
 
 Between two people or in a group, and never readable for the server.
@@ -1534,6 +1620,8 @@ kind of message, at the start and whenever it changes:
   device never reaches the phone.
 - `body` holds the first 500 characters. `names` has the people it mentions. A message
   with only files has an empty `body`.
+- `closed_in` is there if the message is in a talk of a [game club](#game-clubs) that is closed for the
+  person. It has the `club_id` and `title` of the club. `body` then says only that, and `names` is empty.
 - After losing the connection, connect again. The first message has everything, so
   remember what was shown before, and don't alert for it again.
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
@@ -2117,6 +2205,7 @@ start from now. The server then sends:
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
+| `club_marked` | The person did something in the [game club](#game-clubs) `club_id` in `channel_id`, on any device | Load it again if it shows, and the messages of its talks |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 | `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
@@ -2124,8 +2213,9 @@ start from now. The server then sends:
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
-| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) and [tournaments](#tournaments) again: the person is in none of them any more |
+| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events), [tournaments](#tournaments) and [game clubs](#game-clubs) again: the person is in none of them any more |
 | `tournament_changed` | `channel_id`, `tournament_id` | It was made, changed or deleted. Load it again if it shows |
+| `club_changed` | `channel_id`, `club_id` | It was made, changed or ended, or its people went on. Load the [game club](#game-clubs) again if it shows |
 | `task_changed` | `channel_id`, `task_id` | Load the [task](#tasks) again if the channel's tasks are shown |
 | `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
@@ -2377,6 +2467,8 @@ nobody else, not even the person themselves:
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
+| Game clubs started, changed or ended by one person | 10, then 1 every 20 seconds |
+| Joining a game club, finishing parts and opening talks by one person, together | 40, then 1 a second |
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |

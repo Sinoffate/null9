@@ -11,7 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
-    counters,
+    clubs, counters,
     dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -77,12 +77,23 @@ pub struct Message {
     /// The counter that apps draw over the picture. Left out without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
+    /// It starts the talk about a part of a game club, and its text is made for each reader.
+    #[serde(skip)]
+    pub is_talk: bool,
+    /// Left out for a message that is in no such talk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub talk: Option<sqlx::types::Json<clubs::Talk>>,
 }
 
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some()
+        !self.reactions.is_empty() || self.poll.is_some() || self.talk.is_some()
+    }
+
+    /// Whether it is in a talk that is closed for the person whose copy this is.
+    pub fn is_closed(&self) -> bool {
+        self.talk.as_ref().is_some_and(|talk| talk.closed)
     }
 
     /// Turns a copy that people share into the one for this person.
@@ -91,6 +102,8 @@ impl Message {
         if let Some(poll) = &mut self.poll {
             poll.seen_by(viewer);
         }
+        // Last, because it takes away what a closed talk must not show.
+        clubs::seen_by(self, viewer);
     }
 }
 
@@ -101,7 +114,8 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.nonce, m.created_at,
+                 coalesce(u.display_name, CASE WHEN m.is_talk THEN 'Game club'
+                     ELSE 'Deleted account' END) AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
@@ -111,7 +125,10 @@ macro_rules! select_messages {
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
-                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter
+                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter,
+                 m.is_talk, ",
+            $crate::clubs::talk_of_message!(),
+            " AS talk
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
              LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (
@@ -147,6 +164,8 @@ pub struct Create {
     body: String,
     nonce: Uuid,
     thread_root_id: Option<Uuid>,
+    /// Instead of `thread_root_id`: writes in the talk about this part of a game club.
+    club_part_id: Option<Uuid>,
     /// Dice to roll, instead of a body and files.
     roll: Option<String>,
     /// Files uploaded to this channel beforehand.
@@ -266,7 +285,11 @@ async fn load_page(
 /// `Message::seen_by` then has to follow for each of them.
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
-    polls::fill(db, messages, viewer).await
+    polls::fill(db, messages, viewer).await?;
+    if let Some(viewer) = viewer {
+        messages.iter_mut().for_each(|message| clubs::seen_by(message, viewer));
+    }
+    Ok(())
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -299,13 +322,14 @@ pub async fn find_visible(
     Ok((message, access))
 }
 
-/// Like `find_visible`, for changing the message. See `access::lock_for_channel`.
+/// Like `find_visible`, for changing the message. See `access::lock_for_channel`. What it returns
+/// is not for sending: it holds the whole message, also in a talk that is closed for the person.
 pub async fn lock_message(
     db: &mut PgConnection,
     message_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Message, Access)> {
-    let message = by_ids(db, &[message_id], Some(user_id)).await?.pop().ok_or(Error::NotFound)?;
+    let message = by_ids(db, &[message_id], None).await?.pop().ok_or(Error::NotFound)?;
     let access = access::lock_for_channel(db, message.channel_id, user_id).await?;
     Ok((message, access))
 }
@@ -350,6 +374,16 @@ pub async fn create(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
+    let topic = match body.club_part_id {
+        Some(_) if body.thread_root_id.is_some() => {
+            return invalid("Write in a thread or about a part of a game club, not both.");
+        }
+        Some(part_id) => Some(clubs::Topic::find(&mut tx, part_id, channel_id).await?),
+        None => None,
+    };
+    if let Some(topic) = &topic {
+        body.thread_root_id = topic.root_id;
+    }
     // Only streams start a thread in a voice channel.
     if kind != Kind::Text && body.thread_root_id.is_none() {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
@@ -390,6 +424,10 @@ pub async fn create(
 
     // After looking for the nonce: sending again is not writing again.
     slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
+    if let Some(topic) = topic.filter(|topic| topic.root_id.is_none()) {
+        let root_id = topic.start(&mut tx, access.server_id, channel_id).await?;
+        body.thread_root_id = Some(root_id);
+    }
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
@@ -501,6 +539,9 @@ pub async fn delete(
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
+    if message.is_talk {
+        clubs::forget_talk(&mut tx, message_id).await?;
+    }
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', emoji = NULL, roll = NULL, deleted_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
@@ -529,7 +570,7 @@ pub async fn delete(
             // About the message, never what it said or what its files were called.
             Entry::new("message_deleted")
                 .place(Place::Channel(message.channel_id))
-                .person(message.author_id)
+                .person(Some(message.author_id).filter(|id| !id.is_nil()))
                 .detail("message_id", message_id)
                 .moment("sent_at", message.created_at)
                 .detail("files", message.files.len())

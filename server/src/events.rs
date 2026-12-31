@@ -16,6 +16,7 @@ const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const CLUB_CHANGED: &str = "club_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,6 +136,11 @@ pub enum Personal {
     BadgesChanged {
         server_id: Uuid,
     },
+    /// The person joined or left a game club, finished a part, or opened or closed a talk.
+    ClubMarked {
+        channel_id: Uuid,
+        club_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +181,11 @@ pub enum Event {
     PlansChanged {
         channel: Uuid,
     },
+    /// Made, changed or ended, or what people see of each other in it.
+    ClubChanged {
+        channel: Uuid,
+        club: Uuid,
+    },
 }
 
 impl Event {
@@ -198,6 +209,7 @@ impl Event {
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
+            Event::ClubChanged { channel, club } => (CLUB_CHANGED, Some(channel), Some(club)),
             Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
         }
     }

@@ -1,7 +1,7 @@
 # Club nights and backgrounds
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Nothing of it is built.** The
+the same day. The server's part of the [game club](#game-club) is built. **Nothing else is.** The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
