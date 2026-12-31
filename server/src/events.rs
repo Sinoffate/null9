@@ -15,6 +15,7 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const DECISIONS_CHANGED: &str = "decisions_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
@@ -165,6 +166,11 @@ pub enum Event {
         channel: Uuid,
         task: Uuid,
     },
+    /// What counts as decided in this channel, or something about it. Says no more, so apps
+    /// load the list again.
+    DecisionsChanged {
+        channel: Uuid,
+    },
     /// Made, changed or deleted.
     TournamentChanged {
         channel: Uuid,
@@ -195,6 +201,7 @@ impl Event {
                 ("message_updated", Some(channel), Some(message))
             }
             Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::DecisionsChanged { channel } => (DECISIONS_CHANGED, Some(channel), None),
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
@@ -359,11 +366,17 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
-        // They left the page before, at the latest a day after they were called off.
+        // They left the page before, at the latest a day after they were called off. A planned
+        // stream did so an hour after its start.
         "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM planned_events
-             WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
+             WHERE coalesce(called_off_at, ends_at, starts_at + CASE
+                 WHEN streamer_id IS NULL THEN interval '4 hours' ELSE interval '1 hour' END)
                  < now() - interval '1 day' LIMIT 5000))",
+        // A week after the last day that the question was about.
+        "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
+             SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
+             WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct

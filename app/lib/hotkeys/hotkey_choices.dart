@@ -25,7 +25,8 @@ abstract interface class HotkeyUse {
   static HotkeyUse? fromId(String id) =>
       HotkeyAction.values.asNameMap()[id] ??
       SoundHotkey.fromId(id) ??
-      WhisperHotkey.fromId(id);
+      WhisperHotkey.fromId(id) ??
+      RunHotkey.fromId(id);
 }
 
 /// What a person can set a key for, besides their sounds and whispers.
@@ -120,6 +121,32 @@ class WhisperHotkey implements HotkeyUse {
       other is WhisperHotkey && other.whisperId == whisperId;
   @override
   int get hashCode => whisperId.hashCode;
+}
+
+/// Runs the person's own run timer. The window that sets up a run asks for these keys, not
+/// the page with the others.
+enum RunHotkey implements HotkeyUse {
+  split('Start the run timer, then split'),
+  undo('Undo a split of the run timer'),
+  stop('Stop the run timer');
+
+  const RunHotkey(this.title);
+
+  /// Null for any other [HotkeyUse.id].
+  static RunHotkey? fromId(String id) => id.startsWith(_prefix)
+      ? values.asNameMap()[id.substring(_prefix.length)]
+      : null;
+
+  static const _prefix = 'run.';
+
+  @override
+  final String title;
+  @override
+  HotkeyReach get reach => HotkeyReach.call;
+  @override
+  String get id => '$_prefix$name';
+  @override
+  bool get isHeld => false;
 }
 
 /// The hotkeys that a person chose. They stay on this device.

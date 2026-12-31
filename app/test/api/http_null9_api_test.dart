@@ -383,6 +383,71 @@ void main() {
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
   });
 
+  test('sends a poll, votes in it, lists the votes and ends it', () async {
+    final poll = {
+      'question': 'When?',
+      'several': false,
+      'ends_at': '2026-12-27T10:00:00Z',
+      'ended': false,
+      'voters': 1,
+      'answers': [
+        {
+          'text': 'Friday',
+          'votes': 1,
+          'mine': true,
+          'people': [
+            {'user_id': 'u2', 'name': 'Ben'},
+          ],
+        },
+        {'text': 'Sunday', 'votes': 0, 'mine': false, 'people': <Object>[]},
+      ],
+    };
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'When?\n\nUpdate Null9 to vote.',
+      'poll': poll,
+    });
+    final sent = await api.send(
+      'c1',
+      body: 'When?',
+      nonce: 'n1',
+      poll: (answers: ['Friday', 'Sunday'], several: false, minutes: 60),
+    );
+    expect(requests.last.$3, {
+      'body': 'When?',
+      'nonce': 'n1',
+      'poll': {
+        'answers': ['Friday', 'Sunday'],
+        'several': false,
+        'minutes': 60,
+      },
+    });
+    expect(sent.words, 'When?');
+    expect(sent.poll!.mine, {0});
+    expect(sent.poll!.endsAt, DateTime.utc(2026, 12, 27, 10).toLocal());
+
+    await api.vote('m1', {1});
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/vote'),
+    );
+    expect(requests.last.$3, {
+      'answers': [1],
+    });
+    await api.endPoll('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/messages/m1/poll/end'),
+    );
+    answer = (request, _) => reply(request, 200, poll);
+    final votes = await api.votes('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/messages/m1/votes'),
+    );
+    expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',

@@ -149,8 +149,9 @@ class CallWindow extends StatelessWidget {
         spacing: 12,
         children: buttons,
       );
-      // Large text needs the room for what is above.
-      final scrolls = hasLargeText(context);
+      // Large text and the keyboard need the room for what is above.
+      final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final scrolls = hasLargeText(context) || isTyping;
       return Dialog.fullscreen(
         backgroundColor: palette.main,
         child: SafeArea(
@@ -195,6 +196,7 @@ class CallWindow extends StatelessWidget {
                   onOpen: places.openCall,
                   onWatch: places.openWatched,
                   isPhone: true,
+                  isTyping: isTyping,
                   isCallOpen: false,
                 ),
               ),

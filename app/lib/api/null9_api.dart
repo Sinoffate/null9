@@ -273,7 +273,17 @@ abstract interface class Null9Api implements FileSource {
     required String nonce,
     String? threadRootId,
     List<String> fileIds,
+    NewPoll? poll,
   });
+
+  /// Chooses these answers of a poll, by their places, and nothing else.
+  Future<Message> vote(String messageId, Set<int> answers);
+
+  /// A poll with everyone who voted.
+  Future<Poll> votes(String messageId);
+
+  /// Ends a poll before its time. Only for whoever made it.
+  Future<Message> endPoll(String messageId);
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 

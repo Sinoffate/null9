@@ -344,13 +344,18 @@ people's roles.
 - Each person takes one line: the name, then the role. The username shows when the mouse is
   over it, and screen readers say it. If it is not the same as the name, it always stands
   beside it, because someone can take another person's name but not their username.
+- Whoever is online stands under their highest role, in the order of the roles, with the number
+  of people beside its name. Those without a role stand last, under "Others online", or under
+  "Online" when nobody has a role. A role that is [hidden in the people
+  list](permission-screens.md) makes no group, and the list does not name it. The project owner
+  asked for this on 2026-12-30.
 - "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
   that every name stays easy to read.
 - The app remembers the width, whether it is open and what is folded on the device.
 
 A name has the colour of the person's highest role that has one: here, beside messages,
-under voice channels and in the call. The role's name stands beside the person's name
-here, so that the colour is never the only sign. The app changes the shade where it would
+under voice channels and in the call. The role's name stands above or beside the
+person's name here, so that the colour is not the only sign, unless the role is hidden here. The app changes the shade where it would
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.
 

@@ -48,6 +48,11 @@ The first version of the app, for testing calls between a few people.
   what they share. With several roles, the most generous limit counts. The person who runs the
   server has to update it first.
 - Choose when a ban ends by itself, for example after 3 days. That needs the server update too.
+- Let a role say "Never" about a permission, for example to make a role for people who may not
+  write or talk. It beats their other roles and every channel. Administrators can also choose
+  "Always", which no channel can deny. Press a permission of a role to choose. Before you save,
+  Null9 says who loses something and which private channels it opens. The person who runs the
+  server has to update it first.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -176,6 +181,9 @@ The first version of the app, for testing calls between a few people.
 - Open a second channel, call or shared screen beside the first in a wide window, with the
   button at the top of a channel or a right click in the list.
 - Give roles a color. People's names have the color of their highest role that has one.
+- People who are online stand under their highest role in the people list. A switch in each role
+  hides it there, and its people then stand under their next role. The person who runs the server
+  has to update it first to hide roles.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger

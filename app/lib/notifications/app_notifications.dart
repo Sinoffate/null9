@@ -57,7 +57,7 @@ class AppNotifications {
         openHealth: () => _healthOpened.add(null),
         openDirect: _onDirectOpened,
         textOf: (arrival) => readMentions(
-          arrival.message.body,
+          arrival.message.words,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
         isHeldBack: () => _app.streamerMode.holdsBack,
