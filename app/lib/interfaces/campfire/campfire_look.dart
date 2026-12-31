@@ -83,6 +83,6 @@ abstract final class CampfireLook {
       scene: Scene.embers,
       sceneColour: glowEdge,
     ),
-    lettering: Lettering(title: title, label: label),
+    lettering: () => Lettering(title: title, label: label),
   );
 }

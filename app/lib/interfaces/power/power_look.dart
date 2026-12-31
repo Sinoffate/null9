@@ -144,7 +144,8 @@ abstract final class PowerLook {
     ),
   );
 
-  static final _boldLabel = label.copyWith(fontWeight: FontWeight.bold);
+  static TextStyle get _boldLabel =>
+      label.copyWith(fontWeight: FontWeight.bold);
 
   /// The app's own pages.
   static final pages = PageLook(
@@ -159,7 +160,7 @@ abstract final class PowerLook {
       sceneColour: glow,
     ),
     // Its thin strokes are hard to read here, also over lit windows.
-    lettering: Lettering(title: _boldLabel, label: _boldLabel),
+    lettering: () => Lettering(title: _boldLabel, label: _boldLabel),
     sceneStrength: 0.5,
   );
 }

@@ -217,7 +217,7 @@ class _ChatViewState extends State<ChatView> {
           iconColor: palette.muted,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           minimumSize: const Size(48, 28),
-          textStyle: TextStyle(fontFamily: palette.font, fontSize: 15),
+          textStyle: TextStyle(fontFamily: palette.buttonFont, fontSize: 15),
         ),
         onPressed: () => unawaited(showWhoCanRead(context, _session, _chat)),
         icon: const Icon(Icons.lock_outline, size: 16),

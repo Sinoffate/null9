@@ -983,7 +983,10 @@ class _Grid extends StatelessWidget {
       // Counting letters finds the widest one, or one close to it.
       final longest = names.reduce((a, b) => a.length >= b.length ? a : b);
       final painter = TextPainter(
-        text: TextSpan(text: longest, style: nameText()),
+        text: TextSpan(
+          text: longest,
+          style: ReadingScope.spaced(context, nameText()),
+        ),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
       )..layout();

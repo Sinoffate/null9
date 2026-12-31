@@ -185,6 +185,9 @@ class Palette extends ThemeExtension<Palette> {
   /// The font of everything but code.
   String get font => _font ?? (hasLines ? codeFont : textFont);
 
+  /// For buttons that keep the letters of the app where everything else is [codeFont].
+  String get buttonFont => _font ?? textFont;
+
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
   final Color accent, onAccent;

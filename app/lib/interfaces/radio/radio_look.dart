@@ -80,6 +80,6 @@ abstract final class RadioLook {
       accent: Color(0xFFD9A441),
       corners: Corners.square,
     ),
-    lettering: Lettering(title: title, label: label),
+    lettering: () => Lettering(title: title, label: label),
   );
 }

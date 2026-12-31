@@ -128,6 +128,18 @@ class ReadingScope extends StatelessWidget {
     return isRoomy(context) ? scaled * Reading.lines / 1.2 : scaled;
   }
 
+  /// Keeps a button beside other words from taking more than half of a phone, where the
+  /// whole app has more space in text.
+  static Widget halfWidth(BuildContext context, {required Widget child}) =>
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: isRoomy(context)
+              ? MediaQuery.sizeOf(context).width / 2
+              : double.infinity,
+        ),
+        child: child,
+      );
+
   /// For words painted on something of a fixed size, that are said elsewhere too. They keep
   /// the font, without more space.
   static Widget fixed({required Widget child}) => Builder(

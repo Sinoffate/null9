@@ -775,10 +775,8 @@ class _FireRow extends StatelessWidget {
                 ),
               ),
             ),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).width / 2,
-              ),
+            ReadingScope.halfWidth(
+              context,
               child: _WayIn(host: host, room: room, height: 48),
             ),
           ],

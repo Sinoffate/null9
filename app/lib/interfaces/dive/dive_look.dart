@@ -93,6 +93,6 @@ abstract final class DiveLook {
       scene: Scene.waves,
       sceneColour: Color(0xFF1C8FA0),
     ),
-    lettering: Lettering(title: title, label: label),
+    lettering: () => Lettering(title: title, label: label),
   );
 }

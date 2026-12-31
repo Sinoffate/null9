@@ -363,7 +363,11 @@ class RiteOfPassage extends StatelessWidget {
                         if (isReady) 'The femur is ready.',
                       ].join(' '),
                       // Two lines of large text would take the room of the writ.
-                      maxLines: ReadingScope.room(context, 15) > 19 ? 1 : 2,
+                      maxLines:
+                          ReadingScope.room(context, 15) >
+                              (ReadingScope.isRoomy(context) ? 19 : 23)
+                          ? 1
+                          : 2,
                       overflow: TextOverflow.ellipsis,
                       style: GrimFonts.textStyle(
                         15,
@@ -399,7 +403,10 @@ class PlainButton extends StatelessWidget {
       foregroundColor: const Color(0xFF1A1A1A),
       minimumSize: const Size(48, 34),
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      textStyle: TextStyle(fontFamily: context.palette.font, fontSize: 14),
+      textStyle: TextStyle(
+        fontFamily: context.palette.buttonFont,
+        fontSize: 14,
+      ),
     ),
     onPressed: onTap,
     child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),

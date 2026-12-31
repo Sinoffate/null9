@@ -604,7 +604,7 @@ class _OnWire extends StatelessWidget {
   );
 }
 
-final _nameStyle = PowerLook.label.copyWith(fontSize: 15);
+TextStyle get _nameStyle => PowerLook.label.copyWith(fontSize: 15);
 
 Widget _name(String text) =>
     Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: _nameStyle);

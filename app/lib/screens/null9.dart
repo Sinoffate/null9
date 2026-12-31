@@ -62,17 +62,33 @@ class _Null9State extends State<Null9> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (_, _) => FileSettings(settings: widget.settings, child: _app()),
+    builder: (context, _) =>
+        FileSettings(settings: widget.settings, child: _app(context)),
   );
 
-  Widget _app() {
+  /// Builds everything below [context] again. What never changes, such as a title in an
+  /// interface, would else keep the letters that it was made with.
+  static void _buildAllAgain(BuildContext context) {
+    void again(Element element) {
+      element
+        ..markNeedsBuild()
+        ..visitChildren(again);
+    }
+
+    (context as Element).visitChildren(again);
+  }
+
+  Widget _app(BuildContext context) {
     final Null9(:app, :settings, :updates, :notifications, :links) = widget;
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
     final reading = settings.reading;
     if (reading.hasFont) unawaited(Reading.loadFont());
-    SceneFont.standIn = reading.appFont;
+    if (SceneFont.standIn != reading.appFont) {
+      SceneFont.standIn = reading.appFont;
+      _buildAllAgain(context);
+    }
     final palette = appPalette(settings).withFont(reading.appFont);
     return MaterialApp(
       title: 'Null9',

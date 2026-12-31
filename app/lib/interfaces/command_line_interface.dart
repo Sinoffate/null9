@@ -157,7 +157,7 @@ class _CommandLineViewState extends State<CommandLineView> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: SceneTheme.themeOf(_linesOf(_host.settings)),
+    data: SceneTheme.themeIn(context, _linesOf(_host.settings)),
     child: LayoutBuilder(
       builder: (context, box) =>
           widget.isPhone ? _small(context, box) : _columns(context, box),

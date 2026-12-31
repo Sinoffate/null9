@@ -1092,17 +1092,16 @@ class _FittedHeadline extends StatelessWidget {
       final longestWord = text
           .split(' ')
           .reduce((a, b) => a.length >= b.length ? a : b);
+      TextStyle style(double size) =>
+          ReadingScope.spaced(context, headlineText(size, colour));
       bool fits(double size) {
         painter
-          ..text = TextSpan(text: text, style: headlineText(size, colour))
+          ..text = TextSpan(text: text, style: style(size))
           ..layout(maxWidth: box.maxWidth);
         if (painter.height > maxHeight) return false;
         // No word is broken for the sake of size.
         painter
-          ..text = TextSpan(
-            text: longestWord,
-            style: headlineText(size, colour),
-          )
+          ..text = TextSpan(text: longestWord, style: style(size))
           ..layout();
         return painter.width <= box.maxWidth;
       }
@@ -1113,7 +1112,10 @@ class _FittedHeadline extends StatelessWidget {
       }
       size = max(size, _smallest);
       painter.dispose();
-      final lines = max(1, maxHeight ~/ (scaler.scale(size) * 1.08));
+      final lines = max(
+        1,
+        maxHeight ~/ (scaler.scale(size) * style(size).height!),
+      );
       return Semantics(
         header: true,
         child: Text(

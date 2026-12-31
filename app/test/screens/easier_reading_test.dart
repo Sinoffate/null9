@@ -4,8 +4,16 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/direct/chat_entries.dart';
+import 'package:null9/interfaces/campfire/campfire_interface.dart';
+import 'package:null9/interfaces/command_line_interface.dart';
+import 'package:null9/interfaces/dive/dive_interface.dart';
+import 'package:null9/interfaces/front_page/front_page_interface.dart';
+import 'package:null9/interfaces/game/game_interface.dart';
+import 'package:null9/interfaces/grim/grim_engine.dart';
 import 'package:null9/interfaces/radio/radio_interface.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/message_body/message_body.dart';
@@ -15,6 +23,7 @@ import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/reading.dart';
 
+import '../direct/direct_app.dart' hide phone;
 import '../interfaces/fake_edge.dart';
 import '../interfaces/scene_app.dart';
 import '../permissions/open_app.dart';
@@ -223,5 +232,197 @@ void main() {
     it.settings.reading = Reading.normal;
     await tester.pumpAndSettle();
     expect(SceneFont.standIn, isNull);
+  });
+
+  /// How [text] is drawn, with what comes from around it.
+  TextStyle drawn(WidgetTester tester, Finder text) => tester
+      .renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      )
+      .text
+      .style!;
+
+  group('With nothing chosen,', () {
+    for (final (one, words, scale) in [
+      (diveInterface, 'You are here', 1.6),
+      (campfireInterface, 'Walk over', 2.4),
+    ]) {
+      testWidgets('${one.name} keeps "$words" in one line', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final it = SceneApp(one.id);
+        await it.open(tester, size: const Size(360, 800));
+        await it.joinWorkshop(tester, {'mako': {}});
+        await tester.ensureVisible(find.text(words).first);
+        await tester.pumpAndSettle();
+        final style = drawn(tester, find.text(words).first);
+        final line = style.fontSize! * style.height! * scale;
+        expect(
+          tester.getSize(find.text(words).first).height,
+          lessThan(line * 1.5),
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
+
+    testDesktop('the engine says where you dwell in two lines', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final it = SceneApp(grimEngine.id);
+      await it.open(tester, size: const Size(1440, 900));
+      final words = tester.widget<Text>(find.textContaining('You dwell'));
+      expect(words.maxLines, 2);
+    });
+
+    testDesktop('the small buttons of the command line keep their font', (
+      tester,
+    ) async {
+      final it = await openDirect(
+        tester,
+        size: const Size(1800, 1000),
+        before: (it) => it.settings.interface = commandLineInterface.id,
+        chats: (direct) => [
+          FakeChat(others: [tess], direct: direct, unread: 2),
+        ],
+      );
+      void expectFont(String font) {
+        for (final text in ['Settings', 'Private']) {
+          expect(drawn(tester, find.text(text)).fontFamily, font, reason: text);
+        }
+      }
+
+      await tapOn(tester, find.byTooltip('Direct messages, 2 unread'));
+      await tapOn(tester, find.text('Tess').last);
+      expectFont(Palette.textFont);
+      it.settings
+        ..triesLater = true
+        ..reading = const Reading(hasFont: true, isWholeApp: true);
+      await tester.pumpAndSettle();
+      expectFont(Reading.font);
+    });
+
+    testWidgets('so does the button in a line of a chat', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: Palette.of(Look.standard, hasLines: true).theme,
+          home: Material(
+            child: ChatLine(
+              icon: Icons.info,
+              text: 'A line',
+              button: 'Look',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      expect(drawn(tester, find.text('Look')).fontFamily, Palette.textFont);
+    });
+  });
+
+  for (final one in [commandLineInterface, grimEngine]) {
+    testDesktop('${one.name} has the font in every part, and gives it back', (
+      tester,
+    ) async {
+      final it = widest()..settings.interface = one.id;
+      it.api.post('netcode', 'some words', by: 'mako');
+      await it.open(tester, size: const Size(1800, 1000));
+      await it.joinWorkshop(tester, {'mako': {}});
+      Set<String?> fonts() => {
+        for (final element in find.byType(Material).evaluate())
+          Theme.of(element).textTheme.bodyMedium!.fontFamily,
+      };
+      expect(fonts(), {Reading.font});
+      it.settings.reading = Reading.normal;
+      await tester.pumpAndSettle();
+      expect(fonts(), isNot(contains(Reading.font)));
+    });
+  }
+
+  for (final one in interfaces) {
+    testDesktop('No letter in ${one.name} keeps the font once it is off', (
+      tester,
+    ) async {
+      if (one.isEdgeBar) FakeEdge();
+      final it = widest()..settings.interface = one.id;
+      it.api.post('netcode', 'some words', by: 'mako');
+      await it.open(tester, size: const Size(1800, 1000));
+      await it.joinWorkshop(tester, {'mako': {}, 'tess': {}});
+      Set<String> kept() {
+        final words = <String>{};
+        for (final text in find.byType(RichText).evaluate()) {
+          (text.widget as RichText).text.visitChildren((span) {
+            if (span.style?.fontFamily == Reading.font) {
+              words.add(span.toPlainText());
+            }
+            return true;
+          });
+        }
+        return words;
+      }
+
+      expect(kept(), isNotEmpty);
+      it.settings.reading = Reading.normal;
+      await tester.pumpAndSettle();
+      expect(kept(), isEmpty);
+    });
+  }
+
+  /// Whether the end of [text] is cut off, for each place that has it.
+  Iterable<bool> cut(Finder text) => [
+    for (final element
+        in find
+            .descendant(of: text, matching: find.byType(RichText))
+            .evaluate())
+      (element.renderObject! as RenderParagraph).didExceedMaxLines,
+  ];
+
+  testDesktop('A headline is only as large as fits with its space', (
+    tester,
+  ) async {
+    const news = 'relays work relays work relays work';
+    final it = widest()
+      ..settings.interface = frontPageInterface.id
+      ..settings.look = Look.standard.copyWith(textSize: TextSize.medium);
+    it.api.post('netcode', news, by: 'mako');
+    await it.open(tester, size: const Size(1440, 900));
+    // It is also in the message below.
+    expect(find.text(news), findsNWidgets(2));
+    expect(cut(find.text(news)), everyElement(isFalse));
+  });
+
+  testDesktop('The names of rooms in the game have the width for their space', (
+    tester,
+  ) async {
+    const name = 'Little lilith till i fill it illi';
+    final it = widest()
+      ..settings.interface = gameInterface.id
+      ..settings.look = Look.standard.copyWith(textSize: TextSize.medium)
+      ..settings.reading = const Reading(
+        space: TextSpace.widest,
+        isWholeApp: true,
+      );
+    final server = it.api.serverList.single;
+    it.api.serverList = [
+      ServerDetails(
+        id: server.id,
+        name: server.name,
+        seq: server.seq,
+        ownerId: server.ownerId,
+        roles: server.roles,
+        permissions: server.permissions,
+        channels: [
+          for (final id in ['v1', 'v2'])
+            Channel(
+              id: id,
+              name: name,
+              kind: ChannelKind.voice,
+              permissions: all,
+            ),
+        ],
+      ),
+    ];
+    await it.open(tester, size: const Size(1440, 900));
+    await tapOn(tester, find.text('Travel').first);
+    expect(find.text(name), findsNWidgets(2));
+    expect(cut(find.text(name)), everyElement(isFalse));
   });
 }

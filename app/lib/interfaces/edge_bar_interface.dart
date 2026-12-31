@@ -662,7 +662,10 @@ class _EdgeBarViewState extends State<EdgeBarView> {
               foregroundColor: palette.listText,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               minimumSize: const Size(EdgeBarView.barWidth - 8, 36),
-              textStyle: TextStyle(fontFamily: palette.font, fontSize: 14),
+              textStyle: TextStyle(
+                fontFamily: palette.buttonFont,
+                fontSize: 14,
+              ),
             ),
             onPressed: () => _host.settings.interface = null,
             child: const Text('Normal view', textAlign: TextAlign.center),

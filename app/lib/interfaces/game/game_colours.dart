@@ -81,7 +81,7 @@ abstract final class GameColours {
       accent: gold,
       corners: Corners.square,
     ),
-    lettering: const Lettering(title: _letters, label: _letters),
+    lettering: () => const Lettering(title: _letters, label: _letters),
   );
 
   static const _letters = TextStyle(

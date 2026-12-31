@@ -106,7 +106,7 @@ class Paper {
         corners: Corners.square,
       );
     },
-    lettering: Lettering(
+    lettering: () => Lettering(
       title: headlineText(24, day.ink),
       label: labelText(16, day.ink),
       // Without a colour, because that is another one in each edition.

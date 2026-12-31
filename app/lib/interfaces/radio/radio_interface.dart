@@ -783,10 +783,8 @@ class _TextKeys extends StatelessWidget {
     this.hasOpen = true,
   });
 
-  static final _nameStyle = RadioLook.label.copyWith(
-    fontSize: 15,
-    color: RadioLook.keyInk,
-  );
+  static TextStyle get _nameStyle =>
+      RadioLook.label.copyWith(fontSize: 15, color: RadioLook.keyInk);
 
   final InterfaceHost host;
   final int most;
