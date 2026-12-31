@@ -104,8 +104,8 @@ class ChatLine extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(48, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(
-                  fontFamily: Palette.textFont,
+                textStyle: TextStyle(
+                  fontFamily: context.palette.buttonFont,
                   fontSize: 14,
                 ),
               ),
