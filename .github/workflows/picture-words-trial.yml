@@ -46,6 +46,8 @@ jobs:
 
   computers:
     needs: pictures
+    # A change for Android alone doesn't need the other machines again.
+    if: "!startsWith(github.event.head_commit.message, 'Android:')"
     strategy:
       fail-fast: false
       matrix:

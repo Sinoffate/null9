@@ -12,7 +12,7 @@ fetch() { # name, tag, commit
 fetch leptonica 1.87.0 13275a278eb55b5746e33f95fbf5a2c8f604b3ab DanBloomberg
 fetch tesseract 5.5.6 fd17c671c51d6f752f5497345b8cd789297042a6 tesseract-ocr
 common=(-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF "-DCMAKE_INSTALL_PREFIX=$work/done"
-  "-DCMAKE_PREFIX_PATH=$work/done" "-DCMAKE_FIND_ROOT_PATH=$work/done" -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+  "-DCMAKE_PREFIX_PATH=$work/done" "-DCMAKE_MODULE_PATH=$here/android-parts" "-DCMAKE_FIND_ROOT_PATH=$work/done" -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
   '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' "$@")
 cmake -S "$work/leptonica" -B "$work/build-leptonica" "${common[@]}" -DSW_BUILD=OFF -DENABLE_ZLIB=OFF -DENABLE_PNG=OFF \
   -DENABLE_GIF=OFF -DENABLE_JPEG=OFF -DENABLE_TIFF=OFF -DENABLE_WEBP=OFF -DENABLE_OPENJPEG=OFF
