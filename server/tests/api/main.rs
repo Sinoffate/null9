@@ -45,6 +45,7 @@ mod quality;
 mod reactions;
 mod recording;
 mod rounds;
+mod secret_roles;
 mod security_keys;
 mod seerr;
 mod setup;

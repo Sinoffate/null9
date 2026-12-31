@@ -18,13 +18,14 @@ use crate::{
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
+    secret_roles::{self, NewGame, SecretRoles},
     wheel::{self, NewEntry, ShownWheel, Wheel},
 };
 
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] = &["ready_check", "wheel"];
+pub const KINDS: &[&str] = &["ready_check", "wheel", "secret_roles"];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
 /// Everything else goes away after this long without a move.
@@ -38,7 +39,8 @@ pub struct Rounds {
     news: broadcast::Sender<News>,
 }
 
-#[derive(Clone, Debug)]
+// Not `Debug`, because it can hold secrets.
+#[derive(Clone)]
 struct Round {
     id: Uuid,
     started_by: Uuid,
@@ -51,13 +53,14 @@ struct Round {
     kind: Kind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum Kind {
     /// Everyone in the call, and whether they are ready.
     ReadyCheck {
         people: BTreeMap<Uuid, bool>,
     },
     Wheel(Wheel),
+    SecretRoles(SecretRoles),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -67,10 +70,12 @@ enum Ended {
     TimeUp,
     /// By someone, or because too few people were left.
     Stopped,
+    /// Whoever leads the game was gone for too long.
+    LeaderGone,
 }
 
 /// A round as one person may see it.
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct Shown {
     id: Uuid,
     started_by: Uuid,
@@ -85,11 +90,12 @@ pub struct Shown {
     kind: ShownKind,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ShownKind {
     ReadyCheck { people: Vec<Answer> },
     Wheel(ShownWheel),
+    SecretRoles(secret_roles::Shown),
 }
 
 #[derive(Debug, Serialize)]
@@ -99,16 +105,20 @@ struct Answer {
 }
 
 /// On its way to the devices in one call.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct News {
     pub channel_id: Uuid,
     round: Arc<Round>,
+    /// `None` for everyone in the call.
+    only_for: Option<Arc<HashSet<Uuid>>>,
 }
 
 impl News {
-    /// The only way to what is in it, so that nobody is sent more than they may see.
-    pub fn seen_by(&self, user_id: Uuid) -> Shown {
-        self.round.seen_by(user_id, Instant::now())
+    /// The only way to what is in it, so that nobody is sent more than they may see. `None` for
+    /// someone who may not even learn that something changed.
+    pub fn seen_by(&self, user_id: Uuid) -> Option<Shown> {
+        let is_for_them = self.only_for.as_ref().is_none_or(|people| people.contains(&user_id));
+        is_for_them.then(|| self.round.seen_by(user_id, Instant::now()))
     }
 }
 
@@ -139,8 +149,28 @@ impl Round {
         }
     }
 
+    fn secret_roles(user_id: Uuid, name: &str, game: SecretRoles, now: Instant) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            started_by: user_id,
+            text: format!("{name} asks who plays a game with secret roles. Update Null9 to join."),
+            // The game knows better. See `ends_at()`.
+            ends_at: now + WITHOUT_A_MOVE,
+            ended: None,
+            ended_by: None,
+            kind: Kind::SecretRoles(game),
+        }
+    }
+
+    fn ends_at(&self, now: Instant) -> Instant {
+        match &self.kind {
+            Kind::SecretRoles(game) => game.ends_at(now),
+            _ => self.ends_at,
+        }
+    }
+
     /// Everyone in a call may see all of a ready check and a wheel. Kinds with secrets leave them out here.
-    fn seen_by(&self, _user_id: Uuid, now: Instant) -> Shown {
+    fn seen_by(&self, user_id: Uuid, now: Instant) -> Shown {
         let kind = match &self.kind {
             Kind::ReadyCheck { people } => ShownKind::ReadyCheck {
                 people: people
@@ -149,12 +179,15 @@ impl Round {
                     .collect(),
             },
             Kind::Wheel(wheel) => ShownKind::Wheel(wheel.show(now)),
+            Kind::SecretRoles(game) => {
+                ShownKind::SecretRoles(game.show(user_id, now, self.ended.is_some()))
+            }
         };
         Shown {
             id: self.id,
             started_by: self.started_by,
             text: self.text.clone(),
-            seconds_left: self.ends_at.saturating_duration_since(now).as_secs(),
+            seconds_left: self.ends_at(now).saturating_duration_since(now).as_secs(),
             ended: self.ended,
             ended_by: self.ended_by,
             kind,
@@ -162,10 +195,11 @@ impl Round {
     }
 
     /// Adds whoever came and takes out whoever left. Answers whether that changed anything.
-    fn follow(&mut self, here: &HashSet<Uuid>) -> bool {
+    fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
         let people = match &mut self.kind {
             Kind::ReadyCheck { people } => people,
             Kind::Wheel(_) => return false,
+            Kind::SecretRoles(game) => return game.follow(here, now),
         };
         let before = people.len();
         people.retain(|person, _| here.contains(person));
@@ -187,12 +221,23 @@ impl Round {
         Ok(std::mem::replace(ready, is_ready) != is_ready)
     }
 
+    fn mutes(&self, user_id: Uuid, now: Instant) -> bool {
+        matches!(&self.kind, Kind::SecretRoles(game) if game.mutes(user_id, now))
+    }
+
     fn spin(&mut self, take_out: bool, now: Instant) -> Result<bool> {
         let Kind::Wheel(wheel) = &mut self.kind else { return Err(OVER) };
         wheel.spin(take_out, now)?;
         self.text = wheel.result();
         self.ends_at = now + WITHOUT_A_MOVE;
         Ok(true)
+    }
+
+    fn game(&mut self) -> Result<&mut SecretRoles> {
+        match &mut self.kind {
+            Kind::SecretRoles(game) => Ok(game),
+            _ => Err(OVER),
+        }
     }
 
     /// Why it is over, if it is.
@@ -202,6 +247,11 @@ impl Round {
             Kind::ReadyCheck { people } if people.values().all(|ready| *ready) => {
                 Some(Ended::EveryoneReady)
             }
+            Kind::SecretRoles(game) => game.end(now).map(|end| match end {
+                secret_roles::End::TimeUp => Ended::TimeUp,
+                secret_roles::End::LeaderGone => Ended::LeaderGone,
+                secret_roles::End::Empty => Ended::Stopped,
+            }),
             _ => (now >= self.ends_at).then_some(Ended::TimeUp),
         }
     }
@@ -225,6 +275,7 @@ impl Rounds {
             .map(|(channel_id, round)| News {
                 channel_id: *channel_id,
                 round: Arc::new(round.clone()),
+                only_for: None,
             })
             .collect()
     }
@@ -235,8 +286,13 @@ impl Rounds {
 
     /// Call this while the rounds are locked, so that apps hear of changes in their order.
     fn tell(&self, channel_id: Uuid, round: &Round) {
+        self.tell_only(channel_id, round, None);
+    }
+
+    fn tell_only(&self, channel_id: Uuid, round: &Round, people: Option<HashSet<Uuid>>) {
+        let (round, only_for) = (Arc::new(round.clone()), people.map(Arc::new));
         // Fails only when nobody is connected.
-        let _ = self.news.send(News { channel_id, round: Arc::new(round.clone()) });
+        let _ = self.news.send(News { channel_id, round, only_for });
     }
 
     fn start(&self, channel_id: Uuid, round: Round) -> Result<()> {
@@ -277,8 +333,57 @@ impl Rounds {
             if here.is_empty() {
                 round.ended = Some(Ended::Stopped);
             }
-            Ok(round.follow(here))
+            Ok(round.follow(here, now))
         });
+    }
+
+    /// Notices whose apps are connected in this call now. Call this where `follow` is called.
+    pub fn notice(&self, channel_id: Uuid, connected: &HashSet<Uuid>, now: Instant) {
+        // Fails only when there is no round, or one that does not depend on this.
+        let _ = self.change(channel_id, now, |round| Ok(round.game()?.notice(connected, now)));
+    }
+
+    /// Whether a game mutes this person in that call at this moment. Nothing is kept about it
+    /// anywhere else, so the mute is gone as soon as the game or the person's part in it is.
+    pub fn mutes(&self, channel_id: Uuid, user_id: Uuid, now: Instant) -> bool {
+        self.lock().get(&channel_id).is_some_and(|round| round.mutes(user_id, now))
+    }
+
+    /// The same for any call.
+    pub fn mutes_anywhere(&self, user_id: Uuid, now: Instant) -> bool {
+        self.lock().values().any(|round| round.mutes(user_id, now))
+    }
+
+    /// What someone may do in the call of a channel, without what a game takes away.
+    pub fn limit(&self, channel_id: Uuid, user_id: Uuid, permissions: Permissions) -> Permissions {
+        match self.mutes(channel_id, user_id, Instant::now()) {
+            true => permissions & !Permissions::SPEAK,
+            false => permissions,
+        }
+    }
+
+    /// Changes a game with secret roles.
+    fn play(
+        &self,
+        (channel_id, round_id): (Uuid, Uuid),
+        change: impl FnOnce(&mut SecretRoles) -> Result<bool>,
+    ) -> Result<()> {
+        self.change(channel_id, Instant::now(), |round| {
+            if round.id != round_id {
+                return Err(OVER);
+            }
+            change(round.game()?)
+        })
+    }
+
+    fn pick(&self, place: (Uuid, Uuid), user_id: Uuid, picked: Uuid) -> Result<()> {
+        let (channel_id, round_id) = place;
+        let mut all = self.lock();
+        let round = all.get_mut(&channel_id).filter(|round| round.id == round_id).ok_or(OVER)?;
+        if let Some(people) = round.game()?.pick(user_id, picked, Instant::now())? {
+            self.tell_only(channel_id, round, Some(people));
+        }
+        Ok(())
     }
 
     fn answer(&self, place: (Uuid, Uuid), user_id: Uuid, is_ready: bool) -> Result<()> {
@@ -300,6 +405,7 @@ pub async fn watch(app: App) {
         let channels: Vec<Uuid> = app.rounds.lock().keys().copied().collect();
         for channel_id in channels {
             app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
+            app.rounds.notice(channel_id, &app.keys.connected_in(channel_id), Instant::now());
         }
     }
 }
@@ -437,6 +543,148 @@ pub async fn spin(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Asks who plays. Whoever starts it leads the game.
+pub async fn start_secret_roles(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(new): Json<NewGame>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    require_in_call(&app, &caller, channel_id)?;
+    app.limits.round(caller.user_id)?;
+    let roles = new.check()?;
+    let name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+        .bind(caller.user_id)
+        .fetch_one(&mut *db)
+        .await?;
+    // Again, because they may have left meanwhile.
+    require_in_call(&app, &caller, channel_id)?;
+    if app.keys.accounts_in(channel_id).len() < 2 {
+        return Err(Error::Conflict("You are the only one here."));
+    }
+    let now = Instant::now();
+    let game = SecretRoles::new(caller.user_id, roles, now);
+    let round = Round::secret_roles(caller.user_id, &name, game, now);
+    let shown = round.seen_by(caller.user_id, now);
+    app.rounds.start(channel_id, round)?;
+    Ok((StatusCode::CREATED, Json(shown)))
+}
+
+/// The game mutes people at night, so nobody gets into it but by asking for it themselves.
+pub async fn join_game(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, place.0, caller.user_id).await?;
+    drop(db);
+    if !access.channel(place.0).contains(Permissions::SPEAK | Permissions::SEND_MESSAGES) {
+        return Err(Error::Forbidden("You can watch, but not play here."));
+    }
+    require_in_call(&app, &caller, place.0)?;
+    app.limits.round_answer(caller.user_id)?;
+    app.rounds.play(place, |game| game.join(caller.user_id, Instant::now()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ends the game's mute for the caller. Nothing may stand in the way of that: no permission, no
+/// limit of its own, and not which device they use.
+pub async fn leave_game(app: State, caller: Caller, Path(place): Path<(Uuid, Uuid)>) -> StatusCode {
+    // Fails only if that game is over.
+    let _ = app.rounds.play(place, |game| Ok(game.leave(caller.user_id, Instant::now())));
+    StatusCode::NO_CONTENT
+}
+
+/// For what whoever leads does. The game checks that it is them.
+async fn lead(
+    app: &App,
+    caller: &Caller,
+    place: (Uuid, Uuid),
+    change: impl FnOnce(&mut SecretRoles, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    enter(app, caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    app.rounds.play(place, |game| change(game, Instant::now()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn change_roles(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+    Json(new): Json<NewGame>,
+) -> Result<StatusCode> {
+    let roles = new.check()?;
+    lead(&app, &caller, place, |game, now| game.change_roles(caller.user_id, roles, now)).await
+}
+
+pub async fn deal(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    lead(&app, &caller, place, |game, _| game.deal(caller.user_id)).await
+}
+
+pub async fn start_night(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    lead(&app, &caller, place, |game, now| game.start_night(caller.user_id, now)).await
+}
+
+pub async fn end_night(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    lead(&app, &caller, place, |game, _| game.end_night(caller.user_id)).await
+}
+
+type Member = Path<(Uuid, Uuid, Uuid)>;
+
+pub async fn take_out(app: State, caller: Caller, path: Member) -> Result<StatusCode> {
+    let (channel_id, round_id, user_id) = path.0;
+    lead(&app, &caller, (channel_id, round_id), |game, now| {
+        game.take_out(caller.user_id, user_id, now)
+    })
+    .await
+}
+
+pub async fn set_out(app: State, caller: Caller, path: Member) -> Result<StatusCode> {
+    let (channel_id, round_id, user_id) = path.0;
+    let place = (channel_id, round_id);
+    lead(&app, &caller, place, |game, _| game.set_out(caller.user_id, user_id, true)).await
+}
+
+pub async fn set_in(app: State, caller: Caller, path: Member) -> Result<StatusCode> {
+    let (channel_id, round_id, user_id) = path.0;
+    let place = (channel_id, round_id);
+    lead(&app, &caller, place, |game, _| game.set_out(caller.user_id, user_id, false)).await
+}
+
+#[derive(Deserialize)]
+pub struct Picked {
+    user_id: Uuid,
+}
+
+pub async fn pick(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+    Json(picked): Json<Picked>,
+) -> Result<StatusCode> {
+    enter(&app, &caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    app.rounds.pick(place, caller.user_id, picked.user_id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// For whoever started it, on any device, and for whoever may move people.
 pub async fn stop(
     app: State,
@@ -503,7 +751,7 @@ mod tests {
         /// How it ended and who is not ready, from the next news. `None` if there is none.
         fn hear(&mut self) -> Option<(Option<Ended>, Vec<Uuid>)> {
             let round = self.news.try_recv().ok()?.round;
-            let Kind::ReadyCheck { people } = &round.kind else { panic!("{round:?}") };
+            let Kind::ReadyCheck { people } = &round.kind else { panic!() };
             let missing = people.iter().filter(|(_, ready)| !**ready).map(|(id, _)| *id);
             Some((round.ended, missing.collect()))
         }
@@ -541,7 +789,9 @@ mod tests {
         assert!(matches!(s.news.try_recv(), Err(broadcast::error::TryRecvError::Lagged(_))));
         let running = s.rounds.running();
         assert_eq!((running.len(), running[0].channel_id), (1, s.channel));
-        let ShownKind::ReadyCheck { people } = running[0].seen_by(cat).kind else { panic!() };
+        let ShownKind::ReadyCheck { people } = running[0].seen_by(cat).unwrap().kind else {
+            panic!()
+        };
         let ready: HashSet<Uuid> =
             people.iter().filter(|one| one.ready).map(|one| one.user_id).collect();
         assert_eq!(ready, HashSet::from([ann, bob]));

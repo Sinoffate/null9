@@ -253,6 +253,46 @@ async fn a_muted_or_timed_out_person_cannot_whisper_anywhere(db: PgPool) {
     media.wait_for(&other, &[&host]).await;
 }
 
+/// Otherwise a night would have a way around it.
+#[sqlx::test]
+async fn whispers_end_when_a_game_mutes_the_speaker(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let (lounge, other) = (ann.voice_channel(&id).await, make_voice(&ann, &id, "other").await);
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let mut anns = Whisperer::new(&ann, &lounge).await;
+    let mut bobs = Whisperer::beside(&mut anns, &bob, &lounge).await;
+    let mut cats = Whisperer::new(&cat, &other).await;
+    bobs.whisper_to(&mut cats, &cat, &other).await;
+    let whispering = extra(&bob).await;
+    media.set(json!({ (other.as_str()): [whispering] }));
+
+    let roles = json!({ "roles": [{ "name": "Spy", "count": 1 }], "others": "Agent" });
+    let game = ann.post(&format!("/channels/{lounge}/round/secret-roles"), roles).await.ok(201);
+    let game = format!("/channels/{lounge}/rounds/{}", text(&game["id"]));
+    bob.put(&format!("{game}/player"), Value::Null).await.ok(204);
+    let dan = server.join(&ann, &id, "dan").await;
+    let mut dans = Phone::new(&dan, &lounge).await;
+    dans.join().await;
+    dans.wait_for("call_wait").await;
+    dan.put(&format!("{game}/player"), Value::Null).await.ok(204);
+    ann.post(&format!("{game}/deal"), Value::Null).await.ok(204);
+    bobs.assert_nothing_new().await;
+
+    ann.put(&format!("{game}/night"), Value::Null).await.ok(204);
+    assert_eq!(bobs.hear_of("whisper_ended").await["reason"], "removed");
+    assert_eq!(cats.hear_of("whisper_ended").await["reason"], "over");
+    media.wait_for(&other, &[]).await;
+    bob.post(&format!("/channels/{other}/whisper"), Value::Null).await.ok(403);
+    bobs.start_is_refused(&other, json!({ "people": [cat.id] })).await;
+
+    bob.delete(&format!("{game}/player")).await.ok(204);
+    bobs.whisper_to(&mut cats, &cat, &other).await;
+}
+
 #[sqlx::test]
 async fn someone_missing_looks_the_same_whatever_the_reason(db: PgPool) {
     let server = TestServer::start(db).await;

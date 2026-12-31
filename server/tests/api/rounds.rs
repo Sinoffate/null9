@@ -47,7 +47,7 @@ impl Scene {
     }
 }
 
-async fn joined(host: &mut Phone, person: &Client, channel: &str) -> Phone {
+pub async fn joined(host: &mut Phone, person: &Client, channel: &str) -> Phone {
     let mut phone = Phone::new(person, channel).await;
     phone.join().await;
     host.commit().await;
