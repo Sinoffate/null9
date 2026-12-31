@@ -1865,10 +1865,20 @@ class Session extends ChangeNotifier {
     _onEnded(isUnsure ? SessionEnd.perhapsDeleted : end);
   }
 
-  Future<void> createServer(String name) async {
-    final made = await api.createServer(name);
+  /// With [moveIn] it starts with what comes from an old server.
+  Future<void> createServer(String name, {Json? moveIn}) async {
+    final made = await api.createServer(name, moveIn: moveIn);
     await _join(made.id, made.seq);
     selectServer(made.id);
+  }
+
+  /// Opens a server that was made without an answer reaching this device, if there is one.
+  Future<void> findNewServer() async {
+    for (final server in await api.servers()) {
+      if (_cursors.containsKey(server.id)) continue;
+      await _join(server.id, server.seq);
+      selectServer(server.id);
+    }
   }
 
   Future<void> acceptInvite(String code) async {

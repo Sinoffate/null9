@@ -40,6 +40,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+- Move in from Discord or TeamSpeak. Null9 copies the channels, their order and topics, and the
+  roles with what they may do. You see all of it first and untick what you don't want. Then all
+  of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
+  on the page "Server". Nobody becomes an administrator by moving in.
 
 ## Make it yours
 

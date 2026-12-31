@@ -58,6 +58,11 @@ void main() {
       ): 'timed out Tess for 90 minutes',
       entry('away_channel_set', channel: 'room', details: {'minutes': 20}):
           'made Staff room the away channel, after 20 minutes',
+      entry('moved_in', details: {'from': 'teamspeak'}):
+          'moved channels and roles in from TeamSpeak',
+      entry('moved_in', details: {'from': 'discord'}):
+          'moved channels and roles in from Discord',
+      entry('moved_in'): 'moved channels and roles in from an old server',
       entry('away_channel_unset', channel: 'room'):
           'stopped using Staff room as the away channel',
       entry('channel_created', details: {'name': 'Match 2', 'temporary': true}):

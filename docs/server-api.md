@@ -66,7 +66,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), and [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners) |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), and `moves_in` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -1202,6 +1202,9 @@ key or password of the old one.
 - `administrator` is refused everywhere in it. Someone has to give that by hand.
 - Names, topics and colors have the same rules as elsewhere, and the server's largest numbers of
   roles, groups, channels and spacers apply. At most 2,000 overrides and 1 MB fit in one request.
+
+`moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
+would make a new server without any of this, so apps offer it only with the field.
 
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 

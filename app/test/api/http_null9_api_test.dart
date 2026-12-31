@@ -113,6 +113,42 @@ void main() {
     return uploader;
   }
 
+  test('moves in to a new server or to one that is there', () async {
+    api.token = 'secret';
+    const everything = {
+      'from': 'discord',
+      'roles': [
+        {'name': 'Mods'},
+      ],
+    };
+    answer = (request, _) => request.uri.path.endsWith('/move-in')
+        ? reply(request, 201, {
+            'roles': ['r1'],
+          })
+        : reply(request, 201, {'id': 's1', 'name': 'Ours', 'seq': 0});
+    await api.createServer('Ours', moveIn: everything);
+    await api.createServer('Ours');
+    expect(await api.moveIn('s1', everything), ['r1']);
+    expect(
+      [
+        for (final (method, path, body, _) in requests) [method, path, body],
+      ],
+      [
+        [
+          'POST',
+          '/api/v1/servers',
+          {'name': 'Ours', 'move_in': everything},
+        ],
+        [
+          'POST',
+          '/api/v1/servers',
+          {'name': 'Ours'},
+        ],
+        ['POST', '/api/v1/servers/s1/move-in', everything],
+      ],
+    );
+  });
+
   test('lists, starts and ends streams', () async {
     final message = {..._message, 'is_stream': true};
     answer = (request, _) => reply(request, 200, {

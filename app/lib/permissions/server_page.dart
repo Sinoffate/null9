@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../move_in/move_in_page.dart';
 import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -383,6 +384,20 @@ class _ServerPageState extends State<ServerPage> {
                   : null,
               child: const Text('Save'),
             ),
+            if (widget.session.triesLater &&
+                widget.session.account.knowsMovingIn &&
+                (may('make_channels') || may('manage_roles'))) ...[
+              const SectionTitle('Move in'),
+              const Muted(
+                'Copies the channels and roles of a server on Discord or '
+                'TeamSpeak. What is here stays.',
+              ),
+              OutlinedButton(
+                onPressed: () =>
+                    showMoveIn(context, widget.session, toNewServer: false),
+                child: const Text('Move in from Discord or TeamSpeak'),
+              ),
+            ],
           ],
         ),
       ),

@@ -793,8 +793,22 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<ServerSummary> createServer(String name) async {
+  Future<List<String>> moveIn(String serverId, Json moveIn) async {
+    _check('move in $serverId');
+    movedIn = moveIn;
+    return [
+      for (final (index, _) in (moveIn['roles'] as List).indexed)
+        'moved-$index',
+    ];
+  }
+
+  /// What was last moved in from an old server.
+  Json? movedIn;
+
+  @override
+  Future<ServerSummary> createServer(String name, {Json? moveIn}) async {
     _check('create server $name');
+    movedIn = moveIn;
     final server = ServerDetails(id: 's-$name', name: name, seq: seq);
     serverList = [...serverList, server];
     return server;

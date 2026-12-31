@@ -185,7 +185,14 @@ abstract interface class Null9Api implements FileSource {
 
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
-  Future<ServerSummary> createServer(String name);
+
+  /// Makes a server. With [moveIn] it starts with all of that, or isn't made at all.
+  /// `MovePlan.toJson` writes it.
+  Future<ServerSummary> createServer(String name, {Json? moveIn});
+
+  /// Adds everything in [moveIn] to a server, or nothing. Answers with the ids of the new
+  /// roles, in the same order.
+  Future<List<String>> moveIn(String serverId, Json moveIn);
 
   /// Makes another member the owner.
   Future<void> handOver(String serverId, String userId);

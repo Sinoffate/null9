@@ -281,7 +281,8 @@ class _LogViewState extends State<LogView> {
                 for (final MapEntry(:key, :value) in logActions.entries)
                   // They come with later releases.
                   if ((_session.triesNext || !key.startsWith('emoji_')) &&
-                      (_session.triesLater || !key.startsWith('event_')))
+                      (_session.triesLater ||
+                          key != 'moved_in' && !key.startsWith('event_')))
                     key: value,
               },
               (action) {

@@ -652,9 +652,15 @@ class HttpNull9Api implements Null9Api {
   }
 
   @override
-  Future<ServerSummary> createServer(String name) => readAnswer(
-    _ask('POST', '/servers', body: {'name': name}),
+  Future<ServerSummary> createServer(String name, {Json? moveIn}) => readAnswer(
+    _ask('POST', '/servers', body: {'name': name, 'move_in': ?moveIn}),
     ServerSummary.fromJson,
+  );
+
+  @override
+  Future<List<String>> moveIn(String serverId, Json moveIn) => readAnswer(
+    _ask('POST', '/servers/$serverId/move-in', body: moveIn),
+    (json) => (json['roles'] as List).cast<String>().toList(),
   );
 
   @override

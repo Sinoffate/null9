@@ -55,6 +55,7 @@ const logActions = {
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
   'server_created': 'Server made',
+  'moved_in': 'Moved in from an old server',
   'server_updated': 'Server settings',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
@@ -89,6 +90,11 @@ String logText(Session session, LogEntry entry) {
     'member_joined' => 'joined with an invite that $whom made',
     'member_left' => 'left the server',
     'server_created' => 'made the server',
+    'moved_in' => switch (details['from']) {
+      'discord' => 'moved channels and roles in from Discord',
+      'teamspeak' => 'moved channels and roles in from TeamSpeak',
+      _ => 'moved channels and roles in from an old server',
+    },
     'timeout_given' => switch (details['minutes']) {
       final int minutes => 'timed out $whom for ${minutesText(minutes)}',
       _ => 'timed out $whom',
