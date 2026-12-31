@@ -338,13 +338,21 @@ LRESULT CALLBACK OnMessage(HWND handle, UINT message, WPARAM first, LPARAM secon
   return DefWindowProcW(handle, message, first, second);
 }
 
-/// Presses the play button of a keyboard, for a machine without headphones.
-void PressPlay() {
-  INPUT keys[2]{};
-  keys[0].type = keys[1].type = INPUT_KEYBOARD;
-  keys[0].ki.wVk = keys[1].ki.wVk = VK_MEDIA_PLAY_PAUSE;
-  keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-  Say(SendInput(2, keys, sizeof(INPUT)) == 2 ? L"test: pressed play" : L"test: could not press");
+/// Presses keys together, for a machine without headphones.
+void PressKeys(const wchar_t* name, std::vector<WORD> keys) {
+  std::vector<INPUT> all;
+  auto add = [&](WORD key, DWORD flags) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = key;
+    input.ki.dwFlags = flags;
+    all.push_back(input);
+  };
+  for (WORD key : keys) add(key, 0);
+  for (auto key = keys.rbegin(); key != keys.rend(); ++key) add(*key, KEYEVENTF_KEYUP);
+  const UINT count = static_cast<UINT>(all.size());
+  const bool works = SendInput(count, all.data(), sizeof(INPUT)) == count;
+  Say(std::wstring(works ? L"test: pressed " : L"test: could not press ") + name);
 }
 
 }  // namespace
@@ -385,8 +393,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
   if (is_test) {
     test = std::thread([] {
       Sleep(5000);
-      PressPlay();
-      Sleep(3000);
+      PressKeys(L"play", {VK_MEDIA_PLAY_PAUSE});
+      Sleep(2000);
+      // Windows 11 mutes the call that it knows of with these.
+      for (int i = 0; i < 3; i++) {
+        PressKeys(L"Windows, Alt and K", {VK_LWIN, VK_MENU, 'K'});
+        Sleep(2000);
+      }
       PostMessageW(window, WM_CLOSE, 0, 0);
     });
     control.Mute();
