@@ -11,6 +11,7 @@ use crate::{
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    celebrations,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
@@ -119,6 +120,8 @@ pub struct Details {
     has_counters: bool,
     /// Whether this server knows `/servers/{id}/game-news`. The host can still have it off.
     has_game_news: bool,
+    /// The same for days that people want celebrated.
+    has_celebrations: bool,
     /// The host's own AI, or null without a model.
     ai: Option<ai::Seen>,
     /// Where idle people's apps move to, or null when this is off.
@@ -145,6 +148,9 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     seerr_address: Option<Option<String>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    celebrations_channel_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -249,6 +255,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_pins: true,
         has_counters: true,
         has_game_news: true,
+        has_celebrations: true,
         ai: ai::seen(app),
         away,
     })
@@ -303,6 +310,8 @@ pub async fn update(
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        // Also when it stays the same: the answer would tell about a channel that is hidden.
+        || body.celebrations_channel_id.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
     }
@@ -377,6 +386,9 @@ pub async fn update(
     entry.add_if_changed(&mut tx, &access).await?;
     if let Some(away) = body.away {
         away::change(&mut tx, &access, away).await?;
+    }
+    if let Some(channel) = body.celebrations_channel_id {
+        celebrations::set_channel(&mut tx, &access, channel).await?;
     }
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     tx.commit().await?;

@@ -8,6 +8,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    celebrations::{self, Which},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
@@ -297,6 +298,8 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // Before the days go, because the messages about them have to change.
+    celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let joined_at: Option<OffsetDateTime> = sqlx::query_scalar(
         "DELETE FROM members WHERE server_id = $1 AND user_id = $2 RETURNING joined_at",
     )

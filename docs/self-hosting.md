@@ -538,6 +538,19 @@ NULL9_GAME_NEWS=on
 - It needs no account and no key. The log says at each start that it is on.
 - `NULL9_GAME_NEWS=off` stops it. What was posted stays.
 
+### Set the clock for celebrations
+
+A server can [celebrate days](server-api.md#celebrations) that its members picked, at 9:00 in the morning.
+That is 9:00 UTC, until you say in `deploy/settings.env` whose clock counts. Then run `docker compose up -d`:
+
+```sh
+NULL9_TIME_ZONE=Europe/Berlin
+```
+
+- The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
+  one that doesn't exist, the server uses UTC and says so in its log.
+- The app does not have the screens for celebrations yet.
+
 ### Delete an account
 
 People can delete their own account. You can do it for them, for example when a parent asks:

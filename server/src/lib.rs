@@ -30,6 +30,7 @@ mod batches;
 mod call_signs;
 mod calls;
 mod cameras;
+pub mod celebrations;
 mod certificates;
 mod challenges;
 mod channels;
@@ -223,6 +224,7 @@ pub async fn serve(
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
+        tokio::spawn(celebrations::watch(app.clone())),
         tokio::spawn(ai::watch(app.clone())),
         tokio::spawn(game_news::watch(app.clone())),
     ];
@@ -402,6 +404,11 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/celebrations", get(celebrations::list))
+        .route("/servers/{server}/celebrations/days", post(celebrations::add))
+        .route("/servers/{server}/celebrations/days/{day}", delete(celebrations::remove))
+        .route("/servers/{server}/celebrations/years", put(celebrations::set_years))
+        .route("/messages/{message}/celebration", delete(celebrations::leave_message))
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))

@@ -162,6 +162,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
     let check = || run(program(&["healthcheck"], &[("NULL9_LISTEN", &listen)]), "");
 
     let config = null9_server::config::Config {
+        time_zone: "UTC".into(),
         listen: listener.local_addr().unwrap(),
         trusted_proxies: vec![],
         calls: None,

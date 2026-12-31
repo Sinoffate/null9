@@ -253,6 +253,8 @@ impl Phone {
         let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
+            // Nobody is told of one.
+            && message.celebration.is_none()
             && message.ai_answer.as_ref().is_none_or(|answer| answer.asked_by == Some(me))
             && !self.settings.silences()
             && match self.settings.level(server_id, message.channel_id) {

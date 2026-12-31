@@ -26,6 +26,8 @@ pub struct Config {
     pub ai: Option<ai::Setup>,
     /// Asks Steam for the news of games. Empty unless the host turned that on.
     pub steam: Option<Steam>,
+    /// Whose clock says when people's days are celebrated, as PostgreSQL knows it.
+    pub time_zone: String,
 }
 
 #[derive(Clone)]
@@ -126,6 +128,7 @@ impl Config {
             machine,
             ai: ai_setup()?,
             steam: steam()?,
+            time_zone: setting("NULL9_TIME_ZONE")?.unwrap_or_else(|| "UTC".into()),
         })
     }
 }

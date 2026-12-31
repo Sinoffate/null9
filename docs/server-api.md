@@ -352,6 +352,7 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, picture, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
+- Their [days](#celebrations) go before the answer too, also from the messages about them.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
@@ -373,7 +374,7 @@ see it, in the account, the profile and the list of members:
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`? | `manage_server` for the name and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`?, `celebrations_channel_id`? | `manage_server` for the name, Seerr's address and the channel for [celebrations](#celebrations), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -396,8 +397,8 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_counters`, for those with [counters](#counters), and `has_game_news`, for those that know
-[news of games](#news-of-games). `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, `has_counters`, for those with [counters](#counters), `has_game_news`, for those that know
+[news of games](#news-of-games), and `has_celebrations`, for those with [celebrations](#celebrations). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `ai` is [the host's own AI](#the-hosts-own-ai), or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -538,7 +539,7 @@ or name of a person.
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message. For an answer of the AI, `by_ai` is true and no person is named. For news of a game, so is `is_game_news` |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message. For an answer of the AI, `by_ai` is true and no person is named. For news of a game, so is `is_game_news`, and for people's days `is_celebration` |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `game_news_added`, `game_news_removed` | `app_id`, `name`, and `only_updates` for one that was added |
@@ -568,6 +569,7 @@ or name of a person.
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
+| `celebrations_channel_set`, `celebrations_channel_unset` | None. Choosing another channel adds both, one for each channel |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
@@ -1220,8 +1222,8 @@ changed [on the machine](self-hosting.md#let-people-ask-your-own-ai).
 ### What the server writes
 
 Some messages come from the server itself. They have a `kind`, which ordinary messages leave out. Nobody
-can send, edit or delete one, except that an [answer of the AI](#the-hosts-own-ai) and [news of a game](#news-of-games)
-can be deleted. For the rest,
+can send, edit or delete one, except that an [answer of the AI](#the-hosts-own-ai), [news of a game](#news-of-games) and a
+[celebration](#celebrations) can be deleted. For the rest,
 `author_id` is the nil UUID, `author_name` is "Null9" and `body` is the whole sentence with the name
 in it, so an app that does not know the `kind` can show it as it is.
 
@@ -1231,6 +1233,7 @@ in it, so an app that does not know the `kind` can show it as it is.
 | `ai_allowed`, `ai_turned_off` | Someone allowed the AI in the channel, or turned it off there |
 | `ai_host_off`, `ai_host_on` | The host turned the AI off for the machine, or on again |
 | `game_news` | A game that someone chose for the channel has news |
+| `celebration` | People have a [day](#celebrations) that they want celebrated |
 
 ### News of games
 
@@ -1277,6 +1280,58 @@ know the kind. `game_news` has the rest:
   one that leads through another host first. Then it is the page with all news of the game.
 - People can answer in a thread. Those with `manage_messages` can delete it, and nobody can edit or pin it.
   Search does not find it. It counts as unread like any message, and notifies people who chose "all".
+
+### Celebrations
+
+People can pick days of the year that they want celebrated, each with a few words of their own. On such a
+day, the server writes one message in the channel that was chosen for it, about everyone who has a day.
+
+**There is never a year, and no app may ask for one,** nor say what the day could be. [Children's
+privacy](childrens-privacy.md#rules-for-every-feature) says why. An app must not call it a birthday.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/celebrations` | | Being a member |
+| `POST /servers/{server}/celebrations/days` | `month`, `day`, `words` | Being a member, without a timeout |
+| `DELETE /servers/{server}/celebrations/days/{day}` | | It is one's own |
+| `PUT /servers/{server}/celebrations/years` | `on` | Being a member |
+| `DELETE /messages/{message}/celebration` | | `view_channel` |
+
+- `GET` returns only what the caller has: `days`, each with `id`, `month`, `day` and `words`, and
+  `celebrates_years`. **Nobody can see or add someone else's,** not even the owner. `is_on` says whether the server has a
+  channel for it. `channel_id` is that channel, or `null` if there is none or the caller can't see it.
+- `words` has 1 to 60 characters. They are one line, and mention nobody. Any other field than these three is refused with
+  `400`, above all a year. So is a day that doesn't exist. 29 February does.
+- Someone can have 5 days in a server. A sixth answers `409`. Adding the same day with the same words again
+  answers `200` with the first one.
+- `celebrates_years` is off at first. With it, the day someone joined the server counts too, from the first
+  whole year on.
+- **The channel** is `celebrations_channel_id` in `PATCH /servers/{server}`, or `null` for none, which is how it
+  starts. It takes `manage_server`, and has to be a text channel that the person can see. Deleting the channel turns
+  this off. `server_updated` announces a change.
+
+The message comes at 9:00 by the [server's clock](self-hosting.md#set-the-clock-for-celebrations), once a day
+in each server. If the server was off at that time, or the channel is chosen later in the day, it comes as soon as it can on the same
+day. Without anything to celebrate, there is none. A day added after the message shows next year. In years
+without a 29 February, that day is celebrated on the 28th. People in a timeout are left out, and a message has up to
+100 entries.
+
+It has the `kind` `celebration`. `author_id` is the nil UUID, and `author_name` is the name of the server. `body` is a
+line for apps that don't know the kind, such as "Celebrating today: Vee, "The day I moved to the coast". Orrin,
+3 years in Example group." `celebration` has `month`, `day` and `people`, a list of entries:
+
+| Field | Meaning |
+| --- | --- |
+| `user_id`, `name` | Who it is, with the name they have now. Someone can be there several times |
+| `words` | The words for the day, or `null` for years. Show them as they are, without links or formatting |
+| `years` | How many years they have been a member, or `null` for a day |
+
+- `DELETE /messages/{message}/celebration` takes the caller out of one message. The day stays for next year. It
+  answers `204` too if they were not in it.
+- Removing a day, turning the years off, leaving the server, being removed from it and deleting the account take it out of earlier
+  messages. `message_updated` announces that. When nobody is left, the message is deleted.
+- People can react and answer in a thread. Those with `manage_messages` can delete the message, and nobody can
+  edit or pin it. Search does not find it. It counts as unread like any message, but notifies nobody.
 
 ## Files
 
@@ -2036,7 +2091,7 @@ nobody else, not even the person themselves:
 | Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person, private ones too, and changes to [news of games](#news-of-games) | 20, then 2 a second |
+| Messages and edits by one person, private ones too, days added for [celebrations](#celebrations), and changes to [news of games](#news-of-games) | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |

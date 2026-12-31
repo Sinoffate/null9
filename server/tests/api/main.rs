@@ -7,6 +7,7 @@ mod away;
 mod badges;
 mod call_signs;
 mod cameras;
+mod celebrations;
 mod certificates;
 mod common;
 mod counters;

@@ -2,9 +2,10 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use null9_server::deletion;
+use null9_server::{celebrations, deletion};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::{Date, Month};
 use uuid::Uuid;
 
 use crate::{
@@ -33,6 +34,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("bans.user_id", "goes with the row"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
+    ("celebrated_people.user_id", "goes with the row, and the message if it was about nobody else"),
+    ("celebration_days.user_id", "goes with the row"),
+    ("celebration_days.words", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
     ("channels.ai_allowed_by", "emptied"),
     ("counters.changed_by", "emptied"),
@@ -114,6 +118,9 @@ const OTHERS: &str = "
     bans: server_id created_at until
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
+    celebrated_people: message_id place server_id day_id years
+    celebration_days: id server_id month day
+    celebrations: message_id month day
     certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level muted
@@ -147,7 +154,7 @@ const OTHERS: &str = "
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify notify_muted join_sound_off
+    members: server_id joined_at joined_seq notify notify_muted join_sound_off celebrates_years
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji kind
@@ -165,7 +172,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address
+        max_cameras camera_max_height seerr_address celebrations_channel_id celebrated_on
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
     spacers: id server_id group_id position kind style text align
@@ -282,6 +289,15 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
+
+    // A day of theirs, and the message about it.
+    ann.patch(&format!("/servers/{id}"), json!({ "celebrations_channel_id": channel }))
+        .await
+        .ok(204);
+    let day = json!({ "month": 5, "day": 4, "words": "Zanzibar" });
+    zan.post(&format!("/servers/{id}/celebrations/days"), day).await.ok(201);
+    let today = Date::from_calendar_date(2030, Month::May, 4).unwrap();
+    celebrations::celebrate(&server.db, "UTC", today).await.unwrap();
 
     // An answer of the AI that was given what they wrote.
     sqlx::raw_sql(

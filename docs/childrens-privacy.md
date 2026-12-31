@@ -39,6 +39,7 @@ before opening a server to the public.
 | That they asked [the host's own AI](own-ai.md) something, the answers, and which messages each answer was given | The question, the answer or one of those messages is deleted, or the account of whoever wrote one is |
 | That they allowed the AI in a channel or turned it off there | The channel or their account is deleted. The line in the channel then stays without their name |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
+| Days of the year that they want [celebrated](server-api.md#celebrations), with up to 60 characters of their own, and whether their years as a member count. It is optional, and off at first. The server never asks for a year or what the day is, and refuses a year. Nobody else sees the list, but on the day everyone who can see the server's channel for it reads the entry | They remove it, which takes it out of earlier messages too, they leave that server, or their account is deleted |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |

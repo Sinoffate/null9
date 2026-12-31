@@ -11,6 +11,7 @@ use crate::{
     access::{self, Access},
     ai,
     auth::Caller,
+    celebrations::{self, Celebration},
     channels::Kind,
     counters, emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -70,7 +71,7 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
     /// Set for what the server itself wrote, which has no author: an answer of the AI, a line
-    /// about where it is allowed, or news of a game.
+    /// about where it is allowed, news of a game, or people's days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// Left out for everything but an answer of the AI.
@@ -82,6 +83,9 @@ pub struct Message {
     /// Left out for everything but news of a game.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_news: Option<sqlx::types::Json<game_news::Post>>,
+    /// Left out for everything but people's days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub celebration: Option<sqlx::types::Json<Celebration>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -117,9 +121,11 @@ macro_rules! select_messages {
                  coalesce(u.username, '') AS author_username,
                  CASE m.kind WHEN 'message' THEN coalesce(u.display_name, 'Deleted account')
                      WHEN 'ai_answer' THEN 'AI' WHEN 'game_news' THEN 'Game news'
+                     WHEN 'celebration' THEN (SELECT s.name FROM servers s
+                         JOIN channels c ON c.server_id = s.id WHERE c.id = m.channel_id)
                      ELSE 'Null9' END AS author_name,
                  m.thread_root_id,
-                 CASE WHEN m.kind IN ('message', 'ai_answer', 'game_news')
+                 CASE WHEN m.kind IN ('message', 'ai_answer', 'game_news', 'celebration')
                          OR m.deleted_at IS NOT NULL THEN m.body
                      ELSE replace(CASE m.kind
                          WHEN 'ai_allowed' THEN '{by} allowed the AI here. Messages in threads '
@@ -151,6 +157,15 @@ macro_rules! select_messages {
                      SELECT json_build_object('app_id', g.app_id, 'name', g.name,
                          'title', g.title, 'link', g.link)
                      FROM game_posts g WHERE g.message_id = m.id) END AS game_news,
+                 CASE WHEN m.kind = 'celebration' THEN (
+                     SELECT json_build_object('month', ce.month, 'day', ce.day, 'people', (
+                         SELECT json_agg(json_build_object('user_id', p.user_id,
+                             'name', w.display_name, 'words', d.words, 'years', p.years)
+                             ORDER BY p.place)
+                         FROM celebrated_people p JOIN users w ON w.id = p.user_id
+                         LEFT JOIN celebration_days d ON d.id = p.day_id
+                         WHERE p.message_id = m.id))
+                     FROM celebrations ce WHERE ce.message_id = m.id) END AS celebration,
                  m.emoji, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
@@ -307,8 +322,18 @@ async fn load_page(
     if !forwards {
         messages.reverse();
     }
-    reactions::fill(db, &mut messages, Some(viewer)).await?;
+    fill(db, &mut messages, Some(viewer)).await?;
     Ok(Messages { messages, has_more })
+}
+
+/// Adds what the query leaves out. See `reactions::fill` for `viewer`.
+async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
+    for message in &mut *messages {
+        if let Some(celebration) = &message.celebration {
+            message.body = celebration.as_text(&message.author_name);
+        }
+    }
+    reactions::fill(db, messages, viewer).await
 }
 
 /// `viewer` is the person who gets to see them. See `reactions::fill` for None.
@@ -321,7 +346,7 @@ pub async fn by_ids(
         .bind(ids)
         .fetch_all(&mut *db)
         .await?;
-    reactions::fill(db, &mut messages, viewer).await?;
+    fill(db, &mut messages, viewer).await?;
     Ok(messages)
 }
 
@@ -559,7 +584,8 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
-    let can_go = message.ai_answer.is_some() || message.game_news.is_some();
+    let can_go =
+        message.ai_answer.is_some() || message.game_news.is_some() || message.celebration.is_some();
     if message.kind.is_some() && !can_go && !message.deleted {
         return Err(Error::Forbidden("Nobody can delete what says where the AI is allowed."));
     }
@@ -571,25 +597,7 @@ pub async fn delete(
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
-    let deleted = sqlx::query(
-        "UPDATE messages SET body = '', emoji = NULL, deleted_at = now()
-         WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(message_id)
-    .execute(&mut *tx)
-    .await?;
-    if deleted.rows_affected() > 0 {
-        set_mentions(&mut tx, access.server_id, message_id, "").await?;
-        sqlx::query("DELETE FROM files WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM reactions WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await?;
-        pins::remove(&mut tx, message_id).await?;
-        game_news::erase(&mut tx, message_id).await?;
+    if erase(&mut tx, message_id).await? {
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if !is_own {
@@ -603,6 +611,7 @@ pub async fn delete(
                 .detail("is_reply", message.thread_root_id.is_some())
                 .detail_if("by_ai", message.ai_answer.as_ref().map(|_| true))
                 .detail_if("is_game_news", message.game_news.as_ref().map(|_| true))
+                .detail_if("is_celebration", message.celebration.as_ref().map(|_| true))
                 .add(&mut tx, &access)
                 .await?;
         }
@@ -611,6 +620,31 @@ pub async fn delete(
         app.ai.line.forget(|question| question.id == message_id);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Empties a message, and returns whether it was still there. An event has to follow.
+pub async fn erase(db: &mut PgConnection, message_id: Uuid) -> Result<bool> {
+    let deleted = sqlx::query(
+        "UPDATE messages SET body = '', emoji = NULL, deleted_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(message_id)
+    .execute(&mut *db)
+    .await?;
+    if deleted.rows_affected() == 0 {
+        return Ok(false);
+    }
+    for query in [
+        "DELETE FROM mentions WHERE message_id = $1",
+        "DELETE FROM files WHERE message_id = $1",
+        "DELETE FROM reactions WHERE message_id = $1",
+    ] {
+        sqlx::query(query).bind(message_id).execute(&mut *db).await?;
+    }
+    pins::remove(db, message_id).await?;
+    game_news::erase(db, message_id).await?;
+    celebrations::erase(db, message_id).await?;
+    Ok(true)
 }
 
 /// Marks everything up to `seq` as read. Never moves backwards, so that a slow
@@ -674,7 +708,7 @@ pub async fn search(
     .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
-    reactions::fill(&mut db, &mut messages, Some(caller.user_id)).await?;
+    fill(&mut db, &mut messages, Some(caller.user_id)).await?;
     Ok(Json(Messages { messages, has_more }))
 }
 

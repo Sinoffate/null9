@@ -105,6 +105,7 @@ fn roomy() -> Machine {
 struct Extra {
     ai: Option<ai::Setup>,
     steam: Option<Steam>,
+    time_zone: Option<String>,
 }
 
 impl TestServer {
@@ -129,11 +130,17 @@ impl TestServer {
     }
 
     pub async fn start_with_ai(db: PgPool, ai: Option<ai::Setup>) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), Extra { ai, steam: None }).await
+        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), Extra { ai, ..Extra::default() })
+            .await
     }
 
     pub async fn start_with_steam(db: PgPool, steam: Steam) -> Self {
-        let extra = Extra { ai: None, steam: Some(steam) };
+        let extra = Extra { steam: Some(steam), ..Extra::default() };
+        Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), extra).await
+    }
+
+    pub async fn start_in_zone(db: PgPool, time_zone: &str) -> Self {
+        let extra = Extra { time_zone: Some(time_zone.into()), ..Extra::default() };
         Self::start_with(db, 200_000, NO_MEDIA, true, roomy(), extra).await
     }
 
@@ -176,6 +183,7 @@ impl TestServer {
             machine,
             ai: extra.ai,
             steam: extra.steam,
+            time_zone: extra.time_zone.unwrap_or_else(|| "UTC".into()),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
