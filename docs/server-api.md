@@ -1257,9 +1257,13 @@ A message that asks has this in `players`, and `null` stands there in any other:
   channel in `channel_id`.
 - **Nobody is put into a call.** People get [a notice](#notices-about-players) with the channel, and
   join it like any other. An app opens no microphone before someone presses the button.
+- **A new voice channel** is called like the game, without any mention in it. Everyone who can see the
+  group of the text channel sees that name, also those who can't see the text channel. An app should
+  say so where people ask from a channel that not everyone sees.
 - **The voice channel** is made or used with the permissions that whoever asked has when it starts.
   If that fails, `needs_channel` is `true`: they choose another one, or the server gets it to work
-  on a later try. A chosen channel that was deleted works the same way.
+  on a later try. A chosen channel that was deleted works the same way. It is `false` again once
+  someone gives their place back.
 - **The end.** One that has not started ends 2 hours after its time, at `ends_at`, also if the server
   was off then. An app takes it as ended from then on.
 - **Hidden channels.** `channel_id` is `null` for whoever can't see the voice channel. `may_join` is
@@ -1267,10 +1271,13 @@ A message that asks has this in `players`, and `null` stands there in any other:
 - Leaving the server gives the place back, and takes back what the person asked for. A place that
   someone gives back does not close a channel that is already open. Deleting the message leaves the
   voice channel alone.
+- Whoever is in and can't see the message any more holds no place: the server takes them out when it
+  would be full with them.
 - **Older apps** only know `body`. In such a message it is the game, the time and the places as
   text, with a line that says to update. Show `game` instead, and never `body`.
-- Every change arrives live as `message_updated`. It leaves `edited_at` alone and makes nothing
-  unread.
+- Changes arrive live as `message_updated`. They leave `edited_at` alone and make nothing unread. Two
+  do not come that way. After `channels_changed`, a `channel_id` that is gone counts as `null`. After
+  `member_left`, that person is in nothing any more, also not in what has started.
 
 ### Notices about players
 
@@ -1279,8 +1286,8 @@ People who are in are told these things, on `/live` as a `players_notice` and on
 
 | `kind` | When | Who is told |
 | --- | --- | --- |
-| `started` | The voice channel is open. Waits up to 15 minutes for a device | Everyone who is in, also whoever asked |
-| `taken_back` | Whoever asked took it back or left the server. Waits up to a day | The others who are in |
+| `started` | The voice channel is open. Waits up to 15 minutes for a device, but not longer than the channel is there: a new one that nobody joins goes after 5 | Everyone who is in, also whoever asked |
+| `taken_back` | Whoever asked took it back or left the server. Waits up to a day, but goes with the message, and so with the account of whoever asked | The others who are in |
 | `time` | Its time has come, and it is not full | Whoever asked, who can start it or wait |
 | `needs_channel` | It is full, and there is no voice channel that whoever asked may open | Whoever asked |
 
