@@ -200,7 +200,8 @@ const OTHERS: &str = "
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
-    roles: id server_id name position permissions always never color limit_timeout_minutes
+    roles: id server_id name position permissions always never color hidden_in_list
+        limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
     security_keys: id credential_id credential counter created_at last_used_at

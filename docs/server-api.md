@@ -740,7 +740,7 @@ or name of a person.
 | `emoji_renamed` | Changed: `name` |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `limits` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `hidden_in_list`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -833,7 +833,7 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 | Request | Body |
 | --- | --- |
 | `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `knows_parts`?, `color`?, `limits`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `limits`?, `expected_limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -850,6 +850,11 @@ in the request is saved. Load the server again and show the role as it is.
 `color` looks like `#ffd24d`, or is `null` for a role without one. Apps write a person's
 name in the color of their highest role that has one, in a shade that can be read on their
 own background. The role that everyone has cannot have a color.
+
+Apps put the people who are online under their highest role in the list of people.
+`hidden_in_list` is `true` for a role to skip there, and `false` at first. It is only about
+looks: every member can still read the role and who has it. The role that everyone has cannot
+be hidden, because it is never a group.
 
 Giving and taking a role needs `give_roles`, and everything else here `manage_roles`.
 Permissions are lists of names:
