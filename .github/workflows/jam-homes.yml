@@ -75,6 +75,18 @@ jobs:
       - name: Let two of them play together
         working-directory: tests/jam/homes
         run: python try.py build/Release/jam-homes.exe
+      # It updates itself on these machines, and its service is gone meanwhile.
+      - name: Wait until Microsoft Defender is ready
+        run: |
+          foreach ($try in 1..20) {
+            & "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" -SignatureUpdate
+            $updated = $LASTEXITCODE -eq 0
+            $about = Get-MpComputerStatus -ErrorAction SilentlyContinue
+            if ($updated -and $about.AMServiceEnabled -and $about.AntivirusSignatureVersion) { exit 0 }
+            Start-Sleep 15
+          }
+          Write-Error 'Defender did not get ready within five minutes.'
+          exit 1
       - name: Let Microsoft Defender look at it
         run: scripts/scan_for_viruses.ps1 tests/jam/homes/build/Release/jam-homes.exe
       - name: Pack
