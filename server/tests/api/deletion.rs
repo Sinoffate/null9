@@ -215,7 +215,7 @@ const OTHERS: &str = "
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
-    streams: message_id channel_id session_id ended_at
+    streams: message_id channel_id session_id ended_at may_be_planned
     takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at

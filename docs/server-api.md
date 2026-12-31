@@ -1274,7 +1274,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
-| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`? | `connect`, `share_screen` and `start_streams` |
+| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`?, `is_planned`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
@@ -1969,7 +1969,8 @@ what is said above holds for it too, apart from this:
 - **It is over once the stream starts,** and leaves the list with a `planned_events_changed`. That is a
   [stream](#messages) of `made_by` in that channel which starts at most an hour before or after
   `starts_at`. If there are several plans, the one closest in time counts. A stream that
-  began earlier and still runs counts at `starts_at`.
+  began earlier and still runs counts at `starts_at`. One that was started with `is_planned` set to
+  `false` never counts.
 - When `made_by` leaves the server, their planned streams go. An app that sees them leave takes
   them away by itself.
 - An app shows those of the next two weeks on the page with the streams. "Remind me" there is
@@ -1988,7 +1989,8 @@ People who come are told these things, on `/live` as an `event_notice` and on
 | `started` | When a [planned stream](#planned-streams) starts, also early | Those who want a reminder, but not who streams |
 
 Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
-`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream.
+`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream. Every
+notice about a planned stream has `streamer_name`.
 
 - **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
   the first one that connects, as long as the event has not started. `started` waits as long as the
