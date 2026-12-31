@@ -3,7 +3,7 @@
 //!
 //! Nothing here may name or count a channel that the person asking cannot see.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::{
     http::StatusCode,
@@ -20,7 +20,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     extract::{Json, Path, Query},
-    layers::{Layer, Layers},
+    layers::Layer,
     overrides::{self, Override, Place},
     permissions::Permissions,
     role_limits::{Limit, Limits},
@@ -93,6 +93,8 @@ pub async fn explain(
                 Reason::Muted => ("mute", vec![]),
                 Reason::CameraStopped => ("camera_stop", vec![]),
                 Reason::Removed => ("removal", vec![]),
+                Reason::Never(roles) => ("never", roles),
+                Reason::Always(roles) => ("always", roles),
                 Reason::Roles(roles) => ("roles", roles),
                 Reason::Override(layer) => {
                     let involved = overrides
@@ -242,9 +244,12 @@ pub struct RoleTrial {
     pub dry_run: bool,
 }
 
-/// What a change to a role does for the people who have it, in the server as a whole.
+/// What a change to a role does for the people who have it, in the server as a whole and in
+/// the channels that the person asking can see.
 #[derive(Serialize)]
 pub struct RoleEffect {
+    /// Those that someone here could not see before.
+    opened_channels: Vec<Uuid>,
     people: Vec<RolePerson>,
     more_people: bool,
 }
@@ -252,6 +257,7 @@ pub struct RoleEffect {
 #[derive(Serialize)]
 struct RolePerson {
     user_id: Uuid,
+    /// In the server or in one of the channels.
     gained: Permissions,
     lost: Permissions,
     /// The limits that change, of those that count for this person.
@@ -262,23 +268,38 @@ struct RolePerson {
 /// Limits by their name, also those that are not set.
 type Changed = BTreeMap<&'static str, Option<i64>>;
 
-/// `before` and `after` are the same people. Leaves out those for whom nothing changes, and
+/// `before` and `after` are the same people, and `channels` are those to look at. Leaves out those for whom nothing changes, and
 /// timeouts, because the change will still be there when they end.
-pub fn role_effect(before: &HashMap<Uuid, Access>, after: &HashMap<Uuid, Access>) -> RoleEffect {
+pub fn role_effect(
+    before: &HashMap<Uuid, Access>,
+    after: &HashMap<Uuid, Access>,
+    channels: &[Uuid],
+) -> RoleEffect {
+    let mut opened = BTreeSet::new();
     let mut people: Vec<RolePerson> = before
         .iter()
         .filter_map(|(id, old)| {
             let new = after.get(id)?;
             let (had, has) = (old.lasting(), new.lasting());
+            let (mut gained, mut lost) = (has & !had, had & !has);
+            for &channel in channels {
+                let (had, has) = (old.lasting_in(channel), new.lasting_in(channel));
+                gained = gained | (has & !had);
+                lost = lost | (had & !has);
+                if (has & !had).contains(Permissions::VIEW_CHANNEL) {
+                    opened.insert(channel);
+                }
+            }
             let changed = |of: &Access| -> Changed {
                 let differ = |l: &&Limit| old.limits.get(**l) != new.limits.get(**l);
                 let changed = Limit::ALL.iter().filter(differ);
                 changed.map(|l| (l.name(), of.limits.get(*l))).collect()
             };
-            (had != has || old.limits != new.limits).then(|| RolePerson {
+            let differs = !(gained | lost).is_empty() || old.limits != new.limits;
+            differs.then(|| RolePerson {
                 user_id: *id,
-                gained: has & !had,
-                lost: had & !has,
+                gained,
+                lost,
                 old_limits: changed(old),
                 new_limits: changed(new),
             })
@@ -287,7 +308,7 @@ pub fn role_effect(before: &HashMap<Uuid, Access>, after: &HashMap<Uuid, Access>
     people.sort_by_key(|person| person.user_id);
     let more_people = people.len() > PEOPLE;
     people.truncate(PEOPLE);
-    RoleEffect { people, more_people }
+    RoleEffect { opened_channels: opened.into_iter().collect(), people, more_people }
 }
 
 async fn effect(
@@ -361,6 +382,8 @@ struct Member {
     id: Uuid,
     is_owner: bool,
     held: Permissions,
+    always: Permissions,
+    never: Permissions,
     role_ids: Vec<Uuid>,
 }
 
@@ -368,11 +391,10 @@ impl Member {
     /// What they may do where these overrides are in force. Leaves out timeouts, mutes and
     /// removals, none of which hides a channel.
     fn under(&self, overrides: &[Override], everyone: Uuid) -> Permissions {
-        let held = everywhere(self.is_owner, self.held);
+        let (held, mut layers) = everywhere(self.is_owner, self.held, self.always, self.never);
         if held == Permissions::ALL {
             return held;
         }
-        let mut layers = Layers::default();
         for o in overrides {
             if let Some(layer) = o.layer(self.id, everyone, |id| self.role_ids.contains(&id)) {
                 layers.add(layer, o.allow, o.deny);
@@ -385,7 +407,8 @@ impl Member {
 async fn members(db: &mut PgConnection, server_id: Uuid, everyone: Uuid) -> Result<Vec<Member>> {
     let members = sqlx::query_as(
         "SELECT m.user_id AS id, m.user_id = s.owner_id AS is_owner,
-             bit_or(r.permissions) AS held, array_agg(r.id) AS role_ids
+             bit_or(r.permissions) AS held, bit_or(r.always) AS always,
+             bit_or(r.never) AS never, array_agg(r.id) AS role_ids
          FROM servers s
          JOIN members m ON m.server_id = s.id
          CROSS JOIN LATERAL (

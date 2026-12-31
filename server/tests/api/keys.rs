@@ -16,6 +16,8 @@ pub struct Phone {
     pub app: clients::App,
     pub live: Live,
     pub identity: String,
+    /// What the messages call the place of the call.
+    field: &'static str,
     channel: String,
     pub group: Value,
     list: Vec<Vec<u8>>,
@@ -34,10 +36,18 @@ impl Phone {
         let sessions = person.get("/me/sessions").await.ok(200);
         let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
         let identity = format!("{}:{}", person.id, text(&current["id"]));
+        Self::on(identity, person.live(json!({})).await, channel)
+    }
+
+    pub fn on(identity: String, live: Live, channel: &str) -> Self {
         let app = clients::App::new(&identity);
-        let live = person.live(json!({})).await;
         let (group, list) = (Value::Null, Vec::new());
-        Self { app, live, identity, channel: channel.into(), group, list }
+        Self { app, live, identity, field: "channel_id", channel: channel.into(), group, list }
+    }
+
+    /// The same for the call of a private conversation.
+    pub async fn private(person: &Client, conversation: &str) -> Self {
+        Self { field: "conversation_id", ..Self::new(person, conversation).await }
     }
 
     /// The next message of one kind, whatever comes before it.
@@ -52,7 +62,7 @@ impl Phone {
 
     pub async fn say(&mut self, kind: &str, mut message: Value) {
         message["type"] = json!(kind);
-        message["channel_id"] = json!(self.channel);
+        message[self.field] = json!(self.channel);
         if message["group_id"].is_null() {
             message["group_id"] = self.group.clone();
         }
@@ -65,7 +75,7 @@ impl Phone {
     }
 
     /// The next message about a call's keys, and not about what a moderator did.
-    async fn hear(&mut self) -> Value {
+    pub async fn hear(&mut self) -> Value {
         loop {
             let message = self.live.next().await;
             let others = ["call_removed", "call_let_in", "call_recordings"];
@@ -78,10 +88,10 @@ impl Phone {
         }
     }
 
-    async fn hear_of(&mut self, kind: &str) -> Value {
+    pub async fn hear_of(&mut self, kind: &str) -> Value {
         let message = self.hear().await;
         assert_eq!(message["type"], kind, "{message}");
-        assert_eq!(message["channel_id"], json!(self.channel));
+        assert_eq!(message[self.field], json!(self.channel));
         message
     }
 

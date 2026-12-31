@@ -14,6 +14,8 @@ use crate::{
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
+pub const TASK_CHANGED: &str = "task_changed";
+pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +25,8 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// The counters of a channel changed: its server, and the channel.
+    Counters(Uuid, Uuid),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
     /// This server now listens for changes. Look for any from just before.
@@ -72,6 +76,11 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    /// Not `call_…`, which apps from before take for news about its keys.
+    HandLowered {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallLetIn {
         channel_id: Uuid,
         by: Uuid,
@@ -85,8 +94,52 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Only for those who can read the report that this is about.
+    ReportsChanged {
+        server_id: Uuid,
+        is_new: bool,
+    },
+    /// Someone looked at a report that the person sent.
+    ReportHandled {
+        server_id: Uuid,
+    },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Someone else gave the person a task.
+    TaskGiven {
+        server_id: Uuid,
+        channel_id: Uuid,
+        task_id: Uuid,
+    },
+    /// Such a task is not new to the person any more: they saw it, or it is done or was given
+    /// to someone else.
+    TaskSeen {
+        task_id: Uuid,
+    },
+    /// A match of the person's can be played now.
+    MatchReady {
+        channel_id: Uuid,
+        tournament_id: Uuid,
+        number: usize,
+    },
+    /// The person turned the reminder of one event on or off.
+    EventReminderChanged {
+        event_id: Uuid,
+    },
+    /// There is something new to tell about events. The live connections take it from here,
+    /// and it never reaches an app: see `planned::tell_devices`.
+    EventNews,
+    /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
+    /// person may see it.
+    EventNotice {
+        notice_id: Uuid,
+    },
+    /// Someone whom the person follows started to stream.
+    StreamStarted {
+        server_id: Uuid,
+        channel_id: Uuid,
+        message_id: Uuid,
+    },
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
         server_id: Uuid,
@@ -103,8 +156,8 @@ pub enum Event {
     EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound, status, text about themselves or badge
-    /// that they show.
+    /// A new display name, look, picture, banner, join sound, status, text about themselves
+    /// or badge that they show.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,
@@ -115,6 +168,21 @@ pub enum Event {
     MessageUpdated {
         channel: Uuid,
         message: Uuid,
+    },
+    /// Made or changed.
+    TaskChanged {
+        channel: Uuid,
+        task: Uuid,
+    },
+    /// Made, changed or deleted.
+    TournamentChanged {
+        channel: Uuid,
+        tournament: Uuid,
+    },
+    /// Something about the events that people planned for this channel. Says no more, so apps
+    /// load them again.
+    PlansChanged {
+        channel: Uuid,
     },
 }
 
@@ -135,6 +203,11 @@ impl Event {
             Event::MessageUpdated { channel, message } => {
                 ("message_updated", Some(channel), Some(message))
             }
+            Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::TournamentChanged { channel, tournament } => {
+                (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
+            }
+            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
         }
     }
 }
@@ -189,6 +262,16 @@ pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal)
     notify(db, format!("personal:{user_id}:{change}")).await
 }
 
+/// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,
+/// because it would be a record of when people counted.
+pub async fn counters_changed(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+) -> Result<()> {
+    notify(db, format!("counters:{server_id}:{channel_id}")).await
+}
+
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
     sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
@@ -211,6 +294,9 @@ fn parse(payload: &str) -> Option<Wake> {
         ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
         ["personal", id, change] => {
             Some(Wake::Personal(id.parse().ok()?, serde_json::from_str(change).ok()?))
+        }
+        ["counters", server, channel] => {
+            Some(Wake::Counters(server.parse().ok()?, channel.parse().ok()?))
         }
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
@@ -284,6 +370,16 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        // Closed ones as long as the log, and those that nobody closed for a year.
+        "DELETE FROM reports WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host
+                 AND (closed_at < now() - interval '90 days'
+                      OR created_at < now() - interval '1 year') LIMIT 5000))",
+        // They left the page before, at the latest a day after they were called off.
+        "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM planned_events
+             WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
+                 < now() - interval '1 day' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct

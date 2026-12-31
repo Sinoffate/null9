@@ -53,10 +53,11 @@ class FakePermissionApi implements PermissionApi {
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
     int? maxViewers,
+    CameraLimits? cameraLimits,
     (Away?,)? away,
     (String?,)? seerrAddress,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address})}',
   );
 
   @override
@@ -64,7 +65,11 @@ class FakePermissionApi implements PermissionApi {
     String serverId, {
     required String name,
     Set<String> permissions = const {},
-  }) async => _save('make role $name: ${_sorted(permissions)}');
+    Map<String, int> limits = const {},
+  }) async => _save(
+    'make role $name: ${_sorted(permissions)}'
+    '${limits.isEmpty ? '' : ' $limits'}',
+  );
 
   @override
   Future<List<ReadyMadeRole>> readyMadeRoles() async => offers;
@@ -78,6 +83,8 @@ class FakePermissionApi implements PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    Map<String, int?> limits = const {},
+    Map<String, int?> expectedLimits = const {},
   }) async => _save(
     [
       'change role $roleId',
@@ -90,6 +97,7 @@ class FakePermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
 
@@ -271,7 +279,9 @@ class FakePermissionApi implements PermissionApi {
     String serverId,
     String userId, {
     String reason = '',
-  }) async => _save('ban $userId: $reason');
+    int? minutes,
+  }) async =>
+      _save('ban $userId${minutes == null ? '' : ' for $minutes'}: $reason');
 
   @override
   Future<void> undoBan(String serverId, String userId) async {
@@ -340,6 +350,21 @@ class FakePermissionApi implements PermissionApi {
     String userId, {
     required bool isTakenOut,
   }) async => _limit(channelId, userId, isSet: isTakenOut, isTakenOut: true);
+
+  @override
+  Future<void> setCameraStopped(
+    String channelId,
+    String userId, {
+    required bool isStopped,
+  }) async {
+    _save('${isStopped ? 'stop' : 'allow'} camera $channelId $userId');
+    limits = [
+      for (final limit in limits)
+        if (limit.userId != userId || !limit.isCameraStopped) limit,
+      if (isStopped)
+        CallLimit(userId, isTakenOut: false, isCameraStopped: true),
+    ];
+  }
 
   void _limit(
     String channelId,

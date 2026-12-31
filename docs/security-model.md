@@ -7,9 +7,10 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
-| Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (the server's part is built, the app's comes with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -20,9 +21,14 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
+| Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
+| Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
+| [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
@@ -50,6 +56,10 @@ server does:
   asks too often gets only the last resort one, and can't use up the others.
 - **A refusal never says why.** A block, a setting, no server in common, an account that is gone and one
   that never was all get the same answer.
+- **It helps two devices to connect directly,** only if both people accepted each other and turned that on. What it
+  passes on for that holds internet addresses, and is neither stored nor logged. The sender can't tell whether it was passed on. A message that then goes directly leaves only its
+  size and SHA-256 on the server.
+- **It deletes a sealed file once every device has it,** and after 30 days at the latest.
 - **What it still knows:** who is in which conversation, on how many devices, who sends when and
   roughly how much, and who has blocked whom.
 - **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
@@ -137,6 +147,20 @@ everyone. That is why there is only one narrow kind.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
 
+## Name effects, frames and banners
+
+- **Effects and frames are words from a fixed list,** and the app has the drawings. The server
+  refuses any other word, so nobody can send a color or a drawing of their own. None on the list
+  may look like a warning, a sign for encryption or a moderator.
+- **A banner is a picture from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who share a server with someone can load their banner. A moderator can turn it off on
+  their server, and that holds for the next one too.
+- Like a picture, none of this proves who someone is. The screens that compare codes have to leave
+  it out.
+- Deleting the account deletes all of it.
+
 ## Emoji of a server
 
 Everyone who reads a channel loads the emoji in it, so they follow the rules for profile
@@ -184,13 +208,66 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Reports
+
+A report holds something that hurt someone, and says who can't be trusted. So it must reach only
+those who should act on it.
+
+- Moderators never see who reported something or how many did. The answers, live messages and log
+  hold no id of theirs. What someone writes, or a private message that only two people have,
+  can still give it away. The app has to say that before sending.
+- One rule in the server decides who may know about a report, and the list, every action, the live
+  messages and the log all use it. Nobody reads a report about themselves or about someone who
+  doesn't rank below them, or from a channel they can't see. For anything else the answer is
+  the same as for a report that doesn't exist. Codes are random and don't count up.
+- Harm to a child, intimate images and reports about a server's owner reach only whoever runs
+  the machine, through a command on it. There is no request for them, so no stolen account can
+  read them. The server's output only says that one is waiting.
+- The server keeps its own copy of what was reported, so deleting it doesn't destroy the
+  evidence. Nobody can download that copy. Only the command on the machine opens it, and each
+  time is noted. The note is a memory aid: whoever runs the machine can change the database.
+- Files that only a report keeps don't count for the person who shared them, because that would
+  tell them of the report. So that nobody can fill the server by reporting and deleting, reports
+  can keep at most half of the space for files, and those for moderators half of that. Each
+  person has a limit too. Beyond it, a file goes with its message, and the report says so. Someone
+  with a helper could use up their own limit on purpose. The text, name and size stay even then.
+- What a report shows from private messages is a claim. Their encryption stays as it is, and
+  the server can't check the text.
+- When a moderator hides a message, the log says that they deleted it, as for any other. Only those who may
+  know of the report see that there was one.
+- When the host hides a message with the command, the log says nothing, because that entry could
+  only come from a report to the host. A moderator who notices the gap could guess it. We accept that,
+  because the message has to go at once.
+
+[Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
+
+## Sound packs
+
+A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
+from others, so a pack must not be able to run anything, hurt anyone's ears or hide what the app
+has to say.
+
+- A pack holds only bare samples under fixed names, at most 3 seconds each. There is no audio
+  format to decode. The server and the app both refuse a file with any part they do not know.
+- The sound that says someone records and those of whispers can't be in a pack.
+- The app makes a sound quieter if it is louder than speech in a call. It does that itself,
+  whatever the server or the app that made the pack did.
+- The app refuses a pack if its sound for muting, unmuting, deafening, undeafening or "Still
+  there?" is almost silent, or so low or high that hardly anyone would hear it. It can't tell
+  whether a sound suits its name, so people should listen to a pack before they use it.
+- Only members of a server can load its packs, and a browser would save one and not open it.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
 the disk. A test fails when a new column in the database is not accounted for. These remain:
 
 - What other people wrote, even about the person.
-- Backups that the owner of the server made before, until they delete them.
+- A report about them to whoever runs the machine, with its copies and their username, until its
+  end date. Otherwise someone could erase the evidence of a crime.
+- Backups that the owner of the server made before, until they delete them. If the
+  [nightly backups](self-hosting.md#back-up-every-night) are on, they hold deleted things for up to
+  4 weeks, or as long as the owner set. That goes for deleted messages and files too.
 - The server's own log files, with random ids and network addresses, until newer lines
   replace them.
 - What other people's devices saved or remember.
@@ -320,22 +397,39 @@ window closes. It is not saved, logged or sent anywhere.
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
-loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
-in the app uses it yet.
+loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messages in calls.
 
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
   Windows or the speech service of a phone does with the text beyond that.
+- **The voice on Linux is built in.** It is Flite, C code from Carnegie Mellon University that
+  has not changed since 2022, and it runs inside the app's process. The text can come from other
+  people, and tests showed that Flite reads outside its memory on some numbers. So it only gets
+  plain letters, spaces and the signs `. , ! ? ; : ' -`, in pieces of at most 300 letters. Our
+  Rust code turns numbers and other signs into words first. With such text, memory checks found
+  nothing wrong. Flite's code for the network and sound cards is not in the app.
 - **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
   the sound. It lies in the app's private folder, without a name from the moment that the phone
   has it open, and is gone when the phone is done.
 - **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
 
+`app/lib/read_aloud/` reads new messages to a person who turned that on, in the channels that they
+picked:
+
+- **Only they hear it.** The sound goes to their speaker, like the app's other sounds, and never to
+  a microphone track, share, stream or recording. `app/integration_test/read_aloud_test.dart`
+  checks that in a real call. With loudspeakers, their microphone can still pick it up, and the
+  settings say so.
+- **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
+  addresses.
+- **Private messages are never read.** They need a choice of their own first, and must stay silent
+  in [streamer mode](#streamer-mode).
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages and no pokes. A person can also keep this
-on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages, no pokes and no warnings about the
+[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -358,6 +452,8 @@ before something runs full. Only accounts that can host see them, and they go no
 - One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
   it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
   the server's parts.
+- The app keeps the ids of the warnings that it showed, so that none comes twice. They say nothing about the
+  machine.
 - The server reads only what any program on the machine can. It has no control over Docker.
 
 ## Which game someone plays
@@ -445,9 +541,9 @@ No other company passes notifications on, so none can see them, or that there ar
 
 ## Planned, not built
 
-These have a security design. Nothing of them is built yet:
+These have a security design. Nothing of them is built yet, except where it says so:
 
-- [Guests](guests.md), who join one call for one evening without an account
+- [Guests](guests.md), who join one call for one evening without an account. The server part is built, the app is not
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_page.dart';
+import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
+import '../read_aloud/read_aloud_settings.dart';
 import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -38,7 +40,7 @@ class SettingsPage {
 final hotkeysPage = SettingsPage(
   'Hotkeys',
   Icons.keyboard_outlined,
-  (_, _, _) => const HotkeysPage(),
+  (settings, _, _) => HotkeysPage(settings: settings),
 );
 
 /// Only where the app can decode streams on the graphics card.
@@ -107,6 +109,13 @@ final whispersPage = SettingsPage(
   (_, session, _) => WhispersPage(session: session),
 );
 
+/// Only with private conversations, which are coming in 0.5.0.
+final directPage = SettingsPage(
+  'Direct messages',
+  Icons.mail_outline,
+  (_, session, _) => DirectPage(session: session),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -128,8 +137,16 @@ final settingsPages = [
       working: notifications.working,
       phone: notifications.phone,
       servers: {for (final server in session.servers) server.id: server.name},
+      readAloud: switch (notifications.readAloud) {
+        final readAloud? => ReadAloudSettings(
+          readAloud: readAloud,
+          session: session,
+        ),
+        null => null,
+      },
     ),
   ),
+  directPage,
   SettingsPage(
     'Files',
     Icons.image_outlined,
@@ -158,6 +175,7 @@ class SettingsList extends StatelessWidget {
     required this.hasGames,
     required this.hasCardDecoding,
     required this.hasTray,
+    required this.hasDirect,
     required this.hasStatuses,
     this.selected,
   });
@@ -168,6 +186,7 @@ class SettingsList extends StatelessWidget {
   final bool hasGames;
   final bool hasCardDecoding;
   final bool hasTray;
+  final bool hasDirect;
   final bool hasStatuses;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
@@ -195,7 +214,8 @@ class SettingsList extends StatelessWidget {
               (page != activityPage || hasGames) &&
               (page != streamsPage || hasCardDecoding) &&
               (page != statusPage || hasStatuses) &&
-              (page != windowPage || hasTray))
+              (page != windowPage || hasTray) &&
+              (page != directPage || hasDirect))
             ListButton(
               icon: page.icon,
               text: page.title,

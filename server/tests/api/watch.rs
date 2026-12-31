@@ -26,7 +26,10 @@ pub struct End {
 
 impl End {
     pub async fn new(person: &Client, live: Live) -> Self {
-        let identity = text(&device(person, json!([])).await["identity"]);
+        Self::on(text(&device(person, json!([])).await["identity"]), live)
+    }
+
+    pub fn on(identity: String, live: Live) -> Self {
         Self { app: App::new(&identity), live, group: String::new() }
     }
 

@@ -10,9 +10,11 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{
-    Entry as New, Kind, Locked, MESSAGES_BEFORE_ACCEPTING, NOT_ACCEPTED, NOT_APPROVED,
+    Contents, Entry as New, Kind, Locked, MESSAGES_BEFORE_ACCEPTING, NOT_ACCEPTED, NOT_APPROVED,
     NOT_REACHABLE, News, Now, PEOPLE, Placed, STALE, State, append, files, full, group, handouts,
-    identity, news, people, saved, sent_before, server_key, stored, upkeep,
+    identity, news, people,
+    places::{self, Which},
+    saved, sent_before, server_key, stored, upkeep,
 };
 use crate::{
     auth::Caller,
@@ -40,6 +42,11 @@ pub struct Entry {
     #[serde(with = "time::serde::rfc3339")]
     sent_at: OffsetDateTime,
     data: Option<Bytes>,
+    /// Of the contents, while they go directly from device to device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sha256: Option<Bytes>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<i64>,
     file_ids: Vec<Uuid>,
 }
 
@@ -59,7 +66,9 @@ struct Row {
     session_id: Option<Uuid>,
     nonce: Option<Uuid>,
     sent_at: OffsetDateTime,
-    data: Vec<u8>,
+    data: Option<Vec<u8>>,
+    sha256: Option<Vec<u8>>,
+    size: Option<i64>,
     file_ids: Vec<Uuid>,
 }
 
@@ -73,7 +82,9 @@ impl std::convert::From<Row> for Entry {
             from: from.map(|(user_id, session_id)| From { user_id, session_id }),
             nonce: row.nonce,
             sent_at: row.sent_at,
-            data: (row.kind != "erased").then(|| row.data.into()),
+            sha256: row.sha256.filter(|_| row.data.is_none()).map(Bytes::from),
+            size: row.size.filter(|_| row.data.is_none()),
+            data: row.data.filter(|_| row.kind != "erased").map(Bytes::from),
             file_ids: row.file_ids,
             kind: row.kind,
         }
@@ -140,7 +151,7 @@ pub async fn entries(
     let mut bytes = 0;
     let fit = rows.iter().take(limit as usize).take_while(|row| {
         let is_first = bytes == 0;
-        bytes += 1 + row.data.len() as i64;
+        bytes += 1 + row.data.as_ref().map_or(0, Vec::len) as i64;
         is_first || bytes <= PAGE_BYTES
     });
     let fit = fit.count();
@@ -149,20 +160,23 @@ pub async fn entries(
     Ok(Json(Entries { entries: rows.into_iter().map(Entry::from).collect(), has_more }))
 }
 
-/// One entry, if this device may have it.
+/// One entry, if this device may have it and still needs it. Whoever took a place always
+/// hears that it ended.
 pub async fn entry(
     db: &mut PgConnection,
     caller: Caller,
     conversation: Uuid,
     number: i64,
 ) -> Result<Option<Entry>> {
-    let row: Option<Row> = sqlx::query_as(select_entries!("e.number = $4"))
-        .bind(conversation)
-        .bind(caller.session_id)
-        .bind(caller.user_id)
-        .bind(number)
-        .fetch_optional(db)
-        .await?;
+    let row: Option<Row> = sqlx::query_as(select_entries!(
+        "e.number = $4 AND (e.number > m.have OR e.kind = 'ended')"
+    ))
+    .bind(conversation)
+    .bind(caller.session_id)
+    .bind(caller.user_id)
+    .bind(number)
+    .fetch_optional(db)
+    .await?;
     Ok(row.map(Entry::from))
 }
 
@@ -200,7 +214,10 @@ pub struct Send {
     nonce: Uuid,
     group_id: Uuid,
     epoch: u64,
-    message: Bytes,
+    message: Option<Bytes>,
+    /// In the place of `message`, for one that goes directly from device to device.
+    sha256: Option<Bytes>,
+    size: Option<i64>,
     /// Makes no notification and does not count as unread.
     #[serde(default)]
     quiet: bool,
@@ -219,6 +236,16 @@ pub async fn send(
     if body.file_ids.len() > FILES_PER_MESSAGE {
         return invalid(format!("A message can carry at most {FILES_PER_MESSAGE} files."));
     }
+    let contents = match (&body.message, &body.sha256, body.size) {
+        (Some(message), None, None) => Contents::Here(&message.0),
+        (None, Some(sha256), Some(size)) => {
+            if sha256.0.len() != 32 || !(1..=group::MAX_SEALED as i64).contains(&size) {
+                return invalid("That is not the hash and the size of a message.");
+            }
+            Contents::Direct { sha256: &sha256.0, size }
+        }
+        _ => return invalid("Send either the message, or its sha256 and size."),
+    };
     let mut tx = app.db.begin().await?;
     if let Some((conversation, placed)) = sent_before(&mut tx, caller, body.nonce).await? {
         return same(conversation, id, placed);
@@ -235,15 +262,23 @@ pub async fn send(
     {
         return Err(STALE);
     }
-    group::check_message(now.group_id, body.epoch, &body.message.0)?;
+    let go_directly = match contents {
+        Contents::Here(message) => {
+            group::check_message(now.group_id, body.epoch, message)?;
+            false
+        }
+        // One of the two may have changed their mind just now. The app looks again.
+        Contents::Direct { .. } if !people::is_direct(&mut tx, id).await? => return Err(STALE),
+        Contents::Direct { .. } => true,
+    };
     if !here.accepted {
         // Answering a request accepts it.
-        super::conversations::accepted(&mut tx, caller, id).await?;
+        super::conversations::accepted(&mut tx, caller.user_id, id).await?;
     }
     if here.kind == Kind::Pair {
         ask_first(&mut tx, caller, &here, !body.file_ids.is_empty()).await?;
     }
-    files::attach(&mut tx, caller, id, &body.file_ids).await?;
+    files::attach(&mut tx, caller, id, &body.file_ids, go_directly).await?;
     let placed = append(
         &mut tx,
         id,
@@ -253,7 +288,7 @@ pub async fn send(
             from: Some(caller),
             nonce: Some(body.nonce),
             is_quiet: body.quiet,
-            data: &body.message.0,
+            contents,
             file_ids: &body.file_ids,
         },
     )
@@ -382,13 +417,15 @@ pub async fn commit(
         .bind(&body.taken_out)
         .execute(&mut *tx)
         .await?;
+    // Nobody can hold up a commit with a place. Whoever took it sends the message again.
+    places::end(&mut tx, id, Which::All).await?;
     let entry = New {
         kind: "commit",
         now,
         from: Some(caller),
         nonce: Some(body.nonce),
         is_quiet: true,
-        data: &body.commit.0,
+        contents: Contents::Here(&body.commit.0),
         file_ids: &[],
     };
     super::conversations::join(&mut tx, caller, id, &change.new_people).await?;
