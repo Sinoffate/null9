@@ -24,7 +24,7 @@ use crate::{
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal, Wake},
     extract::{Json, Path},
-    log,
+    game_votes, log,
     overrides::Place,
     permissions::Permissions,
     text,
@@ -430,6 +430,7 @@ pub async fn update(
     if plan.channel_id != old.channel_id {
         let there = Event::PlansChanged { channel: plan.channel_id };
         events::emit(&mut tx, old.server_id, there).await?;
+        game_votes::event_moved(&mut tx, old.server_id, id).await?;
     }
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;

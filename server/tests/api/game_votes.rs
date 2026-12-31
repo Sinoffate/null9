@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::common::{Client, Live, Reply, TestServer, text};
+use crate::common::{Client, Live, PASSWORD, Reply, TestServer, text};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -113,13 +113,17 @@ async fn connect(who: &Client) -> Live {
     live
 }
 
-async fn next_notice(live: &mut Live) -> Value {
+async fn skip_to(live: &mut Live, kind: &str) -> Value {
     loop {
         let message = live.next().await;
-        if message["type"] == "game_vote_notice" {
+        if message["type"] == kind || message["kind"] == kind {
             return message;
         }
     }
+}
+
+async fn next_notice(live: &mut Live) -> Value {
+    skip_to(live, "game_vote_notice").await
 }
 
 /// Longer than the server takes to look for what is due.
@@ -430,7 +434,10 @@ async fn an_event_that_moves_to_a_hidden_channel_is_hidden_on_the_card(db: PgPoo
         "title": "Valheim", "starts_at": shown["times"][0]["starts_at"], "channel_id": other["id"],
     });
     let event = text(&shown["event_id"]);
+    let mut live = connect(&s.cat).await;
     s.ann.put(&format!("/events/{event}"), plan).await.ok(200);
+    let heard = skip_to(&mut live, "message_updated").await;
+    assert_eq!(heard["message"]["game_vote"]["channel_id"], other["id"]);
     assert_eq!(card(&s.bob, &message).await["channel_id"], other["id"]);
     let path = format!("/channels/{}/overrides/members/{}", text(&other["id"]), s.bob.id);
     s.ann.put(&path, json!({ "deny": ["view_channel"] })).await.ok(204);
@@ -496,6 +503,44 @@ async fn once_whoever_made_it_has_left_nobody_decides(db: PgPool) {
     choose(&s.ann, &open, json!([0]), json!([0])).await.ok(200);
     s.let_pass(1).await;
     assert_eq!(wait_for_state(&s.cat, &open, "no_event").await["reason"], "cannot_plan");
+}
+
+#[sqlx::test]
+async fn once_the_event_is_gone_the_card_names_no_channel(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask().await;
+    choose(&s.bob, &message, json!([0]), json!([0])).await.ok(200);
+    end(&s.ann, &message).await.ok(200);
+    // As the clean-up does a day after it.
+    sqlx::query("DELETE FROM planned_events").execute(&s.server.db).await.unwrap();
+    let shown = card(&s.bob, &message).await;
+    assert_eq!((&shown["state"], &shown["game"]), (&json!("won"), &json!(0)));
+    assert_eq!((&shown["channel_id"], &shown["event_id"]), (&Value::Null, &Value::Null));
+}
+
+#[sqlx::test]
+async fn votes_go_with_an_account_and_apps_hear_of_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let (open, alone, tied) = (s.ask().await, s.ask().await, s.ask().await);
+    choose(&s.bob, &open, json!([0]), json!([0])).await.ok(200);
+    // Only he voted here, and without him the other one has a winner.
+    choose(&s.bob, &alone, json!([0, 1]), json!([0])).await.ok(200);
+    choose(&s.bob, &tied, json!([0]), json!([1])).await.ok(200);
+    choose(&s.cat, &tied, json!([1]), json!([1])).await.ok(200);
+    for message in [&alone, &tied] {
+        assert_eq!(end(&s.ann, message).await.ok(200)["game_vote"]["state"], "tie");
+    }
+    let mut live = connect(&s.cat).await;
+    s.bob.post("/me/delete", json!({ "password": PASSWORD })).await.ok(204);
+    skip_to(&mut live, "resync").await;
+    // An app loads it again at this moment, and only then.
+    let shown = card(&s.cat, &open).await;
+    assert_eq!((&shown["voters"], each(&shown, "games", "votes")), (&json!(0), json!([0, 0])));
+    assert!(!shown.to_string().contains(&s.bob.id), "{shown}");
+    let shown = card(&s.cat, &alone).await;
+    assert_eq!((&shown["state"], &shown["reason"]), (&json!("no_event"), &json!("no_votes")));
+    let shown = card(&s.cat, &tied).await;
+    assert_eq!((&shown["state"], &shown["game"]), (&json!("won"), &json!(1)));
 }
 
 #[sqlx::test]

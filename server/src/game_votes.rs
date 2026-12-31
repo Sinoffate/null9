@@ -45,6 +45,15 @@ const EVERY: Duration = Duration::from_secs(3);
 const NOT_CHANGED: Error = Error::Conflict("A vote can't be changed once it is sent.");
 const OVER: Error = Error::Conflict("This vote has ended.");
 
+/// Whether the server has to do something about a vote `v`. Everything that asks this again has to
+/// hold the server's lock.
+macro_rules! is_due {
+    () => {
+        "((v.state = 'open' AND v.ends_at <= clock_timestamp())
+             OR (v.state = 'tie' AND v.decide_by <= clock_timestamp()))"
+    };
+}
+
 /// Whether nobody decided the tie of a vote `v` in time. It counts at once, whenever the server
 /// gets to it.
 macro_rules! is_undecided {
@@ -651,6 +660,51 @@ pub async fn forget_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid
     Ok(())
 }
 
+/// For an account that is being deleted: takes its votes in this server away. A tie that has
+/// nothing left to decide is counted again. Lock the server first, and have apps load it again.
+pub async fn forget_votes(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<()> {
+    let tied: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "WITH gone AS (
+             DELETE FROM game_vote_choices p USING messages m, channels c
+             WHERE p.user_id = $1 AND m.id = p.message_id AND c.id = m.channel_id
+                 AND c.server_id = $2
+             RETURNING p.message_id)
+         SELECT v.message_id, m.author_id FROM game_votes v JOIN messages m ON m.id = v.message_id
+         WHERE v.state = 'tie' AND v.message_id IN (SELECT message_id FROM gone)
+         ORDER BY v.message_id",
+    )
+    .bind(user_id)
+    .bind(server_id)
+    .fetch_all(&mut *db)
+    .await?;
+    for (message_id, author) in tied {
+        let vote = load_one(db, message_id).await?;
+        let is_left = |tie: &Tie| match (tie.games.len(), tie.times.len()) {
+            (0, _) | (_, 0) | (1, 1) => false,
+            _ => true,
+        };
+        if vote.tie.as_ref().is_some_and(|tie| !is_left(tie)) {
+            count(db, message_id, &vote, author, None).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Tells apps that the event of a vote is in another channel. Lock the server first.
+pub async fn event_moved(db: &mut PgConnection, server_id: Uuid, event_id: Uuid) -> Result<()> {
+    let found: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT m.channel_id, m.id FROM game_votes v JOIN messages m ON m.id = v.message_id
+         WHERE v.event_id = $1",
+    )
+    .bind(event_id)
+    .fetch_optional(&mut *db)
+    .await?;
+    match found {
+        Some((channel_id, message_id)) => tell_apps(db, server_id, channel_id, message_id).await,
+        None => Ok(()),
+    }
+}
+
 /// Adds them to the messages that have one, as `viewer` sees them. See `reactions::fill` for
 /// None.
 pub async fn fill(
@@ -711,7 +765,9 @@ async fn load(
     people: i32,
 ) -> Result<HashMap<Uuid, GameVote>> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
-        "SELECT v.message_id, c.server_id, coalesce(e.channel_id, v.channel_id) AS channel_id,
+        "SELECT v.message_id, c.server_id, 
+             -- Where the event is now, and nowhere once it is gone.
+             CASE WHEN v.state = 'won' THEN e.channel_id ELSE v.channel_id END AS channel_id,
              v.event_id, v.ends_at,
              CASE WHEN v.state = 'open' AND v.ends_at <= clock_timestamp() THEN 'ended'
                   WHEN ",
@@ -805,13 +861,12 @@ pub async fn watch(app: App) {
 
 /// Does everything that is due. One that fails does not hold up the others.
 async fn look(db: &PgPool) -> Result<()> {
-    let due: Vec<(Uuid, Uuid)> = sqlx::query_as(
+    let due: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
         "SELECT c.server_id, v.message_id FROM game_votes v
-         JOIN messages m ON m.id = v.message_id JOIN channels c ON c.id = m.channel_id
-         WHERE (v.state = 'open' AND v.ends_at <= now())
-             OR (v.state = 'tie' AND v.decide_by <= now())
-         ORDER BY v.ends_at, v.message_id",
-    )
+         JOIN messages m ON m.id = v.message_id JOIN channels c ON c.id = m.channel_id WHERE ",
+        is_due!(),
+        " ORDER BY v.ends_at, v.message_id",
+    ))
     .fetch_all(db)
     .await?;
     let mut result = Ok(());
@@ -828,12 +883,13 @@ async fn look(db: &PgPool) -> Result<()> {
 async fn look_at(db: &PgPool, server_id: Uuid, message_id: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
     events::lock_server(&mut tx, server_id).await?;
-    // Someone may have ended, decided or deleted it since.
-    let found: Option<(Option<Uuid>, Uuid, String)> = sqlx::query_as(
+    // Someone may have ended, decided or deleted it since. One that they ended just now can be a
+    // tie that nobody had time to decide.
+    let found: Option<(Option<Uuid>, Uuid, String)> = sqlx::query_as(concat!(
         "SELECT m.author_id, m.channel_id, v.state FROM game_votes v
-         JOIN messages m ON m.id = v.message_id
-         WHERE v.message_id = $1 AND (v.state = 'open' OR v.state = 'tie')",
-    )
+         JOIN messages m ON m.id = v.message_id WHERE v.message_id = $1 AND ",
+        is_due!(),
+    ))
     .bind(message_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -946,4 +1002,39 @@ pub async fn notices(
         })
     });
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tie that can be decided for another hour, in a server of its own. Everything has the
+    /// same id.
+    const TIE: &str = "
+        INSERT INTO users (id, username, display_name, password_hash) VALUES ($id, 'ann', '', '');
+        INSERT INTO servers (id, name, owner_id) VALUES ($id, '', $id);
+        INSERT INTO members (server_id, user_id, joined_seq) VALUES ($id, $id, 0);
+        INSERT INTO channels (id, server_id, name, topic, position, kind)
+            VALUES ($id, $id, '', '', 0, 'text');
+        INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
+            VALUES ($id, $id, 1, $id, '', $id);
+        INSERT INTO game_votes (message_id, channel_id, ends_at, state, decide_by)
+            VALUES ($id, $id, now() - interval '1 second', 'tie', now() + interval '1 hour');";
+
+    /// Whoever made it ended it between the look for what is due and the lock.
+    #[sqlx::test]
+    async fn a_tie_that_just_began_is_left_alone(db: PgPool) {
+        let id = Uuid::from_u128(1);
+        let tie = TIE.replace("$id", &format!("'{id}'"));
+        sqlx::raw_sql(sqlx::AssertSqlSafe(tie)).execute(&db).await.unwrap();
+        let state = async || {
+            let query = "SELECT state FROM game_votes";
+            sqlx::query_scalar::<_, String>(query).fetch_one(&db).await.unwrap()
+        };
+        look_at(&db, id, id).await.unwrap();
+        assert_eq!(state().await, "tie");
+        sqlx::query("UPDATE game_votes SET decide_by = now()").execute(&db).await.unwrap();
+        look_at(&db, id, id).await.unwrap();
+        assert_eq!(state().await, "no_event");
+    }
 }

@@ -1354,7 +1354,7 @@ A message with a vote has this in `game_vote`, and `null` stands there in any ot
 | --- | --- |
 | `no_votes` | Nobody chose a game, or nobody chose a time |
 | `too_late` | Nobody decided the tie before the first of its times, or the server was off until after the time that won |
-| `cannot_plan` | Whoever made the vote may not plan the event any more or has left, the voice channel is gone, or the server has too many events. `game` and `time` still say what won, if there was no tie |
+| `cannot_plan` | Whoever made the vote may not plan the event any more or has left, the voice channel is gone, or the server has too many events. This also happens when they have a timeout at the end of the vote. `game` and `time` still say what won, if there was no tie |
 
 - **A tie.** `tie` has the places of those with the most votes. `decide` takes a `game` and a `time`
   from it. One that is alone in its list can be left out. If the event can't be planned at that
@@ -1365,11 +1365,15 @@ A message with a vote has this in `game_vote`, and `null` stands there in any ot
   message leaves the event alone.
 - **Hidden channels.** `channel_id` and `event_id` are `null` for whoever can't see the voice
   channel. They can vote, and read what won, but nothing of the event. `channel_id` is where the
-  event is now. `event_id` is also `null` once the event is gone, a day after it is over.
+  event is now. Both are also `null` once the event is gone, a day after it is over.
 - **Older apps** only know `body`. In such a message it is the games, the times in UTC and the
   result as text. Never show it instead of the card.
-- Every change arrives live as `message_updated`. It leaves `edited_at` alone and makes nothing
-  unread.
+- When someone deletes their account, their votes go, and apps get a `resync`. A tie that has nothing
+  left to decide is then counted again.
+- Votes, the result and an event that moves to another channel arrive live as `message_updated`. It
+  leaves `edited_at` alone and makes nothing unread. It does not come when the voice channel is
+  deleted, which arrives as `channels_changed`, or when the event goes a day after it is over. Take
+  a channel or an event that is not in your lists any more as gone.
 
 ### Notices about votes on a game night
 

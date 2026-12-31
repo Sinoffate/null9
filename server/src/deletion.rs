@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, servers, tasks,
+    friends, game_votes, members, servers, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -242,6 +242,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM poll_votes v JOIN messages m ON m.id = v.message_id
          JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM game_vote_choices v JOIN messages m ON m.id = v.message_id
+         JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
@@ -312,6 +314,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }
+        game_votes::forget_votes(&mut tx, server_id, user_id).await?;
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;
