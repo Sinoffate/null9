@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
@@ -167,6 +168,7 @@ class HttpNull9Api implements Null9Api {
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
+          'unavailable' => ApiProblem.notReady,
           _ => ApiProblem.refused,
         },
         message,
@@ -365,6 +367,20 @@ class HttpNull9Api implements Null9Api {
       rethrow;
     }
   }
+
+  @override
+  Future<MachineHealth?> machineHealth() async {
+    try {
+      return await readAnswer(_ask('GET', '/health'), MachineHealth.fromJson);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<HealthRow>> healthHistory() =>
+      readAnswers(_ask('GET', '/health/history'), HealthRow.fromJson);
 
   @override
   Future<void> updateServer(String password, {Proof? proof}) =>
@@ -831,6 +847,7 @@ class HttpNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) => readAnswer(
     _ask(
       'POST',
@@ -840,8 +857,30 @@ class HttpNull9Api implements Null9Api {
         'nonce': nonce,
         'thread_root_id': ?threadRootId,
         if (fileIds.isNotEmpty) 'file_ids': fileIds,
+        if (poll case (:final answers, :final several, :final minutes))
+          'poll': {'answers': answers, 'several': several, 'minutes': minutes},
       },
     ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/vote',
+      body: {'answers': answers.toList()},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Poll> votes(String messageId) =>
+      readAnswer(_ask('GET', '/messages/$messageId/votes'), Poll.fromJson);
+
+  @override
+  Future<Message> endPoll(String messageId) => readAnswer(
+    _ask('POST', '/messages/$messageId/poll/end'),
     Message.fromJson,
   );
 

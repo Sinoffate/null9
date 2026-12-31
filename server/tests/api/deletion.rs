@@ -75,6 +75,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("poll_answers.text", "goes with their poll"),
+    ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
@@ -95,6 +97,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
     ("stream_follows.follower_id", "goes with the row"),
+    ("takeovers.user_id", "emptied"),
     ("task_changes.changed_by", "emptied"),
     ("task_changes.person_id", "emptied"),
     ("tasks.assigned_to", "emptied"),
@@ -178,11 +181,14 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    poll_answers: message_id position
+    poll_votes: message_id position created_at
+    polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
-    roles: id server_id name position permissions color limit_timeout_minutes
+    roles: id server_id name position permissions always never color limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
     security_keys: id credential_id credential counter created_at last_used_at
@@ -197,6 +203,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -307,6 +314,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for (message, person) in [(&theirs, zan), (&root, ann)] {
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
+    }
+    for (maker, voter) in [(zan, ann), (ann, zan)] {
+        let answers = json!([format!("yes, {}", maker.id), "no"]);
+        let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
+        let poll = json!({ "body": "a poll", "poll": poll });
+        let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let answer = json!({ "answers": [0] });
+        voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
     }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
@@ -421,6 +436,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for _ in 0..2 {
         ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
     }
+    sqlx::query(
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
+         VALUES (1, 2, now(), true, now(), '0/1', $1)",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
@@ -450,7 +473,17 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    assert_eq!(kept, ["a thread", &ask, "a poll"]);
+    // Their poll went with its votes, and their vote went from the other one.
+    let left: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
+         FROM polls",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(2, 0)]);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.

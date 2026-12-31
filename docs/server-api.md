@@ -33,8 +33,9 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
+| 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
-[Private messages](#private-messages) and [guests](#guests) have a few codes of their own.
+[Private messages](#private-messages), [guests](#guests) and [taking over](#taking-over) have a few codes of their own.
 
 ## Who runs the server
 
@@ -42,7 +43,7 @@ wording:
 
 ```json
 { "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null,
-  "needs_setup": false }
+  "needs_setup": false, "spares": 1 }
 ```
 
 - `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
@@ -52,6 +53,8 @@ wording:
   server does not give. Nothing about anyone's age is sent or stored.
 - `needs_setup` is `true` while the server has a setup code and no accounts. Then the app
   offers to [make the first one](#accounts). Older servers leave it out.
+- `spares` says how many other machines hold a copy of everything that this server can read. The app shows
+  it, so that members know. Older servers leave it out.
 - A server from before this answers `404`.
 
 ## Accounts
@@ -182,6 +185,84 @@ A problem is one of these words. A newer server can have more.
 | `no_answer` | The server's own check did not answer |
 | `other` | Anything else |
 
+### Several machines
+
+A host can keep a copy on a [second machine](self-hosting.md#keep-a-copy-on-a-second-machine), which can take the
+place of the first. [A spare server](spare-server.md) has the rules for apps and machines, and why they are so. Without
+other machines, everything here but `spares` in [`about`](#who-runs-the-server) answers `404` with the code `no_spare`.
+
+| Request | Who | What it does |
+| --- | --- | --- |
+| `GET /machines` | Everyone signed in | `group`, `key` and `machines`, each with its `number` and `address`. The app keeps them, and goes to no other address |
+| `GET /machines/last-takeover` | Everyone signed in | `takeover`: `machine`, `at`, `planned` and `copied_until`, or `null`. What was written after `copied_until` may be missing. Accounts with `is_admin` also get `user_id` and `name` of who pressed the button, unless it was the command |
+| `GET /machines/has?change=…` | Everyone signed in | Where a [removal](#removals-and-copies) is by now |
+| `GET /takeover` | Anyone | How this machine stands, see below |
+| `POST /takeover/record` | Anyone | Shows this machine a `record`. If it is higher than the one it knows, it takes that, and shuts if it was in charge. It answers like `GET /takeover`, and `400` to a record that no machine of the group signed |
+| `POST /takeover/start` | Accounts with `is_admin`, on a spare | [Taking over](#taking-over) |
+| `POST /takeover/hand-over` | The other machines | A spare asks the main to stop. It signs the `nonce` of the main, so nobody else can |
+
+For accounts with `is_admin`, each machine in `GET /machines` also has `is_reached`, and a spare that waits has `copied_until`
+and `follows`.
+
+`GET /takeover` answers in every state of a machine:
+
+```json
+{ "group": "…", "machine": 2, "state": "waiting", "record": null,
+  "copied_until": "2026-12-30T21:13:52Z", "follows": true, "nonce": null }
+```
+
+| `state` | Meaning |
+| --- | --- |
+| `starting` | It asks the other machines whether one took over, for up to 30 seconds |
+| `in_charge` | It serves everyone |
+| `waiting` | A spare. `copied_until` is the last sign of life of the main in its copy, and `follows` says whether more comes in |
+| `opening` | It took over, and still has something to do before it serves |
+| `closed` | Another machine took over. Or one asked it to stop, and then it goes on after a minute if nobody took over |
+
+- In every state but `in_charge`, a machine answers only `/about` and `/takeover`. Everything else answers `503` with the code
+  `not_in_charge`, and live connections are closed.
+- **The record** is a JSON Web Token with `alg` `EdDSA` and `typ` `null9-takeover+jwt`. Its claims are `group`, `term`,
+  `machine` and `iat`. `key` is the Ed25519 public key in base64url. Take only a record with this signature, this
+  `typ`, your `group`, and a `machine` from your list. The higher `term` counts, and for the same term the lower `machine`. It never runs out.
+- `record` is `null` before the first takeover. Then machine 1 is in charge.
+- **An app that has a record under which it got its numbers, and then gets a higher one, loads everything again.**
+
+#### Taking over
+
+`POST /takeover/start` takes `username`, `password`, `main_is_off`, and a [second step](#two-factor-sign-in) if the account has one,
+the same way as `/sign-in`. A certificate signs it with its own purpose. The answer is `200` with the new `record`. The door
+opens a little later: ask `GET /takeover` until it says `in_charge`.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 401 | `unauthorized` | Wrong username or password |
+| 403 | `forbidden` | This account doesn't run the server |
+| 403 | `two_factor_needed` and the others | See [two-factor sign-in](#two-factor-sign-in) |
+| 409 | `copy_too_old` | The copy is more than an hour old. Only the command on the machine is left |
+| 409 | `main_not_reached` | The spare can't reach the main. Ask whether it is switched off or without a network, say what happens if not, and send all of it again with `main_is_off` and a new second step |
+| 409 | `copy_behind` | The main stopped, but the copy didn't catch up within 30 seconds. Nothing changed, and the main goes on within a minute |
+| 409 | `taking_over` | A machine is already taking over, or the main is about to serve: it is just starting, or stopped for a spare that didn't catch up. Try again in a minute |
+| 429 | `too_many_requests` | No tries left |
+
+If the main answers, `main_is_off` changes nothing: it stops first, and nothing is lost. Only the
+[command](#running-it) on the spare can go past a machine that answers, when that one hangs while it takes over.
+
+#### Removals and copies
+
+After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
+account, a change to a role, an owner or the permissions of a channel, and deleting an invite or a guest pass, a server
+with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
+
+| Header | Meaning |
+| --- | --- |
+| `null9-change` | What this change is called, such as `0.1.0/16B3D48` |
+| `null9-copied-to` | The numbers of the spares that have it, separated by commas. Empty if there is none yet: "Not on the spare yet" |
+
+The change counts at once in any case. Without the headers, nobody knows whether a spare has it.
+
+`GET /machines/has?change=0.1.0/16B3D48` answers `in_charge` and `machines`. `in_charge` is `false` if another machine took over
+without this change. Then the app offers to do it again. `machines` are the spares that have it by now.
+
 ### Two-factor sign-in
 
 A person can add a second step to signing in: a code from any authenticator app that follows
@@ -278,7 +359,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over) |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -465,7 +546,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -647,9 +728,9 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
-| `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
+| `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `color`, `limits` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -741,8 +822,8 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`?, `knows_parts`?, `color`?, `limits`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `position`?, `color`?, `limits`?, `expected_limits`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `knows_parts`?, `color`?, `limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -789,6 +870,32 @@ These hold for all of them:
   deleting a role, that includes what the role allows or denies in channels and groups.
 - `administrator` and the owner can do everything, in every channel. A timeout still stops
   an administrator, but never the owner.
+
+### Always and never
+
+A role says one of four things about each permission. `permissions` holds what it allows. A
+permission can also be in one of these lists, which every role has:
+
+| List | Meaning |
+| --- | --- |
+| `always` | Allowed, and no override in a channel or group can deny it. It is in `permissions` too, and has to be one that can be set for a channel |
+| `never` | Not allowed, whatever else allows it: another role, an override, or always. It can't be in `permissions` as well |
+
+- Neither changes anything for the owner and administrators, so `administrator` can be in
+  neither list. A timeout, a mute, a stopped camera and being taken out of a call still take
+  away what a role always allows.
+- **Always takes `administrator`.** Only administrators can change that list. Giving, taking or
+  deleting such a role, also with an invite, takes having the same permissions always yourself.
+  `view_channel` in it opens every private channel to the role, but gives no `connect` or
+  `speak` with it.
+- **Never takes the same as taking a permission away**: `manage_roles`, a higher role than the
+  one that changes, and the permission itself. So nobody can free themselves of it. On the role
+  that everyone has, it counts for people with higher roles too.
+- A list that is sent replaces the old one, and one that is missing stays. But `permissions`
+  goes first: what it now holds leaves `never`, and what it no longer holds leaves `always`. So
+  an app that doesn't know the two lists still does what it shows.
+- `expected_always` and `expected_never` work like `expected_permissions`.
+- A server where roles have no `always` and `never` doesn't know them, and would ignore them.
 
 ### Parts of broad permissions
 
@@ -859,8 +966,10 @@ A role can also say how much its people may do. `limits` in a role holds the one
 
 `PATCH /servers/{server}/roles/{role}?dry_run=true` saves nothing, and answers with the
 `people` for whom something would change: `user_id`, what they `gained` and `lost` in the server
-as a whole, and the limits that change for them in `old_limits` and `new_limits`, where `null`
-means none. `more_people` is true when there are more than the 200 that are listed.
+as a whole or in a channel, and the limits that change for them in `old_limits` and
+`new_limits`, where `null` means none. `more_people` is true when there are more than the 200
+that are listed. `opened_channels` holds the channels that someone could not see before. All of
+it is only about channels that the person asking can see, and says nothing of others.
 
 ## Channels
 
@@ -984,6 +1093,8 @@ The server works through these in order, and a later step beats an earlier one:
 2. the override for everyone
 3. the overrides for the person's other roles, where an allow beats a deny
 4. the override for the person
+5. what a role of theirs [always](#always-and-never) allows
+6. what a role of theirs never allows
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
 timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
@@ -1055,6 +1166,8 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |
+| `never` | The roles in `role_ids` say never |
+| `always` | The roles in `role_ids` say always |
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |
@@ -1077,13 +1190,16 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
 | `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
 | `GET /channels/{channel}/pins` | | `view_channel` |
 | `PUT`, `DELETE /messages/{message}/pin` | | `pin_messages` |
+| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
+| `GET /messages/{message}/votes` | | `view_channel` |
+| `POST /messages/{message}/poll/end` | | Having made the poll |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1164,12 +1280,44 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions and pin at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+
+### Polls
+
+A poll is a message with a question and answers to choose from. Send it like any other message,
+with the question as its `body` and a `poll`:
+
+| In `poll` | |
+| --- | --- |
+| `answers` | 2 to 10 different texts, each on one line with up to 100 characters |
+| `several` | Whether one person can choose more than one |
+| `minutes` | How long it runs: from 60 to 20160, which is 14 days |
+
+The question has up to 300 characters on one line. It mentions people, is searched and counts
+as unread like other text. A poll holds no files and can't be edited, which answers `409`.
+
+- A message with a poll has it in `poll`, and `null` stands there in any other. It has the
+  `question`, `several`, `ends_at`, `ended`, `voters` (how many people voted) and the
+  `answers`, each with `text`, `votes`, `mine` (whether the caller chose it) and `people`, the
+  first 10 to choose it with their `user_id` and `name`. `GET` on `votes` gives the same poll
+  with everyone in it.
+- **Older apps** only know `body`. In a message with a poll it is the question and the answers as
+  text, with a line that says to update. Show `question` instead, and never `body`.
+- **Voting.** `answers` holds the places of everything that the caller chooses, counted from 0.
+  It replaces what they chose before, so repeating it changes nothing, and an empty list takes
+  the vote back. More than one answer `400` unless `several` is set. Whoever may read the
+  channel may vote in it. A timeout only lets them take a vote back.
+- **Votes are not secret.** Everyone who can read the message can see who chose what. An app has
+  to say so before someone votes.
+- **The end.** After `ends_at`, a vote answers `409`. Whoever made the poll can end it early, which
+  moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
+- A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
+  nothing unread.
 
 ### Tasks
 
@@ -2335,14 +2483,15 @@ nobody else, not even the person themselves:
 | --- | --- |
 | Failed sign-ins from one address for one username | 10, then 1 a minute |
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
-| Reading `about` or looking at a guest pass from one address, together | 60, then 1 a second |
+| Reading `about` or looking at a guest pass from one address, and anything under `/takeover`, together | 60, then 1 a second |
+| Wrong passwords and second steps for letting a spare take over, for one username from any address | 5, then 1 every 12 minutes |
 | Registrations, tries at `setup`, uses of a guest pass and wrong codes for one, from one address, together | 20, then 1 a minute |
 | Guest passes open on one server | 50 |
 | Guests in one call | 10 |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Reactions, pins and votes added or removed by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
@@ -2403,7 +2552,11 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
-| `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
+| `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
+| `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
+| `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back |
+| `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. The server reads it again each time |
+| `LIVEKIT_PUBLIC_URL` | Where apps reach the LiveKit of this machine, such as `wss://voice.example`. It doesn't have to be `NULL9_DOMAIN`, which stays the same on a spare |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
@@ -2427,6 +2580,7 @@ null9-server create-admin ann
 null9-server reset-password ann
 null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
+null9-server take-over --main-is-off
 null9-server healthcheck
 null9-server check-backups
 ```
@@ -2438,9 +2592,14 @@ their authenticator app or security keys, and their recovery codes.
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a
 member of all of them.
 
+`take-over` lets a spare [take over](#several-machines), also with an old copy. It needs no account, and asks the server that
+runs on the same machine. Without `--main-is-off`, it only does so if the main answers and stops first. If the copy is more than an hour old,
+everyone has to sign in again.
+
 `check-backups` runs until it is stopped, next to the [nightly backups](self-hosting.md#back-up-every-night). When a
 backup was restored into the database that `DATABASE_URL` names and a table `backup_check.answer` is there, it
 starts the server on that database for a moment. It then writes `ok`, `failed`, or `older` if the
 database is from a newer version. Never point it at the real database.
 
-`GET /healthz` answers `200` when the server and its database work.
+`GET /healthz` answers `200` when the server and its database work. While another machine is in charge, it says only that
+the server runs.

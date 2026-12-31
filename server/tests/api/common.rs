@@ -68,7 +68,7 @@ const EVENTS_ARE_NEEDED: &str = "
             ['overrides', 'INSERT OR UPDATE OR DELETE'],
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, position,
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -95,7 +95,45 @@ pub fn machine_with(free: impl Fn() -> u64 + Send + Sync + 'static) -> Machine {
     Machine { look: Arc::new(look), every: Duration::from_millis(50), upload_mbps: None }
 }
 
-fn roomy() -> Machine {
+fn calls_at(url: &str) -> CallConfig {
+    CallConfig {
+        public_url: "wss://calls.example".into(),
+        url: url.into(),
+        api_key: "test-key".into(),
+        api_secret: CALL_SECRET.into(),
+        signing_key: Some([7; 32]),
+    }
+}
+
+/// The settings of a server for a test.
+pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
+    Config {
+        listen: ([127, 0, 0, 1], 0).into(),
+        trusted_proxies: vec![[127, 0, 0, 1].into()],
+        calls: Some(calls_at(NO_MEDIA)),
+        files: Some(FileConfig {
+            dir: files.clone(),
+            max_file_bytes,
+            max_total_bytes: max_file_bytes * 5 / 2,
+            max_person_bytes: max_file_bytes * 2,
+        }),
+        max_emoji_bytes: 1_000_000,
+        about: About {
+            host_name: Some("Ann".into()),
+            host_contact: Some("ann@example.org".into()),
+            ..Default::default()
+        },
+        setup_code: Code::choose(SETUP_CODE),
+        two_factor_key: Some([8; 32]),
+        update_dir: Some(files.join("update")),
+        domain: Some(DOMAIN.into()),
+        guests: true,
+        machine,
+        spare: None,
+    }
+}
+
+pub fn roomy() -> Machine {
     machine_with(|| 50)
 }
 
@@ -145,33 +183,10 @@ impl TestServer {
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
-            listen: ([127, 0, 0, 1], 0).into(),
-            trusted_proxies: vec![[127, 0, 0, 1].into()],
-            calls: Some(CallConfig {
-                public_url: "wss://calls.example".into(),
-                url: url.into(),
-                api_key: "test-key".into(),
-                api_secret: CALL_SECRET.into(),
-                signing_key: Some([7; 32]),
-            }),
-            files: Some(FileConfig {
-                dir: files.clone(),
-                max_file_bytes,
-                max_total_bytes: max_file_bytes * 5 / 2,
-                max_person_bytes: max_file_bytes * 2,
-            }),
-            max_emoji_bytes: 1_000_000,
-            about: About {
-                host_name: Some("Ann".into()),
-                host_contact: Some("ann@example.org".into()),
-                ..Default::default()
-            },
-            setup_code: Code::choose(SETUP_CODE),
+            calls: Some(calls_at(url)),
             two_factor_key: two_factor.then_some([8; 32]),
-            update_dir: Some(files.join("update")),
-            domain: Some(DOMAIN.into()),
             guests,
-            machine,
+            ..config(files.clone(), max_file_bytes, machine)
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -244,7 +259,7 @@ pub fn text(value: &Value) -> String {
 
 #[derive(Clone)]
 pub struct Client {
-    address: SocketAddr,
+    pub address: SocketAddr,
     pub token: Option<String>,
     pub id: String,
 }

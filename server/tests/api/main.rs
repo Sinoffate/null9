@@ -2,6 +2,7 @@
 
 mod accounts;
 mod activity;
+mod always_never;
 mod away;
 mod badges;
 mod call_signs;
@@ -33,6 +34,7 @@ mod phones;
 mod pins;
 mod planned;
 mod pokes;
+mod polls;
 mod presence;
 mod previews;
 mod priority;
@@ -48,6 +50,7 @@ mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
+mod spare;
 mod statuses;
 mod stream_follows;
 mod streams;

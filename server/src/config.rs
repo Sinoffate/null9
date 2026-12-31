@@ -1,6 +1,11 @@
-use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
+use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf, sync::Arc};
 
-use crate::{about::About, health::Machine, setup::Code};
+use crate::{
+    about::About,
+    health::Machine,
+    setup::Code,
+    spare::{self, Spare},
+};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -24,6 +29,8 @@ pub struct Config {
     /// Whether members can let in people without an account.
     pub guests: bool,
     pub machine: Machine,
+    /// The other machines with a copy, or that this one has a copy of.
+    pub spare: Option<Arc<Spare>>,
 }
 
 #[derive(Clone)]
@@ -100,7 +107,7 @@ impl Config {
             })
             .transpose()?;
         let about = About::read(setting)?;
-        let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
+        let two_factor_key = two_factor_key()?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
         let guests = match setting("NULL9_GUESTS")?.as_deref() {
@@ -116,6 +123,7 @@ impl Config {
         };
         let files_dir = files.as_ref().map(|files| files.dir.clone());
         let machine = Machine::real(files_dir, database_disk, backups, upload_mbps);
+        let spare = spare()?;
         Ok(Self {
             listen,
             trusted_proxies,
@@ -129,6 +137,7 @@ impl Config {
             domain,
             guests,
             machine,
+            spare,
         })
     }
 }
@@ -144,15 +153,42 @@ pub fn database_url() -> Result<String> {
     setting("DATABASE_URL")?.ok_or_else(|| "Set DATABASE_URL or DATABASE_URL_FILE".into())
 }
 
+fn spare() -> Result<Option<Arc<Spare>>> {
+    let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else { return Ok(None) };
+    let machine = machine.parse().ok().filter(|number| *number > 0);
+    let machine = machine.ok_or("NULL9_MACHINE_NUMBER must be a whole number from 1")?;
+    let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
+    let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
+    let settings =
+        spare::Settings { machine, key, dir: spare_dir()?, list, database: "spares".into() };
+    Spare::open(settings).map(Arc::new).map(Some)
+}
+
+/// Where a machine keeps who is in charge.
+pub fn spare_dir() -> Result<PathBuf> {
+    let dir = setting("NULL9_SPARE_DIR")?;
+    dir.map(PathBuf::from).ok_or_else(|| "Set NULL9_SPARE_DIR too".into())
+}
+
+/// Protects the keys of authenticator apps in the database.
+pub fn two_factor_key() -> Result<Option<[u8; 32]>> {
+    key("NULL9_TWO_FACTOR_KEY")
+}
+
 fn key(name: &str) -> Result<Option<[u8; 32]>> {
     let Some(value) = setting(name)? else { return Ok(None) };
+    let key = read_key(&value);
+    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
+}
+
+/// A key as 64 hexadecimal digits.
+pub fn read_key(value: &str) -> Option<[u8; 32]> {
     let digits = value.as_bytes().chunks(2).map(|pair| {
         let pair = str::from_utf8(pair).ok().filter(|_| pair.iter().all(u8::is_ascii_hexdigit))?;
         u8::from_str_radix(pair, 16).ok()
     });
     let key = digits.collect::<Option<Vec<u8>>>().filter(|_| value.len() == 64);
-    let key = key.and_then(|key| key.try_into().ok());
-    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
+    key?.try_into().ok()
 }
 
 fn amount(name: &str, default: i64) -> Result<i64> {

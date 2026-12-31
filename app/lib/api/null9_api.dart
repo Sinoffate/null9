@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../files/file_source.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
@@ -76,6 +77,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
+
+  /// How the machine of the server does. Only for an administrator. Null from a server that
+  /// is too old to say.
+  Future<MachineHealth?> machineHealth();
+
+  /// How it did in the last 7 days, oldest first.
+  Future<List<HealthRow>> healthHistory();
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.
@@ -260,7 +268,17 @@ abstract interface class Null9Api implements FileSource {
     required String nonce,
     String? threadRootId,
     List<String> fileIds,
+    NewPoll? poll,
   });
+
+  /// Chooses these answers of a poll, by their places, and nothing else.
+  Future<Message> vote(String messageId, Set<int> answers);
+
+  /// A poll with everyone who voted.
+  Future<Poll> votes(String messageId);
+
+  /// Ends a poll before its time. Only for whoever made it.
+  Future<Message> endPoll(String messageId);
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
@@ -387,6 +405,9 @@ enum ApiProblem {
 
   /// The same for a smart card.
   cardWrong,
+
+  /// The server can't answer yet, such as right after it started.
+  notReady,
 
   /// Anything else that the server refused or could not do.
   refused,

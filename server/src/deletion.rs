@@ -240,6 +240,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE m.author_id = $1 LIMIT 1",
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM poll_votes v JOIN messages m ON m.id = v.message_id
+         JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
@@ -282,6 +284,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM files WHERE message_id = ANY($1)",
         "DELETE FROM reactions WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
+        "DELETE FROM polls WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
@@ -291,6 +294,9 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         for query in [
             "DELETE FROM reactions r USING messages m, channels c
              WHERE r.user_id = $1 AND m.id = r.message_id AND c.id = m.channel_id
+                 AND c.server_id = $2",
+            "DELETE FROM poll_votes v USING messages m, channels c
+             WHERE v.user_id = $1 AND m.id = v.message_id AND c.id = m.channel_id
                  AND c.server_id = $2",
             "DELETE FROM tournaments t USING channels c
              WHERE t.made_by = $1 AND c.id = t.channel_id AND c.server_id = $2",
