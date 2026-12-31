@@ -277,7 +277,7 @@ The command line gets `/check`.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not answered yet.
+These points came up while drawing. `planner` has agreed to all of them. `security-engineer` has not answered yet, and decides on 1, 2, 4 and 7.
 
 1. **If the check breaks off, the person stays muted.** The issue says that the microphone is as before when the test ends. We read that as a test that ended as it should.
 2. **Unmuting during the check stops it.**
