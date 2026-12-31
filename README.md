@@ -58,6 +58,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How the health of the machine and what takes up space look | [Screens for the host](docs/design/host-screens.md) |
 | How the game shelf and shared saves look | [Screens for the game shelf and shared saves](docs/design/game-shelf-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
+| How news of games and choosing them look | [Screens for patch day](docs/design/patch-day-screens.md) |
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |

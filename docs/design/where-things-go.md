@@ -86,8 +86,8 @@ these, in this order:
   "Requests" alone means private messages.
 - **Events has one button,** "Plan", with what the person may plan: an event, a vote, a tournament.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
-- **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
-  to hear about updates (patch day), and the journal of a campaign.
+- **Shared saves** are in the entry of their game on the shelf. So are its notes, its mods, the choice
+  to post its updates in a channel (patch day), and the journal of a campaign.
 - **People can hide a line** for themselves, with "Arrange the app". It is then still in "Search".
   "Moderation" and "Direct messages" can't be hidden, because they say what waits for the person.
 - **"Something broke"** is also on the page of game servers, beside a server that doesn't answer.
@@ -267,8 +267,8 @@ The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad"
 | **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in. Welcome: the page, its questions, the message of the day, rules to accept, approval |
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
-| **Connections** | Game servers, Plex, Linked server, Bots and webhooks | Each only where the host set it up |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice. Health: the host's own AI |
+| **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice. Health: the host's own AI, and whether game news is on |
 
 ## In the other interfaces
 
