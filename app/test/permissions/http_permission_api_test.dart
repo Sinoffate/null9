@@ -311,6 +311,7 @@ void main() {
     );
     await api.updateServer('s1', away: (null,));
     await api.updateServer('s1', maxViewers: 0);
+    await api.updateServer('s1', hasLinkPreviews: false);
     await api.updateServer('s1', seerrAddress: ('https://a.example',));
     await api.updateServer('s1', seerrAddress: (null,));
     expect(requests.map((one) => (one.$1, one.$2)).toSet(), {
@@ -327,6 +328,7 @@ void main() {
       },
       {'away': null},
       {'max_viewers': 0},
+      {'link_previews': false},
       {'seerr_address': 'https://a.example'},
       {'seerr_address': null},
     ]);

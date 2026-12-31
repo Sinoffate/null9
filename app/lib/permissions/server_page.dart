@@ -34,6 +34,7 @@ class _ServerPageState extends State<ServerPage> {
   _Choice? _rate;
   _Choice? _speed;
   bool? _mayRecord;
+  bool? _previews;
   bool? _movesAway;
   String? _awayChannelId;
   int? _awayMinutes;
@@ -68,6 +69,7 @@ class _ServerPageState extends State<ServerPage> {
     int? viewers,
     (Away?,)? away,
     bool? mayRecord,
+    bool? previews,
     CameraLimits? cameras,
     (String?,)? seerr,
   }) async {
@@ -84,6 +86,7 @@ class _ServerPageState extends State<ServerPage> {
         maxViewers: viewers,
         cameraLimits: cameras,
         isRecordingAllowed: mayRecord,
+        hasLinkPreviews: previews,
         seerrAddress: seerr,
       ),
     );
@@ -93,6 +96,7 @@ class _ServerPageState extends State<ServerPage> {
       if (isDone) {
         _height = _rate = _speed = null;
         _mayRecord = null;
+        _previews = null;
         _movesAway = null;
         _awayChannelId = null;
         _awayMinutes = null;
@@ -131,6 +135,11 @@ class _ServerPageState extends State<ServerPage> {
     final areCamerasChanged = cameras != savedCameras;
     final mayRecord = _mayRecord ?? _server.isRecordingAllowed;
     final isRecordingChanged = mayRecord != _server.isRecordingAllowed;
+    final savedPreviews = widget.session.triesNext && may('manage_server')
+        ? _server.hasLinkPreviews
+        : null;
+    final previews = savedPreviews == null ? null : _previews ?? savedPreviews;
+    final arePreviewsChanged = previews != savedPreviews;
     final channels = [
       for (final channel in _server.channels)
         if (channel.kind == ChannelKind.voice && channel.temporary == null)
@@ -169,6 +178,7 @@ class _ServerPageState extends State<ServerPage> {
             isOther ||
             isAwayChanged ||
             areCamerasChanged ||
+            arePreviewsChanged ||
             isRecordingChanged);
     return Align(
       alignment: Alignment.topLeft,
@@ -341,6 +351,20 @@ class _ServerPageState extends State<ServerPage> {
                 'A phone needs its screen off and notifications turned on.',
               ),
             ],
+            if (previews != null) ...[
+              const SectionTitle('Links'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show previews of links'),
+                subtitle: const Text(
+                  "The device of whoever sends a link looks at the page. This server never "
+                  'does. It keeps the title, a few words and a small picture with the '
+                  'message.',
+                ),
+                value: previews,
+                onChanged: (isOn) => setState(() => _previews = isOn),
+              ),
+            ],
             if (hasSeerr) ...[
               const SectionTitle('Films and series'),
               Covered(
@@ -378,6 +402,7 @@ class _ServerPageState extends State<ServerPage> {
                       viewers: isOther ? viewers : null,
                       cameras: areCamerasChanged ? cameras : null,
                       mayRecord: isRecordingChanged ? mayRecord : null,
+                      previews: arePreviewsChanged ? previews : null,
                       seerr: isSeerrChanged ? (seerr,) : null,
                     )
                   : null,

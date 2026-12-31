@@ -32,3 +32,4 @@ decision, and what follows from it.
 | [0024](0024-own-login-through-the-null9-server.md) | Let the Null9 server speak to the host's login service | Proposed |
 | [0025](0025-own-ai-that-only-answers.md) | Let an AI only answer, where all of its readers already read | Proposed |
 | [0026](0026-evening-server-trusted-by-fingerprint.md) | Trust an evening's server by the fingerprint in its invite | Proposed |
+| [0029](0029-the-senders-app-fetches-link-previews.md) | Let the sender's app fetch link previews | Proposed |

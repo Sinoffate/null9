@@ -406,7 +406,7 @@ see it, in the account, the profile and the list of members:
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`? | `manage_server` for the name and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `link_previews`?, `away`?, `seerr_address`? | `manage_server` for the name, `link_previews` and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -425,7 +425,7 @@ see it, in the account, the profile and the list of members:
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
+`owner_id`, `seq`, `screen_limits`, `recording_allowed`, `link_previews`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
@@ -601,6 +601,7 @@ or name of a person.
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `link_preview_removed` | `message_id`. Never the link. Only when someone removes a preview from another person's message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
 | `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
@@ -626,7 +627,7 @@ or name of a person.
 | `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
-| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address` |
+| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `link_previews`, `seerr_address` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
@@ -1083,6 +1084,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
+| `POST /messages/{message}/previews` | `url`, `title`, `description`?, `picture`? in base64 | Being the author, and `send_messages` |
+| `DELETE /messages/{message}/previews/{preview}` | | Being the author, or `manage_messages` |
+| `GET /link-previews/{preview}` | | `view_channel`. Answers with the picture |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1163,7 +1167,21 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Previews of links.** The app of whoever sends a link looks at the page, and adds what it says
+  with `POST`. This server never opens a link.
+  [Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) has the rules for the app.
+  - `url` has to be in the `body` as it is written there. `title` has up to 200 characters and `description` up to 300,
+    with the same rules as a display name. `picture` is a PNG of up to 420 by 240 pixels and 320,000 bytes, with 8 bits
+    for each of red, green and blue.
+  - It works for 5 minutes after the message was sent, for three links in a message, and once for each. After that it
+    answers `409`. With `link_previews` turned off in the server, it answers `403`.
+  - A message then has `previews`, in the order of the links, each with `id`, `url`, `title`, `description` and
+    `picture`, which holds its `width` and `height` or is `null`. A message without any has no `previews`.
+  - All of it is untrusted. Name the site from the link in the text, and check the picture before decoding it.
+  - An edit removes the previews of links that are gone, and brings none back. Both changes arrive as
+    `message_updated` and leave `edited_at` alone.
+  - A server keeps the newest 2,000 pictures. Older previews go on without theirs.
+- **Deleting** erases the text, files, reactions, pin, previews and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -2374,6 +2392,7 @@ nobody else, not even the person themselves:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
 | Reactions, pins and votes added or removed by one person, together | 20, then 1 a second |
+| Previews of links added by one person | 20, then 1 every 2 seconds |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

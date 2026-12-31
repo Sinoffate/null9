@@ -120,6 +120,8 @@ class _TimelineViewState extends State<TimelineView>
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
       _session.showsPolls,
+      _session.showsLinkPreviews,
+      server?.hasLinkPreviews,
     );
   }
 

@@ -440,6 +440,19 @@ class _LookPageState extends State<LookPage> {
           value: _settings.showsChannelLooks,
           onChanged: (isOn) => _settings.showsChannelLooks = isOn,
         ),
+        if (_settings.triesNext)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Show previews of links'),
+            subtitle: const Text(
+              'When you send a link, this device looks at the page and adds its title, a '
+              'few words and a picture. The site then sees your internet address, as if '
+              'you had opened it. It learns nothing about people who only read the '
+              'message. Off also stops this device from looking.',
+            ),
+            value: _settings.showsLinkPreviews,
+            onChanged: (isOn) => _settings.showsLinkPreviews = isOn,
+          ),
       ],
     );
   }

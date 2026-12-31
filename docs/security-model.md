@@ -29,6 +29,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
+| Previews of links in messages: the title, a few words and a small picture | Encrypted in transit, stored on your server with the message | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
@@ -305,6 +306,13 @@ If a server's host has connected a [Seerr](media-requests.md), its page "Request
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
 gets their Plex token, but only after they agreed to its exact address, and then their searches and
 requests. Opening the page alone contacts neither.
+
+When someone sends a link in a channel, their app opens that page once and adds its title, a few words and a
+small picture to the message. The site then sees the sender's internet address, as if they had opened it. People who only
+read the message contact nobody but the server, and the server never opens a link. People can turn this off in
+the settings under Look, and whoever manages a server for everyone there.
+[Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) says how the app keeps out of private networks. A
+preview proves nothing: a changed app can attach any words and picture, so the card names the site from the link itself.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app

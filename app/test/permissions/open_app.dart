@@ -96,10 +96,12 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool? hasLinkPreviews,
 }) => ServerDetails(
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasLinkPreviews: hasLinkPreviews,
   hasPermissionParts: hasParts,
   limits: limits,
   id: 's1',
@@ -196,6 +198,9 @@ class OpenApp {
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
 
+  /// Looks at the pages behind links. Null finds none.
+  FindPreview? findPreview;
+
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
@@ -244,6 +249,7 @@ class OpenApp {
     addTearDown(tester.view.reset);
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
+      findPreview: findPreview,
       store: FakeSessionStore()
         ..saved = SavedSession(
           ServerAddress.parse('voice.example.org'),

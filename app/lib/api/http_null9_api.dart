@@ -10,6 +10,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
+import '../link_previews/link_picture.dart';
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
@@ -582,6 +583,29 @@ class HttpNull9Api implements Null9Api {
     ),
     ServerEmoji.fromJson,
   );
+
+  @override
+  Future<void> addLinkPreview(String messageId, FoundPreview preview) => _send(
+    'POST',
+    '/messages/$messageId/previews',
+    utf8.encode(
+      jsonEncode({
+        'url': preview.url,
+        'title': preview.title,
+        'description': preview.description,
+        if (preview.picture case final picture?)
+          'picture': base64.encode(picture),
+      }),
+    ),
+  );
+
+  @override
+  Future<void> removeLinkPreview(String messageId, String previewId) =>
+      _ask('DELETE', '/messages/$messageId/previews/$previewId');
+
+  @override
+  Future<Uint8List> readLinkPicture(String previewId) =>
+      _readAll('/link-previews/$previewId', maxLinkPictureBytes);
 
   @override
   Future<void> renameEmoji(String serverId, String emojiId, String name) =>

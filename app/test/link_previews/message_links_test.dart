@@ -1,0 +1,46 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/link_previews/message_links.dart';
+
+void main() {
+  List<String> links(String body) => [
+    for (final link in previewLinks(body)) '${link.uri}',
+  ];
+
+  test('finds links wherever people write them', () {
+    expect(links('see https://a.example/x?y=1, and [b](https://b.example)'), [
+      'https://a.example/x?y=1',
+      'https://b.example',
+    ]);
+    expect(links('> https://a.example\n\n- **https://b.example**'), [
+      'https://a.example',
+      'https://b.example',
+    ]);
+  });
+
+  test('takes each page once, and three at most', () {
+    expect(links('https://a.example#one https://a.example#two'), [
+      'https://a.example#one',
+    ]);
+    expect(
+      links([for (var i = 0; i < 5; i++) 'https://$i.example'].join(' ')),
+      ['https://0.example', 'https://1.example', 'https://2.example'],
+    );
+  });
+
+  test('leaves out code, spoilers and odd addresses', () {
+    for (final body in [
+      'nothing here',
+      '`https://a.example`',
+      '```\nhttps://a.example\n```',
+      '||look: https://a.example ||',
+      'https://bank.example@a.example',
+      'https://аpple.example',
+      'ftp://a.example',
+    ]) {
+      expect(links(body), isEmpty, reason: body);
+    }
+    expect(links('||https://a.example|| https://b.example'), [
+      'https://b.example',
+    ]);
+  });
+}

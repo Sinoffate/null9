@@ -21,6 +21,7 @@ mod invites;
 mod join_sounds;
 mod keys;
 mod limits;
+mod link_previews;
 mod live;
 mod log;
 mod looks;

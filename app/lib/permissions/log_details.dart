@@ -51,6 +51,7 @@ const _labels = {
   'camera_limits': 'Limits for cameras',
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
+  'link_previews': 'Links have previews',
   'seerr_address': 'Address of Seerr, for films and series',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',

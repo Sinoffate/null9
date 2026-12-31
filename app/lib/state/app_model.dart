@@ -54,6 +54,7 @@ class AppModel extends ChangeNotifier {
     this.gameSwitcher,
     this.seerr,
     this.makeDirect,
+    this.findPreview,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -63,6 +64,9 @@ class AppModel extends ChangeNotifier {
   }
 
   final SessionStore store;
+
+  /// Looks at the page behind a link that the person sent. Null makes no previews.
+  final FindPreview? findPreview;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -255,6 +259,8 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      wantsLinkPreviews: () => settings.showsLinkPreviews,
+      findPreview: findPreview,
       games: games,
       makeDirect: makeDirect,
       idleness: switch (idleTime) {

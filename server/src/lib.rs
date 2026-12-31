@@ -52,6 +52,7 @@ mod join_sounds;
 mod keys;
 mod layers;
 mod limits;
+mod link_previews;
 mod live;
 mod log;
 mod looks;
@@ -434,6 +435,8 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/messages/{message}/previews/{preview}", delete(link_previews::remove))
+        .route("/link-previews/{preview}", get(link_previews::picture))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
@@ -510,6 +513,7 @@ fn router(app: App) -> Router {
             get(sound_packs::list).post(sound_packs::share),
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/messages/{message}/previews", post(link_previews::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))

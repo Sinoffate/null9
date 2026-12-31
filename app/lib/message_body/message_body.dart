@@ -288,27 +288,8 @@ class _ParagraphState extends State<_Paragraph> {
     _links.clear();
   }
 
-  Future<void> _open(MessageLink link) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (!link.showsAddress) {
-      final open = await showDialog<bool>(
-        context: context,
-        builder: (_) => _OpenLinkDialog(link.uri),
-      );
-      if (open != true) return;
-    }
-    var opened = false;
-    try {
-      opened = await widget.openLink(link.uri);
-    } on Exception {
-      // The message below covers it.
-    }
-    if (!opened) {
-      messenger?.showSnackBar(
-        const SnackBar(content: Text('Could not open a browser.')),
-      );
-    }
-  }
+  Future<void> _open(MessageLink link) =>
+      openMessageLink(context, link, widget.openLink);
 
   @override
   Widget build(BuildContext context) {
@@ -420,6 +401,33 @@ class _ParagraphState extends State<_Paragraph> {
 
 /// Keeps an address in its own order when it stands in Arabic or Hebrew text.
 String _leftToRight(String address) => '\u2066$address\u2069';
+
+/// Opens [link], after a question if its text hides where it leads.
+Future<void> openMessageLink(
+  BuildContext context,
+  MessageLink link,
+  OpenLink openLink,
+) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (!link.showsAddress) {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (_) => _OpenLinkDialog(link.uri),
+    );
+    if (open != true) return;
+  }
+  var opened = false;
+  try {
+    opened = await openLink(link.uri);
+  } on Exception {
+    // The message below covers it.
+  }
+  if (!opened) {
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('Could not open a browser.')),
+    );
+  }
+}
 
 class _OpenLinkDialog extends StatelessWidget {
   const _OpenLinkDialog(this.address);

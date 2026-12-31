@@ -2,8 +2,7 @@
 
 **Status:** Proposals for release 0.5.0
 ([#472](https://github.com/Sinoffate/null9/issues/472)). The project owner has not seen them
-yet. [Link previews](#link-previews) can still change, because their security design
-is not done. A few points of [direct messages](#still-open-for-direct-messages) are open too.
+yet. A few points of [direct messages](#still-open-for-direct-messages) are open too.
 
 The rules from [main screens](main-screens.md) and
 [encryption status](verify-screens.md) hold here too. Until 0.4.0 is out, all of this is
@@ -760,8 +759,8 @@ address. Two people are friends once both agreed.
 
 ## Link previews
 
-For [#480](https://github.com/Sinoffate/null9/issues/480). Who fetches them, and whether they
-start turned on, is decided in [#471](https://github.com/Sinoffate/null9/issues/471).
+For [#480](https://github.com/Sinoffate/null9/issues/480). The sender's app fetches
+them, and they start turned on, as [decision 0029](../decisions/0029-the-senders-app-fetches-link-previews.md) says.
 
 ![A link with a title, a text and a picture, and one without a picture](desktop-link-preview.png)
 
@@ -779,11 +778,11 @@ start turned on, is decided in [#471](https://github.com/Sinoffate/null9/issues/
   host's switch is in the settings of the server.
 - With "Load pictures by themselves" turned off, the picture waits for a press here too.
 - A screen reader reads "Preview from maps.example: Snow peaks, a map for 24 players", once.
-- In direct messages there are none, unless #471 finds a safe way.
+- In direct messages there are none yet. Decision 0029 says how they could.
 - On Android the card is as wide as the messages.
 
 | From | What |
 | --- | --- |
-| The server or the app, as #471 decides | Site, title, text and picture of a link, already checked |
+| The app of whoever sends the link, through the server | Site, title, text and picture of a link, already checked |
 | | That a card was removed |
 | | Whether the host allows previews |

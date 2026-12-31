@@ -24,6 +24,8 @@ import '../direct/direct_messages.dart';
 import '../health/machine_health.dart';
 import '../permissions/models.dart';
 import '../permissions/timeouts.dart' show minutesText;
+import '../link_previews/message_links.dart';
+import '../message_body/markup.dart';
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
@@ -102,6 +104,9 @@ typedef FailedCall = ({
   _Closed? closed,
 });
 
+/// Looks at the page behind a link. Null if there is nothing to show.
+typedef FindPreview = Future<FoundPreview?> Function(Uri link);
+
 /// A call that was left, and what the person had closed in it.
 typedef _LeftCall = ({String serverId, String channelId, _Closed closed});
 
@@ -119,11 +124,14 @@ class Session extends ChangeNotifier {
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     bool Function()? triesLater,
+    bool Function()? wantsLinkPreviews,
+    this._findPreview,
     this.games,
     this._makeDirect,
     Idleness? idleness,
     SecretStore? deviceKey,
   }) : _triesNext = triesNext ?? (() => false),
+       _wantsLinkPreviews = wantsLinkPreviews ?? (() => true),
        _triesLater = triesLater ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
@@ -197,6 +205,58 @@ class Session extends ChangeNotifier {
   late final Typing typing;
 
   final bool Function() _triesNext;
+
+  final bool Function() _wantsLinkPreviews;
+
+  /// Looks at the page behind a link. Null if this device can't.
+  final FindPreview? _findPreview;
+
+  /// Whether the person sees previews of links, and lets this device make them.
+  bool get showsLinkPreviews => triesNext && _wantsLinkPreviews();
+
+  /// The previews to show under [message], each with its link in the text.
+  List<(MessageLink, LinkPreview)> linkPreviewsOf(Message message) {
+    if (message.previews.isEmpty || !_hasLinkPreviews(message.channelId)) {
+      return const [];
+    }
+    final byUrl = {
+      for (final preview in message.previews) preview.url: preview,
+    };
+    return [
+      for (final link in previewLinks(message.body))
+        if (byUrl['${link.uri}'] case final preview?) (link, preview),
+    ];
+  }
+
+  bool _hasLinkPreviews(String channelId) =>
+      showsLinkPreviews &&
+      (_details[_serverOf(channelId)]?.hasLinkPreviews ?? false);
+
+  /// Looks at the pages behind the links in a message that the person just sent, and adds
+  /// what they say about themselves. Nobody else's device ever asks those pages.
+  Future<void> _addPreviews(Message sent) async {
+    final find = _findPreview;
+    if (find == null || !_hasLinkPreviews(sent.channelId)) return;
+    final found = [for (final link in previewLinks(sent.body)) find(link.uri)];
+    for (final looking in found) {
+      final preview = await looking;
+      if (preview == null) continue;
+      // Either switch can have been turned meanwhile.
+      if (_isDisposed || !_hasLinkPreviews(sent.channelId)) return;
+      try {
+        // The live update brings it on screen.
+        await api.addLinkPreview(sent.id, preview);
+      } on ApiException {
+        // The link stays alone, as if the page had nothing to show.
+      }
+    }
+  }
+
+  Timeline _newTimeline(String channelId) =>
+      Timeline.channel(api, channelId)..onSent = _onSent;
+  Timeline _newThread(Message root) =>
+      Timeline.thread(api, root)..onSent = _onSent;
+  void _onSent(Message sent) => unawaited(_addPreviews(sent));
 
   /// Whether the person sees what is coming in the next release. See `Settings.triesNext`.
   bool get triesNext => _triesNext();
@@ -324,7 +384,7 @@ class Session extends ChangeNotifier {
 
   /// The messages of [channel], for a place beside the channel on screen.
   Timeline timelineOf(Channel channel) =>
-      _timelines[channel.id] ??= Timeline.channel(api, channel.id)..load();
+      _timelines[channel.id] ??= _newTimeline(channel.id)..load();
 
   static Channel? _channel(ServerDetails? server, String? id) =>
       server?.channels.where((channel) => channel.id == id).firstOrNull;
@@ -872,7 +932,7 @@ class Session extends ChangeNotifier {
     _inWindows.add(stream.id);
     final open = chatInWindow(stream.id);
     if (open != null) return open;
-    final chat = _closedThreads[stream.id] = Timeline.thread(api, stream);
+    final chat = _closedThreads[stream.id] = _newThread(stream);
     unawaited(chat.load());
     return chat;
   }
@@ -902,7 +962,7 @@ class Session extends ChangeNotifier {
     _closeThread();
     final kept = _closedThreads.remove(root.id);
     kept?.root = root;
-    return thread = kept ?? Timeline.thread(api, root);
+    return thread = kept ?? _newThread(root);
   }
 
   /// Brings [message] on screen, in its channel or thread. Throws an
@@ -929,8 +989,7 @@ class Session extends ChangeNotifier {
       return openStream(message);
     }
     if (root == null) {
-      final open = _timelines[message.channelId] ??= Timeline.channel(
-        api,
+      final open = _timelines[message.channelId] ??= _newTimeline(
         message.channelId,
       );
       notifyListeners();

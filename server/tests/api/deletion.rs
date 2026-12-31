@@ -62,6 +62,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("link_previews.description", "goes with the message"),
+    ("link_previews.title", "goes with the message"),
+    ("link_previews.url", "goes with the message"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
@@ -168,6 +171,7 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    link_previews: id message_id server_id picture width height
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
@@ -193,7 +197,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address
+        max_cameras camera_max_height seerr_address link_previews
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
@@ -321,6 +325,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let answer = json!({ "answers": [0] });
         voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
     }
+    let link = "https://zanzibar.example";
+    let linked = text(&zan.say(channel, link).await["id"]);
+    let preview = json!({ "url": link, "title": "Zanzibar", "description": "of zanzibar" });
+    zan.post(&format!("/messages/{linked}/previews"), preview).await.ok(201);
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }

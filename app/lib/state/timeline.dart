@@ -50,6 +50,9 @@ class Timeline extends ChangeNotifier {
   Timeline.thread(this._api, Message this.root) : channelId = root.channelId;
 
   final Null9Api _api;
+
+  /// Hears of each message that this device sent here.
+  void Function(Message sent)? onSent;
   final String channelId;
 
   /// The message that started the thread, if this is one.
@@ -395,6 +398,7 @@ class Timeline extends ChangeNotifier {
         _pending.remove(message);
         apply(sent);
         if (root != null) noteReply(sent);
+        if (!_isDisposed) onSent?.call(sent);
       } on ApiException catch (error) {
         if (error.isPassing) {
           message.progress = null;

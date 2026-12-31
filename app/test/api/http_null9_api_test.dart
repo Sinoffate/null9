@@ -1606,6 +1606,66 @@ void main() {
     });
   });
 
+  group('previews of links', () {
+    test('are added, read and removed', () async {
+      answer = (request, _) => reply(request, 201, _message);
+      await api.addLinkPreview(
+        'm1',
+        FoundPreview(
+          url: 'https://a.example',
+          title: 'Peaks',
+          description: 'A map',
+          picture: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, '/api/v1/messages/m1/previews');
+      expect(requests.last.$3, {
+        'url': 'https://a.example',
+        'title': 'Peaks',
+        'description': 'A map',
+        'picture': 'AQID',
+      });
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readLinkPicture('p1'), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/link-previews/p1');
+
+      answer = (request, _) => reply(request, 204, null);
+      await api.removeLinkPreview('m1', 'p1');
+      expect(requests.last.$1, 'DELETE');
+      expect(requests.last.$2, '/api/v1/messages/m1/previews/p1');
+    });
+
+    test('are named in a message, in the order of the links', () async {
+      Map<String, Object?> preview(String id, Object? picture) => {
+        'id': id,
+        'url': 'https://$id.example',
+        'title': 'Peaks',
+        'description': '',
+        'picture': picture,
+      };
+      answer = (request, _) => reply(request, 200, {
+        ..._message,
+        'previews': [
+          preview('a', {'width': 420, 'height': 200}),
+          preview('b', null),
+          preview('c', {'width': 0, 'height': 0}),
+        ],
+      });
+      final message = await api.message('m1');
+      expect(
+        [for (final one in message.previews) (one.id, one.picture)],
+        [('a', (width: 420, height: 200)), ('b', null), ('c', null)],
+      );
+      answer = (request, _) => reply(request, 200, _message);
+      expect((await api.message('m1')).previews, isEmpty);
+    });
+  });
+
   group('the sound packs of a server', () {
     const pack = {
       'id': 'p1',

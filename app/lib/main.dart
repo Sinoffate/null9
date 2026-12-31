@@ -40,6 +40,7 @@ import 'sounds/tone_player.dart';
 import 'sounds/tones.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
+import 'link_previews/link_fetcher.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/system_secret.dart';
 import 'state/session_store.dart';
@@ -147,6 +148,7 @@ Future<void> main(List<String> arguments) async {
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
+    findPreview: const LinkFetcher().find,
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/file_list.dart';
+import '../link_previews/preview_cards.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
@@ -287,6 +288,13 @@ class _MessageTileState extends State<MessageTile> {
               PollView(session: session, message: message, poll: poll)
             else
               MessageContent(session: session, message: message),
+            if (!message.isDeleted &&
+                session.linkPreviewsOf(message).isNotEmpty)
+              PreviewCards(
+                session: session,
+                message: message,
+                mayRemove: widget.onDelete != null,
+              ),
             if (message.reactions.isNotEmpty)
               ReactionRow(
                 reactions: message.reactions,
