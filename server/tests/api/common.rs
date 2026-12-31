@@ -76,7 +76,10 @@ const EVENTS_ARE_NEEDED: &str = "
             ['channel_groups', 'INSERT OR DELETE'],
             ['servers', 'UPDATE OF owner_id']]
         LOOP
-            EXECUTE format('DROP TRIGGER IF EXISTS needs_event ON %I', change[1]);
+            -- After a restart they are there. Making them again could wait for a query of the server
+            -- before, which in turn waits for this.
+            CONTINUE WHEN EXISTS (SELECT FROM pg_trigger
+                WHERE tgname = 'needs_event' AND tgrelid = change[1]::regclass);
             EXECUTE format('CREATE CONSTRAINT TRIGGER needs_event AFTER %s ON %I
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION require_event()',
                 change[2], change[1]);

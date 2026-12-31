@@ -467,6 +467,25 @@ async fn whoever_cannot_see_the_channel_learns_nothing_of_the_spots(db: PgPool) 
 }
 
 #[sqlx::test]
+async fn whoever_lost_sight_of_an_ask_holds_no_spot(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask(crew()).await;
+    let driller = spot(&card(&s.ann, &message).await, "Driller");
+    take(&s.bob, &message, &driller).await.ok(200);
+    let dan = s.server.join(&s.ann, &s.id, "dan").await;
+    stand_by(&dan, &message, Some(&driller), true).await.ok(200);
+    let hidden = json!({ "deny": ["view_channel"] });
+    s.except(&s.bob, &format!("/channels/{}", s.text), hidden).await;
+    let mut live = connect(&dan).await;
+    let gunner = spot(&card(&s.ann, &message).await, "Gunner");
+    // One is open, so this alone would not need Bob's.
+    let shown = take(&s.cat, &message, &gunner).await.ok(200)["players"].clone();
+    assert_eq!(taken(&shown), ["Gunner 2/2: ann cat", "Driller 0/1: "]);
+    let notice = next_notice(&mut live).await;
+    assert_eq!((&notice["spot_name"], &notice["freed_by"]), (&json!("Driller"), &Value::Null));
+}
+
+#[sqlx::test]
 async fn a_phone_shows_an_open_spot_until_someone_takes_it(db: PgPool) {
     let s = Scene::start(db).await;
     let dan = s.server.join(&s.ann, &s.id, "dan").await;

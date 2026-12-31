@@ -379,7 +379,7 @@ async fn a_hidden_voice_channel_stays_hidden(db: PgPool) {
     let place = format!("/channels/{secret}");
     s.except(&s.bob, &place, json!({ "deny": ["view_channel"] })).await;
     let mut live = connect(&s.bob).await;
-    let message = s.ask(json!({ "places": 2, "channel_id": secret })).await;
+    let message = s.ask(json!({ "places": 3, "channel_id": secret })).await;
     let heard = live.next_of("message_created").await;
     assert!(!heard.to_string().contains(&secret), "{heard}");
     let whole = s.bob.get(&format!("/messages/{message}")).await.ok(200);
@@ -395,17 +395,9 @@ async fn a_hidden_voice_channel_stays_hidden(db: PgPool) {
     press(&s.cat, &message, true).await.ok(200);
     let mut cat = connect(&s.cat).await;
     s.except(&s.cat, &place, json!({ "deny": ["view_channel"] })).await;
-    let started = json!({ "body": "Rust", "players": { "places": 3, "channel_id": s.voice } });
-    let other = text(&s.ann.post_message(&s.text, started).await.ok(201)["id"]);
-    press(&s.cat, &other, true).await.ok(200);
-    sqlx::query("UPDATE player_asks SET channel_id = $1")
-        .bind(secret.parse::<Uuid>().unwrap())
-        .execute(&s.server.db)
-        .await
-        .unwrap();
-    start(&s.ann, &other).await.ok(200);
+    start(&s.ann, &message).await.ok(200);
     hears_of_no_notice(&mut cat).await;
-    let shown = card(&s.cat, &other).await;
+    let shown = card(&s.cat, &message).await;
     assert_eq!((&shown["state"], &shown["channel_id"]), (&json!("started"), &Value::Null));
 }
 
@@ -639,4 +631,91 @@ async fn a_phone_gets_the_notice_until_it_is_old(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(s.bob.quiet().await.next().await["players"], Value::Null);
+}
+
+/// A card that arrives live says what counts now, not what counted when the app connected.
+#[sqlx::test]
+async fn a_live_card_knows_that_a_timeout_ran_out(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask(json!({ "places": 4 })).await;
+    let path = format!("/servers/{}/timeouts/{}", s.id, s.bob.id);
+    s.ann.put(&path, json!({ "minutes": 1 })).await.ok(200);
+    let mut bob = connect(&s.bob).await;
+    press(&s.cat, &message, true).await.ok(200);
+    let update = bob.next_of("event").await;
+    assert_eq!(update["message"]["players"]["may_join"], false);
+    // It runs out by itself, so no app hears of it.
+    sqlx::query("UPDATE timeouts SET until = now()").execute(&s.server.db).await.unwrap();
+    press(&s.cat, &message, false).await.ok(200);
+    let update = bob.next_of("event").await;
+    assert_eq!(update["message"]["players"]["may_join"], true);
+    press(&s.bob, &message, true).await.ok(200);
+}
+
+#[sqlx::test]
+async fn it_needs_no_channel_while_a_place_is_open(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.except_in_group(&s.bob, json!({ "allow": ["make_temporary_channels"] })).await;
+    let message = text(&s.try_ask(&s.bob, json!({ "places": 3 })).await.ok(201)["id"]);
+    s.except_in_group(&s.bob, json!({})).await;
+    for who in [&s.ann, &s.cat] {
+        press(who, &message, true).await.ok(200);
+    }
+    assert_eq!(card(&s.bob, &message).await["needs_channel"], true);
+    let shown = press(&s.cat, &message, false).await.ok(200)["players"].clone();
+    assert_eq!(shown["needs_channel"], false);
+    press(&s.cat, &message, true).await.ok(200);
+    s.ann.delete(&format!("/servers/{}/members/{}", s.id, s.cat.id)).await.ok(204);
+    let shown = card(&s.bob, &message).await;
+    assert_eq!((&shown["needs_channel"], names(&shown)), (&json!(false), vec!["bob", "ann"]));
+}
+
+/// They could not give it back themselves, and would not hear that it starts.
+#[sqlx::test]
+async fn whoever_lost_sight_of_the_message_holds_no_place(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask(json!({ "places": 2, "starts_at": in_minutes(60) })).await;
+    press(&s.bob, &message, true).await.ok(200);
+    press(&s.cat, &message, true).await.ok(409);
+    s.except(&s.bob, &format!("/channels/{}", s.text), json!({ "deny": ["view_channel"] })).await;
+    let shown = press(&s.cat, &message, true).await.ok(200)["players"].clone();
+    assert_eq!(names(&shown), ["ann", "cat"]);
+
+    s.except(&s.cat, &format!("/channels/{}", s.text), json!({ "deny": ["view_channel"] })).await;
+    let mut live = connect(&s.ann).await;
+    s.let_pass(61).await;
+    // Its time has come, and it is not full any more.
+    assert_eq!(next_notice(&mut live).await["kind"], "time");
+    let shown = card(&s.ann, &message).await;
+    assert_eq!((&shown["state"], names(&shown)), (&json!("open"), vec!["ann"]));
+}
+
+#[sqlx::test]
+async fn a_mention_in_the_game_does_not_get_into_the_name_of_the_channel(db: PgPool) {
+    let s = Scene::start(db).await;
+    for (game, name) in [("Chess with <@$> now", "Chess with now"), ("<@$>", "Game")] {
+        let game = game.replace('$', &s.bob.id);
+        let body = json!({ "body": game, "players": { "places": 2 } });
+        let message = text(&s.ann.post_message(&s.text, body).await.ok(201)["id"]);
+        let shown = press(&s.bob, &message, true).await.ok(200)["players"].clone();
+        assert_eq!(s.channel(&s.ann, &shown["channel_id"]).await["name"], name);
+    }
+}
+
+#[sqlx::test]
+async fn it_goes_with_its_text_channel_but_the_voice_channel_stays(db: PgPool) {
+    let s = Scene::start(db).await;
+    let started = s.ask(json!({ "places": 2 })).await;
+    let shown = press(&s.bob, &started, true).await.ok(200)["players"].clone();
+    let open = s.ask(json!({ "places": 3 })).await;
+    press(&s.bob, &open, true).await.ok(200);
+    s.ann.delete(&format!("/channels/{}", s.text)).await.ok(204);
+    press(&s.cat, &open, true).await.ok(404);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM player_ask_people")
+        .fetch_one(&s.server.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert!(!s.channel(&s.bob, &shown["channel_id"]).await.is_null());
+    hears_of_no_notice(&mut connect(&s.bob).await).await;
 }

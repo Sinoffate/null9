@@ -138,6 +138,12 @@ fn may_join(access: &Access, channel_id: Option<Uuid>, group_id: Option<Uuid>) -
 }
 
 impl Players {
+    /// Whether apps still offer to join. What someone may do then has to be looked up at that
+    /// moment, because a timeout ends without an event.
+    pub fn is_going_on(&self) -> bool {
+        matches!(self.state, Stage::Open | Stage::Started)
+    }
+
     /// Fills in what depends on one person, without the database.
     pub fn seen_by(&mut self, access: &Access) {
         self.own = Own {
@@ -423,7 +429,39 @@ impl Ask {
         may_join(access, self.channel_id, self.group_id.filter(|_| self.makes_channel))
     }
 
+    /// Takes out whoever can't see the message any more. They could not give their place back,
+    /// and would not hear that it starts. Returns whether there was someone.
+    async fn forget_unseeing(&self, db: &mut PgConnection) -> Result<bool> {
+        let access = Access::find_all(db, self.server_id, &self.user_ids).await?;
+        let can_see = |id| access.get(id).is_some_and(|access| access.can_view(self.text_channel));
+        let gone: Vec<Uuid> = self
+            .user_ids
+            .iter()
+            .filter(|id| Some(**id) != self.author_id && !can_see(id))
+            .copied()
+            .collect();
+        if gone.is_empty() {
+            return Ok(false);
+        }
+        let open = spots::open(db, self.plan()).await?;
+        let query = "DELETE FROM player_ask_people WHERE message_id = $1 AND user_id = ANY($2)";
+        sqlx::query(query).bind(self.message_id).bind(gone).execute(&mut *db).await?;
+        // Without a name: they did not give it back themselves.
+        spots::tell_opened(db, self.plan(), &open, None).await?;
+        Ok(true)
+    }
+
+    /// Call it after every change.
     async fn tell_apps(&self, db: &mut PgConnection) -> Result<()> {
+        // It needs none while there is a place again.
+        sqlx::query(
+            "UPDATE player_asks a SET needs_channel = false WHERE message_id = $1 AND needs_channel
+                 AND places > (SELECT count(*) FROM player_ask_people p
+                               WHERE p.message_id = a.message_id)",
+        )
+        .bind(self.message_id)
+        .execute(&mut *db)
+        .await?;
         let event = Event::MessageUpdated { channel: self.text_channel, message: self.message_id };
         events::emit(db, self.server_id, event).await?;
         Ok(())
@@ -458,7 +496,7 @@ impl Ask {
         let channel_id = match place {
             Place::Channel(id) => id,
             Place::NewIn(group_id, access) => {
-                channels::make_temporary(db, &access, group_id, &self.game).await?
+                channels::make_temporary(db, &access, group_id, &channel_name(&self.game)).await?
             }
         };
         sqlx::query(
@@ -496,6 +534,19 @@ impl Ask {
         leave_notice(db, self.message_id, "needs_channel", self.author_id.as_slice()).await?;
         Ok(true)
     }
+}
+
+/// What a new channel for a game is called. A mention would show as an id there.
+fn channel_name(game: &str) -> String {
+    let mut name = String::new();
+    for (n, part) in game.split("<@").enumerate() {
+        match part.split_once('>') {
+            Some((_, rest)) if n > 0 => name.push_str(rest),
+            _ => name.push_str(part),
+        }
+    }
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() { "Game".into() } else { name }
 }
 
 /// Where people meet.
@@ -544,7 +595,7 @@ pub async fn answer(
 ) -> Result<Json<Message>> {
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
-    let (ask, access) = lock(&mut tx, message_id, caller.user_id).await?;
+    let (mut ask, access) = lock(&mut tx, message_id, caller.user_id).await?;
     let was_in = ask.user_ids.contains(&caller.user_id);
     let has = spots::of(&mut tx, ask.plan(), caller.user_id).await?;
     let is_same_spot = !body.is_in || body.spot_id.is_none() || body.spot_id == has;
@@ -554,6 +605,9 @@ pub async fn answer(
     }
     if ask.state != Stage::Open {
         return Err(OVER);
+    }
+    if body.is_in && (ask.is_full() || ask.has_spots) && ask.forget_unseeing(&mut tx).await? {
+        ask = Ask::load(&mut tx, message_id).await?;
     }
     let open = spots::open(&mut tx, ask.plan()).await?;
     if body.is_in {
@@ -898,8 +952,12 @@ async fn look(app: &App) -> Result<()> {
 async fn look_at(app: &App, server_id: Uuid, message_id: Uuid) -> Result<()> {
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, server_id).await?;
-    let ask = Ask::load(&mut tx, message_id).await?;
+    let mut ask = Ask::load(&mut tx, message_id).await?;
     let mut has_changed = false;
+    if ask.state == Stage::Open && ask.is_full() && ask.forget_unseeing(&mut tx).await? {
+        ask = Ask::load(&mut tx, message_id).await?;
+        has_changed = true;
+    }
     if ask.state == Stage::Ended {
         // Someone may have started it or taken it back since.
         let ended = sqlx::query(
@@ -916,7 +974,7 @@ async fn look_at(app: &App, server_id: Uuid, message_id: Uuid) -> Result<()> {
                 .await?;
         }
         if ask.is_full() {
-            has_changed = ask.start_if_ready(app, &mut tx).await?;
+            has_changed |= ask.start_if_ready(app, &mut tx).await?;
         } else if !ask.told_of_time {
             leave_notice(&mut tx, message_id, "time", ask.author_id.as_slice()).await?;
         }
