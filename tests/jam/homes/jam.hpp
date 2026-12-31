@@ -133,15 +133,15 @@ class Jam {
     watch(play_due_, count);
     const Mode now = mode;
     player.pull(out, count);
-    if (now == Mode::far_test) collect(out, 2, 0, count);
     if (now == Mode::own_test || now == Mode::far_test) {
-      std::fill_n(out, count * 2, 0.f);
       if (wanted_.exchange(false)) {
         next_ = 0;
         collected_ = 0;
         began_ = seconds();
         collecting_ = true;
       }
+      if (now == Mode::far_test) collect(out, 2, 0, count);  // From the same moment on that the test sound goes out.
+      std::fill_n(out, count * 2, 0.f);
       for (int i = 0; i < count && next_ < sound_.size(); i++, next_++) out[i * 2] = out[i * 2 + 1] = sound_[next_];
     } else {
       // Up slowly and never above what the person set. A partner can't make it louder than that.

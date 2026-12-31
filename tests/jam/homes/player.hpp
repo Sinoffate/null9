@@ -2,7 +2,7 @@
 // earlier or later, so this keeps a small wait and stays at it by playing up to 0.1% faster or slower.
 #pragma once
 
-#include <opus/opus.h>
+#include <opus.h>
 
 #include <algorithm>
 #include <array>

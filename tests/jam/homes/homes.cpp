@@ -226,8 +226,7 @@ class CableTest {
   // From the other program.
   void heard(Word word) {
     if (word == Word::ready) {
-      they_ready_ = true;
-      if (!busy_) print("  The other person has their cable in and is waiting for yours. Type c.");
+      if (!they_ready_.exchange(true) && !busy_) print("  The other person has their cable in and is waiting for yours. Type c.");
     } else if (word == Word::begin) {
       they_measure_ = true;
     } else if (word == Word::done) {
