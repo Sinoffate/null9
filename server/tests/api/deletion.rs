@@ -138,7 +138,7 @@ const OTHERS: &str = "
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
     certificates: id public_key created_at last_used_at
-    channel_groups: id server_id name position
+    channel_groups: id server_id name position parent_id follows_parent
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps slow_mode_seconds

@@ -112,6 +112,7 @@ class ArrangeItem extends StatelessWidget {
     required this.child,
     this.place,
     this.isLast = false,
+    this.indent = 0,
   });
 
   final ChannelDrag drag;
@@ -126,6 +127,9 @@ class ArrangeItem extends StatelessWidget {
 
   /// Whether it ends its group.
   final bool isLast;
+
+  /// How far it stands to the right.
+  final double indent;
   final Widget child;
 
   @override
@@ -169,19 +173,28 @@ class ArrangeItem extends StatelessWidget {
       },
       child: child,
     );
+    return Padding(
+      padding: EdgeInsets.only(left: indent),
+      child: _target(marked),
+    );
+  }
+
+  Widget _target(Widget marked) {
     final place = this.place;
-    return DragTarget<Movable>(
-      onMove: (details) => drag._over(context, item, details.offset),
-      onLeave: (_) => drag._leave(),
-      onAcceptWithDetails: (_) => drag._drop(),
-      builder: (context, _, _) => place == null
-          ? marked
-          : _MouseDraggable(
-              drag: drag,
-              data: place,
-              feedback: _Feedback(name),
-              child: marked,
-            ),
+    return Builder(
+      builder: (context) => DragTarget<Movable>(
+        onMove: (details) => drag._over(context, item, details.offset),
+        onLeave: (_) => drag._leave(),
+        onAcceptWithDetails: (_) => drag._drop(),
+        builder: (context, _, _) => place == null
+            ? marked
+            : _MouseDraggable(
+                drag: drag,
+                data: place,
+                feedback: _Feedback(name),
+                child: marked,
+              ),
+      ),
     );
   }
 }

@@ -17,6 +17,7 @@ mod files;
 mod friends;
 mod guests;
 mod health;
+mod inner_groups;
 mod invites;
 mod join_sounds;
 mod keys;

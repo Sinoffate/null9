@@ -315,7 +315,10 @@ class _SpacerDialogState extends State<_SpacerDialog> {
               for (final id in widget.mayMoveTo)
                 DropdownMenuItem(
                   value: id,
-                  child: Text(session.groupOf(id)?.name ?? 'No group'),
+                  child: Text(switch (session.groupOf(id)) {
+                    final group? => session.pathOf(group),
+                    null => 'No group',
+                  }),
                 ),
             ],
             onChanged: (id) => setState(() => _groupId = id),

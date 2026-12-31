@@ -158,7 +158,7 @@ class _LogViewState extends State<LogView> {
   /// The groups and channels that are there now.
   Map<Place, String> get _places => {
     for (final group in _session.server?.groups ?? const <Group>[])
-      Place.group(group.id): 'Group ${group.name}',
+      Place.group(group.id): 'Group ${_session.pathOf(group)}',
     for (final channel in _session.server?.channels ?? const <Channel>[])
       Place.channel(channel.id): channel.name,
     // One that was deleted while it is picked.

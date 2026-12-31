@@ -79,7 +79,8 @@ class PreviewPage extends StatelessWidget {
             ),
             for (final (title, channels) in [
               ('Channels', shown(null)),
-              for (final group in server.groups) (group.name, shown(group.id)),
+              for (final group in server.groups)
+                (session.pathOf(group), shown(group.id)),
             ])
               if (channels.isNotEmpty)
                 Column(

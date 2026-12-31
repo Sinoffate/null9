@@ -51,11 +51,11 @@ class ChannelsPage extends StatelessWidget {
       for (final place in places)
         if (place != open) place,
     ];
-    // What a channel that follows its group says is the group's.
+    // What a place that follows a group says is the group's.
     final canCopy =
         session.server!.hasPermissionParts &&
         others.isNotEmpty &&
-        !(session.channelOf(open.id)?.followsGroup ?? false);
+        !session.isFollowing(open);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
@@ -136,13 +136,17 @@ class PlaceName extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final channel = session.channelOf(place.id);
+    final group = session.groupOf(place.isGroup ? place.id : channel?.groupId);
+    final depth =
+        (group != null && !place.isGroup ? 1 : 0) +
+        (group?.parentId == null ? 0 : 1);
     final icon = place.isGroup
         ? Icons.folder_outlined
         : channel?.kind == ChannelKind.voice
         ? Icons.volume_up_outlined
         : Icons.tag;
     return Padding(
-      padding: EdgeInsets.only(left: channel?.groupId == null ? 0 : 20),
+      padding: EdgeInsets.only(left: 20.0 * depth),
       child: Row(
         spacing: 8,
         children: [
@@ -175,35 +179,49 @@ class _PlacePermissions extends StatelessWidget {
   final Subject? subject;
 
   Future<void> _change(
-    BuildContext context,
-    ChannelChange change, {
+    BuildContext context, {
+    required bool follows,
     required String title,
   }) async {
     final api = session.api.permissions;
+    final serverId = session.serverId!;
+    final channel = ChannelChange(followsGroup: follows);
+    final group = GroupChange(followsParent: follows);
     final isSaved = await confirmChange(
       context,
       session,
       title: title,
-      attempt: () => api.tryChannel(place.id, change),
-      save: (check) => api.saveChannel(place.id, change, check: check),
+      attempt: () => place.isGroup
+          ? api.tryGroup(serverId, place.id, group)
+          : api.tryChannel(place.id, channel),
+      save: (check) => place.isGroup
+          ? api.saveGroup(serverId, place.id, group, check: check)
+          : api.saveChannel(place.id, channel, check: check),
     );
     if (isSaved) await session.reload();
   }
 
   Widget? _following(BuildContext context) {
     final channel = session.channelOf(place.id);
-    final groupId = channel?.groupId;
-    if (channel == null || groupId == null) return null;
+    final groupId = place.isGroup
+        ? session.groupOf(place.id)?.parentId
+        : channel?.groupId;
+    if (groupId == null) return null;
+    final name = session.nameOfPlace(place);
+    final what = place.isGroup ? 'group' : 'channel';
     // Someone may see the channel but not the group's name.
     final group = session.groupOf(groupId)?.name ?? 'its group';
     final mayChange =
-        channel.may('manage_channels') && channel.temporary == null;
+        session.heldIn(place).contains('manage_channels') &&
+        channel?.temporary == null;
     final groupPlace = Place.group(groupId);
-    return channel.followsGroup
+    return session.isFollowing(place)
         ? _Banner(
             icon: Icons.link,
-            title: 'This channel follows $group.',
-            text: "Its permissions change whenever the group's do.",
+            title: 'This $what follows $group.',
+            text: place.isGroup
+                ? 'Its permissions change whenever those of $group do.'
+                : "Its permissions change whenever the group's do.",
             buttons: [
               if (session.manageablePlaces.contains(groupPlace))
                 OutlinedButton(
@@ -216,8 +234,8 @@ class _PlacePermissions extends StatelessWidget {
                 OutlinedButton(
                   onPressed: () => _change(
                     context,
-                    const ChannelChange(followsGroup: false),
-                    title: 'Give ${channel.name} its own settings?',
+                    follows: false,
+                    title: 'Give $name its own settings?',
                   ),
                   child: const Text('Give it its own settings'),
                 ),
@@ -225,7 +243,7 @@ class _PlacePermissions extends StatelessWidget {
           )
         : _Banner(
             icon: Icons.link_off,
-            title: 'This channel has its own settings.',
+            title: 'This $what has its own settings.',
             text: 'Changes to $group do not reach it.',
             buttons: [
               if (mayChange &&
@@ -233,7 +251,7 @@ class _PlacePermissions extends StatelessWidget {
                 OutlinedButton(
                   onPressed: () => _change(
                     context,
-                    const ChannelChange(followsGroup: true),
+                    follows: true,
                     title: 'Follow $group again?',
                   ),
                   child: Text('Follow $group again'),
@@ -331,7 +349,7 @@ class _PlacePermissions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final server = session.server!;
-    final isFollowing = session.channelOf(place.id)?.followsGroup ?? false;
+    final isFollowing = session.isFollowing(place);
     final everyone = server.roles.where((role) => role.isEveryone).firstOrNull;
     if (everyone == null) return const SizedBox.shrink();
     return Column(
@@ -339,7 +357,7 @@ class _PlacePermissions extends StatelessWidget {
       spacing: 24,
       children: [
         ?_following(context),
-        if (place.isGroup) _groupNote(server),
+        if (place.isGroup) _groupNote(),
         Loaded(
           load: () => session.api.permissions.overrides(server.id, place),
           version: (server.id, server.seq),
@@ -367,14 +385,11 @@ class _PlacePermissions extends StatelessWidget {
     );
   }
 
-  Widget _groupNote(ServerDetails server) {
-    final inside = [
-      for (final channel in server.channels)
-        if (channel.groupId == place.id) channel,
-    ];
+  Widget _groupNote() {
+    final inside = [...session.channelsUnder(place.id)];
     String names(bool follows) => listed([
-      for (final channel in inside)
-        if (channel.followsGroup == follows) channel.name,
+      for (final (channel, isReached) in inside)
+        if (isReached == follows) channel.name,
     ]);
     final following = names(true), own = names(false);
     return Muted(

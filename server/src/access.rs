@@ -181,17 +181,27 @@ impl Access {
         let user_ids: Vec<Uuid> = limited.iter().map(|access| access.user_id).collect();
         let role_ids: HashSet<Uuid> =
             limited.iter().flat_map(|access| access.roles.iter().map(|r| r.id)).collect();
-        // Those of each group and channel, and again those of the group for every
-        // channel that follows it.
+        // Those of each group and channel, and again those of a group for every group in it
+        // and every channel that follows it.
         type Row = (Uuid, Option<Uuid>, Option<Uuid>, Permissions, Permissions);
         let rows: Vec<Row> = sqlx::query_as(
             "WITH mine AS (
                      SELECT channel_id, group_id, role_id, user_id, allow, deny FROM overrides
-                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = ANY($3)))
-                 SELECT coalesce(channel_id, group_id), role_id, user_id, allow, deny FROM mine
+                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = ANY($3))),
+                 of_groups AS (
+                     SELECT group_id, role_id, user_id, allow, deny FROM mine
+                     WHERE group_id IS NOT NULL
+                     UNION ALL
+                     SELECT g.id, o.role_id, o.user_id, o.allow, o.deny
+                     FROM mine o JOIN channel_groups g
+                         ON g.parent_id = o.group_id AND g.follows_parent)
+                 SELECT channel_id, role_id, user_id, allow, deny FROM mine
+                 WHERE channel_id IS NOT NULL
+                 UNION ALL
+                 SELECT group_id, role_id, user_id, allow, deny FROM of_groups
                  UNION ALL
                  SELECT c.id, o.role_id, o.user_id, o.allow, o.deny
-                 FROM mine o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
+                 FROM of_groups o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
         )
         .bind(server_id)
         .bind(role_ids.into_iter().collect::<Vec<_>>())
@@ -742,8 +752,8 @@ mod tests {
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
-        // `Access` reads these columns of roles, which came later and are empty at first.
-        let later = crate::MIGRATOR.iter().filter(|m| [44, 49].contains(&m.version));
+        // `Access` reads these columns, which came later and are empty at first.
+        let later = crate::MIGRATOR.iter().filter(|m| [44, 49, 105].contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }

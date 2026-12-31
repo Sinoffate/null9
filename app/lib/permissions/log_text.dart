@@ -147,6 +147,12 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the group $from to $to',
       null when details['reordered'] != null =>
         'moved the group $place in the channel list',
+      null when details['moved'] != null =>
+        'moved the group $place into another group or out of one',
+      null when details['follows_parent'] != null =>
+        (_change(details, 'follows_parent')?.$2 == true)
+            ? 'made the group $place follow the group around it'
+            : 'gave the group $place its own settings',
       null => 'changed the group $place',
     },
     'spacer_created' => 'made ${_spacer(details)} in the channel list',

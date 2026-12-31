@@ -181,6 +181,7 @@ class ServerDetails extends ServerSummary {
     this.maxViewers,
     this.hasPins = false,
     this.hasPolls = false,
+    this.hasInnerGroups = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
     this.limits,
@@ -213,6 +214,7 @@ class ServerDetails extends ServerSummary {
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
+      hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
@@ -236,7 +238,13 @@ class ServerDetails extends ServerSummary {
 
   /// The highest first.
   final List<Role> roles;
+
+  /// In the order of the list, where each comes right before the groups in it.
   final List<Group> groups;
+
+  /// The groups that lie in [parentId], or in no other group.
+  Iterable<Group> groupsIn(String? parentId) =>
+      groups.where((group) => group.parentId == parentId);
   final List<Channel> channels;
 
   /// Rows between the channels that nobody can open.
@@ -286,6 +294,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough for polls.
   final bool hasPolls;
 
+  /// Whether the server is new enough for groups in groups.
+  final bool hasInnerGroups;
+
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
 
@@ -331,6 +342,8 @@ class ServerDetails extends ServerSummary {
               Group(
                 id: group.id,
                 name: group.name,
+                parentId: group.parentId,
+                followsParent: group.followsParent,
                 permissions: withParts(group.permissions),
               ),
           ],
@@ -365,6 +378,7 @@ class ServerDetails extends ServerSummary {
     maxViewers: maxViewers,
     hasPins: hasPins,
     hasPolls: hasPolls,
+    hasInnerGroups: hasInnerGroups,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
@@ -437,16 +451,27 @@ class Group {
   const Group({
     required this.id,
     required this.name,
+    this.parentId,
+    this.followsParent = false,
     this.permissions = const {},
   });
 
   Group.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
+      // An older server has no groups in groups.
+      parentId = json['parent_id'] as String?,
+      followsParent = json['follows_parent'] as bool? ?? false,
       permissions = permissionsIn(json['permissions']);
 
   final String id;
   final String name;
+
+  /// The group that this one lies in. That one lies in none itself.
+  final String? parentId;
+
+  /// Whether it has the permissions of that group instead of its own.
+  final bool followsParent;
 
   /// What the person may do here, and in every channel that follows the group.
   final Set<String> permissions;

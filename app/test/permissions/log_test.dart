@@ -200,6 +200,16 @@ void main() {
         group: 'staff',
         details: change('reordered', false, true),
       ): 'moved the group Staff in the channel list',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('moved', false, true),
+      ): 'moved the group Staff into another group or out of one',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('follows_parent', true, false),
+      ): 'gave the group Staff its own settings',
       entry('spacer_updated', details: change('reordered', false, true)):
           'moved a spacer in the channel list',
       entry(

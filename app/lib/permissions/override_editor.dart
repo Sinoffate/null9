@@ -64,10 +64,10 @@ class _OverrideEditorState extends State<OverrideEditor> {
 
   /// Why nothing can be changed here, if so.
   String? get _lock {
-    final channel = _session.channelOf(_place.id);
-    if (channel != null && channel.followsGroup) {
-      final group = _session.groupOf(channel.groupId)?.name ?? 'its group';
-      return 'Set in $group. To change them for this channel alone, give it '
+    if (_isFollowing) {
+      final group = _session.followedBy(_place)?.name ?? 'its group';
+      final what = _place.isGroup ? 'group' : 'channel';
+      return 'Set in $group. To change them for this $what alone, give it '
           'its own settings.';
     }
     if (_hasLeft) {
@@ -105,12 +105,12 @@ class _OverrideEditorState extends State<OverrideEditor> {
   /// A channel where the answer is the same as in this place.
   String? get _example => !_place.isGroup
       ? _place.id
-      : _session.server!.channels
-            .where((channel) {
-              return channel.groupId == _place.id && channel.followsGroup;
-            })
+      : _session
+            .channelsUnder(_place.id)
+            .where((under) => under.$2)
             .firstOrNull
-            ?.id;
+            ?.$1
+            .id;
 
   /// What comes out for each permission as things are saved now, in words. The
   /// server works it out. Empty if it cannot say.
@@ -279,7 +279,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
     );
   }
 
-  bool get _isFollowing => _session.channelOf(_place.id)?.followsGroup ?? false;
+  bool get _isFollowing => _session.isFollowing(_place);
 
   Setting _settingOf(PermissionInfo permission) =>
       _changes[permission.name] ?? _saved[permission.name];

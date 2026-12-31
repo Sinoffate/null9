@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_counters`, for those with [counters](#counters), and `has_inner_groups`, for those with [groups in groups](#groups-in-groups). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -619,7 +619,7 @@ or name of a person.
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
 | `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
-| `group_updated` | Changed: `name`, `reordered` |
+| `group_updated` | Changed: `name`, `reordered`, `moved`, `follows_parent` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
@@ -862,8 +862,8 @@ it is only about channels that the person asking can see, and says nothing of ot
 | `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
-| `POST /servers/{server}/groups` | `name` | `arrange_channels` |
-| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`? | `arrange_channels` |
+| `POST /servers/{server}/groups` | `name`, `parent_id`? | `arrange_channels`, in the outer group if there is one |
+| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`?, `parent_id`?, `follows_parent`? | `arrange_channels`, also in a new outer group. `follows_parent` is explained below |
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
@@ -892,10 +892,32 @@ it is only about channels that the person asking can see, and says nothing of ot
   request. The others keep their order, so two people can arrange different channels at
   once. If the other one has gone, or the caller cannot see it, the answer is `400`.
 - A new channel or group comes last. So does a channel that moves to another group without
-  `after`. When a group is deleted, its channels go after those outside every group.
+  `after`. When a group is deleted, its channels go after those outside every
+  group, or after those of the group that it was in.
 - `position` is the place in the list of what the caller sees. It differs between people,
   because the real numbers would tell someone that hidden channels lie in between.
   Channels and spacers are numbered together.
+
+### Groups in groups
+
+A group can lie in another one, one level deep: a group that holds groups cannot lie in one itself.
+Such a request answers `400`. Each group has `parent_id`, the group it lies in or `null`, and
+`follows_parent`. `groups` lists each group right before the groups in it.
+
+- **Making and moving.** `POST` with `parent_id` makes a group in another one, and `PATCH` with it
+  moves one there, or out again with `null`. `after` then names a group in the same place.
+- **Permissions.** A group with `follows_parent` uses the overrides of the outer group, and so do
+  the channels that follow it. A new one follows. Setting an override in it first copies those of
+  the outer group, and it stops following, as a channel does.
+- **Moving opens nothing.** A group that moves keeps the permissions it had and stops following. To
+  follow the new one, send `parent_id` and `follows_parent: true` together. Changing
+  `follows_parent` takes what changing `follows_group` takes for a channel.
+- **Deleting** a group takes its channels to the group around it, and an outer group leaves the
+  groups in it at the top. All of them keep the permissions they had.
+- Whoever is shown a group also gets the one around it, with its name, even without a channel to
+  see there.
+- The limit of 100 groups in a server counts them all.
+- An app from before this shows the groups one below the other, each with its channels.
 
 ### Spacers
 
@@ -1013,14 +1035,14 @@ When rank or a missing permission stops one of these changes, the error also has
 
 ### Trying a change first
 
-Add `?dry_run=true` to a `PUT` of an override, to `copy`, or to `PATCH /channels/{channel}`. Nothing
-is saved, and the answer says what the change would do. A misspelled name in the address
+Add `?dry_run=true` to a `PUT` of an override, to `copy`, to `PATCH /channels/{channel}` or to
+`PATCH /servers/{server}/groups/{group}`. Nothing is saved, and the answer says what the change would do. A misspelled name in the address
 is refused with `400`:
 
 | Field | Meaning |
 | --- | --- |
 | `channels` | Channels that would change |
-| `unchanged_channels` | Channels in the same group that have overrides of their own |
+| `unchanged_channels` | Channels in the same group, or in a group in it, that have overrides of their own |
 | `people` | Each `user_id` affected, with the permissions `gained` and `lost` in those channels |
 | `more_people` | True when more than 200 people are affected. Only the first 200 are listed |
 | `check` | Stands for this result |
@@ -1037,7 +1059,7 @@ and nothing is saved.
 | `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
-overrides are the group's. Each entry in `permissions` has `permission`, `allowed`,
+overrides are a group's, and names that group. It can be the one around the channel's own. Each entry in `permissions` has `permission`, `allowed`,
 `role_ids` and `decided_by`:
 
 | `decided_by` | Meaning |
