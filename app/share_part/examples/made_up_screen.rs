@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::obs::h264::{Frame, Rebuilder};
 use null9_share::previews::Previews;
-use null9_share::protocol::{Encoder, Settings, Why};
+use null9_share::protocol::{Encoder, Format, Settings, Why};
 
 #[path = "../tests/covered/pattern.rs"]
 mod pattern;
@@ -54,6 +54,7 @@ impl Source for MadeUp {
                 self.write_down(next as u16);
                 let wanted = show(Picture::Encoded {
                     encoder: Encoder::Nvenc,
+                    format: Format::H264,
                     frame: Frame { data: data.clone(), is_key: *is_key },
                     size: (WIDTH, HEIGHT),
                     captured: (WIDTH, HEIGHT),
