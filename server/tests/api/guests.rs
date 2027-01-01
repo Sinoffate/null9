@@ -125,6 +125,19 @@ impl Scene {
         entries.map(|entry| text(&entry["details"]["reason"])).collect()
     }
 
+    /// Waits for the reasons in the log. A pass is over before the clean-up writes it there.
+    async fn ended_with(&self, wanted: &[&str]) {
+        let mut reasons = self.reasons().await;
+        for _ in 0..100 {
+            if reasons == wanted {
+                return;
+            }
+            sleep(Duration::from_millis(100)).await;
+            reasons = self.reasons().await;
+        }
+        assert_eq!(reasons, wanted);
+    }
+
     /// Waits until this guest is out of the call, and can do nothing any more.
     async fn is_out(&self, guest: &Guest, others: &[&Value]) {
         let mut wanted = vec![&self.anns];
@@ -622,7 +635,7 @@ async fn a_guest_hears_nothing_after_the_end_of_the_pass(db: PgPool) {
     anns.commit().await;
     assert_eq!(anns.wait_for("call_everyone_ready").await["epoch"], 2);
     assert_ne!(anns.app.tag(), phone.app.tag());
-    assert_eq!(s.reasons().await, ["expired"]);
+    s.ended_with(&["expired"]).await;
 }
 
 #[sqlx::test]
@@ -635,7 +648,7 @@ async fn a_guest_who_leaves_uses_up_the_pass_and_the_keys_change(db: PgPool) {
     anns.commit().await;
     assert_ne!(anns.app.tag(), phone.app.tag());
     s.is_out(&gus, &[]).await;
-    assert_eq!(s.reasons().await, ["used_up"]);
+    s.ended_with(&["used_up"]).await;
     // Number 7: nothing holds the typed name.
     assert!(holding(&s.server.db, &["gustavo"]).await.is_empty());
 }
@@ -755,7 +768,7 @@ async fn taking_a_guest_out_ends_the_pass_with_all_its_uses(db: PgPool) {
     s.is_out(&gus, &[]).await;
     s.is_out(&tav, &[]).await;
     join(&s.server, &code, "Gus").await.ok(403);
-    assert_eq!(s.reasons().await, ["taken_out"]);
+    s.ended_with(&["taken_out"]).await;
 
     // The log has everything but the name that someone typed.
     let log = s.ann.get(&format!("/servers/{}/log", s.id)).await.ok(200);
@@ -819,7 +832,7 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     earlier(10).await;
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
-    assert_eq!(s.reasons().await, ["nobody_there"]);
+    s.ended_with(&["nobody_there"]).await;
 }
 
 #[sqlx::test]
@@ -993,7 +1006,7 @@ async fn a_host_can_turn_guests_off(db: PgPool) {
     let refused = s.ann.post(&s.passes(), json!({})).await.ok(403);
     assert_eq!(refused["error"]["code"], "guests_off");
     s.is_out(&gus, &[]).await;
-    assert_eq!(s.reasons().await, ["turned_off", "turned_off"]);
+    s.ended_with(&["turned_off", "turned_off"]).await;
 }
 
 #[sqlx::test]
@@ -1004,5 +1017,5 @@ async fn deleting_the_channel_ends_its_passes(db: PgPool) {
     s.ann.delete(&format!("/channels/{}", s.lounge)).await.ok(204);
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
-    assert_eq!(s.reasons().await, ["channel_deleted"]);
+    s.ended_with(&["channel_deleted"]).await;
 }
