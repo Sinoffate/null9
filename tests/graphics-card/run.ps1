@@ -75,24 +75,27 @@ try {
 if (-not (Test-Path -LiteralPath "$work\$Program")) { throw "$Program is not in the zip file." }
 
 $credential = Import-Clixml "$env:LOCALAPPDATA\Null9Test\account.xml"
-$start = New-Object Diagnostics.ProcessStartInfo
-$start.FileName = "$work\$Program"
-$start.Arguments = $Arguments
-$start.WorkingDirectory = $work
-$start.UserName = $account
-$start.Domain = '.'
-$start.Password = $credential.Password
-$start.LoadUserProfile = $true
-# It gets the settings of its own account, not ours, as long as nothing here reads Environment.
-$start.UseShellExecute = $false
-$start.CreateNoWindow = $true
-$start.RedirectStandardOutput = $true
-$start.RedirectStandardError = $true
+function Start-AsAccount([string] $file, [string] $arguments) {
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $file
+    $start.Arguments = $arguments
+    $start.WorkingDirectory = $work
+    $start.UserName = $account
+    $start.Domain = '.'
+    $start.Password = $credential.Password
+    $start.LoadUserProfile = $true
+    # It gets the settings of its own account, not ours, as long as nothing here reads Environment.
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    [Diagnostics.Process]::Start($start)
+}
 
 $ending = ''
 $process = $null
 try {
-    $process = [Diagnostics.Process]::Start($start)
+    $process = Start-AsAccount "$work\$Program" $Arguments
     $output = $process.StandardOutput.ReadToEndAsync()
     $errors = $process.StandardError.ReadToEndAsync()
     $until = (Get-Date).AddMinutes($Minutes)
@@ -103,7 +106,11 @@ try {
     }
     $process.WaitForExit()
     if (-not $ending) { $ending = "Ended with $($process.ExitCode)." }
-    # A program that it left behind could hold these open.
+    # Only the account itself may end what the program left behind, and that could hold the output open.
+    $sweep = Start-AsAccount "$env:SystemRoot\System32\taskkill.exe" "/F /FI `"USERNAME eq $account`" /FI `"IMAGENAME ne taskkill.exe`""
+    if (-not $sweep.WaitForExit(30000)) { $sweep.Kill() }
+    $names = Get-ChildItem $work -Recurse -Filter *.exe | ForEach-Object { $_.BaseName }
+    if (Get-Process | Where-Object Name -In $names) { $ending += ' Something is still running. Restart the computer.' }
     $said = foreach ($text in $output, $errors) { if ($text.Wait(10000)) { $text.Result } }
 } catch {
     # Such as 0x800700E1, when Windows' virus protection blocks it. Nobody turns that off.

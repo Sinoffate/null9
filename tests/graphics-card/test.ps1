@@ -84,6 +84,12 @@ Invoke-Run $wait
 Assert 'a run that takes too long is stopped' ($code -eq 1 -and $said -match 'Stopped after 1 minutes')
 Assert 'nothing is left running' (-not (Get-Process probe -ErrorAction SilentlyContinue))
 
+$leave = @{ Arguments = 'leave' }
+if ($open) { $leave.Allow = $open }
+Invoke-Run $leave
+Assert 'what it says is kept' ($code -eq 0 -and $said -match 'left one behind')
+Assert 'a program that it left behind is ended' (-not (Get-Process probe -ErrorAction SilentlyContinue))
+
 $window = Start-Process notepad -PassThru
 Start-Sleep 5
 Invoke-Run $probe

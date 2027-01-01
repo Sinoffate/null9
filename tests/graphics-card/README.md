@@ -32,7 +32,7 @@ pull request could then run code on it.
 
 `run.ps1` checks the account, the firewall and the drives each time. It refuses to start while
 another app has a window open, and ends the test when one opens, so a game comes first. It can't
-see an app without a window.
+see an app without a window. After a run it ends whatever the account still runs.
 
 ## Use
 
