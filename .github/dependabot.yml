@@ -26,6 +26,10 @@ updates:
     schedule:
       interval: "weekly"
   - package-ecosystem: "pip"
+    directory: "/tests/blur/score"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "pip"
     directory: "/tests/headset/android"
     schedule:
       interval: "weekly"
@@ -39,6 +43,10 @@ updates:
       interval: "weekly"
   - package-ecosystem: "cargo"
     directory: "/tests/never_show"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/tests/blur"
     schedule:
       interval: "weekly"
   - package-ecosystem: "cargo"
@@ -75,6 +83,11 @@ updates:
       interval: "weekly"
   - package-ecosystem: "cargo"
     directory: "/app/terminal_part"
+    schedule:
+      interval: "weekly"
+  # Only its crates. Its README says how to look for new versions of Tesseract and Leptonica.
+  - package-ecosystem: "cargo"
+    directory: "/app/words_part"
     schedule:
       interval: "weekly"
   # Not app/share_part: Dependabot needs the kit that prepare_kit.py makes there. Its README

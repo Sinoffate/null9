@@ -20,6 +20,7 @@ use crate::{
     error::{Error, Result, invalid},
     extract::{Json, Path},
     keys::Bytes,
+    own_login::HandedIn,
     two_factor::{self, Change, Proof},
 };
 
@@ -76,7 +77,7 @@ pub async fn settings(app: State, caller: Caller) -> Result<Json<Settings>> {
     let devices: Vec<Device> = sqlx::query_as(
         "SELECT d.session_id, s.device_name AS name, d.state FROM direct_devices d
          JOIN sessions s ON s.id = d.session_id
-         WHERE d.user_id = $1 AND s.expires_at > now() ORDER BY d.session_id",
+         WHERE d.user_id = $1 AND s.lasts_until > now() ORDER BY d.session_id",
     )
     .bind(caller.user_id)
     .fetch_all(&mut *db)
@@ -284,7 +285,7 @@ fn settle_soon(app: &App, user: Uuid) {
 
 async fn has_approved(db: &mut PgConnection, user: Uuid) -> Result<bool> {
     let query = "SELECT EXISTS (SELECT FROM direct_devices d JOIN sessions s ON s.id = d.session_id
-         WHERE d.user_id = $1 AND d.state = 'approved' AND s.expires_at > now())";
+         WHERE d.user_id = $1 AND d.state = 'approved' AND s.lasts_until > now())";
     Ok(sqlx::query_scalar(query).bind(user).fetch_one(db).await?)
 }
 
@@ -365,7 +366,7 @@ pub async fn approve(app: State, caller: Caller, Path(session): Path<Uuid>) -> R
         is_put_back!(),
         "),
              (SELECT count(*) FROM direct_devices d JOIN sessions s ON s.id = d.session_id
-                 WHERE d.user_id = $2 AND d.state = 'approved' AND s.expires_at > now())"
+                 WHERE d.user_id = $2 AND d.state = 'approved' AND s.lasts_until > now())"
     ))
     .bind(session)
     .bind(caller.user_id)
@@ -391,6 +392,7 @@ pub struct Start {
     #[serde(default)]
     start_over: bool,
     password: Option<String>,
+    fresh_sign_in: Option<HandedIn>,
     #[serde(flatten)]
     proof: Proof,
 }
@@ -420,8 +422,8 @@ pub async fn start(
     }
     tx.rollback().await?;
     let mut tx = if body.start_over {
-        let Some(password) = body.password else { return invalid("Send the password too.") };
-        let change = Change { password, proof: body.proof };
+        let Start { password, fresh_sign_in, proof, .. } = body;
+        let change = Change { password, fresh_sign_in, proof };
         let purpose = Purpose::StartOver(caller.session_id);
         let (tx, _) = two_factor::with_proof(&app, caller, change, purpose).await?;
         app.limits.start_over(caller.user_id)?;

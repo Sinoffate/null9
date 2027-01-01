@@ -11,11 +11,16 @@ class TextRows {
     for (final (index, line) in lines.indexed) {
       _firstRows.add(_starts.length);
       _add(index, 0);
+      _widest = max(_widest, min(most, line.length));
       if (line.length > most || !_isNarrow(line)) _break(index, line, most);
     }
   }
 
   final List<String> lines;
+
+  /// How many letters fit beside each other in the widest row.
+  int get widest => _widest;
+  int _widest = 0;
 
   /// For each row, its line and where in it the row starts.
   final _lines = <int>[];
@@ -54,6 +59,7 @@ class TextRows {
         used = 0;
       }
       used += width;
+      _widest = max(_widest, used);
       at += length;
     }
 

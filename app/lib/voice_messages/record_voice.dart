@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:voice_messages/voice_messages.dart';
 
 import '../files/file_list.dart';
+import '../files/outgoing_file.dart';
 import '../screens/parts.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
@@ -14,27 +15,28 @@ import 'voice_draft.dart';
 import 'voice_file.dart';
 import 'voice_message_scope.dart';
 
-/// Starts a voice message for [timeline]. A [VoiceBar] has to show it from then on.
+/// Starts a voice message in [draft]. A [VoiceBar] has to show it from then on.
 ///
 /// There is nothing here where nobody can record.
 class RecordVoiceButton extends StatelessWidget {
   const RecordVoiceButton({
     super.key,
-    required this.timeline,
+    required this.draft,
     required this.maxFileBytes,
   });
 
-  final Timeline timeline;
+  /// The one place for a voice message that is not sent yet.
+  final ValueNotifier<VoiceDraft?> draft;
 
   /// The largest file that the server takes.
   final int maxFileBytes;
 
   void _record(VoiceMessageScope scope) {
-    if (timeline.voiceDraft.value != null) return;
+    if (draft.value != null) return;
     scope.player.pause();
-    final draft = VoiceDraft(scope.voice, maxBytes: maxFileBytes);
-    timeline.voiceDraft.value = draft;
-    unawaited(draft.start());
+    final started = VoiceDraft(scope.voice, maxBytes: maxFileBytes);
+    draft.value = started;
+    unawaited(started.start());
   }
 
   @override
@@ -56,30 +58,50 @@ class RecordVoiceButton extends StatelessWidget {
   }
 }
 
-/// Shows the voice message that is recorded for [timeline], or [orElse] while there is none.
+/// Shows the voice message that is recorded in [place], or [orElse] while there is none.
 class VoiceBar extends StatelessWidget {
   const VoiceBar({
     super.key,
-    required this.timeline,
-    this.onSent,
+    required this.place,
+    required this.whoCanListen,
+    required this.onSend,
     this.orElse = const SizedBox.shrink(),
   });
 
-  final Timeline timeline;
-  final VoidCallback? onSent;
+  /// For a channel or a thread in one.
+  VoiceBar.of(
+    Timeline timeline, {
+    super.key,
+    VoidCallback? onSent,
+    this.orElse = const SizedBox.shrink(),
+  }) : place = timeline.voiceDraft,
+       whoCanListen =
+           'Whoever runs this server can listen to voice messages in channels. '
+           'Calls stay private.',
+       onSend = ((file) {
+         unawaited(timeline.send('', files: [file]));
+         onSent?.call();
+       });
+
+  final ValueNotifier<VoiceDraft?> place;
+
+  /// Stands above the recording all the time.
+  final String whoCanListen;
+  final void Function(OutgoingFile file) onSend;
   final Widget orElse;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: timeline.voiceDraft,
+    valueListenable: place,
     builder: (context, draft, _) =>
         switch ((draft, VoiceMessageScope.of(context))) {
           (final draft?, final scope?) => _Bar(
             key: ObjectKey(draft),
-            timeline: timeline,
+            place: place,
+            whoCanListen: whoCanListen,
             draft: draft,
             scope: scope,
-            onSent: onSent,
+            onSend: onSend,
           ),
           _ => orElse,
         },
@@ -90,16 +112,18 @@ class VoiceBar extends StatelessWidget {
 class _Bar extends StatefulWidget {
   const _Bar({
     super.key,
-    required this.timeline,
+    required this.place,
+    required this.whoCanListen,
     required this.draft,
     required this.scope,
-    required this.onSent,
+    required this.onSend,
   });
 
-  final Timeline timeline;
+  final ValueNotifier<VoiceDraft?> place;
+  final String whoCanListen;
   final VoiceDraft draft;
   final VoiceMessageScope scope;
-  final VoidCallback? onSent;
+  final void Function(OutgoingFile file) onSend;
 
   @override
   State<_Bar> createState() => _BarState();
@@ -141,18 +165,16 @@ class _BarState extends State<_Bar> {
   Future<void> _send() async {
     if (_isSending) return;
     setState(() => _isSending = true);
-    final timeline = widget.timeline;
     final file = await _draft.finish();
     if (mounted) setState(() => _isSending = false);
     // It says itself why there is none.
     if (file == null || !_forget()) return;
-    unawaited(timeline.send('', files: [file]));
-    widget.onSent?.call();
+    widget.onSend(file);
   }
 
   /// Answers whether it was still there.
   bool _forget() {
-    final place = widget.timeline.voiceDraft;
+    final place = widget.place;
     if (place.value != _draft) return false;
     widget.scope.player.forget(_draft);
     place.value = null;
@@ -332,13 +354,7 @@ class _BarState extends State<_Bar> {
               spacing: 8,
               children: [
                 Icon(Icons.info_outline, size: 18, color: palette.muted),
-                Expanded(
-                  child: Text(
-                    'Whoever runs this server can listen to voice messages in '
-                    'channels. Calls stay private.',
-                    style: small,
-                  ),
-                ),
+                Expanded(child: Text(widget.whoCanListen, style: small)),
               ],
             ),
             Container(

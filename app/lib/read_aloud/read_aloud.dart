@@ -55,7 +55,8 @@ class ReadAloud extends ChangeNotifier {
   /// A name is not said again for this long, if the same person goes on.
   static const _sameTalk = Duration(seconds: 30);
 
-  /// Making the sound of one message takes about a second at most.
+  /// Making the sound of one message takes about a second at most, but the first one after a
+  /// start can take longer. What is late is left out, and the next one finds the voice ready.
   static const _longestWork = Duration(seconds: 15);
 
   Session? _session;
@@ -385,7 +386,11 @@ class ReadAloud extends ChangeNotifier {
       _setProblem(null);
     } on Object catch (error) {
       // The error could quote the text, so it goes nowhere.
-      _setProblem(error is SpeechProblem ? error : SpeechProblem.failed);
+      _setProblem(switch (error) {
+        SpeechProblem() => error,
+        TimeoutException() => SpeechProblem.tooSlow,
+        _ => SpeechProblem.failed,
+      });
       return;
     }
     // Trying the voice is asked for, so it doesn't wait.

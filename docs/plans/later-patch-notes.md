@@ -15,19 +15,10 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
-- On Android, a call keeps going while the screen is off or another app is in front, and shows a
-  notification meanwhile.
 - **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show
   numbers in place of names, and needs "Notifications on this phone".
-
-## Streams
-
-- **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
-  watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
-  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
-  encoder have no numbers about the picture yet.
 
 ## Chat
 
@@ -38,10 +29,14 @@ without the switch "Try what comes after 0.5.0", which
   on too, and never in streamer mode.
 
 - **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
-  message as a text file. "Keep it as text" undoes that, if the text fits into a message. You can also
-  give the file another name.
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. Type over
+  the name to give the file another one.
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
-  copy it. Press a line number to copy a link that leads others to that line.
+  copy it. Press a line number to copy a link that leads others to that line. Long lines go on to the
+  side, or below each other with "Break long lines". Ctrl+G goes to a line by its number.
+- **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
+  one line what was decided. The channel lists its decisions behind the pin at its top, and each one
+  leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
 
 ## Game nights
 
@@ -50,6 +45,8 @@ without the switch "Try what comes after 0.5.0", which
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
   time or is called off. You can turn the reminder off for one event, or for all of them in the
   settings under "Notifications".
+- "Tell people in" shows an event in a text channel too, between the messages. Only people who can
+  see its voice channel see it there.
 - While an event runs, "Join voice" takes you to where people meet.
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
@@ -69,11 +66,32 @@ without the switch "Try what comes after 0.5.0", which
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
 
+## Streams
+
+- **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
+  watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
+  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
+  encoder have no numbers about the picture yet.
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- This needs an update of the server.
+
 ## Make it yours
 
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
+- **Easier reading.** The page "Look" now begins with more space between letters, words and lines, in three
+  steps, and a second font, OpenDyslexic. Choose them for messages only or for the whole app. It is
+  yours alone: no theme changes it, and it is not shared with one.
+- **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
+  join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
+  choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
+  A notification, a link or an update joins nothing.
 
 ## For hosts
 

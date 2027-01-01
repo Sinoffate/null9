@@ -9,7 +9,9 @@ use std::{
 
 use common::{ANN, App, BO, NOW, PAIR, Server, TESS, approve, person, talk};
 use null9_call_keys::direct::Kind;
-use null9_messages::{BackupCode, Content, EntryKind, Error, NewsKind, Next, Shown, Wait, base64};
+use null9_messages::{
+    BackupCode, Content, EntryKind, Error, NewsKind, Next, Shown, Standing, Wait, base64,
+};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -509,6 +511,58 @@ fn a_part_can_have_news_of_only_one_conversation() {
     assert!(
         news(&laptop, id).is_empty() && news(&laptop, other).len() == news(&phone, other).len()
     );
+}
+
+#[test]
+fn a_backup_says_who_left() {
+    let Setting { mut server, own, id, mut phone, .. } = setting();
+    let (group, _) = group(&mut server, &mut phone, id);
+    phone.say(&mut server, group, "hello group");
+    let mut vault = Vault::new();
+    let code = turn_on(&mut server, &mut phone, own, &mut vault);
+    phone.messages.take_out(group, BO).unwrap();
+    phone.run(&mut server, group);
+    // That alone counts as something new.
+    assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 1);
+    assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 0);
+    let (own, mut laptop) = start_over(&mut server);
+    take_back(&mut laptop, own, &vault, &code).unwrap();
+    take_back(&mut laptop, own, &vault, &code).unwrap();
+    assert!(laptop.messages.has_left(group, BO).unwrap());
+    assert_eq!(news(&laptop, group), news(&phone, group));
+}
+
+#[test]
+fn someone_who_was_added_again_may_stay_in_whatever_order_the_parts_come() {
+    for is_turned in [false, true] {
+        let Setting { mut server, own, id, mut phone, .. } = setting();
+        let (group, mut bo) = group(&mut server, &mut phone, id);
+        phone.say(&mut server, group, "hello group");
+        let mut vault = Vault::new();
+        let code = turn_on(&mut server, &mut phone, own, &mut vault);
+        phone.messages.take_out(group, BO).unwrap();
+        phone.run(&mut server, group);
+        back_up(&phone, own, &mut vault).unwrap();
+        phone.add(&mut server, group, &[bo.identity]).unwrap();
+        phone.run(&mut server, group);
+        back_up(&phone, own, &mut vault).unwrap();
+        bo.run(&mut server, group);
+
+        let (own, mut laptop) = start_over(&mut server);
+        let_in(&mut server, group, &mut bo, &mut laptop);
+        let mut parts = laptop.messages.backup_parts(own, Some(&code), vault.index()).unwrap();
+        assert_eq!(parts.len(), 3);
+        if is_turned {
+            parts.reverse();
+        }
+        for part in parts {
+            let path = &vault.parts[&part.id];
+            laptop.messages.take_backup(own, Some(&code), vault.index(), part.id, path).unwrap();
+        }
+        assert!(!laptop.messages.has_left(group, BO).unwrap());
+        let there = laptop.messages.members(group).unwrap();
+        assert!(there.iter().all(|(_, standing)| *standing != Standing::Returned));
+    }
 }
 
 #[test]

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
@@ -261,11 +262,13 @@ abstract interface class Null9Api implements FileSource {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   });
 
   /// Only for the person who streams.
@@ -309,6 +312,19 @@ abstract interface class Null9Api implements FileSource {
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
+
+  /// What was decided in a channel, the newest first, from those before a `seq`.
+  Future<DecisionPage> decisions(String channelId, {int? before});
+
+  /// Marks a message as decided, or changes what this person said about it before. The
+  /// [line] may be empty, and [replaces] is the id of an older decision. If someone else
+  /// marked it already, this gives [ApiProblem.conflict].
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  });
+  Future<void> removeDecision(String decisionId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -322,6 +338,21 @@ abstract interface class Null9Api implements FileSource {
   /// Gives the server the [content] of an announced file, which has to be exactly
   /// [size] bytes. Errors in [content] come out as they are.
   Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
+
+  /// The same for an announced part of the locked backup.
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  );
+
+  /// Loads a part of the locked backup, of at most [size] bytes, into [target].
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  });
 
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
@@ -341,6 +372,9 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
   Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
 
@@ -407,6 +441,9 @@ abstract interface class Null9Api implements FileSource {
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
+
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
 
   void close();
 }

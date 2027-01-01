@@ -16,6 +16,7 @@ use crate::{
     permissions::claims,
     presence::{Media, device},
     profiles::picture,
+    server_log::Log,
     watch::End,
 };
 
@@ -31,13 +32,13 @@ struct Scene {
 }
 
 /// Someone who used a pass.
-struct Guest {
-    client: Client,
-    identity: String,
+pub struct Guest {
+    pub client: Client,
+    pub identity: String,
 }
 
 impl Guest {
-    fn new(server: &TestServer, joined: &Value) -> Self {
+    pub fn new(server: &TestServer, joined: &Value) -> Self {
         let mut client = server.person(&text(&joined["user_id"]));
         client.token = Some(text(&joined["token"]));
         let identity = format!("{}:{}", client.id, text(&joined["session_id"]));
@@ -49,7 +50,7 @@ impl Guest {
             "permission": may_send(sources) })
     }
 
-    async fn live(&self) -> Live {
+    pub async fn live(&self) -> Live {
         let mut live = self.client.open("/guest/live").await;
         assert_eq!(live.next_of_any().await["type"], "ready");
         live
@@ -140,7 +141,7 @@ impl Scene {
     }
 }
 
-async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
+pub async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
     let body = json!({ "code": code, "name": name });
     // Each from an address of its own, because there is a limit for one.
     let address = format!("198.51.{}.{}", rand::random::<u8>(), rand::random::<u8>());
@@ -202,7 +203,7 @@ fn addresses() -> Vec<(String, Vec<Method>)> {
 }
 
 /// Open to anyone, with an account or without. They look at no token.
-const FOR_STRANGERS: [&str; 10] = [
+const FOR_STRANGERS: [&str; 15] = [
     "POST /sign-in",
     "POST /register",
     "POST /setup",
@@ -210,6 +211,12 @@ const FOR_STRANGERS: [&str; 10] = [
     "GET /healthz",
     "POST /guest/look",
     "POST /guest/join",
+    // Before a sign-in, there is no token to look at. See `docs/own-login.md`.
+    "GET /own-login/back",
+    "POST /own-login/press",
+    "POST /own-login/logout",
+    "POST /own-login/attempts",
+    "POST /own-login/sign-in",
     // How other machines and apps find out which machine is in charge.
     "GET /takeover",
     "POST /takeover/record",
@@ -285,6 +292,25 @@ async fn a_guest_code_and_an_invite_are_no_good_for_each_other(db: PgPool) {
     s.ann.delete(&format!("{}/{}", s.passes(), text(&pass["id"]))).await.ok(204);
     assert_eq!(look(&text(&pass["code"])).await, never);
     assert_eq!(join(&s.server, &text(&pass["code"]), "Gus").await.ok(403), never);
+}
+
+#[sqlx::test]
+async fn nobody_comes_as_a_guest_during_a_lockdown(db: PgPool) {
+    let s = Scene::start(db).await;
+    let pass = s.make(&s.ann, json!({ "max_uses": 2 })).await;
+    let code = text(&pass["code"]);
+    let inside = s.guest(&code, "Gus").await;
+    let path = format!("/servers/{}/lockdown", s.id);
+    s.ann.post(&path, json!({ "minutes": 5 })).await.ok(201);
+    let refused = join(&s.server, &code, "Max").await.ok(403);
+    assert_eq!(refused["error"]["code"], "joining_paused");
+    // A code that is no good says nothing about it.
+    let wrong = join(&s.server, "AAAAAAAAAAAAAAAAAAAAAA", "Max").await.ok(403);
+    assert_eq!(wrong["error"]["code"], "guest_pass_not_valid");
+    // Like members, whoever is in already stays, and the pass was not used up.
+    inside.client.post("/guest/call", Value::Null).await.ok(200);
+    s.ann.delete(&path).await.ok(204);
+    join(&s.server, &code, "Max").await.ok(201);
 }
 
 #[sqlx::test]
@@ -1085,4 +1111,15 @@ async fn deleting_the_channel_ends_its_passes(db: PgPool) {
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
     assert_eq!(s.reasons().await, ["channel_deleted"]);
+}
+
+#[sqlx::test]
+async fn the_log_says_why_a_guest_left_and_not_who_it_was(db: PgPool) {
+    let log = Log::start();
+    let s = Scene::start(db).await;
+    let guest = s.guest(&s.code().await, "Gus").await;
+    drop(guest.live().await);
+    let line = log.line(&["live connection ended", "kind=\"guest\""]).await;
+    assert!(line.contains("the app went away") && line.contains("request{id="), "{line}");
+    assert!(!line.contains(&guest.client.id) && !line.contains("Gus"), "{line}");
 }

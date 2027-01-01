@@ -66,7 +66,7 @@ void main() {
       device: device,
       system: system,
       phone: onPhone ? FakePhone() : null,
-      connectQuiet: (_, _) => quiet.connect(),
+      connectQuiet: (_, _, {required withStreams}) => quiet.connect(),
     );
     addTearDown(() {
       notifications.dispose();

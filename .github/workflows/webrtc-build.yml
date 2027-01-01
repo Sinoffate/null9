@@ -101,6 +101,8 @@ jobs:
           git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/newest_opus.patch"
           git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/decoder.patch"
           git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/av1.patch"
+          git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/encoded_video.patch"
+          git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/other_device.patch"
           cp app/native/av1_frames/av1_frames.h app/native/av1_frames/av1_steps.h libwebrtc/src/
       - name: Make room and install the build tools
         if: matrix.system == 'linux'
