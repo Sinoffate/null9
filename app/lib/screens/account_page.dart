@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
+import '../own_login/signing_in.dart';
 import '../profiles/profile_editor.dart';
 import '../sounds/join_sound_editor.dart';
 import '../state/session.dart';
@@ -85,6 +86,7 @@ class _AccountPageState extends State<AccountPage> {
               speakerId: voice.settings.speakerId,
             ),
             const SizedBox(height: 28),
+            SigningIn(session: widget.session, service: _host?.loginService),
             TwoFactorSection(session: widget.session),
             const SizedBox(height: 28),
             const PageHeading('About this server'),

@@ -605,8 +605,8 @@ NULL9_GUESTS=off
 ### Sign in with your own login service
 
 If your group has one login for everything, with [Authentik](https://goauthentik.io/), [Authelia](https://www.authelia.com/) or
-[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **The app doesn't have this yet,** so until
-[it does](https://github.com/Sinoffate/null9/issues/760), setting it up changes nothing for anyone. [The design](own-login.md) says how it works.
+[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
+Everyone else doesn't see it yet. [The design](own-login.md) says how it works.
 
 **Before you start:**
 

@@ -59,6 +59,11 @@ without the switch "Try what comes after 0.5.0", which
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
 
+- **Sign in with your own login.** If your server has a login service, such as Authentik, Keycloak or
+  Authelia, you can sign in there instead of with a Null9 password. Null9 opens your browser for it and
+  never sees that password. An account that you have already can be tied to your login, under "Account"
+  in the settings. Its Null9 password ends with that, and all its other sign-ins.
+
 ## Streams
 
 - **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
@@ -91,3 +96,6 @@ without the switch "Try what comes after 0.5.0", which
   when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- People can sign in with the login that your group has for everything. Set it up on the machine, as
+  the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
+  is removed there is out of Null9 within an hour, with Authelia within a day.

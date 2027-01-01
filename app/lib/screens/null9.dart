@@ -11,6 +11,7 @@ import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
+import '../own_login/paused_cover.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
@@ -147,13 +148,17 @@ class _Null9State extends State<Null9> {
               session: session,
               player: SoundPlayer.forThisSystem(),
             ),
-            child: HomeScreen(
+            child: PausedCover(
               key: ObjectKey(session),
               app: app,
               session: session,
-              settings: settings,
-              updates: updates,
-              notifications: notifications,
+              child: HomeScreen(
+                app: app,
+                session: session,
+                settings: settings,
+                updates: updates,
+                notifications: notifications,
+              ),
             ),
           );
           return UpdateQuestion(

@@ -195,6 +195,7 @@ sealed class LiveUpdate {
     'event_reminder_changed' => LiveEventReminderChanged(
       json['event_id'] as String,
     ),
+    'sign_in_rests' => LiveSignInRests(DateTime.parse(json['at'] as String)),
     'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
@@ -215,6 +216,14 @@ sealed class LiveUpdate {
         by: json['by'] as String,
         toChannelId: json['to_channel_id'] as String?,
       );
+}
+
+/// The login service can't confirm the sign-in of this session, which the server pauses [at]
+/// some time if that stays so.
+class LiveSignInRests extends LiveUpdate {
+  const LiveSignInRests(this.at);
+
+  final DateTime at;
 }
 
 /// A stream that others can ask to watch, in the call or not.
@@ -497,6 +506,8 @@ class LiveUpdates {
   /// The last event seen in each server.
   final Map<String, int> Function() cursors;
   final void Function(LiveUpdate update) onUpdate;
+
+  /// The server takes the session no more, and doesn't say here why.
   final void Function() onSignedOut;
 
   /// The account was deleted, here or on another device.
@@ -505,6 +516,9 @@ class LiveUpdates {
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
   static const sessionEnded = 4001;
+
+  /// The login service can't confirm the sign-in. See [ApiProblem.resting].
+  static const sessionRests = 4003;
   static const accountDeleted = 4002;
   static const _longestWait = 30;
 
@@ -569,7 +583,7 @@ class LiveUpdates {
         onUpdate(update);
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == sessionEnded) return _end();
+      if (socket.closeCode case sessionEnded || sessionRests) return _end();
       if (socket.closeCode == accountDeleted) {
         stop();
         return onAccountDeleted();

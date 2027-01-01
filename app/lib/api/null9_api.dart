@@ -9,6 +9,7 @@ import '../files/file_source.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
+import '../own_login/models.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
@@ -31,8 +32,9 @@ abstract interface class Null9Api implements FileSource {
   /// Private messages.
   DirectApi get direct;
 
-  /// Called when the server no longer accepts [token].
-  abstract void Function()? onSignedOut;
+  /// Called when the server no longer accepts [token], with [ApiProblem.signedOut] or a more
+  /// exact reason. With [ApiProblem.resting], it may accept it again later.
+  abstract void Function(ApiProblem why)? onSignedOut;
 
   /// Who runs the server and what they ask of people. Needs no [token]. A server that
   /// does not say gives [HostInfo.nothing].
@@ -59,6 +61,48 @@ abstract interface class Null9Api implements FileSource {
     required String password,
     String? displayName,
   });
+
+  /// Starts a sign-in at the login service of the server. The [secretHash] is of a secret that
+  /// [signInWithLogin] sends. A [newcomer] hears at once what would fail later.
+  Future<StartedLogin> startLogin(
+    String secretHash,
+    WayBack back, {
+    Newcomer? newcomer,
+  });
+
+  /// If something is missing, such as the second step, the same [login] works again
+  /// [FinishedLogin.withoutTicket]. The [code] is from the host, after a change of the login
+  /// service. With the [token] of a session that rests, that session goes on.
+  Future<SignedIn> signInWithLogin(
+    FinishedLogin login, {
+    Newcomer? newcomer,
+    String? code,
+    Proof? proof,
+  });
+
+  /// The same for someone who is signed in, for one [aim].
+  Future<StartedLogin> startOwnLogin(
+    String secretHash,
+    WayBack back,
+    LoginAim aim,
+  );
+
+  /// Hands in a fresh sign-in, which then counts for a few minutes. That does nothing yet.
+  Future<void> confirmLogin(FinishedLogin login, LoginAim aim);
+
+  /// Ends the [password] and all other sessions, and answers with a new token for this one.
+  Future<String> tieAccount(
+    FinishedLogin login, {
+    required String password,
+    Proof? proof,
+  });
+
+  /// Null from a server without a login service.
+  Future<OwnLogin?> ownLogin();
+
+  /// Everyone whose account is tied. Only for those who run the server. Null from one without a
+  /// login service.
+  Future<List<TiedAccount>?> tiedAccounts();
   Future<void> signOut();
   Future<Account> me();
 
@@ -95,11 +139,11 @@ abstract interface class Null9Api implements FileSource {
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.
-  Future<void> updateServer(String password, {Proof? proof});
+  Future<void> updateServer(Identity who, {Proof? proof});
 
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
-  Future<void> deleteAccount(String password);
+  Future<void> deleteAccount(Identity who, {Proof? proof});
 
   /// How the second step at sign-in stands. An old server does not know it.
   Future<TwoFactorStatus> twoFactor();
@@ -108,7 +152,7 @@ abstract interface class Null9Api implements FileSource {
   // server asks for it, as at [signIn].
 
   /// Makes a key for an authenticator app. Nothing changes until [confirmTwoFactor].
-  Future<AuthenticatorKey> startTwoFactor(String password, {Proof? proof});
+  Future<AuthenticatorKey> startTwoFactor(Identity who, {Proof? proof});
 
   /// Adds the authenticator app with a first code. Returns new recovery codes, if any.
   Future<List<String>> confirmTwoFactor(
@@ -117,16 +161,16 @@ abstract interface class Null9Api implements FileSource {
   });
 
   /// Makes the earlier recovery codes useless.
-  Future<List<String>> newRecoveryCodes(String password, {Proof? proof});
+  Future<List<String>> newRecoveryCodes(Identity who, {Proof? proof});
 
   /// Removes the authenticator app, and every security key and smart card.
-  Future<void> turnOffTwoFactor(String password, {Proof? proof});
+  Future<void> turnOffTwoFactor(Identity who, {Proof? proof});
 
   /// Leaves the security keys and smart cards.
-  Future<void> removeAuthenticatorApp(String password, {Proof? proof});
+  Future<void> removeAuthenticatorApp(Identity who, {Proof? proof});
 
   /// Asks for a new security key. Nothing changes until [confirmSecurityKey].
-  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof});
+  Future<KeyChallenge> startSecurityKey(Identity who, {Proof? proof});
 
   /// Adds the security key that answered. Returns new recovery codes, if any.
   Future<List<String>> confirmSecurityKey(
@@ -134,16 +178,16 @@ abstract interface class Null9Api implements FileSource {
     required String name,
     required bool signOutOthers,
   });
-  Future<void> removeSecurityKey(String keyId, String password, {Proof? proof});
+  Future<void> removeSecurityKey(String keyId, Identity who, {Proof? proof});
 
   /// The same three for a certificate on a smart card.
-  Future<CardChallenge> startCard(String password, {Proof? proof});
+  Future<CardChallenge> startCard(Identity who, {Proof? proof});
   Future<List<String>> confirmCard(
     NewCard answer, {
     required String name,
     required bool signOutOthers,
   });
-  Future<void> removeCard(String cardId, String password, {Proof? proof});
+  Future<void> removeCard(String cardId, Identity who, {Proof? proof});
 
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
@@ -441,6 +485,40 @@ enum ApiProblem {
 
   /// The session has ended.
   signedOut,
+
+  /// The login service ended the session.
+  loginEnded,
+
+  /// The account was tied to the login service on another device.
+  accountTied,
+
+  /// The host changed the login service.
+  loginChanged,
+
+  /// The login service hasn't confirmed the session for a day. It goes on once that does.
+  resting,
+
+  /// A sign-in at the login service took too long, or was used already.
+  loginOver,
+
+  /// Nobody here is tied to that login.
+  noAccount,
+
+  /// The code from the host does not work.
+  hostCodeWrong,
+  usernameTaken,
+
+  /// That login has another account.
+  loginHasAccount,
+
+  /// The login service does not answer.
+  loginDown,
+
+  /// The account of another login is needed.
+  someoneElse,
+
+  /// A fresh sign-in at the login service is needed, for an account without a password.
+  loginNeeded,
   forbidden,
   notFound,
   tooFast,
@@ -482,6 +560,15 @@ enum ApiProblem {
   refused,
 }
 
+extension Endings on ApiProblem {
+  bool get endsSession => const {
+    ApiProblem.signedOut,
+    ApiProblem.loginEnded,
+    ApiProblem.accountTied,
+    ApiProblem.loginChanged,
+  }.contains(this);
+}
+
 /// A request that did not work out. [message] is for the user.
 class ApiException implements Exception {
   const ApiException(
@@ -511,6 +598,13 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// Whether the server no longer accepts the session, whatever the reason.
+  bool get isSignedOut => problem.endsSession;
+
+  /// Whether the server may have done it, and only its answer got lost.
+  bool get mayHaveWorked =>
+      problem == ApiProblem.offline || problem == ApiProblem.notNull9;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

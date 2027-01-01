@@ -38,7 +38,7 @@ it on beyond what GitHub's terms allow.
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How watching videos together could work | [Watching videos together](docs/watch-together.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
-| How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
+| How guests, linked servers, a spare server, sharing a terminal, your own AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |

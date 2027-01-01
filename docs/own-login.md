@@ -2,7 +2,7 @@
 
 How a host with one login for all services, such as Authentik, Authelia or Keycloak, lets people use it for Null9. This is the
 security design for "Sign in with your own login system" in the [plan for the host and tools](plans/host-and-tools.md).
-**The server's part is built.** [The setup](self-hosting.md#sign-in-with-your-own-login-service) and [the requests](server-api.md#the-hosts-own-login-service) have pages of their own. The [app's part](https://github.com/Sinoffate/null9/issues/760) is not built yet.
+**It is built,** and in the app behind the switch "Try what comes after 0.5.0", which only test versions have. [The setup](self-hosting.md#sign-in-with-your-own-login-service) and [the requests](server-api.md#the-hosts-own-login-service) have pages of their own.
 A [trial](https://github.com/Sinoffate/null9/issues/758#issuecomment-8232962072) with all three
 services tried what this design needs from them, and it follows what that found. [Decision 0024](decisions/0024-own-login-through-the-null9-server.md) has the choice behind it.
 

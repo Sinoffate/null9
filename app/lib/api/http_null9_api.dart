@@ -12,6 +12,7 @@ import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../direct/direct_api.dart';
+import '../own_login/models.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
@@ -56,7 +57,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
 
   @override
-  void Function()? onSignedOut;
+  void Function(ApiProblem why)? onSignedOut;
 
   /// Far more than the server ever sends at once.
   static const _largestAnswer = 16 * 1024 * 1024;
@@ -73,13 +74,14 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     Json? body,
     Map<String, String>? query,
   }) async {
+    final sent = token;
     final (status, text) = await _guard(
       (request) => () async {
         final response = await request(method, path, body: body, query: query);
         return (response.statusCode, await _read(response));
       }().timeout(timeout),
     );
-    return _answer(status, text);
+    return _answer(status, text, sent);
   }
 
   /// Runs [work], which gets the way to send one request. Turns what can go wrong on
@@ -150,7 +152,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   }
 
   /// What the server said, or an [ApiException] if it refused.
-  Object? _answer(int status, String text) {
+  ///
+  /// [sent] is the token that the request had. What the server says about it says nothing
+  /// about a newer one.
+  Object? _answer(int status, String text, String? sent) {
     if (status == HttpStatus.noContent) return null;
     final Object? answer;
     try {
@@ -166,26 +171,43 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           {'code': final String code, 'message': final String message} &&
           final Json error,
     }) {
-      if (code == 'unauthorized' && token != null) onSignedOut?.call();
+      final problem = switch (code) {
+        'unauthorized' => ApiProblem.signedOut,
+        'forbidden' => ApiProblem.forbidden,
+        'not_found' || 'no_login_service' => ApiProblem.notFound,
+        'too_many_requests' => ApiProblem.tooFast,
+        'conflict' => ApiProblem.conflict,
+        'two_factor_needed' => ApiProblem.codeNeeded,
+        'two_factor_wrong' => ApiProblem.codeWrong,
+        'security_key_wrong' => ApiProblem.keyWrong,
+        'certificate_wrong' => ApiProblem.cardWrong,
+        'not_approved' => ApiProblem.notApproved,
+        'not_reachable' => ApiProblem.notReachable,
+        'not_accepted' => ApiProblem.notAccepted,
+        'stale' => ApiProblem.stale,
+        'needs_group' => ApiProblem.needsGroup,
+        'unavailable' => ApiProblem.notReady,
+        'login_service_ended' => ApiProblem.loginEnded,
+        'account_tied' => ApiProblem.accountTied,
+        'login_service_changed' => ApiProblem.loginChanged,
+        'session_resting' => ApiProblem.resting,
+        'sign_in_over' => ApiProblem.loginOver,
+        'no_account' => ApiProblem.noAccount,
+        'wrong_code' => ApiProblem.hostCodeWrong,
+        'username_taken' => ApiProblem.usernameTaken,
+        'login_has_account' => ApiProblem.loginHasAccount,
+        'login_service_down' => ApiProblem.loginDown,
+        'someone_else' => ApiProblem.someoneElse,
+        'fresh_sign_in_needed' => ApiProblem.loginNeeded,
+        _ => ApiProblem.refused,
+      };
+      if (sent != null &&
+          sent == token &&
+          (problem.endsSession || problem == ApiProblem.resting)) {
+        onSignedOut?.call(problem);
+      }
       throw ApiException(
-        switch (code) {
-          'unauthorized' => ApiProblem.signedOut,
-          'forbidden' => ApiProblem.forbidden,
-          'not_found' => ApiProblem.notFound,
-          'too_many_requests' => ApiProblem.tooFast,
-          'conflict' => ApiProblem.conflict,
-          'two_factor_needed' => ApiProblem.codeNeeded,
-          'two_factor_wrong' => ApiProblem.codeWrong,
-          'security_key_wrong' => ApiProblem.keyWrong,
-          'certificate_wrong' => ApiProblem.cardWrong,
-          'not_approved' => ApiProblem.notApproved,
-          'not_reachable' => ApiProblem.notReachable,
-          'not_accepted' => ApiProblem.notAccepted,
-          'stale' => ApiProblem.stale,
-          'needs_group' => ApiProblem.needsGroup,
-          'unavailable' => ApiProblem.notReady,
-          _ => ApiProblem.refused,
-        },
+        problem,
         message,
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
@@ -250,6 +272,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   Future<HostInfo> about() async {
+    final sent = token;
     final (status, text) = await _guard(
       (request) => () async {
         final response = await request('GET', '/about');
@@ -265,7 +288,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     );
     // Those may work a little later.
     if (status == HttpStatus.tooManyRequests || status >= 500) {
-      _answer(status, text);
+      _answer(status, text, sent);
     }
     if (status != HttpStatus.ok) return HostInfo.nothing;
     try {
@@ -336,6 +359,103 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     SignedIn.fromJson,
   );
 
+  static String get _loginDevice => 'Null9 on $_deviceName';
+
+  @override
+  Future<StartedLogin> startLogin(
+    String secretHash,
+    WayBack back, {
+    Newcomer? newcomer,
+  }) => _startLogin('/own-login/attempts', secretHash, back, {
+    'newcomer': ?newcomer?.toJson(),
+  });
+
+  Future<StartedLogin> _startLogin(
+    String path,
+    String secretHash,
+    WayBack back,
+    Json more,
+  ) => readAnswer(
+    _ask(
+      'POST',
+      path,
+      body: {
+        'secret_hash': secretHash,
+        'back': back.toJson(),
+        'device_name': _loginDevice,
+        ...more,
+      },
+    ),
+    StartedLogin.fromJson,
+  );
+
+  @override
+  Future<SignedIn> signInWithLogin(
+    FinishedLogin login, {
+    Newcomer? newcomer,
+    String? code,
+    Proof? proof,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/own-login/sign-in',
+      body: {
+        ...login.toJson(),
+        'newcomer': ?newcomer?.toJson(),
+        'tie_code': ?code,
+        ...?proof?.toJson(),
+      },
+    ),
+    SignedIn.fromJson,
+  );
+
+  @override
+  Future<StartedLogin> startOwnLogin(
+    String secretHash,
+    WayBack back,
+    LoginAim aim,
+  ) => _startLogin('/me/own-login/attempts', secretHash, back, {'aim': aim.id});
+
+  @override
+  Future<void> confirmLogin(FinishedLogin login, LoginAim aim) => _ask(
+    'POST',
+    '/me/own-login/confirm',
+    body: {...login.toJson(), 'aim': aim.id},
+  );
+
+  @override
+  Future<String> tieAccount(
+    FinishedLogin login, {
+    required String password,
+    Proof? proof,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/own-login/tie',
+      body: {...login.toJson(), 'password': password, ...?proof?.toJson()},
+    ),
+    (json) => json['token'] as String,
+  );
+
+  /// Null where the server has no such thing.
+  static Future<T?> _ifThere<T>(Future<T> answer) async {
+    try {
+      return await answer;
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<OwnLogin?> ownLogin() =>
+      _ifThere(readAnswer(_ask('GET', '/me/own-login'), OwnLogin.fromJson));
+
+  @override
+  Future<List<TiedAccount>?> tiedAccounts() => _ifThere(
+    readAnswers(_ask('GET', '/own-login/accounts'), TiedAccount.fromJson),
+  );
+
   @override
   Future<void> signOut() => _ask('POST', '/sign-out');
 
@@ -354,6 +474,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   /// Sends a small file as it is.
   Future<Object?> _send(String method, String path, Uint8List file) async {
+    final sent = token;
     final (status, text) = await _guard((request) async {
       final response = await request(
         method,
@@ -362,7 +483,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       ).timeout(_longestSend);
       return (response.statusCode, await _read(response).timeout(timeout));
     });
-    return _answer(status, text);
+    return _answer(status, text, sent);
   }
 
   @override
@@ -398,27 +519,27 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       readAnswers(_ask('GET', '/health/history'), HealthRow.fromJson);
 
   @override
-  Future<void> updateServer(String password, {Proof? proof}) =>
-      _ask('POST', '/version/update', body: _proven(password, proof));
+  Future<void> updateServer(Identity who, {Proof? proof}) =>
+      _ask('POST', '/version/update', body: _proven(who, proof));
 
   @override
-  Future<void> deleteAccount(String password) =>
-      _ask('POST', '/me/delete', body: {'password': password});
+  Future<void> deleteAccount(Identity who, {Proof? proof}) =>
+      _ask('POST', '/me/delete', body: _proven(who, proof));
 
   @override
   Future<TwoFactorStatus> twoFactor() =>
       readAnswer(_ask('GET', '/me/two-factor'), TwoFactorStatus.fromJson);
 
   /// The body of a change to the second step.
-  static Json _proven(String password, Proof? proof) => {
-    'password': password,
+  static Json _proven(Identity who, Proof? proof) => {
+    ...who.toJson(),
     ...?proof?.toJson(),
   };
 
   @override
-  Future<AuthenticatorKey> startTwoFactor(String password, {Proof? proof}) =>
+  Future<AuthenticatorKey> startTwoFactor(Identity who, {Proof? proof}) =>
       readAnswer(
-        _ask('POST', '/me/two-factor', body: _proven(password, proof)),
+        _ask('POST', '/me/two-factor', body: _proven(who, proof)),
         AuthenticatorKey.fromJson,
       );
 
@@ -436,32 +557,28 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<List<String>> newRecoveryCodes(String password, {Proof? proof}) =>
+  Future<List<String>> newRecoveryCodes(Identity who, {Proof? proof}) =>
       readAnswer(
         _ask(
           'POST',
           '/me/two-factor/recovery-codes',
-          body: _proven(password, proof),
+          body: _proven(who, proof),
         ),
         readRecoveryCodes,
       );
 
   @override
-  Future<void> turnOffTwoFactor(String password, {Proof? proof}) =>
-      _ask('POST', '/me/two-factor/off', body: _proven(password, proof));
+  Future<void> turnOffTwoFactor(Identity who, {Proof? proof}) =>
+      _ask('POST', '/me/two-factor/off', body: _proven(who, proof));
 
   @override
-  Future<void> removeAuthenticatorApp(String password, {Proof? proof}) =>
-      _ask('POST', '/me/two-factor/app/remove', body: _proven(password, proof));
+  Future<void> removeAuthenticatorApp(Identity who, {Proof? proof}) =>
+      _ask('POST', '/me/two-factor/app/remove', body: _proven(who, proof));
 
   @override
-  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof}) =>
+  Future<KeyChallenge> startSecurityKey(Identity who, {Proof? proof}) =>
       readAnswer(
-        _ask(
-          'POST',
-          '/me/two-factor/security-keys',
-          body: _proven(password, proof),
-        ),
+        _ask('POST', '/me/two-factor/security-keys', body: _proven(who, proof)),
         KeyChallenge.fromJson,
       );
 
@@ -485,26 +602,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> removeSecurityKey(
-    String keyId,
-    String password, {
-    Proof? proof,
-  }) => _ask(
-    'POST',
-    '/me/two-factor/security-keys/$keyId/remove',
-    body: _proven(password, proof),
-  );
+  Future<void> removeSecurityKey(String keyId, Identity who, {Proof? proof}) =>
+      _ask(
+        'POST',
+        '/me/two-factor/security-keys/$keyId/remove',
+        body: _proven(who, proof),
+      );
 
   @override
-  Future<CardChallenge> startCard(String password, {Proof? proof}) =>
-      readAnswer(
-        _ask(
-          'POST',
-          '/me/two-factor/certificates',
-          body: _proven(password, proof),
-        ),
-        CardChallenge.fromJson,
-      );
+  Future<CardChallenge> startCard(Identity who, {Proof? proof}) => readAnswer(
+    _ask('POST', '/me/two-factor/certificates', body: _proven(who, proof)),
+    CardChallenge.fromJson,
+  );
 
   @override
   Future<List<String>> confirmCard(
@@ -525,12 +634,11 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> removeCard(String cardId, String password, {Proof? proof}) =>
-      _ask(
-        'POST',
-        '/me/two-factor/certificates/$cardId/remove',
-        body: _proven(password, proof),
-      );
+  Future<void> removeCard(String cardId, Identity who, {Proof? proof}) => _ask(
+    'POST',
+    '/me/two-factor/certificates/$cardId/remove',
+    body: _proven(who, proof),
+  );
 
   @override
   Future<List<ServerSummary>> servers() =>
@@ -1016,6 +1124,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     const changed = FileSystemException('The file changed');
     var read = 0;
     final isRead = Completer<void>();
+    final sent = token;
     final (status, text) = await _guard((request) async {
       final response = request(
         'PUT',
@@ -1043,7 +1152,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       ]);
       return (answer.statusCode, await _read(answer).timeout(timeout));
     });
-    _answer(status, text);
+    _answer(status, text, sent);
   }
 
   @override
@@ -1137,10 +1246,11 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     String path,
     Future<void> Function(Stream<List<int>> parts) take,
   ) => _guard((request) async {
+    final sent = token;
     final response = await request('GET', path).timeout(timeout);
     if (response.statusCode != HttpStatus.ok) {
       final text = await _read(response).timeout(timeout);
-      _answer(response.statusCode, text);
+      _answer(response.statusCode, text, sent);
       throw ApiException.notNull9;
     }
     await take(response.timeout(timeout));
@@ -1287,6 +1397,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     Stream<List<int>> content, {
     required Future<void> stopped,
   }) async {
+    final sent = token;
     final (status, text) = await _guard(
       (request) => Future.any([
         () async {
@@ -1301,7 +1412,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         stopped.then((_) => throw TimeoutException(null)),
       ]),
     );
-    _answer(status, text);
+    _answer(status, text, sent);
   }
 
   @override

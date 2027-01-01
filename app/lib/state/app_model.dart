@@ -16,6 +16,8 @@ import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
+import '../own_login/browser_trip.dart';
+import '../own_login/models.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
@@ -59,6 +61,7 @@ class AppModel extends ChangeNotifier {
     this.seerr,
     this.makeDirect,
     this.eraseDirect,
+    this.loginBrowser,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -129,6 +132,9 @@ class AppModel extends ChangeNotifier {
   /// does not see what is coming. Nobody may have them open. Answers whether nothing is left.
   final Future<bool> Function(ServerAddress server, String accountId)?
   eraseDirect;
+
+  /// The way to the login services of servers. Null in an app without one.
+  final LoginBrowser? loginBrowser;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -167,7 +173,7 @@ class AppModel extends ChangeNotifier {
         _isSaved = true;
         final api = makeApi(saved.address)..token = saved.token;
         settings.metPerson(isNew: false);
-        _open(saved.address, api, saved.account);
+        _open(saved.address, api, saved.account, isTied: saved.isTied);
       }
     } on SessionStoreException {
       // Signing in explains what is missing.
@@ -196,6 +202,50 @@ class AppModel extends ChangeNotifier {
     address,
     (api) => api.signIn(username: username, password: password, proof: proof),
     isNew: false,
+  );
+
+  /// Whether the app offers to sign in at the login service of a server.
+  bool get offersLogins => loginBrowser != null && settings.triesLater;
+
+  /// The server whose login service ended the last session here, or null.
+  ({ServerAddress address, bool needsCode})? loginToOffer;
+
+  /// Sends the person to the login service of the server at [address].
+  Future<BrowserTrip> startLogin(
+    ServerAddress address,
+    LoginService service, {
+    Newcomer? newcomer,
+  }) => BrowserTrip.start(
+    browser: loginBrowser!,
+    server: address,
+    service: service,
+    begin: (secretHash, back) async {
+      final api = makeApi(address);
+      try {
+        return await api.startLogin(secretHash, back, newcomer: newcomer);
+      } finally {
+        api.close();
+      }
+    },
+  );
+
+  /// Signs in with what the browser brought back. A [newcomer] gets an account.
+  Future<void> signInWithLogin(
+    ServerAddress address,
+    FinishedLogin login, {
+    Newcomer? newcomer,
+    String? code,
+    Proof? proof,
+  }) => _enter(
+    address,
+    (api) => api.signInWithLogin(
+      login,
+      newcomer: newcomer,
+      code: code,
+      proof: proof,
+    ),
+    isNew: newcomer != null,
+    isTied: true,
   );
 
   /// Makes the first account on the new server at [address].
@@ -236,6 +286,7 @@ class AppModel extends ChangeNotifier {
     ServerAddress address,
     Future<SignedIn> Function(Null9Api api) ask, {
     required bool isNew,
+    bool isTied = false,
   }) async {
     final api = makeApi(address);
     final SignedIn(:account, :token) = await () async {
@@ -249,17 +300,22 @@ class AppModel extends ChangeNotifier {
     api.token = token;
     settings.metPerson(isNew: isNew);
     notice = null;
+    loginToOffer = null;
+    await _save(SavedSession(address, token, account, isTied: isTied));
+    _open(address, api, account, isNewSignIn: true, isTied: isTied);
+    starter.use(session);
+    notifyListeners();
+  }
+
+  Future<void> _save(SavedSession saved) async {
     try {
-      await store.save(SavedSession(address, token, account));
+      await store.save(saved);
       _isSaved = true;
     } on SessionStoreException {
       notice =
           'This system has no working key store, so you will have to sign in '
           'again next time.';
     }
-    _open(address, api, account, isNewSignIn: true);
-    starter.use(session);
-    notifyListeners();
   }
 
   void _open(
@@ -267,18 +323,29 @@ class AppModel extends ChangeNotifier {
     Null9Api api,
     Account account, {
     bool isNewSignIn = false,
+    bool isTied = false,
   }) {
-    final token = api.token!;
     final opened = session = Session(
       address: address,
       api: api,
       account: account,
-      connectLive: () => connectLive(address, token),
+      connectLive: () => connectLive(address, api.token!),
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
       knownDevices: knownDevices,
       asksAboutLists: isNewSignIn,
+      isTied: isTied,
+      loginBrowser: loginBrowser,
+      // Only accounts that are tied get a new one.
+      onNewToken: (token) async {
+        final session = this.session;
+        if (session?.api != api) return;
+        await _save(
+          SavedSession(address, token, session!.account, isTied: true),
+        );
+        notifyListeners();
+      },
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
@@ -308,7 +375,7 @@ class AppModel extends ChangeNotifier {
 
   void _onEnded(SessionEnd end) {
     // The server may say so before it answers, and the person asked for more than that.
-    if (_isSigningOut) return;
+    if (_isSigningOut || session == null) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
@@ -318,9 +385,26 @@ class AppModel extends ChangeNotifier {
           ..setStartPlace(session.signedInId, null);
       }
     }
+    loginToOffer = switch (end) {
+      SessionEnd.loginEnded ||
+      SessionEnd.accountTied => (address: session!.address, needsCode: false),
+      SessionEnd.loginChanged => (address: session!.address, needsCode: true),
+      _ => null,
+    };
     unawaited(
       _close(isByPerson: end == SessionEnd.deleted, switch (end) {
         SessionEnd.signedOut => 'You were signed out. Sign in to go on.',
+        SessionEnd.loginEnded =>
+          'You are signed out, because your login service ended this sign-in. '
+              "If you can't sign in again, ask whoever runs it.",
+        SessionEnd.accountTied =>
+          'You are signed out, because this account was tied to a login service '
+              'on another device. Its Null9 password no longer works. If that '
+              "wasn't you, tell the person who runs the server.",
+        SessionEnd.loginChanged =>
+          'You are signed out, because this server has a new login service. To '
+              'get back into your account, you need a code from the person who '
+              'runs it.',
         SessionEnd.deleted =>
           'Your account was deleted. Removing your messages and files can take '
               'a while if there are many.',

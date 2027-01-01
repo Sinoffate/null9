@@ -2,10 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
+import '../own_login/identity_field.dart';
+import '../own_login/models.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../two_factor/two_factor_dialogs.dart';
 import 'parts.dart';
 
 /// Says what deleting the account does, and does it once the password is given.
@@ -24,15 +28,20 @@ class DeleteAccount extends StatefulWidget {
 }
 
 class _DeleteAccountState extends State<DeleteAccount> {
-  final _password = TextEditingController();
+  late final _who = IdentityController(isTied: widget.session.isTied)
+    ..addListener(_changed);
   bool _isBusy = false;
   String? _problem;
 
   Session get _session => widget.session;
 
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _password.dispose();
+    _who.dispose();
     super.dispose();
   }
 
@@ -48,13 +57,19 @@ class _DeleteAccountState extends State<DeleteAccount> {
     try {
       await action();
     } on ApiException catch (error) {
+      _who.heard(error);
       _problem = explain(error);
     }
     if (mounted) setState(() => _isBusy = false);
   }
 
   Future<void> _delete() => _attempt(
-    () => _session.deleteAccount(_password.text),
+    () => withSecondStep(
+      context,
+      server: _session.address,
+      purpose: CardPurpose.deleteAccount,
+      action: (proof) => _session.deleteAccount(_who.identity, proof: proof),
+    ),
     (error) => switch (error.problem) {
       ApiProblem.offline || ApiProblem.notNull9 => perhapsDeleted,
       ApiProblem.notFound => 'This server is too old to delete accounts. Ask the person who runs it.',
@@ -158,12 +173,11 @@ class _DeleteAccountState extends State<DeleteAccount> {
     }
     return [
       // Without onSubmitted, so that Enter can't delete the account.
-      LabelledField(
-        label: 'Password',
-        controller: _password,
+      IdentityField(
+        session: _session,
+        controller: _who,
+        aim: LoginAim.deleteAccount,
         isEnabled: !_isBusy,
-        isSecret: true,
-        autofillHints: const [AutofillHints.password],
       ),
       ...problem,
       Wrap(
@@ -172,7 +186,9 @@ class _DeleteAccountState extends State<DeleteAccount> {
         children: [
           FilledButton(
             style: _dangerous(context),
-            onPressed: _isBusy || !_session.knowsOwnServers ? null : _delete,
+            onPressed: _isBusy || !_who.isReady || !_session.knowsOwnServers
+                ? null
+                : _delete,
             child: Text(_isBusy ? 'Deleting…' : 'Delete my account'),
           ),
           cancel,

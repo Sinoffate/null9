@@ -14,6 +14,7 @@ import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
 import 'invites/invite_links.dart';
+import 'own_login/way_back.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
@@ -116,6 +117,7 @@ Future<void> main(List<String> arguments) async {
   final phone = defaultTargetPlatform == TargetPlatform.android
       ? AndroidPhone()
       : null;
+  final links = InviteLinks(settings, arguments: arguments);
   late final AppNotifications notifications;
   late final AppModel app;
   final tones = TonePlayer.forThisSystem();
@@ -157,6 +159,7 @@ Future<void> main(List<String> arguments) async {
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,
     eraseDirect: messages.erase,
@@ -213,7 +216,7 @@ Future<void> main(List<String> arguments) async {
       settings: settings,
       updates: updates,
       notifications: notifications,
-      links: InviteLinks(settings, arguments: arguments),
+      links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       frame: frame,
     ),

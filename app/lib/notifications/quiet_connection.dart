@@ -47,7 +47,9 @@ class QuietConnection {
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
-  final void Function() _onSignedOut;
+
+  /// Answers whether the session is over. Else it only rests, and may go on later.
+  final Future<bool> Function() _onSignedOut;
   final void Function() _onAccountDeleted;
 
   final _random = Random();
@@ -116,14 +118,17 @@ class QuietConnection {
         onHeard();
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == LiveUpdates.sessionEnded) return _end();
+      if (socket.closeCode
+          case LiveUpdates.sessionEnded || LiveUpdates.sessionRests) {
+        if (await _isOver(attempt)) return;
+      }
       if (socket.closeCode == LiveUpdates.accountDeleted) {
         stop();
         return _onAccountDeleted();
       }
     } on ApiException catch (error) {
       if (attempt != _attempt) return;
-      if (error.problem == ApiProblem.signedOut) return _end();
+      if (error.isSignedOut && await _isOver(attempt)) return;
     } on IOException {
       if (attempt != _attempt) return;
     }
@@ -133,9 +138,13 @@ class QuietConnection {
     if (isPromising) await _phone.stayAwake(_patience);
   }
 
-  void _end() {
-    stop();
-    _onSignedOut();
+  /// Whether there is nothing left to do for this [attempt].
+  Future<bool> _isOver(int attempt) async {
+    _socket = null;
+    final isOver = await _onSignedOut();
+    if (attempt != _attempt) return true;
+    if (isOver) stop();
+    return isOver;
   }
 
   void _waitThenRetry() {

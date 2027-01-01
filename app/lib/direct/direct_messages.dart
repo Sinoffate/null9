@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/file_source.dart';
 import '../files/outgoing_file.dart';
+import '../own_login/models.dart';
 import '../two_factor/models.dart';
 import '../voice_messages/voice_draft.dart';
 
@@ -79,7 +80,7 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   Future<void> closeCopy(DirectCopy copy);
 
   /// Goes on with this device alone, without the ones before.
-  Future<void> startOver({required String password, Proof? proof});
+  Future<void> startOver(Identity who, {Proof? proof});
 
   /// Ends it with the sign-in. With [erases], which only the person can cause, everything
   /// that it kept on this device goes too, keys first.

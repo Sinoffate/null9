@@ -8,8 +8,20 @@ import '../security_keys/key_order.dart' show bytesFrom, textFrom;
 import '../two_factor/models.dart';
 import 'certificate.dart';
 
-/// What a signature is for. The number is part of what the card signs.
-enum CardPurpose { signIn, change, add, updateServer }
+/// What a signature is for. The number is part of what the card signs. It is in
+/// `docs/server-api.md`.
+enum CardPurpose {
+  signIn,
+  change,
+  add,
+  updateServer,
+  startOver,
+
+  /// A spare server takes over. The app has nothing for it yet.
+  takeOver,
+  deleteAccount,
+  tie,
+}
 
 /// What a smart card is asked to sign, for one server only.
 ///

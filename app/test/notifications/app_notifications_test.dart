@@ -343,6 +343,7 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);

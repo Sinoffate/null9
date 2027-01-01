@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
+import '../own_login/models.dart';
 import '../permissions/names.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -250,8 +252,9 @@ Future<void> showStartOver(
           'Your older messages stay behind. People you write with see that no '
           'device of yours confirmed this one.',
       action: 'Start over',
-      onAction: (password, proof) =>
-          direct.startOver(password: password, proof: proof),
+      purpose: CardPurpose.startOver,
+      aim: LoginAim.startOver,
+      onAction: (who, proof) => direct.startOver(who, proof: proof),
     ),
   );
 }

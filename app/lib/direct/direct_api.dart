@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import '../permissions/http_permission_api.dart' show Ask;
+import '../own_login/models.dart';
 import '../two_factor/models.dart';
 
 /// What the server knows about this device and the person's others.
@@ -138,7 +139,7 @@ class DirectApi {
 
   Future<ServerConversation> start(
     StartedGroup group, {
-    String? password,
+    Identity? who,
     Proof? proof,
   }) => readAnswer(
     _ask(
@@ -147,7 +148,7 @@ class DirectApi {
       body: {
         'group': _group(group),
         'nonce': group.nonce,
-        if (password != null) ...{'start_over': true, 'password': password},
+        if (who != null) ...{'start_over': true, ...who.toJson()},
         ...?proof?.toJson(),
       },
     ),
