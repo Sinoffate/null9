@@ -163,7 +163,7 @@ Android it is a page. Without this, a text channel would have up to eight button
 ## The plus in the message box
 
 The box has at most four buttons: the plus, emoji, a voice message and "Send". GIFs are a tab beside
-emoji. In the plus, with a line between the groups:
+emoji, and [stickers](sticker-screens.md) another. In the plus, with a line between the groups:
 
 1. Add files, Take a screenshot
 2. Make a poll, Ask for players, Find a time or a game, Give away a key
@@ -183,7 +183,7 @@ server offers to go directly to the other person, in the same window as other fi
 ## Menu of a message
 
 React, reply, copy, edit, pin, report and delete stand in the menu itself. What takes a message somewhere is
-in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", "Mark as decided",
+in one group, **"Keep"**: "Put on the wall" and ["Make a sticker"](sticker-screens.md) for a picture, "Save as a quote", "Make a task", "Mark as decided",
 "Save as a short command" for your own message in a channel, and from step 6 "Save for me" and "Remind me".
 While something is broken, its channel has "Add to the timeline" there too.
 
@@ -277,14 +277,16 @@ A clip goes where the person sends it: into a channel, or on the photo wall.
 
 ## Null9 settings
 
-The pages stand under four headings, and new features join a page that exists.
+The pages stand under four headings, and new features join a page that exists. Above them is [the box that finds a
+setting](help-and-reports-screens.md#find-a-setting), also in the settings of a server. Below them, after a line, is [Help](help-and-reports-screens.md#help).
+"Help" is also there before signing in.
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
 | **You** | Account, Profile, Status, Direct messages, Verified people, Short commands | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, [a ringing phone](fifth-calls-and-streams-screens.md#after-a-phone-call), car mode, and "Find out why it sounds bad" for when there is no call |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
-| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, "Show the tour" |
+| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, "Show the tour", [what to try in this version](help-and-reports-screens.md#what-to-try-in-this-version) with its dot beside "Updates", [telling us what went wrong](help-and-reports-screens.md#tell-us-what-went-wrong), and what you told the host |
 
 The only new pages are "Profile", "Direct messages", "Short commands", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
@@ -292,11 +294,11 @@ The only new pages are "Profile", "Direct messages", "Short commands", "Overlay"
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: the page, its questions, the message of the day, rules to accept, approval |
+| **Server** | Server, Welcome, Emoji and GIFs (with stickers: "Emoji, GIFs and stickers") | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: the page, its questions, the message of the day, rules to accept, approval |
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
+| **This machine** | Accounts, Health, [Problems](help-and-reports-screens.md#problems), Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
 
 ## In the other interfaces
 
