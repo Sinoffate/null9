@@ -838,11 +838,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/streams',
-      body: {'title': title, 'nonce': nonce},
+      body: {
+        'title': title,
+        'nonce': nonce,
+        if (tellFollowers) 'tell_followers': true,
+      },
     ),
     StartedStream.fromJson,
   );
@@ -1165,6 +1170,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('DELETE', '/events/$eventId');
 
   @override
+  Future<void> removeEventPost(String eventId) =>
+      _ask('DELETE', '/events/$eventId/post');
+
+  @override
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing}) =>
       readAnswer(
         _ask('PUT', '/events/$eventId/answer', body: {'coming': isComing}),
@@ -1322,6 +1331,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> muteChannel(String channelId, bool on) =>
       _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> followStreams(String userId, bool on) =>
+      _ask(on ? 'PUT' : 'DELETE', '/me/stream-follows/$userId');
 
   @override
   void close() => _client.close(force: true);

@@ -215,7 +215,7 @@ const OTHERS: &str = "
     picks: channel_id server_id place last_turn
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
-        stream_id
+        posted_in posted_seq stream_id
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
