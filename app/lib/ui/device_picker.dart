@@ -10,11 +10,15 @@ class DevicePicker extends StatefulWidget {
     required this.label,
     required this.load,
     required this.onPicked,
+    this.below,
   });
 
   final String label;
   final Future<List<AudioDevice>> Function() load;
   final void Function(AudioDevice device) onPicked;
+
+  /// More to choose, in the same menu.
+  final Widget? below;
 
   @override
   State<DevicePicker> createState() => _DevicePickerState();
@@ -38,7 +42,7 @@ class _DevicePickerState extends State<DevicePicker> {
   @override
   Widget build(BuildContext context) {
     final devices = _watch.devices;
-    if (devices.isEmpty) return const SizedBox.shrink();
+    if (devices.isEmpty && widget.below == null) return const SizedBox.shrink();
     return MenuAnchor(
       menuChildren: [
         for (final device in devices)
@@ -47,6 +51,10 @@ class _DevicePickerState extends State<DevicePicker> {
               onPressed: () => widget.onPicked(device),
               child: Text(device.name),
             ),
+        if (widget.below case final below?) ...[
+          if (devices.isNotEmpty) const Divider(),
+          below,
+        ],
       ],
       builder: (context, menu, _) => OutlinedButton(
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),

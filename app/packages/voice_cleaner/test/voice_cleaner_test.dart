@@ -159,4 +159,57 @@ void main() {
       expect(play(), after);
     });
   });
+
+  group('the lift for a soft voice', () {
+    late Pointer<NativeFunction<rust.ProcessFunction>> process;
+    VoiceLift lift({String system = 'linux', bool connects = true}) =>
+        VoiceLift(
+          system: system,
+          connect: (function) {
+            process = function;
+            return connects;
+          },
+        );
+
+    /// How loud a quiet tone is after a second of it.
+    double loudest() {
+      final sound = calloc<Float>(480);
+      var loudest = 0.0;
+      for (var piece = 0; piece < 100; piece++) {
+        final samples = sound.asTypedList(480);
+        for (var i = 0; i < 480; i++) {
+          samples[i] = 100 * sin(i * 2 * pi / 48);
+        }
+        process.asFunction<void Function(Pointer<Float>, int)>()(sound, 480);
+        loudest = samples.fold(0, (most, sample) => max(most, sample.abs()));
+      }
+      calloc.free(sound);
+      return loudest;
+    }
+
+    test('makes only an open microphone louder, until it stops', () {
+      final night = lift();
+      addTearDown(() => VoiceLift.setOpen(false, system: 'linux'));
+      expect(night.status, NightStatus.off);
+      expect(night.start(), isTrue);
+      addTearDown(night.stop);
+      expect(night.status, NightStatus.on);
+      expect(loudest(), closeTo(100, 1));
+      VoiceLift.setOpen(true, system: 'linux');
+      expect(loudest(), greaterThan(300));
+      expect(night.isRoomLoud, isTrue);
+      night.stop();
+      expect(night.status, NightStatus.off);
+      expect(night.isRoomLoud, isFalse);
+      loudest();
+      expect(loudest(), closeTo(100, 1));
+    });
+
+    test('says that it did not start', () {
+      expect(lift(connects: false).start(), isFalse);
+      final phone = lift(system: 'android');
+      expect(phone.isSupported, isFalse);
+      expect(phone.start(), isFalse);
+    });
+  });
 }

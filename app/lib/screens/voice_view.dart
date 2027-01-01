@@ -32,6 +32,7 @@ import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
+import 'night_voice_parts.dart';
 import 'one_hand.dart';
 import 'parts.dart';
 import 'person_in_call.dart';
@@ -472,6 +473,11 @@ class _InCallState extends State<_InCall> {
             load: calls.microphones,
             onPicked: (device) =>
                 voice.change(voice.settings.withMicrophone(device.id)),
+            below:
+                calls.nightVoice.isSupported &&
+                    CallPlaces.of(context).settings.triesLater
+                ? NightVoiceSwitch(night: calls.nightVoice)
+                : null,
           ),
           DevicePicker(
             label: 'Speaker',

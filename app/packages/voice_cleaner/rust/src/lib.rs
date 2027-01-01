@@ -3,20 +3,24 @@
 //! WebRTC calls [`voice_cleaner_process`] on its sound thread every 10 ms. Everything else
 //! is called by the app.
 //!
-//! It can also listen for trouble with the open microphone, whether it cleans or not.
+//! It can also listen for trouble with the open microphone, and lift a soft voice, whether it
+//! cleans or not.
 
 mod cleaner;
 mod listener;
 mod model;
+mod night;
 
 use std::slice;
 
 use cleaner::Cleaner;
 use listener::Listener;
 use model::Model;
+use night::Night;
 
 static CLEANER: Cleaner = Cleaner::new();
 static LISTENER: Listener = Listener::new();
+static NIGHT: Night = Night::new();
 
 /// Starts loading the model, which takes a second or two. Sound passes unchanged until then.
 #[unsafe(no_mangle)]
@@ -66,6 +70,30 @@ pub extern "C" fn voice_cleaner_voiced() -> u32 {
     LISTENER.heard().voiced
 }
 
+/// Lifts a soft voice, or stops. Turning it on forgets what it noticed before.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_cleaner_night(is_on: bool) {
+    NIGHT.turn(is_on);
+}
+
+/// Says whether the person has the microphone open. Nothing is lifted or noticed otherwise.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_cleaner_night_open(is_open: bool) {
+    NIGHT.open(is_open);
+}
+
+/// See `NightStatus` in Dart.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_cleaner_night_status() -> i32 {
+    NIGHT.status() as i32
+}
+
+/// Whether others hear the room, because it is lifted too.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_cleaner_night_room() -> bool {
+    NIGHT.is_room_loud()
+}
+
 /// See `CleanerStatus` in Dart.
 #[unsafe(no_mangle)]
 pub extern "C" fn voice_cleaner_status() -> i32 {
@@ -91,6 +119,7 @@ pub unsafe extern "C" fn voice_cleaner_process(sound: *mut f32, length: usize) {
         // First, because cleaning hides the trouble.
         LISTENER.hear(sound);
         CLEANER.process(sound);
+        NIGHT.process(sound);
     }
 }
 

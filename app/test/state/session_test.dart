@@ -1283,6 +1283,24 @@ void main() {
         expect(calls.state.value.isMuted, isFalse);
       });
 
+      test('keep night voice, which ends when they leave', () async {
+        calls.nightVoice.turnOn();
+        await session.joinCall(channel('lounge'));
+        expect(calls.nightVoice.isOn, isTrue);
+        await session.leaveCall();
+        expect(calls.nightVoice.isOn, isFalse);
+        await session.joinCall(channel('lounge'));
+        expect(calls.nightVoice.isOn, isFalse);
+      });
+
+      test('lose night voice if the next call does not work', () async {
+        calls.nightVoice.turnOn();
+        calls.joinError = const CallException('No.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callChannel, isNull);
+        expect(calls.nightVoice.isOn, isFalse);
+      });
+
       test('are joined as deafened as they were', () async {
         await calls.setDeafened(true);
         await session.joinCall(channel('lounge'));

@@ -31,6 +31,18 @@ external int flat();
 @Native<Uint32 Function()>(symbol: 'voice_cleaner_voiced')
 external int voiced();
 
+@Native<Void Function(Bool)>(symbol: 'voice_cleaner_night')
+external void night(bool isOn);
+
+@Native<Void Function(Bool)>(symbol: 'voice_cleaner_night_open')
+external void nightOpen(bool isOpen);
+
+@Native<Int32 Function()>(symbol: 'voice_cleaner_night_status')
+external int nightStatus();
+
+@Native<Bool Function()>(symbol: 'voice_cleaner_night_room')
+external bool nightRoom();
+
 typedef ProcessFunction = Void Function(Pointer<Float> sound, Size length);
 
 @Native<ProcessFunction>(symbol: 'voice_cleaner_process')

@@ -50,6 +50,7 @@ import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'hold_to_talk.dart';
 import 'more_below.dart';
+import 'night_voice_parts.dart';
 import 'message_tile.dart' show timeOf;
 import 'one_hand.dart';
 import 'parts.dart';
@@ -751,6 +752,7 @@ class CallBar extends StatelessWidget {
         calls.streaming.state,
         calls.viewerVoice.state,
         calls.cameras,
+        calls.nightVoice.state,
         session.signs,
         priority,
         recordings,
@@ -861,6 +863,7 @@ class CallBar extends StatelessWidget {
                 ),
               )
             : null;
+        final night = NightVoiceLine.of(calls.nightVoice);
         final whisperReady = switch (whispers) {
           final whispers? when isIn => WhisperReady(whispers: whispers),
           _ => null,
@@ -952,6 +955,7 @@ class CallBar extends StatelessWidget {
               ],
             ),
             if (isIn) microphone,
+            ?night,
             ProgramNews(session: session),
             if (!isTitleAbove) ?started,
             ?seen,
@@ -1089,6 +1093,7 @@ class CallBar extends StatelessWidget {
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
                       ?question,
+                      ?night,
                       ?ownSigns,
                       ?sleeps,
                       ?started,
@@ -1175,7 +1180,7 @@ class CallBar extends StatelessWidget {
               ),
             WhoSign(checks: session.codeChecks),
             cameraProblems,
-            if (!isTyping) ...[?ownSigns, ?question],
+            if (!isTyping) ...[?night, ?ownSigns, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
             if (isIn &&
                 isTyping &&

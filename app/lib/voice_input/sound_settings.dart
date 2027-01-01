@@ -8,6 +8,7 @@ import '../call/noise_removal.dart';
 import '../sounds/tone_player.dart';
 import '../sounds/tone_settings.dart';
 import '../ui/device_watch.dart';
+import 'voice_gate.dart';
 import 'voice_settings.dart';
 
 /// The microphone, the speaker, a test of both, and what opens the microphone.
@@ -22,6 +23,7 @@ class SoundSettings extends StatefulWidget {
     this.callLevel,
     this.check,
     this.isForMusic = false,
+    this.hasNightVoice = false,
     this.sounds,
     this.appSounds,
     this.usesButton = false,
@@ -40,6 +42,9 @@ class SoundSettings extends StatefulWidget {
 
   /// Whether the channel of the current call is for music, so that no noise is taken out.
   final bool isForMusic;
+
+  /// Whether night voice is on, which removes less noise and opens at a quieter sound.
+  final bool hasNightVoice;
 
   /// Finds out why a call sounds bad: what the server is called, and what starts it.
   final (String, VoidCallback)? check;
@@ -116,6 +121,11 @@ class _SoundSettingsState extends State<SoundSettings> {
     }
     setState(() {});
   }
+
+  /// Whether night voice takes the place of the person's own choice.
+  bool get _isGentler =>
+      widget.hasNightVoice && widget.settings.noise == NoiseSuppression.strong;
+  double get _softPart => widget.hasNightVoice ? VoiceGate.softPart : 1;
 
   AudioDevice? _find(DeviceWatch<AudioDevice> watch, String? id) =>
       watch.devices.where((device) => device.id == id).firstOrNull;
@@ -220,7 +230,9 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
             ButtonSegment(value: NoiseSuppression.off, label: Text('Keep')),
           ],
-          selected: {settings.noise},
+          selected: {
+            _isGentler ? NoiseSuppression.builtIn : settings.noise,
+          },
           onSelectionChanged: (choices) =>
               _changeAndStopTest(settings.withNoise(choices.first)),
         ),
@@ -228,6 +240,11 @@ class _SoundSettingsState extends State<SoundSettings> {
           const Text(
             'Off in this call, because the channel is for music. Your choice '
             'counts again in other channels.',
+          )
+        else if (_isGentler)
+          const Text(
+            'Removes only some while night voice is on. Your own choice, to '
+            'remove most, comes back when you leave the call.',
           ),
         Text(
           'This happens on your device, before anything is sent. Removing most '
@@ -339,7 +356,7 @@ class _SoundSettingsState extends State<SoundSettings> {
           ValueListenableBuilder(
             valueListenable: _level,
             builder: (context, level, _) => Text(
-              level >= settings.threshold
+              level >= settings.threshold * _softPart
                   ? 'Open: others would hear this.'
                   : 'Closed. Move the slider left if this stays closed while '
                         'you speak.',
