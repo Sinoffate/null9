@@ -1,17 +1,17 @@
 # Debug logs
 
 What the app and the server write down about themselves, so that a fault can be found
-afterwards. This is a design. The [last section](#order) says what is built.
+afterwards. All of it is built.
 
-## What is missing today
+## What was missing
 
-- The app keeps nothing. After a dropped call, a failed share or a crash there is only what the
-  person remembers. The media library's own log is off, because it can hold server addresses and
+- The app kept nothing. After a dropped call, a failed share or a crash there was only what the
+  person remembered. The media library's own log is off, because it can hold server addresses and
   parts of messages.
-- The server writes a line for each request and for its own faults, but nothing ties the two
-  together. "Request failed" doesn't say which request.
-- The server doesn't say which version started, or why an app's live connection ended.
-- A health check writes a line every 30 seconds, and says nothing when all is well.
+- The server wrote a line for each request and for its own faults, but nothing tied the two
+  together. "Request failed" didn't say which request.
+- The server didn't say which version started, or why an app's live connection ended.
+- A health check wrote a line every 30 seconds, and said nothing when all was well.
 
 ## Never in a log
 
@@ -105,14 +105,3 @@ It keeps going to the container's log, with the limit of 30 MB that
 - Sending logs or crash reports anywhere by itself
 - The logs of LiveKit, the media library and the share program, which write addresses
 - A more detailed level that logs more private things
-
-## Order
-
-Each is a pull request of its own.
-
-1. This design, agreed with `security-engineer` (done)
-2. The server (done): numbers for requests, the version, live connections, health checks, crashes, and
-   no address in errors from the media server
-3. The app (done): the log, its file, faults, and the page in the settings
-4. The app: requests and the live connection
-5. The app: calls, sharing, sound and updates
