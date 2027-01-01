@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import 'arcade/arcade_interface.dart';
+import 'bridge/bridge_interface.dart';
 import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
@@ -16,6 +18,7 @@ import 'interface_host.dart';
 import 'power/power_interface.dart';
 import 'radio/radio_interface.dart';
 import 'scene_fonts.dart';
+import 'title_trims.dart';
 
 /// Another way to lay out the whole app.
 ///
@@ -36,6 +39,7 @@ class AppInterface {
     this.pages,
     this.hasOwnColours = true,
     this.fonts = const [],
+    this.trim,
     this.showsPages = false,
     this.isEdgeBar = false,
     this.leastSize = const Size(1024, 640),
@@ -64,6 +68,9 @@ class AppInterface {
 
   /// What [pages] needs.
   final List<SceneFont> fonts;
+
+  /// On the title bar of the window.
+  final TitleTrim? trim;
 
   void loadFonts() {
     for (final font in fonts) {
@@ -135,6 +142,8 @@ final interfaces = <AppInterface>[
   grimEngine,
   frontPageInterface,
   powerInterface,
+  bridgeInterface,
+  arcadeInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,

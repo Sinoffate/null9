@@ -186,9 +186,7 @@ pub async fn update(
     let name = name.unwrap_or_else(|| old.name.clone());
     let channel_id = body.channel_id.unwrap_or(old.channel_id);
     let only_updates = body.only_updates.unwrap_or(old.only_updates);
-    if channel_id != old.channel_id {
-        require_channel(&mut tx, &access, channel_id).await?;
-    }
+    require_channel(&mut tx, &access, channel_id).await?;
     if (&name, channel_id, only_updates) != (&old.name, old.channel_id, old.only_updates) {
         // What came before another choice is not posted late.
         let changed = sqlx::query(
@@ -288,7 +286,8 @@ async fn require_channel(db: &mut PgConnection, access: &Access, channel_id: Uui
     if kind != Kind::Text {
         return invalid("News of games can only go to a text channel.");
     }
-    Ok(())
+    // The name that they give the game can be read there.
+    access.require_not_read_only(channel_id)
 }
 
 fn not_twice<T>(saved: std::result::Result<T, sqlx::Error>) -> Result<T> {

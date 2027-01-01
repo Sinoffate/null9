@@ -12,6 +12,7 @@ class HostPanel extends StatelessWidget {
     super.key,
     required this.info,
     this.joining,
+    this.isOnlyContact = false,
     this.openLink = openInBrowser,
   });
 
@@ -19,6 +20,10 @@ class HostPanel extends StatelessWidget {
 
   /// The address, for someone who is about to make an account there.
   final String? joining;
+
+  /// Leaves out the rest, such as the youngest age, where someone needs help. That could
+  /// keep a younger person from asking for it.
+  final bool isOnlyContact;
   final OpenLink openLink;
 
   Future<void> _copy(BuildContext context, String contact) async {
@@ -43,6 +48,9 @@ class HostPanel extends StatelessWidget {
   }
 
   List<Widget> _lines(BuildContext context) {
+    if (isOnlyContact && info.name == null && info.contact == null) {
+      return [const Text("This server doesn't say who runs it.")];
+    }
     if (info.saysNothing) {
       return [
         Text(
@@ -68,34 +76,36 @@ class HostPanel extends StatelessWidget {
           label: 'Copy the contact',
           onPressed: () => _copy(context, contact),
         ),
-      if (info.privacy case final address?)
-        _Line(
-          text: 'Privacy notice: ${isHidden ? hidden : address}',
-          button: 'Open',
-          label: 'Open the privacy notice',
-          onPressed: () => _open(context, address),
-        ),
-      if (age == null)
-        const Text('This server does not give a youngest age.')
-      else
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: 'You must be at least $age to use this server.',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              if (joining != null)
-                const TextSpan(
-                  text: " If you are younger, please don't make an account.",
-                ),
-            ],
+      if (!isOnlyContact) ...[
+        if (info.privacy case final address?)
+          _Line(
+            text: 'Privacy notice: ${isHidden ? hidden : address}',
+            button: 'Open',
+            label: 'Open the privacy notice',
+            onPressed: () => _open(context, address),
           ),
-        ),
-      if (contact != null)
-        const Text(
-          'Questions, or want an account removed? Use the contact above.',
-        ),
+        if (age == null)
+          const Text('This server does not give a youngest age.')
+        else
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'You must be at least $age to use this server.',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                if (joining != null)
+                  const TextSpan(
+                    text: " If you are younger, please don't make an account.",
+                  ),
+              ],
+            ),
+          ),
+        if (contact != null)
+          const Text(
+            'Questions, or want an account removed? Use the contact above.',
+          ),
+      ],
     ];
   }
 

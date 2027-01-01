@@ -514,8 +514,67 @@ async fn moderators_can_delete_a_post_and_it_stays_away(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(kept, 0);
+    let log = h.ann.get(&format!("/servers/{}/log?action=message_deleted", h.id)).await.ok(200);
+    let entry = &log["entries"][0];
+    assert_eq!(
+        (&entry["details"]["is_game_news"], &entry["user_id"]),
+        (&json!(true), &Value::Null)
+    );
     h.next_round().await;
     assert_eq!(h.posts(&h.ann, &h.channel).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn a_post_is_nothing_that_a_person_wrote(db: PgPool) {
+    let h = home(db).await;
+    h.steam.say(GAME, &[update("1", "Rhubarb")]);
+    h.choose(&h.channel, true).await;
+    let id = text(&h.posts(&h.ann, &h.channel).await[0]["id"]);
+    h.ann.put(&format!("/messages/{id}/pin"), Value::Null).await.ok(409);
+    h.ann.put(&format!("/messages/{id}/decision"), json!({ "line": "Yes" })).await.ok(409);
+    let task = json!({ "title": "Install it", "message_id": id });
+    h.ann.post(&format!("/channels/{}/tasks", h.channel), task).await.ok(409);
+    let report = json!({ "message_id": id, "reason": "other", "words": "Look" });
+    h.ann.post(&format!("/servers/{}/reports", h.id), report).await.ok(409);
+    for query in ["rhubarb", "news"] {
+        let path = format!("/servers/{}/search", h.id);
+        let found = h.bob.post(&path, json!({ "query": query })).await.ok(200);
+        assert_eq!(found["messages"], json!([]), "{query}");
+    }
+}
+
+#[sqlx::test]
+async fn a_lockdown_keeps_people_from_choosing_but_not_steam_from_posting(db: PgPool) {
+    let h = home(db).await;
+    h.ann.give_role(&h.id, &h.bob, json!(["manage_server"])).await;
+    let id = h.choose(&h.channel, true).await;
+    let path = format!("/game-news/{id}");
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    h.ann.post(&format!("/servers/{}/lockdown", h.id), lockdown).await.ok(201);
+    // What the game is called can be read in the channel.
+    let refused = h.bob.post(&h.list(), choice(1, &h.channel, true)).await.ok(403);
+    assert_eq!(refused["error"]["code"], "read_only");
+    let refused = h.bob.patch(&path, json!({ "name": "Look here" })).await.ok(403);
+    assert_eq!(refused["error"]["code"], "read_only");
+    h.ann.patch(&path, json!({ "name": "The factory" })).await.ok(200);
+    h.steam.say(GAME, &[update("1", "Update")]);
+    h.next_round().await;
+    assert_eq!(h.titles().await, ["Update"]);
+    // Taking one off makes it quieter.
+    h.bob.delete(&path).await.ok(204);
+}
+
+#[sqlx::test]
+async fn news_goes_to_a_channel_for_forms_too(db: PgPool) {
+    let h = home(db).await;
+    let form =
+        json!({ "name": "Bug", "fields": [{ "kind": "line", "name": "What", "required": true }] });
+    h.ann.post(&format!("/channels/{}/forms", h.channel), form).await.ok(201);
+    h.ann.patch(&format!("/channels/{}", h.channel), json!({ "form_only": true })).await.ok(204);
+    h.bob.post_message(&h.channel, json!({ "body": "hi" })).await.ok(403);
+    h.steam.say(GAME, &[update("1", "Update")]);
+    h.choose(&h.channel, true).await;
+    assert_eq!(h.titles().await, ["Update"]);
 }
 
 #[sqlx::test]

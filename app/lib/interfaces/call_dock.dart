@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/call_bar.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'interface_host.dart';
 
 /// The call along the bottom of a scene: the app's own panel about it, and the buttons.
@@ -15,6 +16,7 @@ class CallDock extends StatelessWidget {
     this.leaveWord = 'Leave',
     this.style,
     this.buttonBuilder,
+    this.holdsButtonsStill = false,
   });
 
   final InterfaceHost host;
@@ -27,43 +29,100 @@ class CallDock extends StatelessWidget {
   /// Draws a button in another way. Null for the usual one.
   final Widget Function(CallControl control)? buttonBuilder;
 
+  /// Whether the buttons stay where they are when someone starts to share, or a warning
+  /// appears. What is shared then stands between them and the panel, or above in a narrow
+  /// window.
+  final bool holdsButtonsStill;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final channel = host.session.callChannel;
+    final most = MediaQuery.sizeOf(context).height * 0.4;
     return ColoredBox(
       color: palette.bar,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 350,
-              child: SingleChildScrollView(
-                child: host.callBar(hasButtons: false),
+      child: holdsButtonsStill && channel != null
+          ? _still(context, palette, channel, most)
+          : ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: most),
+              child: Row(
+                children: [
+                  _panel(),
+                  Expanded(
+                    child: channel == null
+                        ? const SizedBox.shrink()
+                        : _row(context, palette, channel),
+                  ),
+                  const SizedBox(width: 12),
+                ],
               ),
             ),
-            Expanded(
-              child: channel == null
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: _buttons(context, palette, channel),
-                      ),
-                    ),
-            ),
-            const SizedBox(width: 12),
-          ],
-        ),
-      ),
     );
   }
+
+  static const _panelWidth = 350.0;
+
+  Widget _panel({bool hasShares = true}) => SizedBox(
+    width: _panelWidth,
+    child: SingleChildScrollView(
+      child: host.callBar(hasButtons: false, hasShares: hasShares),
+    ),
+  );
+
+  Widget _row(BuildContext context, Palette palette, Channel channel) =>
+      Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 10,
+          runSpacing: 8,
+          children: _buttons(context, palette, channel),
+        ),
+      );
+
+  /// The buttons keep to the lower right corner, and get their width before what is shared.
+  Widget _still(
+    BuildContext context,
+    Palette palette,
+    Channel channel,
+    double most,
+  ) => LayoutBuilder(
+    builder: (context, box) {
+      final buttons = callControls(host.call, host.session, channel).length;
+      final text = ReadingScope.room(context);
+      final room = box.maxWidth - _panelWidth - 12;
+      final isWide = room - buttons * 145 * text >= 300 * text;
+      Widget shares(double height) => ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 440 * text, maxHeight: height),
+        child: SingleChildScrollView(child: host.callShares()),
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!isWide) shares(most / 2),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: most),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _panel(hasShares: false),
+                Expanded(
+                  child: isWide
+                      ? Center(heightFactor: 1, child: shares(most))
+                      : const SizedBox.shrink(),
+                ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: room),
+                  child: _row(context, palette, channel),
+                ),
+                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
 
   List<Widget> _buttons(
     BuildContext context,

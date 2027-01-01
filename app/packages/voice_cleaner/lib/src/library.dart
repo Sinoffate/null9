@@ -19,6 +19,18 @@ external int status();
 @Native<Int32 Function()>(symbol: 'voice_cleaner_slowest')
 external int slowest();
 
+@Native<Void Function(Bool)>(symbol: 'voice_cleaner_listen')
+external void listen(bool listens);
+
+@Native<Uint32 Function()>(symbol: 'voice_cleaner_loud')
+external int loud();
+
+@Native<Uint32 Function()>(symbol: 'voice_cleaner_flat')
+external int flat();
+
+@Native<Uint32 Function()>(symbol: 'voice_cleaner_voiced')
+external int voiced();
+
 typedef ProcessFunction = Void Function(Pointer<Float> sound, Size length);
 
 @Native<ProcessFunction>(symbol: 'voice_cleaner_process')

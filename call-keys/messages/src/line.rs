@@ -30,6 +30,9 @@ pub enum EntryKind {
     Commit,
     Message,
     Erased,
+    /// The place of a message whose contents never came to the server. Whoever sent it sends
+    /// it again, with the same id.
+    Ended,
 }
 
 /// One entry of the line, as the server gives it.
@@ -148,6 +151,10 @@ impl Change<'_> {
             events.push(Event::Erased { number: entry.number, sent_at: entry.sent_at });
             return Ok(());
         }
+        if entry.kind == EntryKind::Ended {
+            // It leaves no sign here. If the message never comes again, its count is missing.
+            return Ok(self.send_again(conversation.id, entry.nonce)?);
+        }
         let mut group = self.group(conversation.group_id)?.ok_or(Error::Storage)?;
         if entry.group_id != conversation.group_id || entry.epoch != group.epoch().as_u64() {
             return Err(Trouble::Entry(Rule::WrongGroup));
@@ -163,7 +170,7 @@ impl Change<'_> {
             EntryKind::Proposal => self.take_proposal(conversation, &mut group, entry),
             EntryKind::Commit => self.take_commit(conversation, &mut group, entry, events),
             EntryKind::Message => self.take_message(conversation, &mut group, entry, events),
-            EntryKind::Erased => Ok(()),
+            EntryKind::Erased | EntryKind::Ended => Ok(()),
         }
     }
 
@@ -207,7 +214,7 @@ impl Change<'_> {
             // From here on it is one of the open proposals, like anyone else's. The row
             // stays until someone made the commit.
             EntryKind::Proposal => return self.take_proposal(conversation, group, entry),
-            EntryKind::Erased => {}
+            EntryKind::Erased | EntryKind::Ended => {}
         }
         self.db.execute("DELETE FROM outbox WHERE nonce = ?1", [entry.nonce])?;
         Ok(())

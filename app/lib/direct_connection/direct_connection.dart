@@ -4,10 +4,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
 import '../call/steady_recording.dart';
+import 'direct_way.dart';
 import 'inbox.dart';
 import 'setup_message.dart';
 
-enum DirectState { connecting, open, ended }
+export 'direct_way.dart' show DirectState;
+
+/// Direct connections for an app that is connected to the server at [server], which is only a
+/// name or an address, without a port.
+class DirectConnections implements DirectWays {
+  const DirectConnections(this.server);
+
+  final String server;
+
+  @override
+  Future<DirectWay> start(void Function(String data) tell) =>
+      DirectConnection.start(server: server, tell: tell);
+
+  @override
+  Future<DirectWay> answer(Offer offer, void Function(String data) tell) =>
+      DirectConnection.answer(offer, server: server, tell: tell);
+}
 
 /// A connection straight to a device of someone else, for bytes that are sealed already.
 ///
@@ -17,14 +34,13 @@ enum DirectState { connecting, open, ended }
 /// The connection itself protects nothing: the server introduces the two devices, and could
 /// stand in the middle. Send only sealed bytes, and believe what arrives only once it was
 /// opened with a key that the server never had.
-class DirectConnection {
+class DirectConnection implements DirectWay {
   DirectConnection._(this._connection, this._tell, this._isOurs);
 
   /// How long it may take to connect, or to come back after a break.
   static const patience = Duration(seconds: 5);
 
-  /// The most bytes in one piece. A sealed message has up to 44 KB.
-  static const largest = 64 * 1024;
+  static const largest = DirectWay.largest;
 
   /// How much may wait in the media library before [send] adds more.
   @visibleForTesting
@@ -54,10 +70,12 @@ class DirectConnection {
   Future<void> _lastStep = Future.value();
   Future<void> _lastSent = Future.value();
 
+  @override
   ValueListenable<DirectState> get state => _state;
 
   /// What the other side sent, in order. Untrusted. Listen soon, and only once: the
   /// connection ends when too much of it waits.
+  @override
   Stream<Uint8List> get received => _inbox.pieces;
 
   /// Asks the other device to connect. [tell] passes something to it through the server at
@@ -139,6 +157,7 @@ class DirectConnection {
   bool get _isOver => _state.value == DirectState.ended;
 
   /// Uses what the other device told us through the server.
+  @override
   void hear(SetupMessage message) => _inTurn(() async {
     switch (message) {
       case Offer() when !_isOurs:
@@ -260,6 +279,7 @@ class DirectConnection {
 
   /// Sends sealed bytes. It waits for the connection, and while many are on their way
   /// already, and fails once the connection has ended. That it succeeds doesn't mean that they arrived.
+  @override
   Future<void> send(Uint8List sealed) {
     if (sealed.length > largest) {
       throw ArgumentError.value(sealed.length, 'sealed', 'Too large');
@@ -298,6 +318,7 @@ class DirectConnection {
   }
 
   /// Ends it, and tells the other device.
+  @override
   Future<void> close() {
     _say(const End());
     return _finish();
