@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../screens/call_places.dart';
+import '../rounds/ready_card.dart' show doInRound;
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
 import '../theme/palette.dart';
@@ -38,12 +39,25 @@ CallActivity? _tableOf(Session session) =>
         start: (context) => CallPlaces.of(context).openTable(),
       );
 
+/// Asks everyone at once, without a window. Null if the server of the call can't.
+CallActivity? _readyOf(Session session) {
+  final rounds = session.rounds;
+  if (!rounds.isOffered) return null;
+  return (
+    icon: Icons.check_circle_outline,
+    text: 'Ready check',
+    whyNot: rounds.whyNotStart,
+    start: (context) => unawaited(doInRound(context, rounds.start)),
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     ? const []
     : [
         for (final ActivityGroup group in [
+          (title: 'For the evening', activities: [?_readyOf(session)]),
           (title: 'Play', activities: [?_tableOf(session)]),
         ])
           if (group.activities.isNotEmpty) group,
@@ -134,7 +148,11 @@ class _ActivitiesWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, session.calls.state]),
+    listenable: Listenable.merge([
+      session,
+      session.calls.state,
+      session.rounds,
+    ]),
     builder: (context, _) {
       final groups = activitiesOf(session);
       if (groups.isEmpty) {
@@ -176,7 +194,11 @@ class _ActivitiesSheet extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
     child: ListenableBuilder(
-      listenable: Listenable.merge([session, session.calls.state]),
+      listenable: Listenable.merge([
+        session,
+        session.calls.state,
+        session.rounds,
+      ]),
       builder: (_, _) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

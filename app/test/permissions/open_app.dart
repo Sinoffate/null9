@@ -17,6 +17,7 @@ import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/sounds/tones.dart';
 import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
@@ -223,6 +224,9 @@ class OpenApp {
   /// How often the sound for someone else's raised hand played.
   int handSounds = 0;
 
+  /// Hears each sound of a round.
+  void Function(Tone tone)? playRoundSound;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -300,6 +304,7 @@ class OpenApp {
       askStillThere: askStillThere,
       now: now ?? DateTime.now,
       sayHandUp: () => handSounds++,
+      playRoundSound: (tone) => playRoundSound?.call(tone),
       games: games,
       programs: programs,
       soundFiles: soundFiles,

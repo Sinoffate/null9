@@ -1681,13 +1681,17 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.rounds = const {},
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
-      hasSigns = json['has_signs'] as bool? ?? false;
+      hasSigns = json['has_signs'] as bool? ?? false,
+      rounds = {
+        for (final kind in json['rounds'] as List? ?? const []) kind as String,
+      };
 
   final String url;
   final String token;
@@ -1695,6 +1699,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// The kinds of rounds that the server knows, such as a ready check.
+  final Set<String> rounds;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

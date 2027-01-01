@@ -22,6 +22,7 @@ import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/ready_card.dart';
 import '../share_check/share_picks.dart';
 import '../soundboard/board_sound.dart';
 import '../soundboard/soundboard.dart';
@@ -613,6 +614,7 @@ class CallBar extends StatelessWidget {
     this.hasButtons = true,
     this.hasActivities = true,
     this.hasShares = true,
+    this.asksReady = true,
   });
 
   final Session session;
@@ -658,6 +660,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether "More" leads to the activities. False where the page of the call has a button.
   final bool hasActivities;
+
+  /// Whether a ready check is asked here. False where the page of the call does it.
+  final bool asksReady;
 
   /// False where the screen has [CallShares] at another place.
   final bool hasShares;
@@ -777,6 +782,7 @@ class CallBar extends StatelessWidget {
         sleepTimer,
         starter,
         settings,
+        session.rounds,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -985,6 +991,11 @@ class CallBar extends StatelessWidget {
             if (isLarge && !isPhone) ?more,
           ],
         );
+        final readyCheck = !isIn || !asksReady || session.rounds.round == null
+            ? null
+            : isPhone
+            ? ReadyLine(rounds: session.rounds)
+            : ReadyQuestion(rounds: session.rounds);
         final phone = phoneLine(calls, actions);
         final recorded = !recordings.isShown
             ? null
@@ -1107,6 +1118,7 @@ class CallBar extends StatelessWidget {
                     ArrivalNews(checks: session.codeChecks),
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
+                      ?readyCheck,
                       ?question,
                       ?ownSigns,
                       ?sleeps,
@@ -1245,6 +1257,7 @@ class CallBar extends StatelessWidget {
                   ...shares
                 else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
+                ?readyCheck,
                 if (isSignAbove && !isOneScroll) sign,
                 Row(
                   spacing: isLong ? 12 : 4,
@@ -1283,6 +1296,7 @@ class CallBar extends StatelessWidget {
           // Never out of sight.
           if (!isRoomy) ?recorded,
           ...shares,
+          ?readyCheck,
           ?question,
           // On a phone, large text leaves no room outside of what scrolls.
           if (!isPhone) ?trouble,
@@ -1313,6 +1327,7 @@ class CallBar extends StatelessWidget {
                     if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?readyCheck,
                     ?question,
                     ?seenLine,
                     ?sleeps,

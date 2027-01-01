@@ -27,7 +27,13 @@ class SoundSettings extends StatefulWidget {
     this.appSounds,
     this.usesButton = false,
     this.hasSigns = false,
+    this.readySound,
+    this.onReadySound,
   });
+
+  /// Whether ready checks make a sound. Null where there are none.
+  final bool? readySound;
+  final ValueChanged<bool>? onReadySound;
 
   final VoiceSettings settings;
   final ValueChanged<VoiceSettings> onChanged;
@@ -450,6 +456,26 @@ class _SoundSettingsState extends State<SoundSettings> {
               speakerId: settings.speakerId,
             ),
           ],
+        ],
+        if (widget.readySound case final playsReady?) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play sounds for ready checks'),
+            subtitle: const Text(
+              'One when someone asks, and one when everyone is ready. Only you '
+              'hear them, and not while you are deafened.',
+            ),
+            value: playsReady,
+            onChanged: widget.onReadySound,
+          ),
+          if (widget.sounds case final player? when playsReady)
+            ToneSettings(
+              groups: ToneSettings.ready,
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.soundsSpeakerId ?? settings.speakerId,
+            ),
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(

@@ -170,6 +170,13 @@ class CallSounds {
   /// Says that someone else raised a hand.
   void sayHandUp() => _announce(Tone.hand);
 
+  /// Plays a sound of something that the people in the call do together, such as a ready
+  /// check. A phone plays it too. It never goes into the call.
+  void playForRound(Tone tone) {
+    if (voice.calls.state.value.isDeafened) return;
+    unawaited(_play([tone], player: player ?? headsetPlayer));
+  }
+
   /// Asks whether the person is still there.
   void askStillThere() {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));

@@ -105,6 +105,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Ready check.** Open "Activities" in a call, or "More" on a phone, and ask everyone whether they
+  are ready. One press answers, from any page, from a notification or with a key that you set under
+  "Hotkeys". The card shows who is missing, and says so after 2 minutes. Each person hears a short sound
+  from their own app, never through the call, and can turn it off. In the command line interface, type
+  `/ready`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new

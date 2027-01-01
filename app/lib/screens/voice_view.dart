@@ -17,6 +17,7 @@ import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/ready_card.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
@@ -81,6 +82,7 @@ class VoiceView extends StatelessWidget {
       session.signs,
       recordings,
       table,
+      session.rounds,
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
@@ -559,6 +561,22 @@ class _InCallState extends State<_InCall> {
               ),
             if (!isJoining && session.signs.hands.isNotEmpty)
               HandsUp(session: session, channel: channel),
+            if (!isJoining && session.rounds.round != null)
+              // One line where pictures or a low window need the room.
+              if (state.shares.isNotEmpty ||
+                  cameras.isNotEmpty ||
+                  MediaQuery.sizeOf(context).height < 480)
+                ReadyLine(rounds: session.rounds)
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: box.maxHeight * 0.45),
+                  child: SingleChildScrollView(
+                    child: ReadyCard(
+                      rounds: session.rounds,
+                      settings: CallPlaces.of(context).settings,
+                    ),
+                  ),
+                ),
             if (widget.table case final table?
                 when table.isOn && table.turns.current != null)
               TurnSign(table: table, onOpen: widget.onTable),

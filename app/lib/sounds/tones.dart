@@ -29,7 +29,13 @@ enum Tone {
   hand('Raised hand', [880, 988], minVolume: 0),
 
   /// Asks whether someone is still there. It knocks twice first, unlike all others.
-  stillThere('Still there?', [523, 523, 659]);
+  stillThere('Still there?', [523, 523, 659]),
+
+  /// Someone asks whether everyone is ready. It asks twice, and stays up.
+  readyCheck('Are you ready?', [587, 880, 587, 880], minVolume: 0),
+
+  /// Everyone is. It dips first, and then goes higher than the question.
+  everyoneReady('Everyone is ready', [880, 659, 880, 1319], minVolume: 0);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 

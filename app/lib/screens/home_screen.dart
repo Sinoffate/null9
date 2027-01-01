@@ -52,6 +52,8 @@ import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/call_rounds.dart';
+import '../rounds/ready_card.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
@@ -243,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<RoundNews> _fromRounds;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
@@ -351,6 +354,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
     widget.notifications.liveNews.addListener(_onLiveNews);
+    _fromRounds = _session.rounds.news.listen(_onRound);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
     widget.app.headset?.actions = _headsetActions;
@@ -588,6 +592,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openStream(running);
   }
 
+  void _onRound(RoundNews news) {
+    final rounds = _session.rounds;
+    final key = _hotkeys?.labelOf(HotkeyAction.ready);
+    _say(
+      news == RoundNews.asked
+          ? '${rounds.starter} asks if you are ready'
+                '${key == null ? '' : '. Press $key to answer'}'
+          : rounds.endInWords!,
+    );
+    final tone = switch (news) {
+      RoundNews.asked => Tone.readyCheck,
+      RoundNews.everyoneReady => Tone.everyoneReady,
+      RoundNews.timeUp || RoundNews.stopped => null,
+    };
+    if (tone != null && playsReadySound(widget.settings)) {
+      widget.app.playRoundSound?.call(tone);
+    }
+  }
+
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
@@ -753,6 +776,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromRounds.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _starter.removeListener(_onStarter);
     _pokes.dispose();
@@ -786,6 +810,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pane == _Pane.events && !_session.hasEventsPage) {
       setState(() => _pane = _Pane.channel);
     }
+    // The switch for it can change at any time.
+    _session.rounds.refresh();
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
     _interfaceBefore = chosen;
@@ -879,6 +905,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         widget.notifications.readAloud?.skip();
       case HotkeyAction.readAloud:
         widget.notifications.readAloud?.toggle();
+      case HotkeyAction.ready:
+        // It never takes the answer back, because nobody sees that behind a game.
+        if (_session.rounds.isWaitingForMe) {
+          unawaited(
+            doInRound(context, () => _session.rounds.say(isReady: true)),
+          );
+        }
       case HotkeyAction.soundboard:
         if (_isInFront && _session.callChannel != null) _toggleBoard();
       case HotkeyAction.nextChannel:
@@ -1437,6 +1470,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool hasButtons = true,
     bool hasActivities = true,
     bool hasShares = true,
+    bool asksReady = true,
   }) => CallBar(
     session: _session,
     settings: widget.settings,
@@ -1456,6 +1490,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     hasButtons: hasButtons,
     hasActivities: hasActivities,
     hasShares: hasShares,
+    asksReady: asksReady,
   );
 
   Future<void> _openMessage(Message message, {bool keepsPins = false}) async {
@@ -2306,17 +2341,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
+    final isCallOpen =
+        !isList &&
+        _pane == _Pane.channel &&
+        !hasSide &&
+        _session.channel?.id == _session.callChannel?.id;
     final callBar = _callBar(
       isPhone: true,
       isTyping: _isKeyboardOpen,
       isLow: MediaQuery.sizeOf(context).height < 480,
       hasButtons: !hasStrip,
       isStreamOpen: !isList && _shownStream != null,
-      isCallOpen:
-          !isList &&
-          _pane == _Pane.channel &&
-          !hasSide &&
-          _session.channel?.id == _session.callChannel?.id,
+      isCallOpen: isCallOpen,
+      asksReady: !isCallOpen,
     );
     return ListenableBuilder(
       listenable: _sheet,
@@ -2745,8 +2782,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),
-            // The page of the call has a button for them.
-            _callBar(hasActivities: false),
+            _callBar(
+              // The page of the call has a button for them.
+              hasActivities: false,
+              asksReady:
+                  _pane != _Pane.channel ||
+                  hasSide && !isSideBeside ||
+                  _session.channel?.id != _session.callChannel?.id,
+            ),
           ],
         ),
       ),

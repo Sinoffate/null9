@@ -2137,6 +2137,50 @@ void main() {
     );
   });
 
+  test(
+    'asks for a round, starts a ready check, answers and stops it',
+    () async {
+      final round = {
+        'id': 'r1',
+        'kind': 'ready_check',
+        'started_by': 'u1',
+        'text': 'Ann asks if everyone is ready. Update Null9 to answer.',
+        'seconds_left': 118,
+        'people': [
+          {'user_id': 'u1', 'ready': true},
+          {'user_id': 'u2', 'ready': false},
+        ],
+      };
+      answer = (request, _) => switch (request.method) {
+        // As the server writes it.
+        'GET' => () async {
+          request.response.write('null');
+          await request.response.close();
+        }(),
+        'POST' => reply(request, 201, round),
+        _ => reply(request, 204),
+      };
+      expect(await api.round('c1'), isNull);
+      final started = await api.startReadyCheck('c1');
+      expect(started.isReadyCheck, isTrue);
+      expect(started.ready, {'u1': true, 'u2': false});
+      expect((started.secondsLeft, started.end), (118, null));
+      await api.sayReady('c1', 'r1', isReady: true);
+      await api.sayReady('c1', 'r1', isReady: false);
+      await api.stopRound('c1', 'r1');
+      expect(
+        [for (final (method, path, _, _) in requests) '$method $path'],
+        [
+          'GET /api/v1/channels/c1/round',
+          'POST /api/v1/channels/c1/round/ready-check',
+          'PUT /api/v1/channels/c1/rounds/r1/ready',
+          'DELETE /api/v1/channels/c1/rounds/r1/ready',
+          'DELETE /api/v1/channels/c1/rounds/r1',
+        ],
+      );
+    },
+  );
+
   test('says who was in the way of a change', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {

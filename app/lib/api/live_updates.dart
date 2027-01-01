@@ -13,6 +13,7 @@ import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
+import '../rounds/round.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import 'models.dart';
@@ -250,6 +251,10 @@ sealed class LiveUpdate {
     'hand_lowered' => LiveHandLowered(
       json['channel_id'] as String,
       by: json['by'] as String,
+    ),
+    'round_changed' => LiveRoundChanged(
+      json['channel_id'] as String,
+      Round.fromJson(json['round'] as Json),
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
@@ -596,6 +601,14 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Something that the people in this device's call do together started, changed or ended.
+class LiveRoundChanged extends LiveUpdate {
+  const LiveRoundChanged(this.channelId, this.round);
+
+  final String channelId;
+  final Round round;
 }
 
 /// Another device changed a notification setting.
