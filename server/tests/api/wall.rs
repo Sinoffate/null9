@@ -302,6 +302,40 @@ async fn undoing_it_leaves_the_other_pictures_of_the_message_alone(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn what_stays_off_still_does_after_a_reported_message_was_hidden(db: PgPool) {
+    let Group { id, channel, ann, bob, eve, server: _server } = group(db.clone()).await;
+    let message = post_files(&bob, &channel, &["a.png", "b.png", "c.png"]).await;
+    put_up(&ann, &message).await.ok(200);
+    a_minute_passes(&db).await;
+    let shown: Vec<Value> = news(&bob).await.iter().map(|p| p["file"]["id"].clone()).collect();
+    bob.put("/me/wall/seen", json!({ "file_ids": shown })).await.ok(204);
+    let file = |n: usize| json!([message["files"][n]["id"]]);
+    let in_it = json!({ "up": false, "shows_me": true, "file_ids": file(0) });
+    change(&eve, &message, in_it).await.ok(200);
+    change(&bob, &message, json!({ "up": false, "file_ids": file(1) })).await.ok(200);
+
+    let report = json!({ "message_id": message["id"], "reason": "spam" });
+    let reports = format!("/servers/{id}/reports");
+    let code = text(&eve.post(&reports, report).await.ok(201)["code"]);
+    let hidden = format!("{reports}/{code}/hidden");
+    ann.put(&hidden, json!({})).await.ok(204);
+    assert_eq!(wall(&bob, &id).await, [""; 0]);
+    ann.delete(&hidden).await.ok(204);
+
+    // It was hidden, so it is off the wall. Of what anyone else may put up, only the last is left.
+    assert_eq!(wall(&bob, &id).await, [""; 0]);
+    put_up(&ann, &message).await.ok(200);
+    assert_eq!(wall(&bob, &id).await, ["c.png"]);
+    for (who, n) in [(&ann, 0), (&bob, 0), (&ann, 1)] {
+        change(who, &message, json!({ "up": true, "file_ids": file(n) })).await.ok(409);
+    }
+    // Bob knows about this picture already.
+    a_minute_passes(&db).await;
+    assert_eq!(news(&bob).await, [Value::Null; 0]);
+    change(&bob, &message, json!({ "up": true, "file_ids": file(1) })).await.ok(200);
+}
+
+#[sqlx::test]
 async fn undoing_it_ends_after_a_while(db: PgPool) {
     let Group { channel, ann, bob, eve, server: _server, .. } = group(db).await;
     let message = post_files(&bob, &channel, &["a.png"]).await;

@@ -10,7 +10,7 @@ use std::{
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, types::JsonValue};
 use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
@@ -479,4 +479,29 @@ pub async fn see(app: State, caller: Caller, Json(body): Json<Seen>) -> Result<S
         tx.commit().await?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What has to outlast hiding a message: which of its pictures stay off the wall, and which the
+/// person who posted it knows about. Those that are up go off it.
+pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {
+    let kept = sqlx::query_scalar(
+        "SELECT jsonb_agg(jsonb_build_object('file_id', w.file_id, 'stays_off', w.stays_off,
+             'for_good', w.for_good, 'seen', w.seen))
+         FROM wall w JOIN files f ON f.id = w.file_id WHERE f.message_id = $1",
+    );
+    Ok(kept.bind(message_id).fetch_one(db).await?)
+}
+
+/// Takes what `put_away` returned, for those `files` that are back.
+pub async fn bring_back(db: &mut PgConnection, files: &[Uuid], kept: JsonValue) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO wall (file_id, stays_off, for_good, seen)
+         SELECT w.file_id, w.stays_off, w.for_good, w.seen
+         FROM jsonb_populate_recordset(NULL::wall, $1) w WHERE w.file_id = ANY($2)",
+    )
+    .bind(kept)
+    .bind(files)
+    .execute(db)
+    .await?;
+    Ok(())
 }

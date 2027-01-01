@@ -212,7 +212,7 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup
-    hidden_messages: message_id report_id emoji free_times
+    hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at

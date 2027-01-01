@@ -15,3 +15,6 @@ CREATE TABLE wall (
     CHECK (put_by IS NULL OR put_at IS NOT NULL)
 );
 CREATE INDEX ON wall (put_by);
+
+-- What has to stay off the wall once a hidden message is shown again. It names nobody.
+ALTER TABLE hidden_messages ADD COLUMN wall jsonb;
