@@ -168,6 +168,11 @@ abstract interface class DirectChat implements Listenable {
   /// Loads as far back as the message with [id].
   Future<void> loadTo(String id);
 
+  /// Messages with files on this device, but no voice messages, the newest first. The next
+  /// ones are those [before] the number of the last one, and there are no more once it is
+  /// empty.
+  Future<List<DirectMessage>> messagesWithFiles({int? before});
+
   /// The person's own messages that the server does not have yet, oldest first. One leaves
   /// as it appears in [entries], with the same id.
   List<DirectOutgoing> get outgoing;

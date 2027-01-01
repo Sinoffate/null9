@@ -6,7 +6,7 @@ mod common;
 use common::{ANN, App, BO, NOW, PAIR, Server, TESS, approve, person, talk};
 use null9_call_keys::direct::Kind;
 use null9_messages::{
-    Content, Entry, EntryKind, Error, Message, News, NewsKind, Next, Shown, Text,
+    Content, Entry, EntryKind, Error, File, Message, News, NewsKind, Next, Shown, Text,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -468,6 +468,41 @@ fn emptying_takes_the_messages_and_leaves_the_conversation() {
     assert_eq!(tess.messages.number(id).unwrap(), None);
     // Declining and joining at the same time both do it.
     tess.messages.forget(id).unwrap();
+}
+
+#[test]
+fn the_files_of_a_conversation_come_newest_first_and_in_pages() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let with_file = |name: &str, voice: bool| {
+        let media_type = "application/octet-stream".into();
+        let (name, key) = (name.to_owned(), vec![7; 32]);
+        let files = vec![File { id: Uuid::new_v4(), name, size: 1, media_type, key }];
+        Content::Text(Text { files, voice, ..Text::default() })
+    };
+    let names = |app: &App, before, most| -> Vec<String> {
+        let found = app.messages.with_files(id, before, most).unwrap();
+        found.into_iter().map(|one| one.text.files[0].name.clone()).collect()
+    };
+    let old = write(&mut ann, &mut server, id, with_file("old", false));
+    ann.say(&mut server, id, "I sent some \"files\"");
+    write(&mut ann, &mut server, id, with_file("voice", true));
+    write(&mut ann, &mut server, id, with_file("middle", false));
+    write(&mut ann, &mut server, id, with_file("new", false));
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert_eq!(names(app, None, 50), ["new", "middle", "old"]);
+        assert_eq!(names(app, None, 2), ["new", "middle"]);
+        let last = app.messages.with_files(id, None, 2).unwrap()[1].number;
+        assert_eq!(names(app, Some(last), 2), ["old"]);
+        let last = app.messages.with_files(id, Some(last), 2).unwrap()[0].number;
+        assert!(names(app, Some(last), 2).is_empty());
+    }
+
+    write(&mut ann, &mut server, id, Content::Delete { of: old });
+    tess.run(&mut server, id);
+    assert_eq!(names(&tess, None, 50), ["new", "middle"]);
+    tess.messages.empty(id).unwrap();
+    assert!(names(&tess, None, 50).is_empty());
 }
 
 #[test]

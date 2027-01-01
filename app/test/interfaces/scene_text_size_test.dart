@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/interfaces/arcade/arcade_interface.dart';
 import 'package:null9/interfaces/bridge/bridge_interface.dart';
 import 'package:null9/interfaces/campfire/campfire_interface.dart';
 import 'package:null9/interfaces/dive/dive_interface.dart';
@@ -20,10 +21,14 @@ void main() {
     diveInterface,
     campfireInterface,
     bridgeInterface,
+    arcadeInterface,
   ]) {
     for (final (size, text) in [
       for (final size in sceneSizes)
-        for (final text in [1.5, if (scene == bridgeInterface) 2.0])
+        for (final text in [
+          1.5,
+          if (scene == bridgeInterface || scene == arcadeInterface) 2.0,
+        ])
           (size, text),
     ]) {
       testDesktop('${scene.name} fits text $text and a warning at $size', (
