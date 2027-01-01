@@ -95,6 +95,7 @@ class ServerNavigation extends InheritedWidget {
     super.key,
     required this.open,
     this.openMessage,
+    this.openShortCommands,
     required super.child,
   });
 
@@ -102,6 +103,9 @@ class ServerNavigation extends InheritedWidget {
 
   /// Shows a message where it was written.
   final Future<void> Function(Message message)? openMessage;
+
+  /// Shows the page of the person's short commands.
+  final void Function()? openShortCommands;
 
   static void Function(ServerPlace place) of(BuildContext context) =>
       maybeOf(context)!;
@@ -113,6 +117,10 @@ class ServerNavigation extends InheritedWidget {
   static Future<void> Function(Message message)? openMessageOf(
     BuildContext context,
   ) => context.getInheritedWidgetOfExactType<ServerNavigation>()?.openMessage;
+
+  static void Function()? openShortCommandsOf(BuildContext context) => context
+      .getInheritedWidgetOfExactType<ServerNavigation>()
+      ?.openShortCommands;
 
   @override
   bool updateShouldNotify(ServerNavigation old) => false;
