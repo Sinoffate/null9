@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use common::{ANN, App, BO, FILE_KEY, NOW, PAIR, Server, TESS, approve, person, talk};
 use null9_call_keys::{Identity, direct::Kind};
 use null9_messages::{
-    Content, Error, File, Messages, NewsKind, Next, Opener, Sealer, Shown, Standing, State, Wait,
+    Content, CopiedFile, Error, File, Messages, NewsKind, Next, Opener, Sealer, Shown, Standing,
+    State, Wait, What,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -238,9 +239,14 @@ fn a_copy_from_a_lost_device_is_not_taken() {
     let Setting { mut server, own, mut phone, mut laptop, .. } = setting();
     send(&mut server, own, &mut phone, &laptop);
     laptop.run(&mut server, own);
+    phone.messages.send_copied_files(own, laptop.identity, &[sent(Uuid::new_v4())], NOW).unwrap();
+    phone.run(&mut server, own);
+    laptop.run(&mut server, own);
     assert_eq!(laptop.messages.copies(own).unwrap().len(), 1);
+    assert_eq!(laptop.messages.copied_files(own).unwrap().len(), 1);
     laptop.messages.revoke(own, &phone.device_key, NOW, false).unwrap();
     assert!(laptop.messages.copies(own).unwrap().is_empty());
+    assert!(laptop.messages.copied_files(own).unwrap().is_empty());
 }
 
 #[test]
@@ -847,4 +853,91 @@ fn a_copy_changes_nothing_that_this_device_saw_itself() {
     let expected: Vec<_> = before.into_iter().filter(is_news).collect();
     assert_eq!(news(&laptop, group), expected);
     assert!(news(&laptop, id).is_empty());
+}
+
+fn sent(id: Uuid) -> CopiedFile {
+    CopiedFile { id, sent_as: Uuid::new_v4() }
+}
+
+#[test]
+fn a_new_device_hears_which_file_is_which() {
+    let Setting { mut server, own, mut phone, mut laptop, .. } = setting();
+    let files = vec![sent(Uuid::new_v4()), sent(Uuid::new_v4())];
+    phone.messages.send_copied_files(own, laptop.identity, &files, NOW).unwrap();
+    // The server hears only the ids that it made for this.
+    let Next::Post(post) = phone.messages.next(own, NOW, false).unwrap() else { panic!("nothing") };
+    let What::Message { file_ids, quiet: true, .. } = post.what else { panic!("not quiet") };
+    assert!(file_ids.iter().eq(files.iter().map(|file| &file.sent_as)));
+    phone.run(&mut server, own);
+    laptop.run(&mut server, own);
+
+    let mut laptop = laptop.restart();
+    laptop.read(&server, own).unwrap();
+    let offered = laptop.messages.copied_files(own).unwrap().pop().unwrap();
+    assert_eq!(offered.from, phone.identity);
+    assert!(offered.files == files);
+    // It is no copy of messages, and nothing that people see.
+    assert!(laptop.messages.copies(own).unwrap().is_empty());
+    assert!(shown(&laptop, own).is_empty());
+    laptop.messages.drop_copy(own, offered.number).unwrap();
+    assert!(laptop.messages.copied_files(own).unwrap().is_empty());
+}
+
+#[test]
+fn copied_files_go_only_to_and_come_only_from_approved_devices() {
+    let Setting { mut server, own, id, mut phone, mut laptop, mut ann } = setting();
+    let files = [sent(Uuid::new_v4())];
+    let content =
+        Content::HistoryFiles { session_id: laptop.identity.session, files: files.to_vec() };
+    assert!(phone.messages.write(own, &content, NOW).is_err());
+    assert!(phone.messages.send_copied_files(id, laptop.identity, &files, NOW).is_err());
+
+    // Someone else, in a conversation with this person.
+    let made = json!({ "session_id": laptop.identity.session, "files": files });
+    let_in(&mut server, id, &mut phone, &mut laptop);
+    ann.run(&mut server, id);
+    ann.messages.write_raw(id, "history_files", made.clone(), true, NOW).unwrap();
+    ann.run(&mut server, id);
+    laptop.run(&mut server, id);
+    assert!(laptop.messages.copied_files(id).is_err());
+
+    // Another device of the person does not keep what is for this one.
+    let mut tablet = App::new(TESS);
+    server.stock(&mut tablet);
+    approve(&mut server, own, &mut phone, &mut tablet);
+    phone.messages.send_copied_files(own, laptop.identity, &files, NOW).unwrap();
+    phone.run(&mut server, own);
+    tablet.run(&mut server, own);
+    laptop.run(&mut server, own);
+    assert!(tablet.messages.copied_files(own).unwrap().is_empty());
+    assert!(!tablet.messages.holds(&files[0].sent_as.to_string()));
+    assert_eq!(laptop.messages.copied_files(own).unwrap().len(), 1);
+
+    // A device that nobody approved gets nothing, can't ask for anything to be taken, and holds
+    // up the rest.
+    let mut stranger = App::new(TESS);
+    server.stock(&mut stranger);
+    phone.add(&mut server, own, &[stranger.identity]).unwrap();
+    phone.run(&mut server, own);
+    stranger.run(&mut server, own);
+    let refused = phone.messages.send_copied_files(own, stranger.identity, &files, NOW).err();
+    assert_eq!(refused, Some(Error::NotApproved));
+    phone.messages.send_copied_files(own, laptop.identity, &files, NOW).unwrap();
+    assert_eq!(phone.run(&mut server, own), Next::Wait(Wait::Held));
+    for key in [&phone.device_key, &laptop.device_key, &stranger.device_key.clone()] {
+        stranger.messages.trust_without_asking(TESS, key);
+    }
+    stranger.messages.write_raw(own, "history_files", made, true, NOW).unwrap();
+    stranger.run(&mut server, own);
+    laptop.run(&mut server, own);
+    assert_eq!(laptop.messages.copied_files(own).unwrap().len(), 1);
+}
+
+#[test]
+fn one_entry_names_only_so_many_files() {
+    let Setting { own, mut phone, laptop, .. } = setting();
+    let files: Vec<_> = (0..11).map(|_| sent(Uuid::new_v4())).collect();
+    let refused = phone.messages.send_copied_files(own, laptop.identity, &files, NOW).err();
+    assert_eq!(refused, Some(Error::TooLarge));
+    phone.messages.send_copied_files(own, laptop.identity, &files[..10], NOW).unwrap();
 }

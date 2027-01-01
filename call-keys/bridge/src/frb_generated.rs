@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -999436124;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1660057058;
 
 // Section: executor
 
@@ -2709,6 +2709,57 @@ fn wire__crate__messages__MessageStore_conversations_impl(
         },
     )
 }
+fn wire__crate__messages__MessageStore_copied_files_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "MessageStore_copied_files",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MessageStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_own = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::messages::MessageError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::messages::MessageStore::copied_files(&*api_that_guard, api_own)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__messages__MessageStore_copies_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4697,6 +4748,65 @@ fn wire__crate__messages__MessageStore_send_anyway_impl(
                         api_conversation,
                         api_other,
                         api_device_key,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__messages__MessageStore_send_copied_files_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "MessageStore_send_copied_files",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MessageStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_own = <String>::sse_decode(&mut deserializer);
+            let api_other = <String>::sse_decode(&mut deserializer);
+            let api_files = <Vec<crate::messages::CopiedFile>>::sse_decode(&mut deserializer);
+            let api_now = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::messages::MessageError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, true,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let mut api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::messages::MessageStore::send_copied_files(
+                        &mut *api_that_guard,
+                        api_own,
+                        api_other,
+                        api_files,
+                        api_now,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -7274,6 +7384,29 @@ impl SseDecode for crate::messages::ConversationState {
     }
 }
 
+impl SseDecode for crate::messages::CopiedFile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_sentAs = <String>::sse_decode(deserializer);
+        return crate::messages::CopiedFile { id: var_id, sent_as: var_sentAs };
+    }
+}
+
+impl SseDecode for crate::messages::CopiedFiles {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_number = <i64>::sse_decode(deserializer);
+        let mut var_from = <String>::sse_decode(deserializer);
+        let mut var_files = <Vec<crate::messages::CopiedFile>>::sse_decode(deserializer);
+        return crate::messages::CopiedFiles {
+            number: var_number,
+            from: var_from,
+            files: var_files,
+        };
+    }
+}
+
 impl SseDecode for crate::messages::DeviceStanding {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7479,6 +7612,30 @@ impl SseDecode for Vec<crate::messages::ConversationMember> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::messages::ConversationMember>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::messages::CopiedFile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::messages::CopiedFile>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::messages::CopiedFiles> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::messages::CopiedFiles>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -8214,138 +8371,147 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        56 => wire__crate__messages__MessageStore_copies_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__messages__MessageStore_delete_impl(port, ptr, rust_vec_len, data_len),
-        58 => {
+        56 => {
+            wire__crate__messages__MessageStore_copied_files_impl(port, ptr, rust_vec_len, data_len)
+        }
+        57 => wire__crate__messages__MessageStore_copies_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__messages__MessageStore_delete_impl(port, ptr, rust_vec_len, data_len),
+        59 => {
             wire__crate__messages__MessageStore_device_key_impl(port, ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__messages__MessageStore_discard_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__messages__MessageStore_drop_copy_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__messages__MessageStore_empty_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__messages__MessageStore_entries_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__messages__MessageStore_files_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__messages__MessageStore_forget_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__messages__MessageStore_forget_old_packages_impl(
+        60 => wire__crate__messages__MessageStore_discard_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__messages__MessageStore_drop_copy_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__messages__MessageStore_empty_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__messages__MessageStore_entries_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__messages__MessageStore_files_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__messages__MessageStore_forget_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__messages__MessageStore_forget_old_packages_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => {
+        67 => {
             wire__crate__messages__MessageStore_has_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        67 => wire__crate__messages__MessageStore_has_left_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__messages__MessageStore_is_known_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__messages__MessageStore_join_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__messages__MessageStore_leave_impl(port, ptr, rust_vec_len, data_len),
-        71 => wire__crate__messages__MessageStore_members_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__messages__MessageStore_message_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__messages__MessageStore_never_started_impl(
+        68 => wire__crate__messages__MessageStore_has_left_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__messages__MessageStore_is_known_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__messages__MessageStore_join_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__messages__MessageStore_leave_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__messages__MessageStore_members_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__messages__MessageStore_message_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__messages__MessageStore_never_started_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        74 => wire__crate__messages__MessageStore_next_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__messages__MessageStore_note_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__messages__MessageStore_number_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__messages__MessageStore_open_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__messages__MessageStore_outgoing_impl(port, ptr, rust_vec_len, data_len),
-        79 => {
+        75 => wire__crate__messages__MessageStore_next_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__messages__MessageStore_note_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__messages__MessageStore_number_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__messages__MessageStore_open_impl(port, ptr, rust_vec_len, data_len),
+        79 => wire__crate__messages__MessageStore_outgoing_impl(port, ptr, rust_vec_len, data_len),
+        80 => {
             wire__crate__messages__MessageStore_pack_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        80 => {
+        81 => {
             wire__crate__messages__MessageStore_pack_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        81 => wire__crate__messages__MessageStore_packages_impl(port, ptr, rust_vec_len, data_len),
-        82 => wire__crate__messages__MessageStore_packages_kept_impl(
+        82 => wire__crate__messages__MessageStore_packages_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__messages__MessageStore_packages_kept_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => {
+        84 => {
             wire__crate__messages__MessageStore_plan_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        84 => wire__crate__messages__MessageStore_receive_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__messages__MessageStore_refused_impl(port, ptr, rust_vec_len, data_len),
-        86 => {
+        85 => wire__crate__messages__MessageStore_receive_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__messages__MessageStore_refused_impl(port, ptr, rust_vec_len, data_len),
+        87 => {
             wire__crate__messages__MessageStore_remove_own_impl(port, ptr, rust_vec_len, data_len)
         }
-        87 => wire__crate__messages__MessageStore_retry_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__messages__MessageStore_revoke_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__messages__MessageStore_seal_backup_index_impl(
+        88 => wire__crate__messages__MessageStore_retry_impl(port, ptr, rust_vec_len, data_len),
+        89 => wire__crate__messages__MessageStore_revoke_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__messages__MessageStore_seal_backup_index_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__messages__MessageStore_sealed_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__messages__MessageStore_search_impl(port, ptr, rust_vec_len, data_len),
-        92 => {
+        91 => wire__crate__messages__MessageStore_sealed_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__messages__MessageStore_search_impl(port, ptr, rust_vec_len, data_len),
+        93 => {
             wire__crate__messages__MessageStore_send_anyway_impl(port, ptr, rust_vec_len, data_len)
         }
-        93 => {
+        94 => wire__crate__messages__MessageStore_send_copied_files_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        95 => {
             wire__crate__messages__MessageStore_send_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        94 => wire__crate__messages__MessageStore_set_note_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__messages__MessageStore_set_read_impl(port, ptr, rust_vec_len, data_len),
-        96 => {
+        96 => wire__crate__messages__MessageStore_set_note_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__messages__MessageStore_set_read_impl(port, ptr, rust_vec_len, data_len),
+        98 => {
             wire__crate__messages__MessageStore_set_verified_impl(port, ptr, rust_vec_len, data_len)
         }
-        97 => wire__crate__messages__MessageStore_stale_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__messages__MessageStore_start_impl(port, ptr, rust_vec_len, data_len),
-        99 => {
+        99 => wire__crate__messages__MessageStore_stale_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__messages__MessageStore_start_impl(port, ptr, rust_vec_len, data_len),
+        101 => {
             wire__crate__messages__MessageStore_start_again_impl(port, ptr, rust_vec_len, data_len)
         }
-        100 => wire__crate__messages__MessageStore_started_impl(port, ptr, rust_vec_len, data_len),
-        101 => {
+        102 => wire__crate__messages__MessageStore_started_impl(port, ptr, rust_vec_len, data_len),
+        103 => {
             wire__crate__messages__MessageStore_take_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        102 => {
+        104 => {
             wire__crate__messages__MessageStore_take_copy_impl(port, ptr, rust_vec_len, data_len)
         }
-        103 => wire__crate__messages__MessageStore_take_out_impl(port, ptr, rust_vec_len, data_len),
-        104 => {
+        105 => wire__crate__messages__MessageStore_take_out_impl(port, ptr, rust_vec_len, data_len),
+        106 => {
             wire__crate__messages__MessageStore_try_again_impl(port, ptr, rust_vec_len, data_len)
         }
-        105 => wire__crate__messages__MessageStore_turn_off_backup_impl(
+        107 => wire__crate__messages__MessageStore_turn_off_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        106 => wire__crate__messages__MessageStore_turn_on_backup_impl(
+        108 => wire__crate__messages__MessageStore_turn_on_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        107 => {
+        109 => {
             wire__crate__messages__MessageStore_unanswered_impl(port, ptr, rust_vec_len, data_len)
         }
-        108 => {
+        110 => {
             wire__crate__messages__MessageStore_with_files_impl(port, ptr, rust_vec_len, data_len)
         }
-        109 => {
+        111 => {
             wire__crate__messages__MessageStore_write_delete_impl(port, ptr, rust_vec_len, data_len)
         }
-        110 => {
+        112 => {
             wire__crate__messages__MessageStore_write_edit_impl(port, ptr, rust_vec_len, data_len)
         }
-        111 => {
+        113 => {
             wire__crate__messages__MessageStore_write_name_impl(port, ptr, rust_vec_len, data_len)
         }
-        112 => wire__crate__messages__MessageStore_write_reaction_impl(
+        114 => wire__crate__messages__MessageStore_write_reaction_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        113 => {
+        115 => {
             wire__crate__messages__MessageStore_write_text_impl(port, ptr, rust_vec_len, data_len)
         }
-        134 => wire__crate__updates__is_release_signed_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__updates__is_release_signed_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8401,34 +8567,34 @@ fn pde_ffi_dispatcher_sync_impl(
         43 => wire__crate__whispers__ListenerGroup_sound_key_impl(ptr, rust_vec_len, data_len),
         44 => wire__crate__whispers__ListenerGroup_stop_impl(ptr, rust_vec_len, data_len),
         45 => wire__crate__whispers__ListenerGroup_voice_key_impl(ptr, rust_vec_len, data_len),
-        114 => wire__crate__whispers__SpeakerGroup_code_impl(ptr, rust_vec_len, data_len),
-        115 => wire__crate__whispers__SpeakerGroup_commit_impl(ptr, rust_vec_len, data_len),
-        116 => {
+        116 => wire__crate__whispers__SpeakerGroup_code_impl(ptr, rust_vec_len, data_len),
+        117 => wire__crate__whispers__SpeakerGroup_commit_impl(ptr, rust_vec_len, data_len),
+        118 => {
             wire__crate__whispers__SpeakerGroup_confirmation_tag_impl(ptr, rust_vec_len, data_len)
         }
-        117 => wire__crate__whispers__SpeakerGroup_create_impl(ptr, rust_vec_len, data_len),
-        118 => {
+        119 => wire__crate__whispers__SpeakerGroup_create_impl(ptr, rust_vec_len, data_len),
+        120 => {
             wire__crate__whispers__SpeakerGroup_create_for_share_impl(ptr, rust_vec_len, data_len)
         }
-        119 => wire__crate__whispers__SpeakerGroup_epoch_impl(ptr, rust_vec_len, data_len),
-        120 => wire__crate__whispers__SpeakerGroup_is_removing_impl(ptr, rust_vec_len, data_len),
-        121 => wire__crate__whispers__SpeakerGroup_let_in_impl(ptr, rust_vec_len, data_len),
-        122 => wire__crate__whispers__SpeakerGroup_media_key_impl(ptr, rust_vec_len, data_len),
-        123 => wire__crate__whispers__SpeakerGroup_members_impl(ptr, rust_vec_len, data_len),
-        124 => wire__crate__whispers__SpeakerGroup_offer_impl(ptr, rust_vec_len, data_len),
-        125 => wire__crate__whispers__SpeakerGroup_person_code_impl(ptr, rust_vec_len, data_len),
-        126 => wire__crate__whispers__SpeakerGroup_receive_commit_impl(ptr, rust_vec_len, data_len),
-        127 => wire__crate__whispers__SpeakerGroup_set_proposals_impl(ptr, rust_vec_len, data_len),
-        128 => wire__crate__whispers__SpeakerGroup_sound_key_impl(ptr, rust_vec_len, data_len),
-        129 => wire__crate__whispers__SpeakerGroup_stop_impl(ptr, rust_vec_len, data_len),
-        130 => {
+        121 => wire__crate__whispers__SpeakerGroup_epoch_impl(ptr, rust_vec_len, data_len),
+        122 => wire__crate__whispers__SpeakerGroup_is_removing_impl(ptr, rust_vec_len, data_len),
+        123 => wire__crate__whispers__SpeakerGroup_let_in_impl(ptr, rust_vec_len, data_len),
+        124 => wire__crate__whispers__SpeakerGroup_media_key_impl(ptr, rust_vec_len, data_len),
+        125 => wire__crate__whispers__SpeakerGroup_members_impl(ptr, rust_vec_len, data_len),
+        126 => wire__crate__whispers__SpeakerGroup_offer_impl(ptr, rust_vec_len, data_len),
+        127 => wire__crate__whispers__SpeakerGroup_person_code_impl(ptr, rust_vec_len, data_len),
+        128 => wire__crate__whispers__SpeakerGroup_receive_commit_impl(ptr, rust_vec_len, data_len),
+        129 => wire__crate__whispers__SpeakerGroup_set_proposals_impl(ptr, rust_vec_len, data_len),
+        130 => wire__crate__whispers__SpeakerGroup_sound_key_impl(ptr, rust_vec_len, data_len),
+        131 => wire__crate__whispers__SpeakerGroup_stop_impl(ptr, rust_vec_len, data_len),
+        132 => {
             wire__crate__whispers__SpeakerGroup_take_group_info_impl(ptr, rust_vec_len, data_len)
         }
-        131 => wire__crate__whispers__SpeakerGroup_voice_key_impl(ptr, rust_vec_len, data_len),
-        132 => wire__crate__whispers__SpeakerGroup_withdraw_impl(ptr, rust_vec_len, data_len),
-        133 => wire__crate__messages__can_be_backup_code_impl(ptr, rust_vec_len, data_len),
-        135 => wire__crate__names__name_shapes_impl(ptr, rust_vec_len, data_len),
-        136 => wire__crate__messages__sealed_file_size_impl(ptr, rust_vec_len, data_len),
+        133 => wire__crate__whispers__SpeakerGroup_voice_key_impl(ptr, rust_vec_len, data_len),
+        134 => wire__crate__whispers__SpeakerGroup_withdraw_impl(ptr, rust_vec_len, data_len),
+        135 => wire__crate__messages__can_be_backup_code_impl(ptr, rust_vec_len, data_len),
+        137 => wire__crate__names__name_shapes_impl(ptr, rust_vec_len, data_len),
+        138 => wire__crate__messages__sealed_file_size_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8711,6 +8877,40 @@ impl flutter_rust_bridge::IntoIntoDart<crate::messages::ConversationState>
     for crate::messages::ConversationState
 {
     fn into_into_dart(self) -> crate::messages::ConversationState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::messages::CopiedFile {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [self.id.into_into_dart().into_dart(), self.sent_as.into_into_dart().into_dart()]
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::messages::CopiedFile {}
+impl flutter_rust_bridge::IntoIntoDart<crate::messages::CopiedFile>
+    for crate::messages::CopiedFile
+{
+    fn into_into_dart(self) -> crate::messages::CopiedFile {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::messages::CopiedFiles {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.number.into_into_dart().into_dart(),
+            self.from.into_into_dart().into_dart(),
+            self.files.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::messages::CopiedFiles {}
+impl flutter_rust_bridge::IntoIntoDart<crate::messages::CopiedFiles>
+    for crate::messages::CopiedFiles
+{
+    fn into_into_dart(self) -> crate::messages::CopiedFiles {
         self
     }
 }
@@ -9662,6 +9862,23 @@ impl SseEncode for crate::messages::ConversationState {
     }
 }
 
+impl SseEncode for crate::messages::CopiedFile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.sent_as, serializer);
+    }
+}
+
+impl SseEncode for crate::messages::CopiedFiles {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.number, serializer);
+        <String>::sse_encode(self.from, serializer);
+        <Vec<crate::messages::CopiedFile>>::sse_encode(self.files, serializer);
+    }
+}
+
 impl SseEncode for crate::messages::DeviceStanding {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9838,6 +10055,26 @@ impl SseEncode for Vec<crate::messages::ConversationMember> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::messages::ConversationMember>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::messages::CopiedFile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::messages::CopiedFile>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::messages::CopiedFiles> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::messages::CopiedFiles>::sse_encode(item, serializer);
         }
     }
 }

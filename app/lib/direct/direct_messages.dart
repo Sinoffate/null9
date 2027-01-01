@@ -79,11 +79,15 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   /// they can be asked about.
   List<DirectCopy> get copies;
 
-  /// Copies every message on this device to [device], which has to be approved. It is done
-  /// once that device can load them.
-  Future<void> copyTo(OwnDevice device);
+  /// How many files of messages are on this device, and how large they are together.
+  Future<({int files, int size})> filesToCopy();
 
-  /// The person said no, or has seen how it went. Does nothing while [copy] is on its way.
+  /// Copies every message on this device to [device], which has to be approved. It is done
+  /// once that device can load them. [withFiles] also sends the files, which takes longer.
+  Future<void> copyTo(OwnDevice device, {bool withFiles = false});
+
+  /// The person said no, or has seen how it went. Stops the files that were not sent yet, and
+  /// does nothing while the messages are on their way.
   Future<void> closeCopy(DirectCopy copy);
 
   /// The sealed copy of the messages on the server, which only the backup code opens.
@@ -467,6 +471,9 @@ enum DirectCopyState {
   offered,
   sending,
 
+  /// That device can load the messages now, and the files follow.
+  sendingFiles,
+
   /// That device can load them now.
   sent,
   receiving,
@@ -474,6 +481,9 @@ enum DirectCopyState {
 
   /// Nothing of it came in. [DirectCopy.problem] says why.
   failed,
+
+  /// The messages are here, but not all files. [DirectCopy.problem] says why.
+  filesFailed,
 }
 
 /// The messages of the person on their way between this device and another one of theirs.
@@ -485,6 +495,9 @@ class DirectCopy {
     required this.state,
     this.part,
     this.messages = 0,
+    this.files = 0,
+    this.filesDone = 0,
+    this.isWaiting = false,
     this.problem = '',
   });
 
@@ -498,6 +511,15 @@ class DirectCopy {
 
   /// How many this device didn't have.
   final int messages;
+
+  /// How many files go along, or came so far.
+  final int files;
+
+  /// How many of them the server has or had.
+  final int filesDone;
+
+  /// Whether the next files wait until the other device took some from the server.
+  final bool isWaiting;
   final String problem;
 }
 

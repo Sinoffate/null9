@@ -1925,6 +1925,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }) => downloadFile(partId, target, size: size, onProgress: onProgress);
 
   @override
+  Future<bool> hasFile(String fileId) async {
+    _check('ask for $fileId');
+    return contents.containsKey(fileId);
+  }
+
+  @override
   Future<void> cancelFile(String fileId) async {
     _check('cancel $fileId');
     announced.remove(fileId);

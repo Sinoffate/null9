@@ -417,6 +417,9 @@ abstract interface class Null9Api implements FileSource {
     void Function(int received)? onProgress,
   });
 
+  /// Whether the server has a file that the person may load.
+  Future<bool> hasFile(String fileId);
+
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
 

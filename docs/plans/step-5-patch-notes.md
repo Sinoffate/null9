@@ -50,7 +50,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - A new device of yours can read private messages once you compare a code on it and on one that
   you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
 - Take your older private messages along to a new device. After you let it in, Null9 asks whether to
-  copy them. They go over sealed, so the server can't read them.
+  copy them. They go over sealed, so the server can't read them. Photos, voice messages and other files can come along
+  too.
 - Keep a locked backup of your private messages on the server. Only your backup code opens it, and
   it brings your messages back if you lose all your devices. It is off until you turn it on in the
   settings, under "Direct messages". Nobody can replace a lost code.
