@@ -67,6 +67,8 @@ import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../tour/tour.dart';
+import '../tour/tour_layer.dart';
 import '../tournaments/events_tabs.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
@@ -220,6 +222,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Null where Null9 can't play sounds into a call.
   Soundboard? _board;
   late final VoicePlayer _voicePlayer;
+  late final _tour = Tour(widget.settings);
   bool _isBoardOpen = false;
 
   late final SleepTimer _sleepTimer;
@@ -579,6 +582,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _whispers?.dispose();
     _board?.dispose();
     _voicePlayer.dispose();
+    _tour.dispose();
     _beside.dispose();
     super.dispose();
   }
@@ -2428,10 +2432,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Whether nothing stands in front of the channels. Null while they load.
+  bool? get _mayTour {
+    if (_session.server == null || _session.problem != null) return null;
+    final isPhone =
+        MediaQuery.sizeOf(context).width < phoneWidth ||
+        usesPhoneInterfaces && chosenInterface(widget.settings) != null;
+    return _pane == _Pane.channel &&
+        _session.callChannel == null &&
+        !(isPhone && _isChannelOpen);
+  }
+
+  bool _hasForTour(TourStop stop) {
+    final channels = _session.server?.channels ?? const <Channel>[];
+    return switch (stop) {
+      TourStop.talk => channels.any(_session.mayTalkIn),
+      TourStop.write => channels.any(
+        (one) => one.kind == ChannelKind.text && one.may('send_messages'),
+      ),
+      TourStop.share =>
+        canShare(_session.calls) && channelsToStreamIn(_session).isNotEmpty,
+      TourStop.settings => true,
+    };
+  }
+
+  void _tourAgain() {
+    setState(() {
+      _pane = _Pane.channel;
+      _isChannelOpen = false;
+    });
+    _tour.again();
+  }
+
+  /// Notes that point at parts of [child].
+  Widget _withTour(Widget child) => TourScope(
+    tour: _tour,
+    isInCall: _session.callChannel != null,
+    onAgain: _session.server == null ? null : _tourAgain,
+    child: TourLayer(
+      tour: _tour,
+      mayShow: _mayTour,
+      isPhone: MediaQuery.sizeOf(context).width < phoneWidth,
+      has: _hasForTour,
+      onTestMicrophone: () => _showSettings(soundPage),
+      child: child,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => LineLinks(
     open: widget.settings.triesLater ? _openLine : null,
-    child: _page(context),
+    child: ListenableBuilder(
+      listenable: Listenable.merge([_session, widget.settings]),
+      builder: (context, child) => _withTour(child!),
+      child: _page(context),
+    ),
   );
 
   Widget _page(BuildContext context) {
@@ -2688,10 +2743,13 @@ class _TopBar extends StatelessWidget {
                   icon: const Icon(Icons.people_outline),
                 ),
             ],
-            _SettingsButton(
-              onPressed: onSettings,
-              isOpen: areSettingsOpen,
-              hasWord: !isPhone && !hasLargeText(context),
+            TourTarget(
+              stop: TourStop.settings,
+              child: _SettingsButton(
+                onPressed: onSettings,
+                isOpen: areSettingsOpen,
+                hasWord: !isPhone && !hasLargeText(context),
+              ),
             ),
             const SizedBox(width: 4),
             OwnMenu(

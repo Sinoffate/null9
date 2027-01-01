@@ -173,7 +173,7 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 **Done when:** someone who never used Null9 has found in under a minute where to talk, write and share.
 
 - **What it does:** the first time someone opens a server, four small notes point at real places in the window: the voice channels, the message box, "Share", and the settings. Each has one sentence and "Next".
-- **"Skip"** is on every note, and Escape does the same. It never comes back by itself. "Show the tour" in the settings, under "The app", starts it again.
+- **"Skip"** is on every note but the last, which has "Done", and Escape does the same. It never comes back by itself. "Show the tour" in the settings, under "The app", starts it again.
 - **It presses nothing.** It joins no call and sends nothing. People can use the app meanwhile, and the notes step aside.
 - **Only what is there:** without the right to share, that note is left out.
 - **The microphone** is the one thing that newcomers get wrong most often, so the first note offers to test it, with the page that exists.
