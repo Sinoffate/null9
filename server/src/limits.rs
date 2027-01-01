@@ -55,6 +55,7 @@ pub struct Limits {
     sign_in_address: Bucket<IpAddr>,
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
+    stand_in_questions: Bucket<Uuid>,
     strangers: Bucket<IpAddr>,
     own_login: Bucket<IpAddr>,
     own_login_finish: Bucket<IpAddr>,
@@ -157,6 +158,7 @@ impl Default for Limits {
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
+            stand_in_questions: Bucket::new(5.0, 5.0 / 86_400.0),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
             // A game master may roll for a dozen monsters at once.
@@ -344,6 +346,14 @@ impl Limits {
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
+    }
+
+    pub fn stand_in_question(&self, user: Uuid) -> Result<()> {
+        self.stand_in_questions.take(user)
+    }
+
+    pub fn stand_in_question_unasked(&self, user: Uuid) {
+        self.stand_in_questions.give_back(&user);
     }
 
     /// For making, giving, showing and hiding them.
@@ -544,6 +554,18 @@ fn network(address: IpAddr) -> IpAddr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn five_questions_a_day_and_only_those_that_were_asked() {
+        let (limits, ann) = (Limits::default(), Uuid::from_u128(1));
+        for _ in 0..5 {
+            limits.stand_in_question(ann).unwrap();
+        }
+        assert!(limits.stand_in_question(ann).is_err());
+        limits.stand_in_question_unasked(ann);
+        limits.stand_in_question(ann).unwrap();
+        assert!(limits.stand_in_question(ann).is_err());
+    }
 
     #[test]
     fn stops_after_the_burst_and_counts_each_key_alone() {
