@@ -55,6 +55,7 @@ mod previews;
 mod priority;
 mod private_calls;
 mod profiles;
+mod protection;
 mod quality;
 mod reactions;
 mod recording;

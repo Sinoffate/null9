@@ -152,7 +152,7 @@ pub async fn create(
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     access.require(Permissions::CREATE_INVITES)?;
     if let Some(role_id) = body.role_id {
-        let role = roles::require_giving(&mut tx, &access, role_id).await?;
+        let role = roles::require_handing_out(&mut tx, &access, role_id, None).await?;
         roles::require_for_newcomers(&mut tx, &access, &role).await?;
     }
     let refusal = "That is longer than your roles let an invite of yours last.";
