@@ -21,7 +21,9 @@ import android.media.ToneGenerator;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.view.KeyEvent;
 
@@ -36,6 +38,7 @@ public final class TrialService extends Service {
     /** Only set and used on the main thread. */
     private static TrialService running;
 
+    private final Handler main = new Handler(Looper.getMainLooper());
     private AudioManager audio;
     private MediaSession session;
     private ToneGenerator tones;
@@ -100,6 +103,8 @@ public final class TrialService extends Service {
         listen();
         if (Build.VERSION.SDK_INT >= 31) {
             audio.addOnModeChangedListener(getMainExecutor(), onMode);
+        } else {
+            look.run();
         }
         registerReceiver(onWholePhone, new IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));
         return START_NOT_STICKY;
@@ -107,6 +112,19 @@ public final class TrialService extends Service {
 
     private final AudioManager.OnModeChangedListener onMode =
         Build.VERSION.SDK_INT >= 31 ? (mode) -> Report.add("sound mode " + mode) : null;
+
+    /** Before Android 12, only asking tells how the phone plays sound. Null9 asks as often. */
+    private final Runnable look = new Runnable() {
+        private int last = -1;
+
+        @Override
+        public void run() {
+            int mode = audio.getMode();
+            if (mode != last) Report.add("sound mode " + mode);
+            last = mode;
+            main.postDelayed(this, 100);
+        }
+    };
 
     /**
      * Opens the way to Bluetooth headphones as WebRTC's older part does, which every version
@@ -242,6 +260,7 @@ public final class TrialService extends Service {
         if (isOn) {
             isOn = false;
             running = null;
+            main.removeCallbacks(look);
             if (Build.VERSION.SDK_INT >= 31) {
                 audio.removeOnModeChangedListener(onMode);
             }

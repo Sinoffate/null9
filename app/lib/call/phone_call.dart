@@ -7,8 +7,19 @@ enum PhoneCall {
   open,
   muted,
 
+  /// The phone rings or is in use. See `CallService.makeWay`.
+  phoneBusy('PHONE_BUSY'),
+
+  /// Since then, and the person has not unmuted themselves yet.
+  mutedByPhone('MUTED_BY_PHONE'),
+
   /// Outside a call, those who watch hear the person.
   viewers;
+
+  const PhoneCall([this._name]);
+
+  /// What Android calls it, if that is not the same.
+  final String? _name;
 
   static const _channel = MethodChannel('null9/background');
   static var _told = none;
@@ -19,7 +30,9 @@ enum PhoneCall {
   static void tell(PhoneCall now) {
     if (now == _told) return;
     _told = now;
-    _channel.invokeMethod<void>('call', now.name.toUpperCase()).ignore();
+    _channel
+        .invokeMethod<void>('call', now._name ?? now.name.toUpperCase())
+        .ignore();
   }
 
   @visibleForTesting

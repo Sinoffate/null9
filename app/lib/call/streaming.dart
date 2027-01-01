@@ -77,6 +77,7 @@ class StreamState {
     this.soundNotice,
     this.notice,
     this.encoder,
+    this.isHeld = false,
   });
 
   final StreamPhase phase;
@@ -102,6 +103,10 @@ class StreamState {
   /// What encodes the picture, where the person can choose that.
   final ShareEncoder? encoder;
 
+  /// Whether viewers see no picture, because a phone call held it back. See
+  /// [CallService.makeWay].
+  final bool isHeld;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -113,6 +118,7 @@ class StreamState {
     soundNotice,
     notice,
     encoder,
+    isHeld,
   ];
   @override
   bool operator ==(Object other) =>

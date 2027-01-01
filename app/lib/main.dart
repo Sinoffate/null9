@@ -31,6 +31,8 @@ import 'interfaces/interface_frame.dart';
 import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
+import 'phone_call/making_way.dart';
+import 'phone_call/phone_system.dart';
 import 'plex/plex_account.dart';
 import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
@@ -184,6 +186,15 @@ Future<void> main(List<String> arguments) async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    makingWay: switch (PhoneSystem.forThisSystem()) {
+      null => null,
+      final system => MakingWay(
+        calls: calls,
+        system: system,
+        settings: settings,
+        signOpen: sounds.signOpen,
+      ),
+    },
     headset: switch (HeadsetSystem.forThisSystem()) {
       null => null,
       final system => HeadsetButtons(
