@@ -1,7 +1,7 @@
 # Better chats, easier starts, and a server that goes on
 
-Nine features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner has not approved this plan yet, and nothing of it is built.**
+Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). The other twelve are not approved yet, and nothing of them is built.**
 
 | Group | Feature | Size | Needs first |
 | --- | --- | --- | --- |
@@ -9,13 +9,17 @@ tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), an
 | | [What was changed](#what-was-changed) | Small | Nothing |
 | | [Tables in messages](#tables-in-messages) | Medium | [Long pastes](https://github.com/Sinoffate/null9/issues/838), for large tables |
 | | [Who knows about this?](#who-knows-about-this) | Small | Nothing |
-| **Easier starts** | [Ready-made servers](#ready-made-servers) | Small | The preview from [moving in](https://github.com/Sinoffate/null9/issues/614) |
+| | [Come back to this later](#come-back-to-this-later) | Small | Nothing |
+| | [New version of a file](#new-version-of-a-file) | Medium | Nothing. Better after [clearing old files](https://github.com/Sinoffate/null9/issues/609) |
+| | [Suggestion box](#suggestion-box) | Small | Nothing. Better after [forms](https://github.com/Sinoffate/null9/issues/843) |
+| **Easier starts** | [Check my setup](#check-my-setup) | Medium | Nothing for the command. The page needs the [private room for tests](https://github.com/Sinoffate/null9/pull/861) |
+| | [Ready-made servers](#ready-made-servers) | Small | The preview from [moving in](https://github.com/Sinoffate/null9/issues/614) |
 | | [See it as someone else](#see-it-as-someone-else) | Small | Nothing. Half of it is there already |
 | | [A short first tour](#a-short-first-tour) | Small | Nothing. Better after the [welcome page](https://github.com/Sinoffate/null9/issues/615) |
 | **It goes on** | [Works when the internet doesn't](#works-when-the-internet-doesnt) | Medium | A trial |
 | | [Someone who can step in](#someone-who-can-step-in) | Medium | A review of its rules by `security-engineer` |
 
-The order we suggest: short commands, "See it as someone else" and the trial for working without the internet can start at once. The screens for all nine come next, and the rest follows them. In the app, all of it
+The order we suggest: the command for "Check my setup", short commands, "See it as someone else" and the trial for working without the internet can start at once, in this order. The screens for the twelve come next, and the rest follows them. In the app, all but the tour and "Check my setup"
 stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffate/null9/issues/603) until 0.5.0 is out.
 
 ## Your own short commands
@@ -74,6 +78,63 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **It's someone else's text:** up to 40 characters, no links, and moderators can take one off.
 - **The server keeps it** until you take it out, leave the server or delete your account.
 - **Left out:** points, thanks and rankings. People would collect them.
+
+## Come back to this later
+
+**Done when:** someone reads a question on the phone at the bus stop, and answers it in the evening without searching.
+
+- **"Mark as unread"** in the menu of a message: the channel shows as unread from there on, on all your devices.
+- **"Keep for later"** in the same menu, in the group "Keep": the message goes on a list that only you see, a tab "For later" in "Catch up". A press leads back to it, and "Done" takes it off.
+- **This is "Save for me"** from step 6 of the [roadmap](../roadmap.md), which comes earlier this way. Reminders at a time stay there.
+- **Nobody learns of it,** also not the person who wrote the message. The host could find it in the database, as with how far you have read.
+- **The server keeps only which message,** not its words. If it is deleted, or you can't see the channel any more, it goes from the list.
+- **Up to 200,** and the oldest are not thrown away by themselves: the app says when it is full.
+- **In private messages** both work, and stay on the device at first, because the server must not learn which message matters to you.
+- **Left out:** folders and labels.
+
+## New version of a file
+
+**Done when:** the plan for the raid is changed three times, and everyone who opens the old message gets the newest one.
+
+- **What it does:** "New version" in the menu of your own file, or dropping a file with the same name on it. The message then shows the newest one, with "Version 3". A press on that lists the older ones, with their times, to open or save.
+- **Nothing is swapped in secret.** A line in the channel says "Ann put in version 3 of plan.pdf" and leads to it. Otherwise someone could exchange a file that others already trust.
+- **Who may:** only the person who sent the file, and only while they may send files there.
+- **The new one is a file like any other:** the same limits for its size, and the same rule that Null9 opens nothing by itself.
+- **Older ones take up space** and count as yours. The last 10 are kept. You can delete single ones, and clearing old files starts with them.
+- **Deleting the message** deletes all versions.
+- **What was made from a file stays as it was,** such as a picture on the photo wall.
+- **An older app** shows the newest one without the list.
+- **Left out:** several people changing one file, showing what is different between two versions, and private messages at first.
+
+## Suggestion box
+
+**Done when:** members see which of their ideas the group wants most, and what became of them.
+
+- **What it does:** someone who may change a text channel turns on "Suggestion box" for it. Each new message there is a suggestion, with a title and a few words. Talking about it happens in its thread.
+- **Voting** is one press, "I want this too", and a second press takes it back. Everyone sees how many, and who, as with [polls](https://github.com/Sinoffate/null9/issues/477).
+- **Sorted** by votes, or the newest first.
+- **What became of it:** people who may delete messages of others set "Planned", "Done" or "Not now", with a line that says why. The person who suggested it gets a notice. What is done or not planned moves below.
+- **The server checks both:** one vote for each person, and only people who see the channel.
+- **Votes go** when someone takes them back, leaves the server or deletes their account.
+- **An older app** shows ordinary messages.
+- **Left out:** votes that nobody can see, votes against, and sending a suggestion on to GitHub.
+
+## Check my setup
+
+**Done when:** a new host who forgot one port in the router reads which one, and what to press.
+
+- **Why two parts:** most trouble comes before the app can connect at all. So the first part is a command on the machine, and the second a page in the app.
+- **The command,** `deploy/check.sh`, looks at what it can see from inside: Docker and its version, whether the name points to this machine, the certificate and how long it lasts, whether something else uses the ports, free space, memory, and whether all parts of Null9 run. `setup.sh` names it at the end.
+- **The page,** "Check my setup" under "Health", tests from outside what the machine can't see of itself: the address, the certificate, and whether voice gets through on each of the ports in the [guide](../self-hosting.md#what-you-need), with a call of a few seconds that nobody else is in.
+- **It has to come from outside.** In the same house, a test says little about the router. Then the page says so, and asks you to open it on a phone with Wi-Fi turned off. We use no company's test page for it.
+- **Upload:** the server sends the app 10 MB and says how fast it went, "at least 38 Mbit/s", and for how many viewers of a stream that is enough. The phone's own connection can be the limit, and it says that too.
+- **Each line** is fine, worth a look, or broken, in words and not only in color. What is broken has one sentence on what to do, and a link to the place in the guide.
+- **Common traps by name:** an address that the internet provider shares between customers, a proxy in front that doesn't pass on live connections, a router that can't reach itself from inside.
+- **"Copy for help"** gives the result without names, addresses or keys, so that it can be posted.
+- **Only for accounts that can host,** and the app tests only the server that it is connected to. So nobody can use it to look at other machines.
+- **It changes nothing** on the machine or the router.
+- **Not behind the switch** for later features, because new hosts need it now.
+- **Left out:** opening ports by itself, and testing all the time. [Warnings about the machine](https://github.com/Sinoffate/null9/issues/617) do that.
 
 ## Ready-made servers
 
@@ -162,10 +223,11 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 
 ## Choices that the owner may want to change
 
-1. Earlier texts of a message are on at first, a host can turn them off, and authors can take one out.
-2. Short commands are for oneself. Nobody shares them with the server.
-3. Working without the internet is off at first, because members learn the server's address in the home network.
-4. A stand-in waits at least 30 days and then 14 more, and the old owner has 30 days to take it back.
-5. Stepping in covers the server in Null9, and a printed page covers the machine.
+1. Votes in a suggestion box show who voted, as polls do.
+2. Earlier texts of a message are on at first, a host can turn them off, and authors can take one out.
+3. Short commands are for oneself. Nobody shares them with the server.
+4. Working without the internet is off at first, because members learn the server's address in the home network.
+5. A stand-in waits at least 30 days and then 14 more, and the old owner has 30 days to take it back.
+6. Stepping in covers the server in Null9, and a printed page covers the machine.
 
 **Nothing was tried yet.** Facts about other products come from the pages linked here, read on 1 January 2027.
