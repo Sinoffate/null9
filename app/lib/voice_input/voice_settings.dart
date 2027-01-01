@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:global_keys/global_keys.dart';
 
 import '../call/noise_removal.dart';
+import '../sound_packs/pack_in_use.dart';
 import '../sounds/tone_choice.dart';
 import '../sounds/tones.dart';
 
@@ -21,7 +22,10 @@ class VoiceSettings {
     this.noise = NoiseSuppression.strong,
     this.sounds = true,
     this.tones = const {},
+    this.pack,
     this.joinSounds = 0.5,
+    this.evenVoices = false,
+    this.microphoneAlerts = true,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -54,9 +58,12 @@ class VoiceSettings {
             if (tones[tone.name] case final choice?)
               tone: ToneChoice.fromJson(tone, choice),
       },
+      pack: PackInUse.fromJson(json['pack']),
       joinSounds: joinSounds is num && joinSounds >= 0 && joinSounds <= 1
           ? joinSounds.toDouble()
           : defaults.joinSounds,
+      evenVoices: json['evenVoices'] == true,
+      microphoneAlerts: json['microphoneAlerts'] != false,
     );
   }
 
@@ -87,9 +94,18 @@ class VoiceSettings {
   /// The person's own choices among the sounds of a call. The others are as they came.
   final Map<Tone, ToneChoice> tones;
 
+  /// The sound pack that the person used last. [tones] says what is left of it.
+  final PackInUse? pack;
+
   /// How loud the sounds are that people chose for everyone to hear when they join, from 0,
   /// which is off, to 1.
   final double joinSounds;
+
+  /// Whether to bring loud and quiet people closer to the same volume.
+  final bool evenVoices;
+
+  /// Whether to say so when others may hear this person badly.
+  final bool microphoneAlerts;
 
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
@@ -101,7 +117,13 @@ class VoiceSettings {
   VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
   VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
   VoiceSettings withTones(Map<Tone, ToneChoice> tones) => _copy(tones: tones);
+  VoiceSettings withPack(PackInUse? pack, Map<Tone, ToneChoice> tones) =>
+      _copy(pack: () => pack, tones: tones);
   VoiceSettings withJoinSounds(double volume) => _copy(joinSounds: volume);
+  VoiceSettings withEvenVoices(bool evenVoices) =>
+      _copy(evenVoices: evenVoices);
+  VoiceSettings withMicrophoneAlerts(bool alerts) =>
+      _copy(microphoneAlerts: alerts);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
@@ -114,7 +136,10 @@ class VoiceSettings {
     NoiseSuppression? noise,
     bool? sounds,
     Map<Tone, ToneChoice>? tones,
+    PackInUse? Function()? pack,
     double? joinSounds,
+    bool? evenVoices,
+    bool? microphoneAlerts,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
@@ -125,7 +150,10 @@ class VoiceSettings {
     noise: noise ?? this.noise,
     sounds: sounds ?? this.sounds,
     tones: tones ?? this.tones,
+    pack: pack == null ? this.pack : pack(),
     joinSounds: joinSounds ?? this.joinSounds,
+    evenVoices: evenVoices ?? this.evenVoices,
+    microphoneAlerts: microphoneAlerts ?? this.microphoneAlerts,
   );
 
   Map<String, Object?> toJson() => {
@@ -141,6 +169,9 @@ class VoiceSettings {
       for (final MapEntry(:key, :value) in tones.entries)
         key.name: value.toJson(),
     },
+    'pack': ?pack?.toJson(),
     'joinSounds': joinSounds,
+    'evenVoices': evenVoices,
+    'microphoneAlerts': microphoneAlerts,
   };
 }

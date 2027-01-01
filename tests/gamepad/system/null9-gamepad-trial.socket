@@ -1,0 +1,15 @@
+[Unit]
+Description=Lets one person hand a made-up gamepad to their games (Null9 trial)
+
+[Socket]
+ListenSequentialPacket=/run/null9-gamepad-trial.sock
+# Only the person who streams may connect. install.sh puts their name here.
+SocketUser=@PERSON@
+SocketMode=0600
+RemoveOnStop=yes
+# Each connection gets a gamepad of its own, and there is never more than one.
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

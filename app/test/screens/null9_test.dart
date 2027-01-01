@@ -38,9 +38,11 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/updates/updates_view.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -211,7 +213,17 @@ void main() {
       await tester.ensureVisible(find.text('Null9 9.0.0 is out'));
       await tapOn(tester, find.text('Null9 9.0.0 is out'));
       expect(find.text('Check for updates'), findsOneWidget);
-      expect(find.text('Patch notes'), findsOneWidget);
+      // What helps when signing in fails.
+      final list = find
+          .descendant(
+            of: find.byType(UpdatesView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      for (final text in ['Open the debug log', 'Patch notes']) {
+        await tester.scrollUntilVisible(find.text(text), 100, scrollable: list);
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('leads to the channels', (tester) async {
@@ -1281,6 +1293,71 @@ void main() {
       await tapOn(tester, button('Unmute'));
       expect(calls.state.value.isMuted, isFalse);
     });
+
+    _testDesktop('say that this person is hard to hear, and help', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('You are hard to hear'), findsNothing);
+      calls.findTrouble(MicrophoneTrouble.tooQuiet);
+      await tester.pumpAndSettle();
+      expect(find.text('You are hard to hear'), findsOneWidget);
+      expect(find.text('Your microphone is very quiet.'), findsOneWidget);
+      await tapOn(tester, button('Close'));
+      expect(find.text('You are hard to hear'), findsNothing);
+      expect(calls.microphoneTrouble, isNull);
+
+      calls.findTrouble(MicrophoneTrouble.distorted);
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+      await tapOn(tester, button('Look at it'));
+      expect(calls.microphoneTrouble, isNull);
+      expect(find.text('Even out voices'), findsOneWidget);
+    });
+
+    _testDesktop('put a problem with encryption before the microphone', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls
+        ..findTrouble(MicrophoneTrouble.distorted)
+        ..findOverdue({'me'});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsNothing);
+      calls.findOverdue({});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+    });
+
+    for (final (scale, space) in [
+      (1.0, TextSpace.normal),
+      (2.0, TextSpace.normal),
+      (1.0, TextSpace.widest),
+      (2.0, TextSpace.widest),
+    ]) {
+      testWidgets('say on a phone what is wrong, $scale, ${space.name}', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        settings.reading = Reading(space: space, isWholeApp: true);
+        await open(tester, size: _phone);
+        await join(tester);
+        calls.findTrouble(MicrophoneTrouble.tooQuiet);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('You are hard to hear'), findsOneWidget);
+        // The buttons of the call stay in view.
+        expect(button('Mute').hitTestable(), findsOneWidget);
+        expect(button('Leave').hitTestable(), findsOneWidget);
+        await tester.ensureVisible(button('Look at it'));
+        await tapOn(tester, button('Look at it'));
+        expect(find.text('Voice and sound'), findsOneWidget);
+        expect(find.text('You are hard to hear'), findsNothing);
+      });
+    }
 
     _testDesktop('say that there is no microphone', (tester) async {
       calls.microphoneProblem = MicrophoneProblem.missing;
@@ -3262,11 +3339,21 @@ void main() {
         expect(releases.checks, 1);
         expect(find.text('Null9 9999.0.0 is out.'), findsOneWidget);
         await tapOn(tester, button('See'));
-        expect(find.text('Patch notes'), findsOneWidget);
         // The page names it too, with its notes, without another check.
         expect(find.text('Null9 9999.0.0 is out'), findsOneWidget);
         expect(find.text('Null9 9999.0.0 is out.'), findsNothing);
         expect(releases.checks, 1);
+        // On a phone the notes of this version are further down.
+        await tester.scrollUntilVisible(
+          find.text('Patch notes'),
+          200,
+          scrollable: find
+              .ancestor(
+                of: find.text('Null9 9999.0.0 is out'),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
       });
     }
 
@@ -4190,16 +4277,125 @@ void main() {
 
       await tapOn(tester, button('Hand over').first);
       await tapOn(tester, find.text('Ben'));
+      await tapOn(tester, button('Continue'));
+      expect(find.text('Hand over nullHybrid to Ben?'), findsOneWidget);
+      expect(api.log, isNot(contains(startsWith('hand s1'))));
+      await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Hand over').last);
-      expect(api.log, contains('hand s1 to $benId'));
+      expect(api.log, contains('hand s1 to $benId with long enough'));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('You own 1 server.'), findsOneWidget);
 
       await tapOn(tester, button('Delete server'));
       expect(find.text('Delete Friday raids?'), findsOneWidget);
-      expect(api.log, isNot(contains('delete server s2')));
+      expect(find.textContaining('It cannot be undone.'), findsWidgets);
+      expect(api.log, isNot(contains(startsWith('delete server s2'))));
+      await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Delete server').last);
-      expect(api.log, contains('delete server s2'));
+      expect(api.log, contains('delete server s2 with long enough'));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(field('Password'), findsOneWidget);
+    });
+
+    /// As far as the window that asks who it is.
+    Future<void> handToBen(WidgetTester tester) async {
+      api.serverList = [owned('s1', 'nullHybrid')];
+      await openDeletion(tester);
+      await tapOn(tester, button('Hand over'));
+      await tapOn(tester, find.text('Ben'));
+      await tapOn(tester, button('Continue'));
+    }
+
+    _testDesktop('hands over nothing after a wrong password', (tester) async {
+      await handToBen(tester);
+      await tester.enterText(field('Password'), 'wrong');
+      const wrong = 'That is not your password.';
+      api.failure = const ApiException(ApiProblem.forbidden, wrong);
+      await tapOn(tester, button('Hand over').last);
+      expect(find.text(wrong), findsOneWidget);
+      expect(find.text('Hand over nullHybrid to Ben?'), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Cancel').last);
+      expect(find.textContaining('You own 1 server.'), findsOneWidget);
+    });
+
+    _testDesktop('hands over with a code', (tester) async {
+      api.twoFactorOn = true;
+      await handToBen(tester);
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.enterText(field('Code from your authenticator app'), '1');
+      await tapOn(tester, button('Hand over').last);
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      await tester.enterText(
+        field('Code from your authenticator app'),
+        FakeNull9Api.rightCode,
+      );
+      await tapOn(tester, button('Hand over').last);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
+    });
+
+    _testDesktop('deletes no server on one that is too old for it', (
+      tester,
+    ) async {
+      api.serverList = [owned('s1', 'nullHybrid')];
+      await openDeletion(tester);
+      await tapOn(tester, button('Delete server'));
+      await tester.enterText(field('Password'), 'long enough');
+      api.failure = const ApiException(ApiProblem.notFound, 'Not found.');
+      await tapOn(tester, button('Delete server').last);
+      expect(find.textContaining('has to update it first'), findsOneWidget);
+      expect(find.text('Delete nullHybrid?'), findsOneWidget);
+    });
+
+    _testDesktop('lets a smart card sign for deleting a server only', (
+      tester,
+    ) async {
+      final before = CardReader.here;
+      final reader = FakeCardReader();
+      CardReader.here = reader;
+      addTearDown(() => CardReader.here = before);
+      api
+        ..serverList = [owned('s1', 'nullHybrid')]
+        ..knowsCards = true
+        ..cards.add(
+          SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+        );
+      await openDeletion(tester);
+      await tapOn(tester, button('Delete server'));
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.tap(button('Delete server').last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(reader.asked.single.$1.purpose, CardPurpose.deleteServer);
+      reader.sign();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
+    });
+
+    _testDesktop('lets a smart card sign for handing over only', (
+      tester,
+    ) async {
+      final before = CardReader.here;
+      final reader = FakeCardReader();
+      CardReader.here = reader;
+      addTearDown(() => CardReader.here = before);
+      api
+        ..knowsCards = true
+        ..cards.add(
+          SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+        );
+      await handToBen(tester);
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.tap(button('Hand over').last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(reader.asked.single.$1.purpose, CardPurpose.giveServer);
+      reader.sign();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
     });
 
     _testDesktop('says that the call ends, and keeps its controls', (
@@ -4349,7 +4545,7 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
       final last = find.text('Paste a theme');
-      for (var n = 0; n < 20 && last.evaluate().isEmpty; n++) {
+      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

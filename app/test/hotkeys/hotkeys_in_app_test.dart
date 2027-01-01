@@ -7,9 +7,12 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/run_timer/run.dart';
+import 'package:null9/run_timer/run_timer.dart';
 import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/ui/share_dialog.dart';
 
+import '../fake_null9_api.dart';
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
 import 'fake_held_keys_watcher.dart';
@@ -22,8 +25,22 @@ void main() {
   late FakeHotkeyWatcher watcher;
   late int raised;
 
-  Future<void> open(WidgetTester tester, {ServerDetails? server}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    ServerDetails? server,
+    bool hasSigns = false,
+  }) async {
     app = OpenApp();
+    if (hasSigns) {
+      app.settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      app.api.grant = CallGrant(
+        url: 'wss://calls.example',
+        token: FakeNull9Api.callToken('ann:1'),
+        hasSigns: true,
+      );
+    }
     if (server != null) app.api.serverList = [server];
     watcher = FakeHotkeyWatcher();
     raised = 0;
@@ -104,6 +121,36 @@ void main() {
     await press(tester, HotkeyAction.deafen);
     await press(tester, HotkeyAction.deafen);
     expect(state().isDeafened, isFalse);
+    expect(raised, 0);
+  });
+
+  testDesktop('the run timer hears its hotkeys during a call', (tester) async {
+    await open(tester);
+    inCall();
+    app.app.openRun.open(Run(id: 'a', name: 'Lantern Road'));
+    watcher.press(RunHotkey.split.id);
+    await tester.pumpAndSettle();
+    expect(app.app.openRun.timer!.phase, RunPhase.running);
+    watcher.press(RunHotkey.stop.id);
+    await tester.pumpAndSettle();
+    expect(app.app.openRun.timer!.phase, RunPhase.finished);
+  });
+
+  testDesktop('raise a hand and start a break with a game in front', (
+    tester,
+  ) async {
+    await open(tester, hasSigns: true);
+    await tapOn(tester, find.text('Staff room'));
+    await press(tester, HotkeyAction.hand);
+    expect(app.api.log.last, 'hand room true');
+    await press(tester, HotkeyAction.hand);
+    expect(app.api.log.last, 'hand room false');
+    await press(tester, HotkeyAction.rest);
+    expect(app.api.log.last, 'break room true');
+    expect(state().isMuted, isTrue);
+    await press(tester, HotkeyAction.rest);
+    expect(app.api.log.last, 'break room false');
+    expect(state().isMuted, isTrue);
     expect(raised, 0);
   });
 

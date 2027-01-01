@@ -7,6 +7,9 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
+import '../free_times/free_draft.dart';
+import '../forms/channel_form.dart';
+import '../polls/poll_draft.dart';
 import '../voice_messages/voice_draft.dart';
 
 /// A message on its way to the server.
@@ -63,6 +66,15 @@ class Timeline extends ChangeNotifier {
   /// What someone started to write here, and the files they added.
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
+
+  /// The poll that someone started to make here.
+  PollDraft draftPoll = PollDraft();
+
+  /// The same for a question about when people are free.
+  FreeDraft draftFree = FreeDraft();
+
+  /// The files that someone added to a form here, by the id of their field.
+  final Map<String, OutgoingFile> formFiles = {};
 
   /// The voice message that someone records here, until it is sent or thrown away.
   final voiceDraft = ValueNotifier<VoiceDraft?>(null);
@@ -272,6 +284,64 @@ class Timeline extends ChangeNotifier {
     return sendWaiting();
   }
 
+  /// Sends [draftPoll] with this [question] and starts a new one. Throws an [ApiException]
+  /// if that fails, and then keeps the draft.
+  Future<void> sendPoll(String question) async {
+    final draft = draftPoll;
+    final sent = await _api.send(
+      channelId,
+      body: question,
+      nonce: draft.nonce,
+      threadRootId: root?.id,
+      poll: draft.poll,
+    );
+    if (draftPoll == draft) draftPoll = PollDraft();
+    if (_isDisposed) return;
+    apply(sent);
+    if (root != null) noteReply(sent);
+  }
+
+  /// Asks when people are free with [draftFree], as [sendPoll] does. [title] says what for.
+  Future<void> sendFreeTimes(String title) async {
+    final draft = draftFree;
+    final sent = await _api.send(
+      channelId,
+      body: title,
+      nonce: draft.nonce,
+      threadRootId: root?.id,
+      freeTimes: draft.asked,
+    );
+    if (draftFree == draft) draftFree = FreeDraft();
+    if (_isDisposed) return;
+    apply(sent);
+    if (root != null) noteReply(sent);
+  }
+
+  /// Sends a filled in [form], and first the [files] that belong in it, by the ids of their
+  /// fields. Throws an [ApiException] or a [FileSystemException] if that fails. The files that
+  /// arrived need not go again then.
+  Future<void> sendForm(
+    FilledIn form, {
+    required Map<String, OutgoingFile> files,
+    required String nonce,
+  }) async {
+    await _upload(PendingMessage('', files: [...files.values]));
+    final sent = await _api.send(
+      channelId,
+      body: '',
+      nonce: nonce,
+      form: (
+        id: form.id,
+        version: form.version,
+        answers: {
+          ...form.answers,
+          for (final MapEntry(:key, :value) in files.entries) key: value.id!,
+        },
+      ),
+    );
+    if (!_isDisposed) apply(sent);
+  }
+
   Future<void> retry(PendingMessage message) {
     message.problem = null;
     return sendWaiting();
@@ -308,6 +378,10 @@ class Timeline extends ChangeNotifier {
     final all = message.files.fold(0, (sum, file) => sum + file.size);
     var done = 0;
     for (final file in message.files) {
+      if (file.gifId case final gif? when !file.isUploaded) {
+        file.id = await _api.shareGif(channelId, gif);
+        file.isUploaded = true;
+      }
       if (!file.isUploaded) {
         // An upload that broke off starts over as a new file, because the server may
         // still be waiting for the rest of the old one.

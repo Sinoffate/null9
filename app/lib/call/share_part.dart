@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../debug_log/call_entries.dart';
+import '../debug_log/debug_log.dart';
 import 'media_keys.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
@@ -512,7 +514,9 @@ class SharePart implements KeyHolder {
     _alive.cancel();
     final isAsked = _leaving != null;
     _leaving?.cancel();
-    _ended.complete(_why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed));
+    final why = _why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed);
+    debugLog.add(SharePartEnded(why));
+    _ended.complete(why);
     if (!_chosen.isCompleted) _chosen.complete(null);
     if (!_encoders.isCompleted) _encoders.complete(const []);
     for (final waiting in _waiting.values) {

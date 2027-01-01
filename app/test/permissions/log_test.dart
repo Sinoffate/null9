@@ -6,6 +6,8 @@ import 'package:null9/permissions/log_text.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/palette.dart';
 
+import 'package:null9/streamer_mode/streamer_mode.dart';
+
 import 'open_app.dart';
 
 LogEntry entry(
@@ -56,6 +58,11 @@ void main() {
       ): 'timed out Tess for 90 minutes',
       entry('away_channel_set', channel: 'room', details: {'minutes': 20}):
           'made Staff room the away channel, after 20 minutes',
+      entry('moved_in', details: {'from': 'teamspeak'}):
+          'moved channels and roles in from TeamSpeak',
+      entry('moved_in', details: {'from': 'discord'}):
+          'moved channels and roles in from Discord',
+      entry('moved_in'): 'moved channels and roles in from an old server',
       entry('away_channel_unset', channel: 'room'):
           'stopped using Staff room as the away channel',
       entry('channel_created', details: {'name': 'Match 2', 'temporary': true}):
@@ -88,6 +95,26 @@ void main() {
           'moved Tess into the call in Staff room',
       entry('message_deleted', user: 'tess', channel: 'gone'):
           'deleted a message by Tess in a deleted channel',
+      entry('message_pinned', user: 'tess', channel: 'netcode'):
+          'pinned a message by Tess in netcode',
+      entry('message_unpinned', user: 'tess', channel: 'netcode'):
+          'unpinned a message by Tess in netcode',
+      entry('decision_removed', user: 'tess', channel: 'netcode'):
+          'took off a decision that Tess marked in netcode',
+      entry('task_deleted', user: 'tess', channel: 'netcode'):
+          'deleted a task that Tess made in netcode',
+      entry(
+        'report_closed',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'code': 'K7QM', 'outcome': 'acted'},
+      ): 'closed report K7QM about Tess',
+      entry(
+        'report_hidden',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'code': 'K7QM'},
+      ): 'hid the message in report K7QM, by Tess',
       entry(
         'role_given',
         user: 'tess',
@@ -124,6 +151,28 @@ void main() {
         role: 'mod',
         details: change('color', '#00ff7f', null),
       ): 'changed the role Moderator: took its color away',
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: change('hidden_in_list', false, true),
+      ): 'changed the role Moderator: hid it in the people list',
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: change('hidden_in_list', true, false),
+      ): 'changed the role Moderator: showed it in the people list',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('form_only', false, true),
+      ): 'let only filled in forms start something new in Staff room',
+      entry('form_created', channel: 'room', details: {'name': 'Loot'}):
+          'made the form Loot in Staff room',
+      entry(
+        'form_updated',
+        channel: 'room',
+        details: change('name', 'Loot', 'Trade'),
+      ): 'renamed the form Loot in Staff room to Trade',
       entry(
         'channel_updated',
         channel: 'room',
@@ -167,6 +216,10 @@ void main() {
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
+      entry('tournament_deleted', user: 'tess', channel: 'netcode'):
+          'deleted a tournament by Tess in netcode',
+      entry('sound_pack_removed', user: 'tess'):
+          'took out a sound pack that Tess shared',
       entry('member_joined', by: 'mako', user: 'tess'):
           'joined with an invite that Tess made',
       entry('member_joined'): 'joined with an invite',
@@ -192,6 +245,16 @@ void main() {
         group: 'staff',
         details: change('reordered', false, true),
       ): 'moved the group Staff in the channel list',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('moved', false, true),
+      ): 'moved the group Staff into another group or out of one',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('follows_parent', true, false),
+      ): 'gave the group Staff its own settings',
       entry('spacer_updated', details: change('reordered', false, true)):
           'moved a spacer in the channel list',
       entry(
@@ -336,6 +399,27 @@ void main() {
         label: value,
     };
   }
+
+  testDesktop('streamer mode hides the address of Seerr', (tester) async {
+    final changed = entry(
+      'server_updated',
+      details: {
+        'seerr_address': {'from': null, 'to': 'https://a.example'},
+      },
+    );
+    const label = 'Address of Seerr, for films and series';
+    var found = await details(tester, changed);
+    expect(found['$label, before'], 'None');
+    expect(found['$label, now'], 'https://a.example');
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(Scaffold).first);
+    found = {
+      for (final (label, value) in logDetails(context, it.session, changed))
+        label: value,
+    };
+    expect(found['$label, now'], 'Hidden by streamer mode');
+  });
 
   testDesktop('the details say who, when and what it was before', (
     tester,

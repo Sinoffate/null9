@@ -35,10 +35,9 @@ channels.
 | --- | --- | --- |
 | Reports | People with "Handle reports" | How many are new |
 | Lockdown | People with the permission for it | "Until 15:20" while one is on |
-| People | People who may give roles or timeouts, remove or ban | |
+| Manage people | People who may give roles or timeouts, remove or ban | |
 | Invites | People who may make invites | |
 | Log | People who may see the log | |
-| Server settings | People who may open any other page of the settings | |
 
 - **Only what someone may open is there,** by the same rule as in the server's settings. When a
   permission is given or taken away, the entry comes or goes at once. If the open page is one of
@@ -47,8 +46,11 @@ channels.
   invites. They find it where it is now.
 - The page opens beside the channel list, which stays. The pages are the same as in the settings
   and can still be reached there.
-- A press on the heading closes the part, and the device remembers it for each server. The number
-  of new reports then stands beside the heading. It is open at first.
+- The part is closed at first, so that the list stays short. A press on the heading opens it, and
+  the device remembers that for each server. While it is closed, the number of new reports stands
+  beside the heading, and "Lockdown until 15:20" while one is on, so that closing it hides
+  nothing urgent.
+- "Server settings" stays in its one place below the channels.
 - On Android, a page takes the whole screen, and Back leads to the list.
 - The part has no place in the order of channels, so [arranging them](main-screens.md) doesn't
   move it. It works like a group of channels that can be closed. A screen reader hears
@@ -270,12 +272,28 @@ notified, so the window is honest about it. Before "Send report", it says:
 
 ![The menu, the window, a private message, and the reports someone sent](android-report.png)
 
-- **From private messages,** the person ticks what to send. The app says that only this is sent,
-  that the server can't check it, and that whoever handles it will know who sent it, because the
-  words come from their conversation. In a group, it says "will know that it was one of you". This
+- **From private messages,** the person ticks what to send. The app says that nothing else
+  from the conversation is sent, that the server can't check it, and that whoever handles it will
+  know who sent it. It names them, as in "the moderators will know that it was you", so that nobody
+  takes it for the person they report. In a group, it says "will know that it was one of you". This
   stands above the button and can't be missed or turned off. For the two reasons
   above, only a description goes out, and no message can be ticked.
-- **"Reports you sent"** is in the person's own settings, and says whether someone has looked at each.
+  For both, the window says not to delete the conversation, because the authorities may need it.
+  For harm to a child, which is often only words, it also says not to warn the person, and to call
+  for help if the child is in danger. For an intimate image, it says not to save, copy or forward it.
+  Each of these stands on a line of its own right under the reason, and comes into view once the
+  reason is chosen.
+  The Security lead wrote these words, and a lawyer has to read them before the release.
+  "Report…" is in the menu of each message from someone else, also in a request. That message is
+  ticked at first, and the nearest ones can be added, up to 20. Private messages belong to no
+  server. If the two share several, the person chooses which one gets the report. None is chosen
+  at first, and the button waits for it, because this decides who learns who sent it. The box
+  names the readers of that server. Without a shared server, nobody can take a
+  report. The window says so as it opens. Instead of a report it offers the contact of whoever
+  runs the server, "Where to get help" for the two serious reasons, and "Block", in this order. It
+  leaves out the youngest age, which could keep a younger person from asking for help.
+- **"Reports you sent"** is on the page "Account" of the person's own settings, and says
+  whether someone has looked at each.
   It never says what was decided about someone else. One notification comes at the end, with
   "Your report was looked at".
 - **Without an account,** the page for joining shows how to reach whoever runs the server, as it
@@ -285,8 +303,8 @@ notified, so the window is honest about it. Before "Send report", it says:
 
 ![The list, with one report open](desktop-reports.png)
 
-"Reports" is a page of the server's settings. A number beside it counts the new ones. The sign for
-"Settings" at the top gets a dot, and one notification says "There is a new report in nullHybrid",
+"Reports" is a page of the server's settings. A number beside it counts the new ones, in the
+channel list too, and one notification says "There is a new report in nullHybrid",
 without a name or a reason.
 
 - **Who sees the page** depends on a permission of its own, "Handle reports", which the server's owner
