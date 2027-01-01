@@ -857,6 +857,60 @@ void main() {
     });
   });
 
+  group('the GIFs of a server', () {
+    const dance = {
+      'id': 'g1',
+      'name': 'Happy dance',
+      'size': 3,
+      'added_by': 'u1',
+      'created_at': '2026-12-30T08:00:00Z',
+    };
+
+    test('are listed, and an older server has none', () async {
+      answer = (request, _) => reply(request, 200, {
+        'gifs': [dance],
+        'max_bytes': 50,
+      });
+      final list = (await api.serverGifs('s1'))!;
+      expect((list.all.single.name, list.maxBytes), ('Happy dance', 50));
+      expect(requests.single.$2, '/api/v1/servers/s1/gifs');
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverGifs('s1'), isNull);
+    });
+
+    test('are added, renamed and removed', () async {
+      answer = (request, _) => reply(request, 201, dance);
+      final added = await api.addGif(
+        's1',
+        'Happy dance',
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect(added.id, 'g1');
+      expect(requests.last.$3, {'name': 'Happy dance', 'file': 'AQID'});
+      answer = (request, _) => reply(request, 200, dance);
+      await api.renameGif('s1', 'g1', 'Rave');
+      expect(requests.last.$1, 'PATCH');
+      expect(requests.last.$2, '/api/v1/servers/s1/gifs/g1');
+      expect(requests.last.$3, {'name': 'Rave'});
+      await api.removeGif('s1', 'g1');
+      expect(requests.last.$1, 'DELETE');
+      expect(requests.last.$2, '/api/v1/servers/s1/gifs/g1');
+    });
+
+    test('become a file for a message without an upload', () async {
+      answer = (request, _) => reply(request, 201, {
+        'id': 'f1',
+        'name': 'Happy dance.gif',
+        'size': 3,
+      });
+      expect(await api.shareGif('c1', 'g1'), 'f1');
+      expect(requests.single.$2, '/api/v1/channels/c1/gifs');
+      expect(requests.single.$3, {'gif_id': 'g1'});
+    });
+  });
+
   group('reading a file', () {
     Future<void> send(HttpRequest request, List<int> bytes) async {
       request.response.add(bytes);
@@ -1896,7 +1950,7 @@ void main() {
     answer = (request, _) => reply(request, 204);
     await api.deleteAccount('long enough');
     await api.handOver('s1', 'u2', 'long enough', proof: const CodeProof('1'));
-    await api.deleteServer('s1');
+    await api.deleteServer('s1', 'long enough', proof: const CodeProof('2'));
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -1906,7 +1960,11 @@ void main() {
           '/api/v1/servers/s1/owner',
           '{user_id: u2, password: long enough, code: 1}',
         ),
-        ('DELETE', '/api/v1/servers/s1', 'null'),
+        (
+          'POST',
+          '/api/v1/servers/s1/delete',
+          '{password: long enough, code: 2}',
+        ),
       ],
     );
   });
@@ -2103,6 +2161,25 @@ void main() {
       };
       expect(await api.readPicture('p1'), [1, 2, 3]);
       expect(requests.last.$2, '/api/v1/pictures/p1');
+    });
+
+    test('raises and lowers hands, and starts and ends breaks', () async {
+      answer = (request, _) => reply(request, 204);
+      await api.setHand('c1', isUp: true);
+      await api.setHand('c1', isUp: false);
+      await api.lowerHand('c1', 'u2');
+      await api.setBreak('c1', isOn: true);
+      await api.setBreak('c1', isOn: false);
+      expect(
+        [for (final (method, path, _, _) in requests) '$method $path'],
+        [
+          'PUT /api/v1/channels/c1/call/hand',
+          'DELETE /api/v1/channels/c1/call/hand',
+          'DELETE /api/v1/channels/c1/call/members/u2/hand',
+          'PUT /api/v1/channels/c1/call/break',
+          'DELETE /api/v1/channels/c1/call/break',
+        ],
+      );
     });
 
     test('takes a join sound as it is, and gives it back', () async {

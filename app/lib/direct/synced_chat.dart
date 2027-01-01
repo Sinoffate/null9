@@ -177,6 +177,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   @override
   Future<void> open() => _direct.act(() async {
     _isOpen = true;
+    line?.links.want();
     await refresh();
   });
 
@@ -246,7 +247,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       };
       final codes = {
         // Only where they can be seen, because each takes a while.
-        if (_isOpen || members.any(_isUnknown))
+        if (_isOpen || members.any(isUnknown))
           for (final one in members)
             if (one.identity != _direct.ownIdentity)
               one.identity: ?await _codeOf(id, one),
@@ -404,8 +405,16 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
 
   bool isWaiting(String message) => _unwritten.any((one) => one.id == message);
 
+  String _draft = '';
   @override
-  String draft = '';
+  String get draft => _draft;
+  @override
+  set draft(String text) {
+    _draft = text;
+    // So that the connection is there once it is sent.
+    if (text.isNotEmpty) line?.links.want();
+  }
+
   @override
   final draftFiles = ValueNotifier<List<OutgoingFile>>([]);
   @override
@@ -426,6 +435,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         createdAt: DateTime.now(),
       ),
     );
+    line?.links.want();
     _changed();
     writeOut();
   }
@@ -809,14 +819,13 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   List<DirectDevice> get devices => [..._members.map(_deviceOf)];
 
   /// Whether it holds back sending until the person decides.
-  static bool _isUnknown(ConversationMember member) =>
-      switch (member.standing) {
-        DeviceStanding.ownUnknown ||
-        DeviceStanding.returned ||
-        DeviceStanding.unvouched ||
-        DeviceStanding.onlyCodes => true,
-        _ => false,
-      };
+  static bool isUnknown(ConversationMember member) => switch (member.standing) {
+    DeviceStanding.ownUnknown ||
+    DeviceStanding.returned ||
+    DeviceStanding.unvouched ||
+    DeviceStanding.onlyCodes => true,
+    _ => false,
+  };
 
   @override
   DirectHold? get hold {
@@ -845,7 +854,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     if (returned.isNotEmpty) {
       return HoldReturned([for (final id in returned) _direct.personOf(id)]);
     }
-    final unknown = _members.where(_isUnknown).toList();
+    final unknown = _members.where(isUnknown).toList();
     if (unknown.isNotEmpty) {
       return HoldNewDevice(
         [...unknown.map(_deviceOf)],

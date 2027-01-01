@@ -90,6 +90,7 @@ List<Widget> personActions(
       ...onlyForYou(context, session, userId),
     ],
     [
+      if (call != null) ...handActions(context, session, userId, call),
       if (call != null &&
           session.outranksIn(Place.channel(call.id), Subject.person(userId)))
         ...callActions(context, session, userId, call),

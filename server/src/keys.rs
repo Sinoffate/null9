@@ -42,7 +42,7 @@ use crate::{
     guests, knocks,
     limits::Limits,
     permissions::Permissions,
-    protection, streams,
+    protection, rounds, streams,
 };
 
 pub use self::{
@@ -846,8 +846,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.keys.follow_call(room);
     let people = app.keys.people_in(id);
     app.priority.keep_only(id, |device| app.keys.is_in_call(device, id));
-    app.rounds.follow(id, &app.keys.accounts_in(id), Instant::now());
-    app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
+    rounds::follow(app, id, &HashSet::new());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
     app.lines.keep_only(id, &people);
@@ -1128,6 +1127,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
@@ -1137,6 +1137,7 @@ mod tests {
             own_login: None,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

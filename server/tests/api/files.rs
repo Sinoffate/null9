@@ -201,7 +201,7 @@ async fn deleting_the_message_channel_or_server_removes_the_file(db: PgPool) {
     wait_until_empty(&server.files).await;
 
     send(&channel).await;
-    ann.delete(&format!("/servers/{id}")).await.ok(204);
+    ann.delete_server(&id).await.ok(204);
     wait_until_empty(&server.files).await;
     let left: Value = sqlx::query_scalar("SELECT to_json(count(*)) FROM removed_files")
         .fetch_one(&server.db)

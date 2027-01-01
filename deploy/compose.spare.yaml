@@ -1,4 +1,4 @@
-# What each machine of a group with a spare runs on top of compose.yaml. All run the same parts,
+# What each machine of a group with a spare runs on top of compose.yaml and compose.machine.yaml. All run the same parts,
 # and each part looks by itself whether this machine is in charge. So a takeover needs nothing
 # from Docker. spare.sh turns it on and off, and setup.sh keeps it. See docs/spare-server.md.
 x-existing: &existing {create_host_path: false}
@@ -27,24 +27,6 @@ x-tunnel: &tunnel
     - &record {type: bind, source: ./spare/takeover, target: /takeover, read_only: true, bind: *existing}
 
 services:
-  server:
-    environment:
-      <<: *number
-      NULL9_SPARE_KEY_FILE: /run/secrets/spare-key
-      NULL9_MACHINES: /spare/known/machines.json
-      # Calls go through this machine. NULL9_DOMAIN stays the first one's name on all of them,
-      # because people's security keys are bound to it.
-      LIVEKIT_PUBLIC_URL: wss://${NULL9_MACHINE_NAME:?run spare.sh}:${NULL9_HTTPS_PORT:-443}
-      # People who sign in with the host's own login service come back to this machine too.
-      NULL9_ADDRESS: https://${NULL9_MACHINE_NAME:?run spare.sh}:${NULL9_HTTPS_PORT:-443}
-    volumes:
-      - {type: bind, source: ./secrets/spare-key, target: /run/secrets/spare-key, read_only: true, bind: *existing}
-      - {type: bind, source: ./spare/known, target: /spare/known, read_only: true, bind: *existing}
-
-  caddy:
-    environment:
-      NULL9_SITE: ${NULL9_SITE:-${NULL9_MACHINE_SITES:?run spare.sh}}
-
   database:
     # An inner network in place of none. Only the two ends of the tunnel are in there with it.
     network_mode: !reset null

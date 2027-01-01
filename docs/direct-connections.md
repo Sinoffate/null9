@@ -1,8 +1,8 @@
 # Direct connections
 
 How calls, messages and files between two people go straight from one device to the other, without
-passing through the Null9 server. Planned for release 0.5.0. The server's part is built. The app can
-connect two devices, and nothing uses that yet. This adds to
+passing through the Null9 server. Planned for release 0.5.0. The server's part is built, and the app sends
+messages this way. Files and calls still go through the server. This adds to
 [direct messages](direct-messages.md): keys, codes, devices, blocking and history stay as they are there.
 [Decision 0017](decisions/0017-direct-connections.md) has the choices behind it.
 
@@ -103,6 +103,8 @@ contents take the direct way.
    [direct messages](direct-messages.md), and the server holds it until each device has it.
 3. After the server gave the place a number, the app sends the sealed bytes directly. Each device checks the hash, waits until it has
    everything before that number, stores the message and then says `have`.
+   It says so to the server as always, and to the sender directly, too. Only then does the sender's app show the
+   message as sent.
 4. If a device hasn't said so after 5 seconds, the sender uploads the same bytes for that number. The outbox keeps them until
    every device has them or the upload is done, also after a restart.
 
@@ -115,6 +117,9 @@ a sign when something is missing.
 - **A place can stay empty** if the sender's device goes away between the steps. The server ends such a place after 30 seconds, or at once when
   a commit comes, so that nobody can hold up a removal. The others go on. The sender then sends the message again under a new number, with the same id. Whoever had it
   already ignores the second one. So this message can stand a few places apart on the two devices.
+- **A place whose contents are missing holds up nobody who writes.** If only messages come after it, an app goes on
+  sending, also a removal, and reads on once the contents are there or the place has ended.
+- **An ended place leaves no sign.** If its message never comes again, the count in the sender's next message shows that one is missing.
 - **The server checks for an old place** in the same lock as the next request in that conversation, not only by a timer. The number of a
   place that ended stays, and every device says `have` for it, also one that got the contents.
 - **The server saves storage, not much traffic, for text.** A place is about 200 bytes, and a short sealed message about 320. For
@@ -173,6 +178,23 @@ the server.
 - A conversation has `direct`: whether the server would pass signals on. It is `false` in the same way for a block, a closed pair and either
   person's setting, and never says why.
 
+## Between the devices
+
+Each piece over the connection starts with one byte for its kind and 8 bytes for the number of an entry, the highest first.
+
+| Kind | Then | Meaning |
+| --- | --- | --- |
+| `1` | The sealed message | The contents of that entry |
+| `2` | Nothing | This device has stored that entry, which came directly |
+
+- Contents count only if they come from the device that the server names for that entry and have its hash. At most 64 of each
+  device wait for something before them. Anything else is dropped.
+- An app connects to every other device in the conversation when its person opens it, starts to write or sends. After a
+  device didn't answer, it waits 30 seconds, and twice as long each time up to 8 minutes. After 5 minutes in
+  which nothing is written, the connections end.
+- If both ask at once, the offer of the device with the lower session id counts.
+- Nothing connects while a device in the conversation is one that nobody confirmed.
+
 ## What was tried
 
 A throwaway test on 2026-12-30 in the app's own media library, `flutter_webrtc` 1.8.0, with the settings of
@@ -193,6 +215,10 @@ The part of the app that connects two devices, `app/lib/direct_connection/`, has
 - **WebRTC notices a break only after 5 seconds.** It then came back within 1.5 seconds once the network did. That is fine for messages. A call has to
   notice sooner, by the sound that stops arriving, or people hear nothing for 10 seconds before it goes through the server.
 - **When UDP is blocked,** the two devices find each other over TCP if their networks let them.
+
+Four devices of two people, in one program on one Linux machine with a real Null9 server, wrote to each other on 2026-12-30. The
+server's database had only places without contents, apart from the message to a device that was off. All four had the same order, also
+with 40 messages written at once.
 
 Not tried yet, and the first steps of the build:
 

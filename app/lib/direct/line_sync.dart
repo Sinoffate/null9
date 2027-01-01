@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import '../random_id.dart';
 import 'direct_api.dart';
+import 'direct_links.dart';
 
 int nowMs() => DateTime.now().millisecondsSinceEpoch;
 
@@ -19,6 +21,9 @@ abstract interface class LineHost {
   bool get isApproved;
   List<int> get serverKey;
   bool get isClosed;
+
+  /// The direct connections of [line].
+  DirectLinks linksOf(LineSync line);
 
   /// The server answered about [line]. [LineSync.server] is null if the conversation is gone.
   Future<void> heard(LineSync line, ServerConversation? before);
@@ -67,7 +72,16 @@ class LineSync {
   final _random = Random();
 
   /// Entries that came by themselves.
-  final _pushed = <int, LineEntry>{};
+  final _pushed = <int, ServerEntry>{};
+
+  late final DirectLinks links = _host.linksOf(this);
+
+  /// The messages of this device that are on their way to the others, by number. Each
+  /// answers whether everyone or the server has the contents.
+  final _deliveries = <int, Future<bool>>{};
+
+  /// The place whose contents are missing, and when to ask the server about it again.
+  ({int number, DateTime askAt, Duration wait})? _missing;
 
   /// The highest number that this device heard of.
   int get lastHeard => max(_lastHeard, server?.lastNumber ?? 0);
@@ -91,11 +105,12 @@ class LineSync {
   MessageStore get _store => _host.store;
 
   /// The server sent [entry] by itself.
-  void push(LineEntry entry) {
+  void push(ServerEntry entry) {
     // Only what comes next is of use, and everything can be fetched again.
     if (_pushed.length > 200) _pushed.clear();
     _pushed[entry.number] = entry;
     lastHeard = entry.number;
+    if (!entry.isPlace) links.settle(entry.number);
   }
 
   /// Reads what is new and sends what waits. If it runs already, it runs once more. Throws
@@ -157,8 +172,7 @@ class LineSync {
     }
     for (var isJoining = false; ; isJoining = true) {
       try {
-        await _receive();
-        return true;
+        return await _receive();
       } on MessageError catch (error) {
         if (error != MessageError.notCaughtUp || isJoining) rethrow;
         // Perhaps this device was put back meanwhile, behind what it has.
@@ -207,13 +221,21 @@ class LineSync {
     _askedBack = number;
   }
 
-  Future<void> _receive() async {
+  /// Answers whether this device may write now: everything is read, apart from messages
+  /// whose contents are still on their way.
+  Future<bool> _receive() async {
     final start = await _store.number(conversation: id);
     // The person left meanwhile, and took it off this device.
-    if (start == null) return;
+    if (start == null) return true;
     var number = start;
+    var isWaiting = false;
+    if (_missing case final missing?
+        when !missing.askAt.isAfter(DateTime.now())) {
+      // Perhaps the news about it got lost.
+      _pushed.clear();
+    }
     for (var hasMore = true; hasMore;) {
-      var entries = <LineEntry>[];
+      var entries = <ServerEntry>[];
       for (
         var next = _pushed.remove(number + 1);
         next != null;
@@ -230,28 +252,149 @@ class LineSync {
         hasMore = entries.last.number < lastHeard;
       }
       if (entries.isEmpty) break;
-      if (_host.isClosed) return;
+      if (_host.isClosed) return true;
       lastHeard = entries.last.number;
+      final all = <LineEntry>[];
+      // Those that came directly, with the devices that wait to hear that they arrived.
+      final direct = <int, String>{};
+      for (final one in entries) {
+        // The other devices may wait for word of the ones before.
+        if (one.isPlace && one.from == _ownSession && all.isNotEmpty) break;
+        final whole = await _whole(one);
+        if (whole == null) {
+          isWaiting = all.isEmpty;
+          break;
+        }
+        if (one.isPlace) direct[one.number] = one.from!;
+        all.add(whole);
+      }
+      if (_host.isClosed) return true;
+      if (all.length < entries.length) {
+        for (final one in entries.skip(all.length)) {
+          // What came meanwhile is newer.
+          _pushed.putIfAbsent(one.number, () => one);
+        }
+        if (isWaiting) break;
+        hasMore = true;
+      }
       final events = await _store.receive(
         conversation: id,
-        entries: entries,
+        entries: all,
         now: nowMs(),
       );
-      if (entries.any((one) => one.kind == LineKind.proposal)) {
+      if (all.any((one) => one.kind == LineKind.proposal)) {
         // Someone has to make that change, but not everyone at once.
         _host.later(this, _aWhile(), tidy: true);
       }
       await _host.received(this, events);
       final now = await _store.number(conversation: id);
-      if (now == null) return;
+      if (now == null) return true;
+      links.read(now, {
+        for (final MapEntry(key: one, value: from) in direct.entries)
+          if (one <= now) one: from,
+      });
+      _deliveries.removeWhere((one, _) => one <= now);
       // It stopped at one that it can't use, and `next` says what to do then.
       if (now == number) break;
       number = now;
     }
     if (number > start) _have(number);
     final stored = await _store.conversation(conversation: id);
-    if (stored?.state != ConversationState.open) return;
-    await _store.caughtUp(conversation: id, last: max(lastHeard, number));
+    if (stored?.state != ConversationState.open) return true;
+    if (!isWaiting) {
+      _missing = null;
+      await _store.caughtUp(conversation: id, last: max(lastHeard, number));
+      return true;
+    }
+    _askLater(number + 1);
+    if (!_isOnlyMessagesAfter(number)) return false;
+    // Nobody may hold up a removal with a place that stays empty.
+    await _store.caughtUp(conversation: id, last: number);
+    return true;
+  }
+
+  String get _ownSession => links.me;
+
+  /// [one] with its contents, or null while they are missing.
+  Future<LineEntry?> _whole(ServerEntry one) async {
+    final sha256 = one.sha256;
+    if (sha256 == null) return one.entry;
+    if (one.from != _ownSession) {
+      final contents = one.from == null
+          ? null
+          : links.contentsOf(one.number, from: one.from!, sha256: sha256);
+      return contents == null ? null : one.withContents(contents);
+    }
+    final nonce = one.entry.nonce;
+    final sealed = nonce == null
+        ? null
+        : await _store.sealed(conversation: id, nonce: nonce);
+    // An older copy of the file. The server ends that place.
+    if (sealed == null || !DirectLinks.hasHash(sealed, sha256)) return null;
+    // Only once the others have it. Until then it may have to be sealed again.
+    final delivery = _deliveries[one.number] ??= _deliver(one.number, sealed);
+    final bool isThere;
+    try {
+      isThere = await delivery;
+    } on ApiException {
+      _deliveries.remove(one.number)?.ignore();
+      rethrow;
+    }
+    if (isThere) return one.withContents(sealed);
+    _deliveries.remove(one.number)?.ignore();
+    // The place has ended, or will soon.
+    final newer = _pushed[one.number];
+    if (newer != null && !newer.isPlace) {
+      _pushed.remove(one.number);
+      return newer.entry;
+    }
+    final (:entries, hasMore: _) = await _api.entries(
+      id,
+      after: one.number - 1,
+    );
+    final now = entries.firstOrNull;
+    return now == null || now.number != one.number || now.isPlace
+        ? null
+        : now.entry;
+  }
+
+  /// Gives everyone the contents of a message that has its place. Answers false if that is
+  /// too late.
+  Future<bool> _deliver(int number, Uint8List sealed) async {
+    if (await links.deliver(number, sealed)) return true;
+    // It has ended, so the server would refuse it. The message gets a new place.
+    if (_pushed[number] case final now? when !now.isPlace) return false;
+    try {
+      await _api.fill(id, number, sealed);
+      return true;
+    } on ApiException catch (error) {
+      if (!isRefusal(error)) rethrow;
+      return false;
+    }
+  }
+
+  /// Whether nothing but messages of others can stand after entry [number], so that whoever
+  /// writes now misses no change of the group.
+  bool _isOnlyMessagesAfter(int number) {
+    for (var next = number + 1; next <= lastHeard; next++) {
+      final one = _pushed[next];
+      if (one == null || one.from == _ownSession) return false;
+      final kind = one.entry.kind;
+      if (kind == LineKind.proposal || kind == LineKind.commit) return false;
+    }
+    return true;
+  }
+
+  /// The server ends a place after 30 seconds, and says so. This is for when that gets lost.
+  void _askLater(int number) {
+    final before = _missing;
+    final now = DateTime.now();
+    if (before?.number == number && before!.askAt.isAfter(now)) return;
+    final wait = before?.number == number
+        ? before!.wait * 2
+        : const Duration(seconds: 10);
+    _missing = (number: number, askAt: now.add(wait), wait: wait);
+    _host.later(this, wait + const Duration(milliseconds: 100));
   }
 
   /// What [_have] says next, or null while nothing waits.
@@ -299,10 +442,19 @@ class LineSync {
     if ((server?.isClosed ?? false) && step.kind != NextKind.leave) {
       return false;
     }
+    final isDirect =
+        step.kind == NextKind.message &&
+        links.isComplete &&
+        DirectLinks.fits(step.data);
     try {
-      final placed = await _api.post(id, step);
+      final placed = await _api.post(id, step, isDirect: isDirect);
       trouble = null;
       lastHeard = placed.number;
+      if (isDirect) {
+        // Now, even if this device still waits for something before it.
+        _deliveries[placed.number] = _deliver(placed.number, step.data)
+          ..ignore();
+      }
       await _store.accepted(
         conversation: id,
         nonce: step.nonce,
@@ -493,7 +645,7 @@ class LineSync {
         : (await _api.entries(
             id,
             after: 0,
-          )).entries.where((one) => one.nonce == group.nonce).firstOrNull;
+          )).entries.where((one) => one.entry.nonce == group.nonce).firstOrNull;
     await _store.started(
       nonce: group.nonce,
       conversation: id,

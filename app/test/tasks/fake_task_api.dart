@@ -206,6 +206,13 @@ class FakeTaskApi implements TaskApi {
   }
 
   @override
+  Future<void> remove(String taskId) async {
+    _note('remove task $taskId');
+    _find(taskId);
+    all.remove(taskId);
+  }
+
+  @override
   Future<void> seen(String taskId) async {
     _note('seen task $taskId');
     final old = _find(taskId);

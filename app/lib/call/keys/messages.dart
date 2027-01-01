@@ -255,6 +255,11 @@ abstract class MessageStore implements RustOpaqueInterface {
     required List<String> ids,
   });
 
+  Future<Uint8List?> sealed({
+    required String conversation,
+    required String nonce,
+  });
+
   Future<List<FoundMessage>> search({required String words, required int most});
 
   Future<void> sendAnyway({
@@ -661,7 +666,7 @@ enum LineEventKind {
   out,
 }
 
-enum LineKind { proposal, commit, message, erased }
+enum LineKind { proposal, commit, message, erased, ended }
 
 /// A part of the locked backup that was loaded into a file.
 class LoadedPart {

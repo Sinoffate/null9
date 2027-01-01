@@ -235,10 +235,10 @@ void main() {
       await showInChat(tester, writeSoundPack(glass));
       await tapOn(tester, find.text('Listen'));
       await tapOn(tester, find.text('Play all'));
-      for (final tone in Tone.values) {
-        expect(player.started, hasLength(tone.index + 1));
+      for (final (i, tone) in packTones.indexed) {
+        expect(player.started, hasLength(i + 1));
         expect(find.byTooltip('Stop ${tone.title}'), findsOneWidget);
-        if (tone == Tone.values.last) break;
+        if (tone == packTones.last) break;
         player.started.last.end();
         await settle(tester);
       }

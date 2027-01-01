@@ -150,6 +150,12 @@ jobs:
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test how the command for scripts reads its arguments
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror app/native/test/control_command_test.cpp \
+            app/native/control_command/control_command.cc -o "$RUNNER_TEMP/control_command_test"
+          "$RUNNER_TEMP/control_command_test"
       # These press real keys on the build machine's own screen.
       - name: Test push to talk on X11
         if: matrix.name == 'Linux'
@@ -216,6 +222,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart test/direct/windows_clipboard_test.dart
+      - name: Test the connection for other programs on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/control/program_door_test.dart
       # Windows gives names, links and open files other meanings.
       - name: Test unpacking a shared save on Windows
         if: matrix.name == 'Windows'
@@ -292,6 +302,14 @@ jobs:
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      # With the app as people get it, because its size decides how long a command takes.
+      - name: Test the command for scripts
+        if: matrix.name != 'Android'
+        working-directory: app
+        run: |
+          command=$PWD/build/linux/x64/release/bundle/null9
+          [ "$RUNNER_OS" != Windows ] || command=$(cygpath -aw build/windows/x64/runner/Release/null9.exe)
+          NULL9_COMMAND=$command flutter test test/control/null9_command_test.dart
       # Windows' own echo removal would cut off the high tones of every voice.
       - name: Check that WebRTC removes echo itself
         if: matrix.name == 'Windows'

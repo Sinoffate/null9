@@ -789,6 +789,8 @@ class Caller {
     this.hasCameraOn = false,
     this.isCameraStopped = false,
     this.watchGroups = const [],
+    this.raisedHand,
+    this.breakMinutes,
   });
 
   Caller.fromJson(Json json)
@@ -805,7 +807,9 @@ class Caller {
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
-      ];
+      ],
+      raisedHand = json['raised_hand'] as int?,
+      breakMinutes = json['break_minutes'] as int?;
 
   /// By a moderator.
   final bool isMuted;
@@ -837,6 +841,12 @@ class Caller {
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
+  /// The place of their hand among the raised ones, from 1. Null while it is down.
+  final int? raisedHand;
+
+  /// For how many full minutes they have been on a break. Null without one.
+  final int? breakMinutes;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -849,6 +859,8 @@ class Caller {
       other.isRecording == isRecording &&
       other.hasCameraOn == hasCameraOn &&
       other.isCameraStopped == isCameraStopped &&
+      other.raisedHand == raisedHand &&
+      other.breakMinutes == breakMinutes &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -863,12 +875,15 @@ class Caller {
     hasCameraOn,
     isCameraStopped,
     Object.hashAll(watchGroups),
+    raisedHand,
+    breakMinutes,
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups)';
+      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
+      '$raisedHand, $breakMinutes)';
 }
 
 @immutable
@@ -1022,6 +1037,54 @@ class EmojiList {
   late final Map<String, ServerEmoji> byName = {
     for (final one in all) one.name: one,
   };
+  late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
+}
+
+/// A moving picture that a server keeps for everyone there to send.
+@immutable
+class ServerGif {
+  const ServerGif({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+  });
+
+  ServerGif.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  /// Its content never changes.
+  final String id;
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+}
+
+/// All GIFs of a server.
+@immutable
+class GifList {
+  GifList(this.all, {required this.maxBytes});
+
+  GifList.fromJson(Json json)
+    : all = listOf(json['gifs'], ServerGif.fromJson),
+      maxBytes = json['max_bytes'] as int;
+
+  /// The newest first.
+  final List<ServerGif> all;
+
+  /// How much room they can take together.
+  final int maxBytes;
+
   late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
 }
 
@@ -1572,16 +1635,21 @@ class CallGrant {
     required this.url,
     required this.token,
     this.screenLimits = const ScreenLimits(),
+    this.hasSigns = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
-      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json);
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      hasSigns = json['has_signs'] as bool? ?? false;
 
   final String url;
   final String token;
   final ScreenLimits screenLimits;
+
+  /// Whether the server knows raised hands and breaks. Older ones don't.
+  final bool hasSigns;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

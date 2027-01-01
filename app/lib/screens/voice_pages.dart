@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call_check/check_window.dart';
 import '../cameras/camera_settings.dart';
+import '../control/programs.dart';
 import '../headset/headset_buttons.dart';
 import '../headset/headset_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
@@ -17,6 +18,8 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
+import '../phone_call/making_way.dart';
+import '../phone_call/making_way_settings.dart';
 import '../voice_input/voice_input.dart';
 import '../whispers/whisper_parts.dart';
 import 'call_places.dart';
@@ -29,6 +32,7 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
     required VoiceInput voice,
     this.hotkeys,
     this.headset,
+    this.makingWay,
     this.onHotkeys,
     required super.child,
   }) : super(notifier: voice);
@@ -39,6 +43,9 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
   /// Null where the app can't ask for the buttons of headsets.
   final HeadsetButtons? headset;
 
+  /// Null on a computer.
+  final MakingWay? makingWay;
+
   /// Opens the page of the hotkeys.
   final VoidCallback? onHotkeys;
 
@@ -47,6 +54,9 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
 
   static Hotkeys? hotkeysOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.hotkeys;
+
+  static MakingWay? makingWayOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.makingWay;
 
   static (HeadsetButtons, VoidCallback?)? headsetOf(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<VoiceScope>()!;
@@ -132,7 +142,10 @@ class _SoundPageState extends State<SoundPage> {
               _ => null,
             },
             usesButton: voice.usesButton,
+            hasSigns: widget.settings.triesLater,
           ),
+          if (VoiceScope.makingWayOf(context) case final way?)
+            MakingWaySettings(way: way),
           if (VoiceScope.headsetOf(context) case (
             final headset,
             final onHotkeys,
@@ -159,13 +172,25 @@ class HotkeysPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: context.palette.page(top: 12),
-    child: HotkeySettings(
-      hotkeys: VoiceScope.hotkeysOf(context)!,
-      system: KeySystem.current,
-      hasCameras: settings.triesNext,
-      sounds: hotkeysOn(SoundboardScope.of(context)),
-      whispers: WhisperScope.of(context)?.keys ?? const [],
-      showsLater: settings.triesLater,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        HotkeySettings(
+          hotkeys: VoiceScope.hotkeysOf(context)!,
+          system: KeySystem.current,
+          hasCameras: settings.triesNext,
+          hasSigns: settings.triesLater,
+          sounds: hotkeysOn(SoundboardScope.of(context)),
+          whispers: WhisperScope.of(context)?.keys ?? const [],
+          showsLater: settings.triesLater,
+        ),
+        if (ProgramsScope.pageOf(context) case final open?)
+          TextButton(
+            onPressed: open,
+            child: const Text('Let a button box or a script press buttons'),
+          ),
+      ],
     ),
   );
 }

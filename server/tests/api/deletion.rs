@@ -13,7 +13,7 @@ use crate::{
     direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
-    free_times,
+    free_times, gifs,
     keys::Phone,
     looks::banner,
     picks,
@@ -100,6 +100,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("poll_answers.text", "goes with their poll"),
     ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
+    ("gifs.added_by", "goes with the row, and the picture with it"),
+    ("gifs.name", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -199,7 +201,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
-        in_backup
+        gif_id in_backup
     hidden_messages: message_id report_id emoji free_times
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -235,6 +237,7 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         posted_in posted_seq stream_id
     emoji: id server_id name image created_at
+    gifs: id server_id size created_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
     poll_answers: message_id position
@@ -266,7 +269,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at may_be_planned
-    takeovers: term machine at planned copied_until place
+    takeovers: term machine at planned copied_until place moved
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -366,6 +369,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
     ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
+    let waves = gifs::add(zan, id, "Zanzibar waves").await;
+    let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
+    ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 

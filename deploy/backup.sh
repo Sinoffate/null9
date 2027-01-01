@@ -39,7 +39,11 @@ dump() {
 counts="SELECT format('SELECT %L, count(*) FROM %I.%I', tablename, schemaname, tablename)
     FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'call_groups' AND tablename NOT LIKE 'direct\\_%'
     ORDER BY tablename"
-file_ids="SELECT right(id::text, 2) || '/' || id FROM files WHERE uploaded"
+# Writes a query for the size and path of every file that is on the disk. A GIF of a server is
+# there once, however many messages it is in. Databases from before 0.5 have no such GIFs.
+stored="SELECT format('SELECT size, right(id::text, 2) || ''/'' || id FROM (%s) stored',
+    CASE WHEN to_regclass('public.gifs') IS NULL THEN 'SELECT id, size FROM files WHERE uploaded'
+    ELSE 'SELECT id, size FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id, size FROM gifs' END)"
 
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 now() { date +%s; }
@@ -52,6 +56,9 @@ newest() { names "$store" | tail -n 1; }
 # Never writes to the real database.
 real() { PGOPTIONS='-c default_transaction_read_only=on' psql -h /database -U null9 -d null9 -XqAt -F ' ' -v ON_ERROR_STOP=1 "$@" 2> /dev/null; }
 tried() { psql -h "$socket" -XqAt -F ' ' -v ON_ERROR_STOP=1 "$@" 2> /dev/null; }
+
+# The paths of those files, asked with one of the two above.
+paths() { echo "$stored \\gexec" | "$@" | cut -d ' ' -f 2 | sort; }
 
 # Whether a folder's disk has room for so many bytes.
 has_room() {
@@ -154,7 +161,7 @@ SELECT pg_export_snapshot() AS snapshot \\gset
 \\o $new/counts
 $counts \\gexec
 \\o /tmp/known
-SELECT size, right(id::text, 2) || '/' || id FROM files WHERE uploaded;
+$stored \\gexec
 \\o
 COMMIT;
 END
@@ -186,7 +193,7 @@ END
     # deleted in the meantime don't count.
     sizes "$live" | sort > /tmp/there
     sort /tmp/known | comm -23 - /tmp/there | cut -d ' ' -f 2 | sort > /tmp/gone
-    real -c "$file_ids" | sort > /tmp/still || { echo database; return; }
+    paths real > /tmp/still || { echo database; return; }
     gone=$(comm -12 /tmp/gone /tmp/still | wc -l)
     if ! { cat /tmp/taken >> "$new/files" && cp /tmp/lost "$new/lost" && echo "$size" > "$new/size" &&
         (cd "$new" && sha256sum database files counts lost size > sums && sha256sum -c -s sums) &&
@@ -278,7 +285,7 @@ restore_and_ask() {
     { echo "$counts \\gexec" | tried -U null9 -d null9; } > /tmp/counted
     cmp -s "$1/counts" /tmp/counted || { echo counts; return; }
     { cut -c 67- "$1/files"; cat "$1/lost"; } | sort > /tmp/listed
-    tried -U null9 -d null9 -c "$file_ids" | sort | comm -23 - /tmp/listed > /tmp/unlisted
+    paths tried -U null9 -d null9 | comm -23 - /tmp/listed > /tmp/unlisted
     [ ! -s /tmp/unlisted ] || { echo file-missing; return; }
     # The Null9 server in the other container waits for this table, and answers in it.
     tried -U null9 -d null9 -c "CREATE SCHEMA backup_check" -c "CREATE TABLE backup_check.answer (said text NOT NULL)" ||

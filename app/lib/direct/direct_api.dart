@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
@@ -12,6 +14,8 @@ class DirectSettings {
   DirectSettings.fromJson(Json json)
     : serverKey = base64Decode(json['server_key'] as String),
       whoMayWrite = json['who_may_write'] as String,
+      knowsDirect = json.containsKey('connect_directly'),
+      connectDirectly = json['connect_directly'] as bool?,
       state = json['state'] as String,
       ownConversation = json['own_conversation'] as String?,
       devices = listOf(json['devices'], ServerDevice.fromJson),
@@ -19,6 +23,12 @@ class DirectSettings {
 
   final Uint8List serverKey;
   final String whoMayWrite;
+
+  /// Whether this server can help devices connect directly.
+  final bool knowsDirect;
+
+  /// Null until the person chose.
+  final bool? connectDirectly;
 
   /// Of this device: `new`, `waiting` or `approved`.
   final String state;
@@ -61,7 +71,8 @@ class ServerConversation {
           reason: one['reason'] as String,
         ),
       ),
-      needsGroup = json['needs_group'] as bool;
+      needsGroup = json['needs_group'] as bool,
+      isDirect = json['direct'] == true;
 
   /// As it came, to keep it for when there is no connection.
   final Json json;
@@ -79,6 +90,9 @@ class ServerConversation {
   final List<WaitingDevice> waiting;
   final bool needsGroup;
 
+  /// Whether the server helps the devices in it to connect directly.
+  final bool isDirect;
+
   bool get isClosed => state == 'closed';
 
   /// The other one of a pair, or null.
@@ -86,6 +100,43 @@ class ServerConversation {
       ? people.where((id) => id != me).firstOrNull
       : null;
 }
+
+/// An entry as the server gives it.
+class ServerEntry {
+  const ServerEntry(this.entry, {this.sha256});
+
+  /// Without contents if they are not on the server.
+  final LineEntry entry;
+
+  /// Of the contents that only the devices have, or null.
+  final Uint8List? sha256;
+
+  int get number => entry.number;
+
+  /// Whether this is only the place of a message.
+  bool get isPlace => sha256 != null;
+
+  /// The session of the device that made it.
+  String? get from => entry.from?.split(':').last;
+
+  LineEntry withContents(Uint8List contents) => LineEntry(
+    number: entry.number,
+    kind: entry.kind,
+    groupId: entry.groupId,
+    epoch: entry.epoch,
+    from: entry.from,
+    nonce: entry.nonce,
+    sentAt: entry.sentAt,
+    data: contents,
+  );
+}
+
+/// Sends bytes as they are.
+typedef SendBytes = Future<Object?> Function(
+  String method,
+  String path,
+  Uint8List bytes,
+);
 
 /// The locked backup as the server has it.
 class ServerBackup {
@@ -106,9 +157,10 @@ typedef Placed = ({int number, DateTime sentAt});
 /// Everything that `docs/direct-message-interface.md` describes, apart from the contents of
 /// files. Each call throws an [ApiException] when it does not work out.
 class DirectApi {
-  const DirectApi(this._ask);
+  const DirectApi(this._ask, this._send);
 
   final Ask _ask;
+  final SendBytes _send;
 
   /// Null for a server that is older than private messages.
   Future<DirectSettings?> settings() async {
@@ -158,6 +210,9 @@ class DirectApi {
 
   Future<void> setWhoMayWrite(String choice) =>
       _ask('PUT', '/me/direct', body: {'who_may_write': choice});
+
+  Future<void> setConnectDirectly(bool isOn) =>
+      _ask('PUT', '/me/direct', body: {'connect_directly': isOn});
 
   Future<void> sendPackages(NewPackages packages) => _ask(
     'PUT',
@@ -296,7 +351,7 @@ class DirectApi {
     body: {'level': notifies ? 'all' : 'nothing'},
   );
 
-  Future<({List<LineEntry> entries, bool hasMore})> entries(
+  Future<({List<ServerEntry> entries, bool hasMore})> entries(
     String id, {
     required int after,
   }) => readAnswer(
@@ -307,7 +362,16 @@ class DirectApi {
     ),
   );
 
-  static LineEntry readEntry(Json json) => LineEntry(
+  static ServerEntry readEntry(Json json) => ServerEntry(
+    _entry(json),
+    sha256: switch (json) {
+      {'kind': 'message', 'data': null, 'sha256': final String hash} =>
+        base64Decode(hash),
+      _ => null,
+    },
+  );
+
+  static LineEntry _entry(Json json) => LineEntry(
     number: json['number'] as int,
     kind: LineKind.values.byName(json['kind'] as String),
     groupId: json['group_id'] as String,
@@ -344,13 +408,22 @@ class DirectApi {
     }
   }
 
-  /// Sends what the library made: a message, a commit, or the wish to leave.
-  Future<Placed> post(String id, NextStep step) {
+  /// Sends what the library made: a message, a commit, or the wish to leave. With
+  /// [isDirect], a message only gets its place, and its contents don't go to the server.
+  Future<Placed> post(String id, NextStep step, {bool isDirect = false}) {
     final data = base64Encode(step.data);
     final (path, more) = switch (step.kind) {
       NextKind.message => (
         'messages',
-        {'message': data, 'quiet': step.quiet, 'file_ids': step.fileIds},
+        {
+          if (isDirect) ...{
+            'sha256': base64Encode(sha256.convert(step.data).bytes),
+            'size': step.data.length,
+          } else
+            'message': data,
+          'quiet': step.quiet,
+          'file_ids': step.fileIds,
+        },
       ),
       NextKind.commit => (
         'commits',
@@ -377,6 +450,24 @@ class DirectApi {
       ),
     );
   }
+
+  /// Brings the contents of a message that has only its place there. The server refuses them
+  /// with [ApiProblem.stale] once the place has ended.
+  Future<void> fill(String id, int number, Uint8List sealed) =>
+      _send('PUT', '/conversations/$id/entries/$number/message', sealed);
+
+  /// Passes something to the device [to] that helps to connect directly. The answer never
+  /// says whether it got there.
+  Future<void> signal(
+    String id, {
+    required String to,
+    required String connection,
+    required String data,
+  }) => _ask(
+    'POST',
+    '/conversations/$id/signal',
+    body: {'to': to, 'connection': connection, 'data': data},
+  );
 
   /// Leaves a conversation that none of the person's devices is in any more.
   Future<void> leaveLost(String id, String nonce) =>
