@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
-    counters, decisions, direct,
+    counters, decisions, direct, earlier_texts,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -295,6 +295,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
+    earlier_texts::forget_messages(&mut tx, &messages).await?;
     tasks::forget_messages(&mut tx, &messages).await?;
     decisions::forget_messages(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;

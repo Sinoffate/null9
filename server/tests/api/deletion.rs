@@ -11,6 +11,7 @@ use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     direct::{self, Device},
+    earlier_texts::make_older,
     emoji,
     files::wait_until_empty,
     free_times,
@@ -51,6 +52,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
+    ("earlier_texts.body", "goes with the row"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
@@ -186,6 +188,7 @@ const OTHERS: &str = "
         welcome welcome_epoch welcome_tag
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
+    earlier_texts: id message_id seq emoji written_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
         in_backup
@@ -238,7 +241,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address temporary_role_id
+        max_cameras camera_max_height seerr_address temporary_role_id earlier_texts_kept
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
@@ -418,6 +421,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
     let shared = text(&zan.post_message(channel, shared).await.ok(201)["id"]);
     zan.post_message(channel, json!({ "roll": "d6 zanzibar" })).await.ok(201);
+    let changed = text(&zan.say(channel, "zanzibar wrote this").await["id"]);
+    make_older(&server.db, &changed, 61).await;
+    let now = json!({ "body": "something else" });
+    zan.patch(&format!("/messages/{changed}"), now).await.ok(200);
 
     let mut theirs = plan(&voice, "Zanzibar's night", 2);
     theirs["words"] = json!("Zanzibar brings food");

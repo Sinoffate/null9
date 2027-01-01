@@ -48,6 +48,7 @@ mod decisions;
 pub mod deletion;
 mod dice;
 mod direct;
+mod earlier_texts;
 mod emoji;
 pub mod error;
 pub mod events;
@@ -566,6 +567,8 @@ fn router(app: App) -> Router {
             get(messages::show).patch(messages::update).delete(messages::delete),
         )
         .route("/messages/{message}/replies", get(messages::replies))
+        .route("/messages/{message}/earlier-texts", get(earlier_texts::list))
+        .route("/messages/{message}/earlier-texts/{earlier}", delete(earlier_texts::remove))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
         .route("/forms/{form}", put(forms::replace).delete(forms::delete))

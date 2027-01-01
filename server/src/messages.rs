@@ -13,7 +13,7 @@ use crate::{
     channels::Kind,
     counters, decisions,
     dice::{Dice, Outcome},
-    emoji,
+    earlier_texts, emoji,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
@@ -59,6 +59,9 @@ pub struct Message {
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     pub edited_at: Option<OffsetDateTime>,
+    /// Whether the server kept what it said before. Left out if not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_earlier_texts: bool,
     pub deleted: bool,
     pub files: sqlx::types::Json<Vec<File>>,
     /// Filled in separately, because they depend on who gets the message.
@@ -118,7 +121,10 @@ macro_rules! select_messages {
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
                  coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.form, m.nonce, m.created_at,
-                 m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
+                 m.edited_at,
+                 m.edited_at IS NOT NULL AND EXISTS (
+                     SELECT FROM earlier_texts et WHERE et.message_id = m.id) AS has_earlier_texts,
+                 m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
@@ -529,6 +535,9 @@ pub async fn update(
     let text = if message.is_stream { "" } else { &new };
     let before = message.emoji.map(|names| names.0).unwrap_or_default();
     let emoji = emoji::in_text(&mut tx, access.server_id, text, &before).await?;
+    if !message.is_stream {
+        earlier_texts::keep(&mut tx, message_id, &new).await?;
+    }
     let changed = sqlx::query(
         "UPDATE messages SET body = $2, emoji = $3, edited_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
@@ -554,7 +563,7 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
+/// Erases the text, earlier texts, form, files, reactions, pin, poll and question about free times at once, and
 /// what tasks and decisions copied from it. An empty record stays so that threads hold together
 /// and apps that were offline learn of it.
 pub async fn delete(
@@ -618,6 +627,7 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     {
         sqlx::query(query).bind(message.id).execute(&mut *db).await?;
     }
+    earlier_texts::forget_messages(db, &[message.id]).await?;
     pins::remove(db, message.id).await?;
     polls::remove(db, message.id).await?;
     free_times::remove(db, message.id).await?;

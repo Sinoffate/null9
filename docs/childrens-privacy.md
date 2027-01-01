@@ -24,6 +24,7 @@ before opening a server to the public.
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
 | Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| What their messages in channels said before they changed them: the last 20 texts of each, except from the first minute after sending. Whoever can read the message can see them | They or a moderator take one out, the message, channel or account is deleted, or the host turns this off. That an earlier text was taken out, and when it was written, stays with the message |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |
 | Files in private messages, sealed too, and which devices still need them | Every device has them, 30 days pass, or the sender or their account deletes them |
@@ -88,6 +89,9 @@ deleted after up to 4 weeks, unless the host chose another time. People's own de
   find out why someone sounds bad. The numbers are rounded, and come without a network address.
   The app says so where it shows people their own numbers. The server holds them in memory
   during the call, and never stores or logs them.
+  A third is in a plan that the project owner agreed to on 2027-01-01: the server keeps [what
+  messages in channels said before](server-api.md#earlier-texts), and whoever can read the message
+  can see it. The host can turn it off for a server, which deletes all of it.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
   starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
   [being shown as away](security-model.md#a-status) when someone uses none of their devices.
