@@ -1,13 +1,16 @@
 use std::{
-    io::{BufRead, IsTerminal, Read},
+    io::{BufRead, IsTerminal, Read, Write},
     net::SocketAddr,
     process::ExitCode,
     time::Duration,
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, pool, serve, spare, text,
-    two_factor, update_tables,
+    App, MIGRATOR, accounts, auth, config, deletion,
+    error::Error,
+    pool,
+    reports::host::{self, Action},
+    serve, spare, text, two_factor, update_tables,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
@@ -30,7 +33,16 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
+  reports                     List the reports that only you can read
+  report <code>               Show one of them
+  report <code> file <number> Write a copy of a file in it to standard output
+  report <code> hide          Take the message away from everyone
+  report <code> show-again    Bring the message back
+  report <code> close         Mark it as dealt with, and tell whoever sent it
+  report <code> keep <days>   Keep it for this many days from now, and erase it then
   reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
+                              server is stopped
+  sign-record-again           Sign the record of who is in charge with a new key, while the
                               server is stopped
   take-over [--main-is-off]   On a spare, take the place of the machine in charge
   healthcheck                 Exit with 0 if the server on this machine is healthy
@@ -38,7 +50,7 @@ Usage: null9-server [command]
 
 create-admin and reset-password read the password from standard input.
 delete-account reads the username from it once more, to confirm.
-reseal-two-factor reads the new key from it. deploy/spare.sh uses it.
+reseal-two-factor and sign-record-again read the new key from it. deploy/spare.sh uses them.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -59,7 +71,18 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["reports"] => reports().await,
+        ["report", code] => read_report(code).await,
+        ["report", code, "file", number] => copy_reported_file(code, number).await,
+        ["report", code, "hide"] => handle_report(code, Action::Hide).await,
+        ["report", code, "show-again"] => handle_report(code, Action::ShowAgain).await,
+        ["report", code, "close"] => handle_report(code, Action::Close).await,
+        ["report", code, "keep", days] => match days.parse() {
+            Ok(days) => handle_report(code, Action::Keep(days)).await,
+            Err(_) => Err(USAGE.into()),
+        },
         ["reseal-two-factor"] => reseal_two_factor().await,
+        ["sign-record-again"] => sign_record_again(),
         ["take-over"] => take_over(false).await,
         ["take-over", "--main-is-off"] => take_over(true).await,
         ["healthcheck"] => healthcheck().await,
@@ -243,14 +266,26 @@ async fn turn_off_two_factor(username: &str) -> Result<(), String> {
 
 async fn reseal_two_factor() -> Result<(), String> {
     let old = config::two_factor_key()?.ok_or("Set NULL9_TWO_FACTOR_KEY to the key until now.")?;
+    let new = new_key()?;
+    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
+    println!("Sealed {count} keys of authenticator apps again.");
+    Ok(())
+}
+
+fn new_key() -> Result<[u8; 32], String> {
     let mut new = String::new();
     std::io::stdin()
         .take(100)
         .read_to_string(&mut new)
         .map_err(|e| format!("Cannot read the new key: {e}"))?;
-    let new = config::read_key(new.trim()).ok_or("The new key must be 64 hexadecimal digits.")?;
-    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
-    println!("Sealed {count} keys of authenticator apps again.");
+    config::read_key(new.trim()).ok_or_else(|| "The new key must be 64 hexadecimal digits.".into())
+}
+
+fn sign_record_again() -> Result<(), String> {
+    let settings = config::spare_settings()?.ok_or("This machine is the only one.")?;
+    if spare::sign_again(settings, &new_key()?)? {
+        println!("Signed the record again.");
+    }
     Ok(())
 }
 
@@ -310,6 +345,38 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
         "Deleted {username}. A running server removes the files from the disk within minutes."
     );
     Ok(())
+}
+
+async fn reports() -> Result<(), String> {
+    print!("{}", host::list(&database().await?).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn read_report(code: &str) -> Result<(), String> {
+    print!("{}", host::read(&database().await?, code).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn handle_report(code: &str, action: Action) -> Result<(), String> {
+    let app = App::new(database().await?, config::Config::from_env()?);
+    println!("{}", host::act(&app, code, action).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn copy_reported_file(code: &str, number: &str) -> Result<(), String> {
+    let number = number.parse().map_err(|_| USAGE)?;
+    if std::io::stdout().is_terminal() {
+        return Err("Add > and a file name, so that the file does not end up on the screen.".into());
+    }
+    let app = App::new(database().await?, config::Config::from_env()?);
+    let file = host::open_file(&app, code, number).await.map_err(explain)?;
+    let mut file = file.into_std().await;
+    let copied = tokio::task::spawn_blocking(move || {
+        let mut out = std::io::stdout().lock();
+        std::io::copy(&mut file, &mut out).and_then(|_| out.flush())
+    });
+    let copied = copied.await.map_err(|e| e.to_string())?;
+    copied.map_err(|e| format!("Cannot copy the file: {e}"))
 }
 
 fn read_password() -> Result<String, String> {

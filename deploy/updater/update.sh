@@ -156,7 +156,7 @@ fetch() {
     problem=download
     set -- "$work/new/deploy/compose.yaml"
     # What a server with spares runs besides. See spare.sh.
-    [ ! -s "$dir/spare/settings" ] || set -- "$@" "$work/new/deploy/compose.spare-main.yaml"
+    [ ! -s "$dir/spare/settings" ] || set -- "$@" "$work/new/deploy/compose.spare.yaml"
     sed -n 's/^ *image: \([^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$@" | sort -u > "$work/images"
     while read -r other; do
         docker image inspect "$other" > /dev/null 2>&1 || docker pull -q "$other" < /dev/null >&2 || return 1

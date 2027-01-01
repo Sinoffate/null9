@@ -13,7 +13,8 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::{
-    App, access,
+    App,
+    access::{self, Access},
     auth::Caller,
     bingo::{self, Bingo},
     buzzer::{self, BuzzerQuiz},
@@ -478,10 +479,11 @@ fn require_in_call(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
 }
 
 /// Fails unless the caller sees the channel and this device is in its call.
-async fn enter(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
+async fn enter(app: &App, caller: &Caller, channel_id: Uuid) -> Result<Access> {
     let mut db = app.db.acquire().await?;
-    access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    require_in_call(app, caller, channel_id)
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    require_in_call(app, caller, channel_id)?;
+    Ok(access)
 }
 
 /// `null` if there is none. For apps that just joined or lost their connection.
@@ -551,7 +553,9 @@ pub async fn start_wheel(
     Path(channel_id): Path<Uuid>,
     Json(new): Json<NewWheel>,
 ) -> Result<(StatusCode, Json<Shown>)> {
-    enter(&app, &caller, channel_id).await?;
+    let access = enter(&app, &caller, channel_id).await?;
+    // What they typed shows up for everyone in the call.
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
     app.limits.round(caller.user_id)?;
     let here: Vec<Uuid> = app.keys.accounts_in(channel_id).into_iter().collect();
     let names: HashMap<Uuid, String> =
@@ -585,10 +589,8 @@ pub async fn spin(
     Path((channel_id, round_id)): Path<(Uuid, Uuid)>,
     Json(Spin { take_out }): Json<Spin>,
 ) -> Result<StatusCode> {
-    let mut db = app.db.acquire().await?;
-    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    drop(db);
-    require_in_call(&app, &caller, channel_id)?;
+    let access = enter(&app, &caller, channel_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
     app.limits.round_answer(caller.user_id)?;
     let now = Instant::now();
     app.rounds.change(channel_id, now, |round| {

@@ -20,7 +20,7 @@ use crate::{
     error::Result,
     guests, keys,
     media::{Media, Rooms},
-    priority,
+    priority, sound_check,
     talking::Talkers,
     temporary, voice_state,
 };
@@ -277,11 +277,12 @@ async fn correct(
     };
     let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
     let watching = calls::end_watching(app, media, &rooms.watching).await;
+    let checks = sound_check::tidy(app, media, &rooms.sound_checks).await;
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
         temporary::delete_empty(app, seen, Instant::now()).await
     };
-    enforced.and(whispers).and(watching).and(tidied.await)
+    enforced.and(whispers).and(watching).and(checks).and(tidied.await)
 }
 
 /// Everyone in a call. Those in `removing` have to go and are still on the media server.
