@@ -13,17 +13,27 @@
 //! 3. [`Messages::next`], and after sending, [`Messages::accepted`], [`Messages::stale`] or
 //!    [`Messages::refused`]. Then from the start again.
 
+mod backup;
+mod backup_code;
 mod content;
 mod conversation;
+mod copies;
 mod error;
 mod groups;
+mod history;
 mod line;
+mod news;
 mod outbox;
 mod packages;
+mod ranges;
+mod sealed_file;
 mod store;
 mod trust;
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use null9_call_keys::{Device, Identity, Person, direct::Kind};
 use openmls::prelude::tls_codec::Deserialize as _;
@@ -32,13 +42,19 @@ use openmls_basic_credential::SignatureKeyPair;
 use serde_json::Value;
 use uuid::Uuid;
 
+pub use backup::{BackupDraft, BackupPart, BackupPlan, DraftPart, SealedIndex, TakenBack};
+pub use backup_code::{BackupCode, BackupKey};
 pub use content::{Content, DeviceKey, File, Text, base64};
 pub use conversation::State;
+pub use copies::{Copy, Packed};
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
+pub use history::{Message, Page, Reaction, Shown, Summary};
 pub use line::{Entry, EntryKind, Event};
-pub use outbox::{Next, Post, Wait, What};
+pub use news::{News, NewsKind};
+pub use outbox::{Next, Outgoing, Post, Wait, What};
 pub use packages::Packages;
+pub use sealed_file::{Opener, Sealer, sealed_size};
 pub use trust::Standing;
 
 use store::{Change, Store};
@@ -74,7 +90,12 @@ impl Messages {
     }
 
     fn change<T>(&mut self, work: impl FnOnce(&Change) -> Result<T>) -> Result<T> {
-        self.store.change(work)
+        self.store.change(|change| {
+            let done = work(change)?;
+            // It may have said whose a device is.
+            change.believe()?;
+            Ok(done)
+        })
     }
 
     /// The public half of this device's key.
@@ -126,9 +147,15 @@ impl Messages {
         conversation: Uuid,
         group_id: Uuid,
         before: u64,
+        now: i64,
     ) -> Result<()> {
         self.caught_up.remove(&conversation);
-        self.change(|change| change.started(nonce, conversation, group_id, before))
+        self.change(|change| change.started(nonce, conversation, group_id, before, now))
+    }
+
+    /// Forgets a new group that the server never got, or that it refused.
+    pub fn never_started(&mut self, nonce: Uuid) -> Result<()> {
+        self.change(|change| change.never_started(nonce))
     }
 
     /// The new groups that the server has not answered for. Send them again.
@@ -151,10 +178,17 @@ impl Messages {
         self.change(|change| change.try_again(conversation))
     }
 
-    /// Joins with a welcome. After an error the server has to put this device back.
-    pub fn join(&mut self, conversation: Uuid, kind: Kind, joining: &Joining) -> Result<()> {
+    /// Joins with a welcome, and returns whose device made it. After an error the server has
+    /// to put this device back.
+    pub fn join(
+        &mut self,
+        conversation: Uuid,
+        kind: Kind,
+        joining: &Joining,
+        now: i64,
+    ) -> Result<Identity> {
         self.caught_up.remove(&conversation);
-        self.change(|change| change.join(conversation, kind, joining))
+        self.change(|change| change.join(conversation, kind, joining, now))
     }
 
     /// Takes the next entries of a line. The keys of a message are gone once it was read, so
@@ -224,11 +258,129 @@ impl Messages {
 
     /// Puts a message into the outbox, and returns its id. `now` is this device's clock.
     pub fn write(&mut self, conversation: Uuid, content: &Content, now: i64) -> Result<Uuid> {
-        if content.is_about_devices() {
+        if content.has_own_call() {
             // Those have calls of their own, which check more.
             return Err(Rule::NotAllowed.into());
         }
         self.change(|change| change.write(conversation, content, now))
+    }
+
+    /// The same with an id that the app chose, because it showed the message before it could
+    /// be written, such as while its files were on their way. Does nothing if the message is
+    /// here already, so an app that isn't sure can do it again.
+    pub fn write_as(
+        &mut self,
+        conversation: Uuid,
+        id: Uuid,
+        content: &Content,
+        now: i64,
+    ) -> Result<()> {
+        if content.has_own_call() {
+            return Err(Rule::NotAllowed.into());
+        }
+        self.change(|change| {
+            let waits = change.outgoing(conversation)?.iter().any(|one| one.id == id);
+            if waits || change.message(conversation, id)?.is_some() {
+                return Ok(());
+            }
+            let made = change.write(conversation, content, now)?;
+            change.db.execute("UPDATE outbox SET id = ?2 WHERE id = ?1", [made, id])?;
+            Ok(())
+        })
+    }
+
+    /// The texts that wait in the outbox, oldest first.
+    pub fn outgoing(&self, conversation: Uuid) -> Result<Vec<Outgoing>> {
+        self.store.look(|change| change.outgoing(conversation))
+    }
+
+    /// Sends a refused message once more.
+    pub fn retry(&mut self, conversation: Uuid, message: Uuid) -> Result<()> {
+        self.change(|change| change.retry(conversation, message))
+    }
+
+    /// Drops a message that waits. Fails with [`Error::OnItsWay`] if the server may have it.
+    pub fn discard(&mut self, conversation: Uuid, message: Uuid) -> Result<()> {
+        self.change(|change| change.discard(conversation, message))
+    }
+
+    /// The newest entries of a conversation, or those before the number `before`, oldest
+    /// first. It can be a few more than `most`, because a number is never cut in two.
+    pub fn entries(&self, conversation: Uuid, before: Option<u64>, most: u32) -> Result<Page> {
+        self.store.look(|change| change.entries(conversation, before, most))
+    }
+
+    /// One message as it is now, or `None` if it is not here or was deleted.
+    pub fn message(&self, conversation: Uuid, id: Uuid) -> Result<Option<Message>> {
+        self.store.look(|change| change.message(conversation, id))
+    }
+
+    /// Finds messages with all of these whole words, the newest first. Words in quotation
+    /// marks have to stand together.
+    pub fn search(&self, words: &str, most: u32) -> Result<Vec<(Uuid, Message)>> {
+        self.store.look(|change| change.search(words, most))
+    }
+
+    pub fn summary(&self, conversation: Uuid) -> Result<Summary> {
+        self.store.look(|change| change.summary(conversation))
+    }
+
+    /// Every conversation in the file, also the own one.
+    pub fn summaries(&self) -> Result<Vec<Summary>> {
+        self.store.look(|change| change.summaries())
+    }
+
+    /// The person has read up to `number`, here or on another device. Never goes back.
+    pub fn set_read(&mut self, conversation: Uuid, number: u64) -> Result<()> {
+        self.change(|change| change.set_read(conversation, number))
+    }
+
+    /// Deletes what was written so far, on this device only.
+    pub fn empty(&mut self, conversation: Uuid) -> Result<()> {
+        self.change(|change| change.empty(conversation))
+    }
+
+    /// Deletes everything about a conversation, also its keys. For one that is over.
+    /// Does nothing if it is gone already.
+    pub fn forget(&mut self, conversation: Uuid) -> Result<()> {
+        self.caught_up.remove(&conversation);
+        self.change(|change| change.forget(conversation))
+    }
+
+    /// Puts news into the history that only the app knows, such as who runs the group now.
+    pub fn add_news(
+        &mut self,
+        conversation: Uuid,
+        kind: NewsKind,
+        by: Option<Uuid>,
+        about: &[Uuid],
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| {
+            let number = change.conversation(conversation)?.number;
+            change.add_news(conversation, number, now, kind, by, about, None)
+        })
+    }
+
+    /// A text that the app keeps in the sealed file.
+    pub fn note(&self, name: &str) -> Result<Option<String>> {
+        self.store.look(|change| change.note(name))
+    }
+
+    pub fn set_note(&mut self, name: &str, text: Option<&str>) -> Result<()> {
+        self.change(|change| change.set_note(name, text))
+    }
+
+    /// Whether this is one of the person's own devices, with a key that they approved before
+    /// and never revoked. It may come back without comparing codes.
+    pub fn is_known(&self, offered: &Offered) -> Result<bool> {
+        self.store.look(|change| change.is_known(offered))
+    }
+
+    /// Whether this person left the conversation or was taken out, and nobody has added them
+    /// since. Then only the person may add them, whatever the server says.
+    pub fn has_left(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_left(conversation, user))
     }
 
     /// Adds devices, with the key packages that the server just gave out for them.
@@ -279,7 +431,8 @@ impl Messages {
         self.change(|change| change.approve(own, other, now))
     }
 
-    /// The person chose to send even though nobody vouched for this device.
+    /// The person chose to send even though nobody vouched for this device, or lets someone
+    /// stay who had left. See [`Standing::Returned`].
     pub fn send_anyway(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
         self.change(|change| {
             let (_, group) = change.open(conversation)?;
@@ -315,6 +468,120 @@ impl Messages {
         }
         self.change(|change| change.revoke(key, now))
     }
+
+    /// Packs the history for another device of this person, which they approved, into a new
+    /// sealed file at `path`. Hand it to the server as it is, and then call
+    /// [`Messages::send_history`]. After an error there is no file.
+    pub fn pack_history(&self, own: Uuid, other: Identity, path: &Path) -> Result<Packed> {
+        self.store.look(|change| change.pack_history(own, other, path))
+    }
+
+    /// Tells that device where the copy is, and gives it the key. Nobody hears it while a
+    /// device that the person has not approved is in their own group.
+    pub fn send_history(
+        &mut self,
+        own: Uuid,
+        other: Identity,
+        file: &File,
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| change.send_history(own, other, file, now))
+    }
+
+    /// The copies that wait for this device, oldest first. Only from devices that the person
+    /// approved, and only once they approved this one.
+    ///
+    /// Before taking one, read every line that has a welcome for this device.
+    pub fn copies(&self, own: Uuid) -> Result<Vec<Copy>> {
+        self.store.look(|change| change.copies(own))
+    }
+
+    /// Puts everything from a copy into the history that is not there, or nothing after an
+    /// error. `number` is that of the [`Copy`], and `sealed` the file from the server.
+    /// Returns how many messages are new.
+    pub fn take_copy(&mut self, own: Uuid, number: u64, sealed: &Path) -> Result<u64> {
+        self.change(|change| change.take_copy(own, number, sealed))
+    }
+
+    /// Forgets a copy that the person doesn't want, or that the server doesn't have.
+    pub fn drop_copy(&mut self, own: Uuid, number: u64) -> Result<()> {
+        self.change(|change| change.drop_copy(own, number))
+    }
+
+    /// Whether the person has a locked backup that this device can add to. Not after they
+    /// revoked a device, until there is a new code.
+    pub fn has_backup(&self, own: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_backup(own))
+    }
+
+    /// Uses a new code from now on, and tells the key to the person's other devices. Only
+    /// after the person wrote the code down. One that they typed is refused, because a
+    /// device that they lost may know its key.
+    ///
+    /// Then make a whole new backup, with no index for [`Messages::pack_backup`].
+    pub fn turn_on_backup(&mut self, own: Uuid, code: &BackupCode, now: i64) -> Result<()> {
+        self.change(|change| change.turn_on_backup(own, code, now))
+    }
+
+    /// Tells every device to add nothing more. The app then deletes what the server has.
+    pub fn turn_off_backup(&mut self, own: Uuid, now: i64) -> Result<()> {
+        self.change(|change| change.turn_off_backup(own, now))
+    }
+
+    /// What there is to do. `index` is the sealed one from the server, or `None` if it has
+    /// none. Fails with [`Error::WrongKey`] if this device can't open it. Never replace it
+    /// then without asking the person.
+    pub fn plan_backup(&self, own: Uuid, index: Option<&[u8]>) -> Result<BackupPlan> {
+        self.store.look(|change| change.plan_backup(own, index))
+    }
+
+    /// Seals what is new into files in `folder`. `old` are the parts that the plan asked for,
+    /// and where they are. One that could not be loaded can be left out. After an error there
+    /// are no new files.
+    pub fn pack_backup(
+        &self,
+        own: Uuid,
+        index: Option<&[u8]>,
+        old: &[(Uuid, PathBuf)],
+        folder: &Path,
+    ) -> Result<BackupDraft> {
+        self.store.look(|change| change.pack_backup(own, index, old, folder))
+    }
+
+    /// Seals the new index, once the server has every part of the draft. `ids` are the ids
+    /// that it gave to them, in the same order.
+    pub fn seal_backup_index(
+        &self,
+        own: Uuid,
+        draft: BackupDraft,
+        ids: &[Uuid],
+    ) -> Result<SealedIndex> {
+        self.store.look(|change| change.seal_backup_index(own, draft, ids))
+    }
+
+    /// The parts to load, to take everything back in. `code` is what the person typed, or
+    /// `None` for the key that this device has. A wrong code gives [`Error::WrongKey`].
+    pub fn backup_parts(
+        &self,
+        own: Uuid,
+        code: Option<&BackupCode>,
+        index: &[u8],
+    ) -> Result<Vec<BackupPart>> {
+        self.store.look(|change| change.backup_parts(own, code, index))
+    }
+
+    /// Puts everything from one part into the history that is not there, or nothing after an
+    /// error. What the other parts have shows as missing until they were taken in too.
+    pub fn take_backup(
+        &mut self,
+        own: Uuid,
+        code: Option<&BackupCode>,
+        index: &[u8],
+        part: Uuid,
+        sealed: &Path,
+    ) -> Result<TakenBack> {
+        self.change(|change| change.take_backup(own, code, index, part, sealed))
+    }
 }
 
 /// What an app does that someone changed. For tests only.
@@ -339,6 +606,44 @@ impl Messages {
             }
             Ok(id)
         })
+    }
+
+    /// Whether any table still has this text.
+    pub fn holds(&self, text: &str) -> bool {
+        let places = [
+            ("message", "content"),
+            ("outbox", "content"),
+            ("outbox", "plan"),
+            ("word_content", "c0"),
+            ("word_data", "block"),
+        ];
+        places.iter().any(|(table, column)| {
+            let question = format!(
+                "SELECT 1 FROM {table} WHERE instr(CAST({column} AS BLOB), CAST(?1 AS BLOB)) > 0"
+            );
+            self.store.look(|change| Ok(change.db.prepare(&question)?.exists([text])?)).unwrap()
+        })
+    }
+
+    /// Seals anything with the key of the backup.
+    pub fn seal_backup_raw(&self, own: Uuid, is_index: bool, text: &str) -> Vec<u8> {
+        self.store.look(|change| change.seal_backup_raw(own, is_index, text)).unwrap()
+    }
+
+    pub fn open_backup_raw(&self, own: Uuid, is_index: bool, sealed: &[u8]) -> String {
+        let text = self.store.look(|change| change.open_backup_raw(own, is_index, sealed));
+        String::from_utf8(text.unwrap()).unwrap()
+    }
+
+    pub fn sha256(&self, bytes: &[u8]) -> Vec<u8> {
+        backup_code::sha256(bytes).unwrap()
+    }
+
+    /// Whether the next thing to send is about the backup, and sealed already.
+    pub fn backup_is_on_its_way(&self, own: Uuid) -> bool {
+        let question = "SELECT 1 FROM outbox WHERE conversation = ?1 AND data IS NOT NULL
+            AND plan LIKE '%\"backup\"%'";
+        self.store.look(|change| Ok(change.db.prepare(question)?.exists([own])?)).unwrap()
     }
 
     /// Takes a key for one of the person's own, without asking them.

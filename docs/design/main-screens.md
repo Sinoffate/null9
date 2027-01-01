@@ -19,6 +19,8 @@ interface: the service's own documentation decides the shape.
 - No colour, size or spacing is fixed in a screen's code. All of them come from the
   theme.
 
+A new feature gets its place from [where things go](where-things-go.md).
+
 ## Using the room
 
 ![A channel in the tighter layout](desktop-tight-chat.png)
@@ -342,13 +344,18 @@ people's roles.
 - Each person takes one line: the name, then the role. The username shows when the mouse is
   over it, and screen readers say it. If it is not the same as the name, it always stands
   beside it, because someone can take another person's name but not their username.
+- Whoever is online stands under their highest role, in the order of the roles, with the number
+  of people beside its name. Those without a role stand last, under "Others online", or under
+  "Online" when nobody has a role. A role that is [hidden in the people
+  list](permission-screens.md) makes no group, and the list does not name it. The project owner
+  asked for this on 2026-12-30.
 - "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
   that every name stays easy to read.
 - The app remembers the width, whether it is open and what is folded on the device.
 
 A name has the colour of the person's highest role that has one: here, beside messages,
-under voice channels and in the call. The role's name stands beside the person's name
-here, so that the colour is never the only sign. The app changes the shade where it would
+under voice channels and in the call. The role's name stands above or beside the
+person's name here, so that the colour is not the only sign, unless the role is hidden here. The app changes the shade where it would
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.
 
@@ -727,6 +734,26 @@ People start from a ready-made theme and change it with a live preview. The
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
+### Easier reading
+
+More space in text, in three steps, and the font OpenDyslexic. The setting has no drawing yet
+([issue 828](https://github.com/Sinoffate/null9/issues/828)), so nobody can choose it so far.
+
+- It is the person's own and not a part of a theme. No theme, theme file, server or time of day
+  changes it, and a shared theme does not carry it. The small picture of a shared theme shows
+  the theme without it.
+- "Messages only" is chosen at first. That is what people wrote, in every interface, and the field
+  for a new message. "The whole app" is everything, also the lettering of other interfaces.
+- The widest step puts 0.12 times the size of the letters between them and 0.16 times between
+  words. Messages always have lines of 1.5 times the size, and the whole app gets those too.
+- With "the whole app", letters larger than those of messages, such as headings, get the same
+  space as messages and so a smaller share of their size. Flutter takes one number for all sizes.
+- Code keeps its own font.
+- Mute, deafen, leave and the call sign stay whole and in view with all of it, on a phone too.
+- What no longer fits in the panel of the call scrolls, and its buttons do not. Another interface
+  that would have too little room gives way to the normal view, and a line above says so.
+- The app promises no effect of the font.
+
 ### Pictures of your own
 
 ![A channel with a picture of hills behind the messages, and a theme with the same picture](desktop-own-picture.png)
@@ -791,6 +818,29 @@ Nostalgia looks like the green game launchers of the early 2000s. It uses the "R
 corners, which are square and give buttons a light and a dark edge, as if they stand out.
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
+
+## Title bar
+
+![Twelve title bars: three themes in the normal view, and one for each interface](desktop-title-bars.png)
+
+On Windows and Linux, the app draws the title bar of its window itself: in the colours of the
+theme, or in the look of the chosen interface. It has the app's name at the left, and the usual
+buttons to minimize, maximize and close at the right, in their usual shapes.
+
+- It works as in any other window: drag it to move or snap the window, press it twice to
+  maximize, and right click it for the window's menu, if the desktop has one. The edges resize the window. "Minimize to
+  tray" and "Close to tray" count for its buttons too.
+- On Windows, the system still treats it as the title bar. So it does the moving and snapping,
+  and Windows 11 offers its layouts at the button to maximize. On Linux, the app hands the mouse
+  to the desktop when someone grabs the title bar or an edge.
+- "Use the system's title bar" in the settings, under Window, brings the other one back. That
+  choice stays on the device.
+- The edge bar has none. A stream in its own window keeps the title bar of the system.
+- Under Linux the window has a thin line around it, but no shadow. Some desktops, such as those
+  that tile all windows, may show their own title bar as well.
+
+An interface can draw on it with `trim` in its `AppInterface`. Only quiet things belong there,
+and nothing behind the name or the buttons that makes them hard to see.
 
 ## Other interfaces
 

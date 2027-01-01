@@ -11,6 +11,7 @@ workspace:
   - packages/global_keys
   - packages/call_recorder
   - packages/soundboard
+  - packages/speech
   - packages/voice_cleaner
   - packages/voice_messages
 
@@ -35,6 +36,8 @@ dependencies:
     path: packages/call_recorder
   soundboard:
     path: packages/soundboard
+  speech:
+    path: packages/speech
   voice_cleaner:
     path: packages/voice_cleaner
   voice_messages:
@@ -68,6 +71,8 @@ flutter:
     - licenses/opus.txt
     # The description of NVIDIA's encoder, which the Windows share part is built with.
     - licenses/nvenc.txt
+    # The voice in the Linux app.
+    - licenses/flite.txt
 
   assets:
     # The patch notes shown in the app.
@@ -76,6 +81,10 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
+    # The font for people who choose it, read only then. Its licence asks for unchanged files.
+    - fonts/OpenDyslexic-Regular.otf
+    - fonts/OpenDyslexic-Bold.otf
+    - fonts/OFL-OpenDyslexic.txt
     # Fonts of single interfaces, which the app reads only when one is shown.
     - fonts/Limelight.ttf
     - fonts/OFL-Limelight.txt

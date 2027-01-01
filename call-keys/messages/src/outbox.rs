@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::{
-    content::{self, Content, DeviceKey},
+    content::{self, Content, DeviceKey, Text},
     conversation::{Conversation, State},
     error::{Error, Result},
     groups::{Offered, Plan, bytes, leaving},
@@ -37,6 +37,18 @@ pub enum What {
     Message { message: Vec<u8>, quiet: bool, file_ids: Vec<Uuid> },
     Commit { commit: Vec<u8>, welcome: Option<Vec<u8>>, taken_out: Vec<Uuid> },
     Leave { proposal: Vec<u8> },
+}
+
+/// A text of this device that the server does not have yet. Not `Debug`, so that no log can
+/// hold it.
+#[derive(Clone)]
+pub struct Outgoing {
+    pub id: Uuid,
+    /// By this device's clock.
+    pub written_at: i64,
+    pub text: Text,
+    /// It does not go again by itself.
+    pub is_refused: bool,
 }
 
 /// What to do for a conversation now.
@@ -82,6 +94,15 @@ struct Row {
     epoch: Option<u64>,
     welcome: Option<Vec<u8>>,
     taken_out: String,
+}
+
+/// What takes a place in the line, as it is encrypted and as it stands in the outbox.
+fn nothing() -> Result<(Map<String, Value>, String)> {
+    let Value::Object(body) = serde_json::to_value(Content::Nothing)? else {
+        return Err(Error::Internal);
+    };
+    let plan = serde_json::to_string(&body)?;
+    Ok((body, plan))
 }
 
 impl Change<'_> {
@@ -157,6 +178,63 @@ impl Change<'_> {
             ],
         )?;
         Ok(message)
+    }
+
+    /// The texts that wait here, oldest first.
+    pub fn outgoing(&self, id: Uuid) -> Result<Vec<Outgoing>> {
+        let mut found = self.db.prepare_cached(
+            "SELECT id, sent_at, plan, refused FROM outbox
+             WHERE conversation = ?1 AND what = 'message' ORDER BY seq",
+        )?;
+        let rows = found.query_map([id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?, row.get(3)?))
+        })?;
+        let mut all = Vec::new();
+        for row in rows {
+            let (id, written_at, plan, is_refused) = row?;
+            if let Ok(Content::Text(text)) = serde_json::from_str(&plan) {
+                all.push(Outgoing { id, written_at, text, is_refused });
+            }
+        }
+        Ok(all)
+    }
+
+    /// Sends a refused message once more.
+    pub fn retry(&self, id: Uuid, message: Uuid) -> Result<()> {
+        self.db.execute(
+            "UPDATE outbox SET refused = 0 WHERE conversation = ?1 AND id = ?2",
+            [id, message],
+        )?;
+        Ok(())
+    }
+
+    /// Drops a message that waits, unless the server may have it already.
+    pub fn discard(&self, id: Uuid, message: Uuid) -> Result<()> {
+        let found: Option<(i64, bool, Option<u64>)> = self
+            .db
+            .query_row(
+                "SELECT seq, data IS NOT NULL, count FROM outbox
+                 WHERE conversation = ?1 AND id = ?2",
+                [id, message],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((seq, is_made, count)) = found else { return Ok(()) };
+        if is_made {
+            return Err(Error::OnItsWay);
+        }
+        let Some(count) = count else {
+            self.db.execute("DELETE FROM outbox WHERE seq = ?1", [seq])?;
+            return Ok(());
+        };
+        // Others would think that the server held it back, so something empty takes its place.
+        let (body, plan) = nothing()?;
+        self.db.execute(
+            "UPDATE outbox SET plan = ?2, content = ?3, quiet = 1, file_ids = '[]', refused = 0
+             WHERE seq = ?1",
+            params![seq, plan, content::seal(&body, message, count, 0, true)?],
+        )?;
+        Ok(())
     }
 
     fn plan(&self, id: Uuid, plan: &Plan) -> Result<()> {
@@ -258,7 +336,7 @@ impl Change<'_> {
                 self.write(id, &Content::DeviceApproved { user_id, session_id, device_key }, now)?;
             }
         }
-        Ok(())
+        self.share_backup(id, now)
     }
 
     /// The person ended the sign-in of one of their devices, and nobody should trust its key
@@ -268,6 +346,7 @@ impl Change<'_> {
             return Err(Rule::NotAllowed.into());
         }
         let approved = self.approved_only_by(key)?;
+        self.give_up_backup(now)?;
         self.distrust(self.me.identity.user, key)?;
         let mut found =
             self.db.prepare("SELECT id FROM conversation WHERE state IN ('open', 'put_back')")?;
@@ -314,6 +393,9 @@ impl Change<'_> {
         }
 
         self.tell_own_devices(&conversation, &group, now)?;
+        if matches!(conversation.kind, Kind::Own(_)) {
+            self.correct_backup(id, now)?;
+        }
         let held = self.is_held(id, &group)?;
         let message =
             self.waiting(id, if held { "about_devices = 1" } else { "what = 'message'" })?;
@@ -506,7 +588,7 @@ impl Change<'_> {
             .optional()?;
         match what.as_deref() {
             // Not a number that is taken: the server is wrong, so it goes again.
-            Some("message") if self.has_entry(id, number)? => self.stale(id)?,
+            Some("message") if self.is_taken(id, nonce, number)? => self.stale(id)?,
             Some("message") => self.keep_missed(&conversation, nonce, number, now)?,
             Some(_) => self.drop_made(&conversation, nonce)?,
             None => {}
@@ -540,6 +622,24 @@ impl Change<'_> {
     /// The server will never take it. A message stays, marked, for the person to see.
     pub fn refused(&self, id: Uuid, nonce: Uuid) -> Result<()> {
         let conversation = self.conversation(id)?;
+        // Its place in the count is free again, if nothing came after it. Otherwise the next
+        // message would look as if one was held back.
+        let given_back = self.db.execute(
+            "UPDATE conversation SET count = count - 1 WHERE id = ?1 AND count =
+                (SELECT count FROM outbox WHERE conversation = ?1 AND nonce = ?2)",
+            params![id, nonce],
+        )?;
+        if given_back > 0 {
+            self.db.execute(
+                "UPDATE outbox SET count = NULL, content = NULL WHERE nonce = ?1",
+                [nonce],
+            )?;
+            // What only filled that place is of no use then.
+            self.db.execute(
+                "DELETE FROM outbox WHERE nonce = ?1 AND plan = ?2",
+                params![nonce, nothing()?.1],
+            )?;
+        }
         self.db.execute(
             "UPDATE outbox SET refused = 1, data = NULL
              WHERE conversation = ?1 AND nonce = ?2 AND what = 'message'",

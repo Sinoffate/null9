@@ -1,8 +1,8 @@
 # Looking after a server, and tools for a group
 
 Ten features that the project owner picked on 30 December 2026. They follow the [first plan](chat-and-hosting.md) for chat and
-hosting, and its rules hold here too. The owner approved this plan the same day. **Nothing of it is
-built yet.** The order among everything else is on
+hosting, and its rules hold here too. The owner approved this plan the same day. **Only the
+[nightly backups](../self-hosting.md#back-up-every-night) are built,** and the server warns about them. The app doesn't show that yet. The order among everything else is on
 [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 
 | Group | Feature | Size | Needs first |
@@ -66,6 +66,7 @@ built yet.** The order among everything else is on
 - **An account is tied to the login's own fixed id,** never to a name or email address, which could be given to someone else later. Someone who has an account already ties it once, while signed in.
 - **New people** still need an invite, unless the host allows everyone who can sign in there.
 - **Someone removed there** is out of Null9 within an hour, or at once if the login system tells it.
+  With Authelia it can take [a day](../own-login.md#authelia).
 - **Serious steps,** such as updating the server or deleting an account, ask for a fresh sign-in there.
 - **One host account keeps its Null9 password,** so that a broken login system doesn't lock out everyone.
 - **Private messages and call codes don't depend on it.** Whoever runs the login system can sign in as someone, as a host can today. The others then see a new device.

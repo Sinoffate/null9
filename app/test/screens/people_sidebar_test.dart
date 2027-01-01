@@ -32,13 +32,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(sidebar).right, desktop.width);
     expect(width(tester), 240);
-    expect(name('Online, 2'), findsOneWidget);
+    expect(name('Lead, 1'), findsOneWidget);
+    expect(name('Others online, 1'), findsOneWidget);
     expect(name('Offline, 2'), findsOneWidget);
     expect(
       tester.getCenter(name('Tess')).dy,
       greaterThan(tester.getCenter(name('Offline, 2')).dy),
     );
   });
+
+  testDesktop(
+    'puts who is online under their highest role that is not hidden',
+    (tester) async {
+      List<Role> rolesHiding(String? id, {Color? colour}) => [
+        for (final role in roles)
+          Role(
+            id: role.id,
+            name: role.name,
+            position: role.position,
+            color: role.id == id ? colour : null,
+            isHiddenInList: role.id == id,
+          ),
+      ];
+      it.api.serverList = [serverWith(roles: rolesHiding(null))];
+      it.api.memberList = const [
+        Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+        Member(
+          id: 'mako',
+          username: 'mako',
+          displayName: 'Mako',
+          roleIds: {'builder', 'lead'},
+        ),
+        Member(
+          id: 'tess',
+          username: 'tess',
+          displayName: 'Tess',
+          roleIds: {'builder'},
+        ),
+        Member(
+          id: 'vee',
+          username: 'vee',
+          displayName: 'Vee',
+          roleIds: {'lead'},
+        ),
+      ];
+      await it.open(tester);
+      it.presence(['ann', 'mako', 'tess', 'vee']);
+      await tester.pumpAndSettle();
+      void expectOrder(List<String> texts) {
+        final places = [
+          for (final text in texts) tester.getCenter(name(text)).dy,
+        ];
+        expect(places, [...places]..sort());
+      }
+
+      expectOrder([
+        'Lead, 2',
+        'Mako',
+        'Vee',
+        'Builder, 1',
+        'Tess',
+        'Others online, 1',
+        'Ann (you)',
+      ]);
+      expect(name('Moderator, 0'), findsNothing);
+
+      it.api.serverList = [
+        serverWith(roles: rolesHiding('lead', colour: _red)),
+      ];
+      it.live.event('server_updated', 1000);
+      await tester.pumpAndSettle();
+      expectOrder([
+        'Builder, 2',
+        'Mako',
+        'Tess',
+        'Others online, 2',
+        'Ann (you)',
+        'Vee',
+      ]);
+      // The colour stays, but nothing in the list names the role.
+      expect(
+        colourOf(tester, name('Mako')),
+        tester.element(sidebar).palette.roleOnList(_red),
+      );
+      expect(name('Lead'), findsNothing);
+      expect(find.byTooltip('Mako\n@mako'), findsOneWidget);
+
+      it.presence(['ann']);
+      await tester.pumpAndSettle();
+      expectOrder(['Online, 1', 'Ann (you)', 'Offline, 3', 'Mako', 'Tess']);
+    },
+  );
 
   testDesktop('builds a row again only when something in it changes', (
     tester,
@@ -291,7 +375,8 @@ void main() {
     it.presence(['ann', 'tess']);
     await tester.pumpAndSettle();
     expect(name('People who can see netcode'), findsOneWidget);
-    expect(name('Online, 2'), findsOneWidget);
+    expect(name('Builder, 1'), findsOneWidget);
+    expect(name('Others online, 1'), findsOneWidget);
     expect(name('Offline, 2'), findsOneWidget);
 
     await tapOn(tester, find.text('roadmap'));
@@ -305,7 +390,7 @@ void main() {
     it.api.viewerIds['roadmap'] = {'ann', 'mako', 'tess'};
     it.live.event('access_changed', 101);
     await tester.pumpAndSettle();
-    expect(name('Online, 2'), findsOneWidget);
+    expect(name('Builder, 1'), findsOneWidget);
 
     await tapOn(tester, find.text('Threads'));
     expect(name('Vee'), findsOneWidget);

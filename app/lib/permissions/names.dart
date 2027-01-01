@@ -116,8 +116,10 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
-    // No server without the parts knows poking.
-    if (parts.first.name == _poke) return const [];
+    // No server without the parts knows these.
+    if (const {_poke, _camera, makeEvents}.contains(parts.first.name)) {
+      return const [];
+    }
     if (!hasParts) return [this];
     final first = parts.first;
     return [
@@ -169,6 +171,8 @@ class PermissionGroup {
 /// Permissions that everyone had before there was a name for them.
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
+const makeEvents = 'make_events';
+const _camera = 'use_camera';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -237,6 +241,13 @@ const _groups = [
       alsoFor: 'delete emoji',
     ),
     PermissionInfo._(
+      'pin_messages',
+      _Reach.text,
+      'Pin messages',
+      detail: 'Also those of other people',
+      alsoFor: 'unpin moderate',
+    ),
+    PermissionInfo._(
       'remove_themes',
       _Reach.serverOnly,
       'Remove themes',
@@ -288,6 +299,15 @@ const _groups = [
       'Send the sound of a share',
       detail: 'Also takes Talk in calls',
       alsoFor: 'audio screen',
+    ),
+  ]),
+  PermissionGroup._(_calls, 'Use a camera', [
+    PermissionInfo._(
+      _camera,
+      _Reach.voice,
+      'Use a camera',
+      detail: 'Everyone in the call sees it',
+      alsoFor: 'video webcam',
     ),
   ]),
   PermissionGroup._(_calls, 'Mute people in a call', [
@@ -363,6 +383,15 @@ const _groups = [
       'Poke people',
       detail: 'Opens a window for them and asks for their attention',
       alsoFor: 'nudge attention',
+    ),
+  ]),
+  PermissionGroup._(_people, 'Plan events', [
+    PermissionInfo._(
+      makeEvents,
+      _Reach.serverOnly,
+      'Plan events',
+      detail: 'Also change events of others and call them off',
+      alsoFor: 'make create game night calendar',
     ),
   ]),
   PermissionGroup._(_people, 'Invite people', [

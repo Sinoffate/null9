@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
@@ -98,7 +99,7 @@ class _MessageBodyState extends State<MessageBody> {
       style: TextStyle(
         fontSize: isLarge ? 34 : 16,
         height: isLarge ? 1.3 : 1.5,
-      ),
+      ).merge(isLarge ? null : ReadingScope.messageStyle(context)),
       child: SelectionContainer.maybeOf(context) == null
           ? body
           : SelectionContainer(delegate: _copying, child: body),

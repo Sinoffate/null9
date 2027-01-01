@@ -5,12 +5,20 @@ import 'package:null9/notifications/system_notices.dart';
 class FakeNotices implements SystemNotices {
   final visible = <int, Notice>{};
   late void Function(int id) click;
+
+  /// Presses a button of a notice.
+  late void Function(int id, String action) press;
   bool broken = false;
   Completer<void>? slow;
 
   @override
-  Future<void> start({required void Function(int id) onOpened}) async =>
-      click = onOpened;
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String action) onAction,
+  }) async {
+    click = onOpened;
+    press = onAction;
+  }
 
   @override
   Future<void> show(Notice notice) async {

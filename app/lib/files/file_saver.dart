@@ -95,7 +95,7 @@ Future<void> saveTo(
   try {
     await download(part);
     // Before it gets its name, so that it is never there without the mark.
-    if (Platform.isWindows) await _markAsFromElsewhere(part.path);
+    if (Platform.isWindows) await markAsFromElsewhere(part.path);
     await part.rename(path);
   } on Object {
     if (await part.exists()) await part.delete();
@@ -105,7 +105,7 @@ Future<void> saveTo(
 
 /// Makes Windows ask before it runs a program that came from someone else, as it does
 /// for files from a browser.
-Future<void> _markAsFromElsewhere(String path) async {
+Future<void> markAsFromElsewhere(String path) async {
   try {
     await File('$path:Zone.Identifier')
         .writeAsString('[ZoneTransfer]\r\nZoneId=3\r\n');

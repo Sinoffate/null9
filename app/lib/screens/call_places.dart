@@ -5,9 +5,11 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../sleep_timer/sleep_timer.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
 class CallPlaces extends InheritedWidget {
@@ -18,11 +20,13 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    this.sheet,
     required super.child,
   });
 
@@ -30,6 +34,7 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+  final SleepTimer sleepTimer;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -49,18 +54,26 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
-  static CallPlaces of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<CallPlaces>()!;
+  /// What a phone opens above the call panel. Null in a window of its own.
+  final PhoneSheet? sheet;
+
+  static CallPlaces? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CallPlaces>();
+
+  static CallPlaces of(BuildContext context) => maybeOf(context)!;
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
-Future<void> showCallWindow(
+Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
   bool replaces = false,
+
+  /// Whether a click beside it closes it.
+  bool closesBeside = true,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -70,14 +83,16 @@ Future<void> showCallWindow(
   }
 
   if (replaces) navigator.pop();
-  return showDialog<void>(
+  return showDialog<T>(
     context: navigator.context,
+    barrierDismissible: closesBeside,
     builder: (_) => CallPlaces(
       session: places.session,
       priority: places.priority,
       recordings: places.recordings,
       whispers: places.whispers,
       settings: places.settings,
+      sleepTimer: places.sleepTimer,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
       watch: (channelId, userId) =>
@@ -134,8 +149,9 @@ class CallWindow extends StatelessWidget {
         spacing: 12,
         children: buttons,
       );
-      // Large text needs the room for what is above.
-      final scrolls = hasLargeText(context);
+      // Large text and the keyboard need the room for what is above.
+      final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final scrolls = hasLargeText(context) || isTyping;
       return Dialog.fullscreen(
         backgroundColor: palette.main,
         child: SafeArea(
@@ -180,6 +196,7 @@ class CallWindow extends StatelessWidget {
                   onOpen: places.openCall,
                   onWatch: places.openWatched,
                   isPhone: true,
+                  isTyping: isTyping,
                   isCallOpen: false,
                 ),
               ),

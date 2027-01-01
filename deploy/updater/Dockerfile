@@ -14,6 +14,8 @@ RUN cd /tmp \
     && rm -r /tmp/*
 # Only test_updates.py changes this.
 ARG KEYS=app/release-keys
-COPY ${KEYS}/*.pub /keys/
-COPY deploy/updater/update.sh /update.sh
+# Only the .pub files, as .dockerignore says. With a * here, Docker would look through all of
+# deploy/, and stop at backups/ for anyone but root.
+COPY ${KEYS}/ /keys/
+COPY deploy/updater/update.sh deploy/try-update.sh /
 ENTRYPOINT ["/bin/sh", "/update.sh"]

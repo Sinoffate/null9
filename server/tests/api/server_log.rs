@@ -48,10 +48,10 @@ pub fn listen() {
 }
 
 /// What was logged in this test since `start`.
-struct Log(Lines);
+pub struct Log(Lines);
 
 impl Log {
-    fn start() -> Self {
+    pub fn start() -> Self {
         let lines = Lines::default();
         OF_THIS_TEST.set(Some(lines.clone()));
         Self(lines)
@@ -62,7 +62,7 @@ impl Log {
     }
 
     /// Waits for a line with all of `parts`.
-    async fn line(&self, parts: &[&str]) -> String {
+    pub async fn line(&self, parts: &[&str]) -> String {
         for _ in 0..600 {
             let text = self.text();
             if let Some(line) = text.lines().find(|line| parts.iter().all(|p| line.contains(p))) {
