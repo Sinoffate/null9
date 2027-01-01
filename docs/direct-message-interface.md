@@ -145,7 +145,8 @@ A conversation:
   Whoever was left out is in `waiting`. A pair always needs both people.
 - **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
   conversation, only an approved device may make the new group. An app that was never in the
-  group before has no list to compare, so it treats every device as one that it never saw.
+  group before has no list to compare, so it treats every device as one that it never saw. If it has a copy, it still
+  leaves out those who had left.
 - **`leave` without `group_id`, `epoch` and `proposal`** is only for when the group is lost, or no device of this
   person is in it, not counting those that the server already proposed to remove. Otherwise the answer is `409` with `stale`.
 - **In a closed pair** the server takes `leave`, and makes its own proposals, but takes no commits. They come before the
@@ -334,6 +335,7 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 ```json
 { "conversation_id": "<id>", "kind": "pair", "people": ["<user id>", "<user id>"], "number": 340, "seen_at": 1798617600000, "read": 331, "missing": [] }
 { "conversation_id": "<id>", "number": 1, "sent_at": 1798617600000, "from": { "user_id": "<user id>", "session_id": "<session id>" }, "device_key": "<base64>", "message": "{\"v\":1, ...}" }
+{ "conversation_id": "<id>", "number": 12, "sent_at": 1798617600000, "news": "taken_out", "by": "<user id>", "about": ["<user id>"] }
 ```
 
 - Times are in milliseconds since 1970.
@@ -344,7 +346,10 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 - `message` is the text that was in the MLS message, letter for letter. `doubtful` is `true` for one from a device that nobody
   vouched for, if it would change something older. It is left out otherwise.
 - Only messages that people see go along, and what corrects, deletes or reacts to them. Deleted ones don't.
-- The new device skips ids and numbers that it has. It ignores a line without `kind` and `message`. Anything else
+- `news` says who came and went in a group: `added`, `taken_out` or `left`. `by` did it, or is the one who left, and is `null` for the
+  server. `about` has the others that it happened to. Several can have the same number, and their order counts.
+- The new device takes `news` only for entries that it said were missing, and ignores any other word there.
+- The new device skips ids and numbers that it has. It ignores a line without `kind`, `message` and `news`. Anything else
   that doesn't fit makes the whole file unusable.
 
 ## The locked backup
@@ -392,6 +397,7 @@ random bytes are new each time that anything is sealed, so no key seals two thin
 - `sha256` and `size` are those of the sealed part.
 - `numbers` are the entries that the part covers, as a list of `[from, to]` for each conversation. That includes entries without a
   line in it, such as commits.
+- Lines with `news` go with the entry of their `number`, like messages.
 - `deleted` are those among them that the part leaves out because they were deleted. It is left out when empty.
 - The line of a conversation about itself can come more than once in a part. `numbers` counts instead of its `number` and `missing`.
 

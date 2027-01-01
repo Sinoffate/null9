@@ -74,10 +74,15 @@ class _ReadAloudSettingsState extends State<ReadAloudSettings> {
           ),
           if (choices.isOn && voices != null && !hasNone) ...[
             if (_readAloud.problem != null)
-              const ListTile(
-                leading: Icon(Icons.warning_amber),
-                title: Text('The voice could not read the last message'),
-                subtitle: Text('Try another voice.'),
+              ListTile(
+                leading: const Icon(Icons.warning_amber),
+                title: const Text('The voice could not read the last message'),
+                subtitle: Text(
+                  _readAloud.problem == SpeechProblem.tooSlow
+                      ? 'It took too long. That can happen the first time after '
+                            'this device started.'
+                      : 'Try another voice.',
+                ),
               ),
             _voice(voices),
             _slider(

@@ -10,6 +10,7 @@ use crate::{
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    challenges::Purpose,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
@@ -24,6 +25,7 @@ use crate::{
     seerr,
     spacers::Spacer,
     text, threads,
+    two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
@@ -182,6 +184,9 @@ pub struct Update {
 #[derive(Deserialize)]
 pub struct NewOwner {
     user_id: Uuid,
+    /// Empty from apps that are older than this question.
+    #[serde(flatten)]
+    who: Change,
 }
 
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
@@ -470,16 +475,25 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Whoever gives a server away can't take it back, so this takes the password again, and the
+/// second step of an account that has one. A stolen sign-in alone is not enough.
 pub async fn change_owner(
     app: State,
     caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<NewOwner>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    events::lock_server(&mut tx, id).await?;
-    let access = Access::load(&mut tx, id, caller.user_id).await?;
-    require_owner(&access)?;
+    let mut db = app.db.acquire().await?;
+    require_owner(&Access::load(&mut db, id, caller.user_id).await?)?;
+    // Checking a password takes a while, and others need the connection.
+    drop(db);
+    if body.who.password.is_none() && body.who.fresh_sign_in.is_none() {
+        return invalid("Update Null9 to hand over a server. It now asks for your password.");
+    }
+    let purpose = Purpose::GiveServer { session_id: caller.session_id, server_id: id };
+    let (mut tx, _) = two_factor::with_proof(&app, caller, body.who, purpose).await?;
+    // Again, because someone else may own it by now.
+    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
     set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

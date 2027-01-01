@@ -1,6 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/certificates/card_order.dart';
+import 'package:null9/certificates/card_reader.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/two_factor/models.dart';
 
+import '../fake_card_reader.dart';
 import 'direct_app.dart';
 
 const _code = '4821 0937 5560 7714 2093 8846';
@@ -59,6 +65,49 @@ void main() {
     await tester.enterText(field('Password'), 'secret');
     await tapOn(tester, find.text('Start over'));
     expect(it.direct!.log, ['start over with secret']);
+  });
+
+  testDesktop('a smart card signs for starting over', (tester) async {
+    final before = CardReader.here;
+    final reader = FakeCardReader();
+    CardReader.here = reader;
+    addTearDown(() => CardReader.here = before);
+    final it = await openDirect(
+      tester,
+      before: (it) {
+        it.direct!.access = DirectAccess.notApproved;
+        it.api
+          ..knowsCards = true
+          ..cards.add(
+            SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+          );
+      },
+    );
+    await tapOn(tester, inList('Add this device'));
+    await tapOn(tester, find.text('I have no other device'));
+    it.direct!.problem = ApiException(
+      ApiProblem.codeNeeded,
+      'Update Null9.',
+      secondStep: SecondStep(
+        hasApp: false,
+        card: CardChallenge(
+          id: 'c',
+          host: 'voice.example.org',
+          accountId: '00000000-0000-0000-0000-000000000001',
+          challenge: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
+          keys: {FakeCardReader.hashOf(0): 'c1'},
+        ),
+      ),
+    );
+    await tester.enterText(field('Password'), 'secret');
+    await tester.tap(find.text('Start over'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(reader.asked.single.$1.purpose, CardPurpose.startOver);
+    it.direct!.problem = null;
+    reader.sign();
+    await tester.pumpAndSettle();
+    expect(it.direct!.log, hasLength(2));
   });
 
   testDesktop('a device in use asks whether the new one is theirs', (
@@ -139,6 +188,91 @@ void main() {
     expect(find.text('Someone started over with your account'), findsOneWidget);
     await tapOn(tester, find.text('End that sign-in'));
     expect(it.direct!.log, ['end new']);
+  });
+
+  group('older messages', () {
+    const phone = OwnDevice(
+      sessionId: 'phone',
+      name: 'Phone',
+      state: OwnDeviceState.approved,
+    );
+    DirectCopy copy(DirectCopyState state, {double? part, int messages = 0}) =>
+        DirectCopy(
+          sessionId: 'phone',
+          name: 'Phone',
+          state: state,
+          part: part,
+          messages: messages,
+          problem: state == DirectCopyState.failed ? 'It was damaged.' : '',
+        );
+
+    Future<OpenApp> openWith(WidgetTester tester, DirectCopy copy) =>
+        openDirect(
+          tester,
+          before: (it) => it.direct!
+            ..ownDevices = const [_here, phone]
+            ..copies = [copy],
+        );
+
+    testDesktop('are copied only when the person says so', (tester) async {
+      final it = await openWith(tester, copy(DirectCopyState.offered));
+      expect(find.text('Copy your messages to “Phone”?'), findsOneWidget);
+      expect(it.direct!.log, isEmpty);
+      await tapOn(tester, find.text('Copy them'));
+      expect(it.direct!.log, ['copy to phone']);
+      await tapOn(tester, find.text('Not now'));
+      expect(it.direct!.log.last, 'close copy phone');
+      expect(find.text('Copy them'), findsNothing);
+    });
+
+    testDesktop('say how far they are', (tester) async {
+      final it = await openWith(
+        tester,
+        copy(DirectCopyState.sending, part: 0.25),
+      );
+      double? shown() => tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value;
+      expect(shown(), 0.25);
+      it.direct!.change(
+        () => it.direct!.copies = [copy(DirectCopyState.receiving, part: 0.5)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Loading your older messages'), findsOneWidget);
+      expect(shown(), 0.5);
+      it.direct!.change(
+        () =>
+            it.direct!.copies = [copy(DirectCopyState.received, messages: 248)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('248 messages came from “Phone”.'), findsOneWidget);
+    });
+
+    testDesktop('say so when they did not come', (tester) async {
+      final it = await openWith(tester, copy(DirectCopyState.failed));
+      expect(
+        find.text('It was damaged. Nothing on this device changed.'),
+        findsOneWidget,
+      );
+      await tapOn(tester, find.text('OK'));
+      expect(it.direct!.log, ['close copy phone']);
+    });
+
+    testDesktop('can be copied from the settings later', (tester) async {
+      final it = await openDirect(
+        tester,
+        chats: (direct) => [
+          FakeChat(others: const [tess], direct: direct),
+        ],
+        before: (it) => it.direct!.ownDevices = const [_here, phone, _laptop],
+      );
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tapOn(tester, find.text('Direct messages').last);
+      // Not to the one that still waits.
+      expect(find.text('Copy your messages to it'), findsOneWidget);
+      await tapOn(tester, find.text('Copy your messages to it'));
+      expect(it.direct!.log, ['copy to phone']);
+    });
   });
 
   testDesktop('signing out of the last device warns first', (tester) async {

@@ -73,7 +73,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), and [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners) |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), and `moves_in` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -335,9 +335,9 @@ Browsers and the login service use `/own-login/back`, `/own-login/press` and `/o
 #### Serious steps
 
 Wherever a signed-in person sends their `password` to show that it is really them, a tied account sends `fresh_sign_in` in its place, with `attempt`, `secret` and `ticket`. These are updating the server,
-deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), and [starting over](#private-messages) with private messages. The second step is asked as well, for all of them.
+deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), [starting over](#private-messages) with private messages, and [giving a server away](#giving-a-server-away). The second step is asked as well, for all of them.
 
-- `aim` says for what: `update_server`, `delete_account`, `change_second_step` or `start_over`. It counts for one step of that kind and for the session that started it.
+- `aim` says for what: `update_server`, `delete_account`, `change_second_step`, `start_over` or `{ "give_server": "<its id>" }`. It counts for one step of that kind, for the session that started it and, with an id, for that server only.
 - The ticket lasts a minute. So the app sends it to `POST /me/own-login/confirm` as soon as the browser is back. That does nothing by itself, and the person then has 5 minutes for the
   last button in the app. The step itself gets `fresh_sign_in` without `ticket`.
 - Without it, the answer is `403` with `fresh_sign_in_needed`. With another login than the account's, it is `someone_else`.
@@ -419,7 +419,8 @@ These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the J
   through another name or an IP address. People then need another second step or a recovery code.
 - A challenge is for one account and one purpose. It ends with the first answer, after
   5 minutes, or when the server restarts. For a change or an update of the server, it is also
-  for one session.
+  for one session. For [giving a server away](#giving-a-server-away), it is for one session and
+  that server.
 - `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
   has 1 to 60 characters.
 - Wrong answers do not count towards the limit for codes, because nobody can guess one. The
@@ -452,7 +453,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account) |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account), 9 to [give a server away](#giving-a-server-away) |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -619,7 +620,7 @@ see it, in the account, the profile and the list of members:
 | `GET /servers/{server}` | | Membership |
 | `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`?, `temporary_role_id`? | `manage_server` for the name, Seerr's address and the [role for temporary channels](#temporary-channels), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
-| `PUT /servers/{server}/owner` | `user_id` | Being the owner |
+| `PUT /servers/{server}/owner` | `user_id`, `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
 | `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `turn_off_join_sounds` |
@@ -662,6 +663,19 @@ unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
+
+### Giving a server away
+
+Whoever gives a server to another member can't take it back, so `PUT /servers/{server}/owner` asks
+again who is there. It takes the `password`, or [a fresh sign-in](#serious-steps), and a proof from an account with a
+[second step](#two-factor-sign-in), which the server asks for in the same way as for a change to that
+step.
+
+- Without either, as from an app from before this, it answers `400` with a sentence that says to
+  update Null9. The server keeps its owner.
+- A wrong password answers `403` with `forbidden`. Tries count together with those for other changes
+  that take the password: 5 at once, then one a minute.
+- Someone who is not a member gets nothing: the answer is `404`, and the code still works.
 
 ### Bans
 
@@ -1467,6 +1481,9 @@ key or password of the old one.
 - Names, topics and colors have the same rules as elsewhere, and the server's largest numbers of
   roles, groups, channels and spacers apply. At most 2,000 overrides and 1 MB fit in one request.
 
+`moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
+would make a new server without any of this, so apps offer it only with the field.
+
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 
 ## Messages
@@ -1493,7 +1510,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
-| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`? | `connect`, `share_screen` and `start_streams` |
+| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`?, `is_planned`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
@@ -2349,7 +2366,8 @@ what is said above holds for it too, apart from this:
 - **It is over once the stream starts,** and leaves the list with a `planned_events_changed`. That is a
   [stream](#messages) of `made_by` in that channel which starts at most an hour before or after
   `starts_at`. If there are several plans, the one closest in time counts. A stream that
-  began earlier and still runs counts at `starts_at`.
+  began earlier and still runs counts at `starts_at`. One that was started with `is_planned` set to
+  `false` never counts.
 - When `made_by` leaves the server, their planned streams go. An app that sees them leave takes
   them away by itself.
 - An app shows those of the next two weeks on the page with the streams. "Remind me" there is
@@ -2384,7 +2402,8 @@ People who come are told these things, on `/live` as an `event_notice` and on
 | `started` | When a [planned stream](#planned-streams) starts, also early | Those who want a reminder, but not who streams |
 
 Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
-`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream.
+`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream. Every
+notice about a planned stream has `streamer_name`.
 
 - **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
   the first one that connects, as long as the event has not started. `started` waits as long as the
@@ -2671,16 +2690,16 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are six kinds: the
-ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The app does not use them yet.
+A round is something short that the people in one call do together. There are eight kinds: the
+ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/round` | This device in the call |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
-| `POST /channels/{channel}/round/wheel` | This device in the call |
-| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
+| `POST /channels/{channel}/round/wheel` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, `send_messages`, and having started the wheel, or `move_members` |
 | `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
 | `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
 | `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |
@@ -2694,6 +2713,9 @@ ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The ap
 | `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
 | `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
 | `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
+| `POST /channels/{channel}/round/buzzer-quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `POST /channels/{channel}/rounds/{round}/buzzer-quiz/press` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/buzzer-quiz/open`, `…/verdict`, `…/next`, `…/points`, `PUT …/question` | This device in the call, `send_messages`, and being the one who asks |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2718,9 +2740,9 @@ ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The ap
   show nothing.
 - **There is one round at a time** in a channel. Starting another answers `409`.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
-  does. After joining, a lost connection or a `resync`, load the round again.
+  does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, `leader_gone`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
   account were left in a ready check, or nobody at a wheel or in a game,
   or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
@@ -2742,9 +2764,9 @@ ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The ap
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
 - A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
-  last move.
+  last move, unless it says something else there.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
-  them without a message. It sends no sound, and never touches the call.
+  them without a message. It sends no sound. Only the night of a game with secret roles touches the call.
 
 #### Four in a row
 
@@ -2815,6 +2837,56 @@ The first question opens at once. A round of the kind `quiz` has these too:
 - **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
 - **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
   first. Each right answer is one point. A question that was still open does not count.
+
+#### Quiz with a buzzer
+
+One person asks their questions aloud, and whoever presses first may answer. To start one, send how many `questions`
+there will be, from 1 to 30, or leave it out. With `teams`, lists of user ids, people play in 2 to 10 teams:
+
+```json
+{ "questions": 12, "teams": [["<user id>", "<user id>"], ["<user id>"]] }
+```
+
+Everyone in a team has to be in the call, in one team only, and not be the one who asks. Without `teams`, everyone plays alone.
+A round of the kind `buzzer_quiz` has these too, and everyone in the call gets the same:
+
+```json
+{
+  "number": 5,
+  "questions": 12,
+  "buzzers": "pressed",
+  "first": "<user id>",
+  "wrong": "<user id>",
+  "waits": ["<user id>"],
+  "teams": [],
+  "points": [{ "user_id": "<user id>", "points": 3 }]
+}
+```
+
+- **Whoever started it asks,** and does not play. Each request but `points` names the `question` that the person had in
+  front of them, counted from 1. If the quiz is at another `number` by now, the answer is `409`.
+- **`buzzers`** is `closed` at first. `POST …/open` with `{ "question": 5 }` opens them. Once someone pressed, it is `pressed`, with that
+  person as `first`. After a right answer it is `right`, also with what the answer was `worth`.
+- **`POST …/press`** with `{ "question": 5 }` counts if it is the first one that the server handles while the buzzers are open. The
+  server takes no time from an app, so a slow connection is a small disadvantage, and the app has to say so. A press
+  that is too early, or after someone else's, answers `409` and changes nothing. Nobody is told of it. So does the press of someone who
+  waits. Someone in no team gets `403`.
+- **`POST …/verdict`** takes `{ "question": 5, "user_id": "<user id>", "right": true, "points": 1 }` about whoever is
+  `first`, or answers `409` if that is someone else by now. A right answer gives 1 to 100 `points`, or 1 if they are left out. After a wrong one the
+  buzzers are `open` again. The person is then `wrong`, and is in `waits` until the next question, with their whole team.
+- **If whoever is `first` leaves the call** before the verdict, the buzzers are `open` again, and that person waits.
+- **`POST …/next`** with `{ "question": 5 }` goes on, whether anyone knew it or not. The buzzers are `closed` then. After the last question it ends the quiz
+  with `finished`.
+- **`POST …/points`** with `{ "user_id": "<user id>", "by": -1 }` corrects the points of a person, or of their whole team, until the quiz
+  has ended. Points can go below zero.
+- **Points** are in `points` for people who play alone, the most first, and only for those who ever got any. With teams they are in `teams`:
+  `[{ "people": ["<user id>"], "points": 4 }]`. The last news has them too.
+- **The questions stay on the device** of whoever asks. Only `PUT …/question` with `{ "question": 5, "text": "…" }` sends one, of up to
+  200 characters, and everyone gets it as `question` until the next one. Whoever runs the server could read it then, and the app says so. Nothing takes the
+  answer to a question, so an app must never send it.
+- **It goes on for as long as whoever asks is in the call,** and `seconds_left` stays at 600. Once they are gone, it and `kept_seconds` count
+  down from 60. At 0, the quiz ends with `leader_gone`.
+- **The buzzer has nothing to do with the microphone.** An app must not open it for a press.
 
 #### Bingo
 
@@ -2924,6 +2996,76 @@ The round then has `names`, `has_last` and `step_seconds` as they were sent, and
   were gone for a minute, a teammate can take over with `PUT …/decider`.
 - **After the last step** the round comes once more with `ended` as `finished`. The server keeps nothing, so
   an app that wants to post the result sends it as a normal message.
+
+#### Secret roles
+
+A kind of [round](#rounds) for games such as Werewolf. The server deals the roles, collects what
+people pick at night, and mutes everyone who plays meanwhile. It knows no rules, so whoever
+starts it leads the game. They don't play, aren't muted, and see every role and every pick.
+
+| Request | Body | Needs, besides this device in the call |
+| --- | --- | --- |
+| `POST /channels/{channel}/round/secret-roles` | `roles`, `others` | `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/player` | | `speak` and `send_messages`. Joins the game until the roles are dealt |
+| `DELETE /channels/{channel}/rounds/{round}/player` | | Nothing, not even the call. Leaves the game |
+| `PUT /channels/{channel}/rounds/{round}/pick` | `user_id` | Having a role that picks, at night |
+| `PUT /channels/{channel}/rounds/{round}/roles` | As at the start | Leading the game, before the roles are dealt |
+| `POST /channels/{channel}/rounds/{round}/deal` | | Leading the game |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/night` | | Leading the game. Starts or ends a night |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/players/{user}/out` | | Leading the game. Says that someone is out, or still plays |
+| `DELETE /channels/{channel}/rounds/{round}/players/{user}` | | Leading the game. Takes someone out of it |
+
+```json
+{
+  "roles": [
+    { "name": "Werewolf", "count": 2, "know_each_other": true, "picks": true },
+    { "name": "Seer", "count": 1, "picks": true }
+  ],
+  "others": "Villager"
+}
+```
+
+There are 1 to 10 `roles`, each for at least one person, with different names of up to 30 characters.
+Everyone else gets the role in `others`, and at least one person has to.
+
+**Before someone joins, the app has to say** that the game can mute them at night, that whoever
+leads sees every role and every pick, and that whoever runs the server could. Nobody else can make
+someone join.
+
+Besides what every round has, the round holds:
+
+| Key | What it is | Who gets it |
+| --- | --- | --- |
+| `phase` | `asking`, `day` or `night` | Everyone |
+| `roles` | `name` and `count` of each. The last one is for everyone else, and has no `count` | Everyone. Whoever leads also gets `know_each_other` and `picks` |
+| `needed` | How many have to join before the roles can be dealt | Everyone |
+| `people` | `user_id` and `is_out` of everyone in the game | Everyone |
+| `night` | How many nights have begun | Everyone |
+| `night_seconds_left` | When the night ends at the latest | Everyone, at night |
+| `night_ended` | How the last night ended: `by_leader`, `time_up` or `leader_gone` | Everyone, by day |
+| `kept_seconds` | How long the game still waits for whoever leads | Everyone, while that person's app is gone |
+| `you` | `role`, its place in `roles`. `know`, the others with that role if they know each other. `picks`, whether they pick a name | Everyone in the game, only about themselves |
+| `picked` | `by` and `user_id` of what was picked in this night, or in the last | Whoever picked, those who know each other with them, and whoever leads |
+| `all_roles` | `user_id` and `role` of everyone who got one, also if they left the game since | Whoever leads. At the end, everyone who got one |
+
+- **Nobody else learns that someone picked.** Only the devices of those who may see a pick get
+  `round_changed` for it.
+- **At night, the server mutes everyone in `people`,** whatever their role is and whether they are out.
+  Within about a second it takes away everything that carries sound, as a [mute by a moderator](#moderating-a-call)
+  does: the microphone, the sound of a share, the voice for those who watch it, and whispers into any
+  channel. The picture of a share goes on. The sound of a share comes back only when the app starts the
+  share again.
+- **That mute is kept nowhere but in the game,** so it ends within about a second when the night or the game does,
+  when the person leaves either, and when the server restarts. It is apart from a mute by a
+  moderator, and neither ends the other. `muted_by_game` in [who is in a call](#live-updates) shows it.
+- **After a night, the app must keep the microphone off** until the person turns it on, as after any mute.
+- **Leaving always works,** also during a night and from another device. It is how someone unmutes at
+  night. Leaving the call leaves the game too. Nobody joins once the roles are dealt.
+- **A night ends** when whoever leads ends it, after 5 minutes, or once their app has been gone for 30 seconds.
+- **The game ends** with `leader_gone` once their app has been gone for a minute, and with `stopped` when nobody plays any more or
+  someone ends it. While it asks for people, it ends 10 minutes after the last change, with `time_up`. After that,
+  the 10 minutes don't count while whoever leads is there, and `seconds_left` stays at 600.
+- Nothing about it is stored or logged.
 
 ### Dice and turns
 
@@ -3280,7 +3422,8 @@ start from now. The server then sends:
 - `guests` says who in `calls` is a [guest](#guests), with the name they typed, who made their pass, whether
   it lets them speak and when it ends. It is left out when there is none. Guests are never in `online`. An older app
   finds no name for the id, and must show the person all the same.
-- `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
+- `muted` means muted by a moderator. `muted_by_game` means muted by the night of a game with
+  [secret roles](#secret-roles), and is left out when it is not so. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
@@ -3589,7 +3732,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
 | `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
-| `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back |
+| `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back. If a record lies there and one of the other three settings is missing, the server doesn't start |
 | `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. The server reads it again each time |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach the LiveKit of this machine, such as `wss://voice.example`. It doesn't have to be `NULL9_DOMAIN`, which stays the same on a spare |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |

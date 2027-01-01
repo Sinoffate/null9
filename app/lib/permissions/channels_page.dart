@@ -11,6 +11,7 @@ import 'navigation.dart';
 import 'override_editor.dart';
 import 'parts.dart';
 import 'place_dialogs.dart';
+import 'place_roles.dart';
 import 'ranks.dart';
 
 /// What roles and people can do in one channel or group.
@@ -20,11 +21,13 @@ class ChannelsPage extends StatelessWidget {
     required this.session,
     this.place,
     this.subject,
+    this.held,
   });
 
   final Session session;
   final Place? place;
   final Subject? subject;
+  final PlaceRole? held;
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +124,7 @@ class ChannelsPage extends StatelessWidget {
           session: session,
           place: open,
           subject: subject,
+          held: held,
         ),
       ],
     );
@@ -176,11 +180,13 @@ class _PlacePermissions extends StatelessWidget {
     required this.session,
     required this.place,
     required this.subject,
+    required this.held,
   });
 
   final Session session;
   final Place place;
   final Subject? subject;
+  final PlaceRole? held;
 
   Future<void> _change(
     BuildContext context, {
@@ -274,7 +280,7 @@ class _PlacePermissions extends StatelessWidget {
       session,
       title: 'Make an exception for someone',
       where: (id) =>
-          session.outranks(Subject.person(id)) &&
+          session.outranksIn(place, Subject.person(id)) &&
           !overrides.any((entry) => entry.subject == Subject.person(id)),
     );
     if (userId != null) open(ChannelsPlace(place, Subject.person(userId)));
@@ -283,13 +289,15 @@ class _PlacePermissions extends StatelessWidget {
   Widget _subjects(
     BuildContext context,
     List<PermissionOverride> overrides,
-    Subject open,
+    Subject? open,
     bool isFollowing,
   ) {
     final people = [
       for (final entry in overrides)
         if (entry.subject.isPerson) entry.subject,
-      if (open.isPerson && !overrides.any((entry) => entry.subject == open))
+      if (open != null &&
+          open.isPerson &&
+          !overrides.any((entry) => entry.subject == open))
         open,
     ];
     Widget row(Subject subject) {
@@ -331,7 +339,7 @@ class _PlacePermissions extends StatelessWidget {
             child: Text('None'),
           ),
         const SizedBox(height: 12),
-        if (session.myRank == 0)
+        if (session.rankIn(place, session.account.id) == 0)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Muted(
@@ -346,8 +354,61 @@ class _PlacePermissions extends StatelessWidget {
               child: const Text('Add a person'),
             ),
           ),
+        if (session.server!.knowsPlaceRoles) ..._heldHere(context, heading),
       ],
     );
+  }
+
+  /// The people with a role only here, or in the group that the channel follows.
+  List<Widget> _heldHere(
+    BuildContext context,
+    Widget Function(String text) heading,
+  ) {
+    final all = session.heldOnlyIn(place);
+    final places = [
+      place,
+      if (session.channelOf(place.id) case Channel(
+        followsGroup: true,
+        :final groupId?,
+      ))
+        Place.group(groupId),
+    ].where(session.mayGiveSomeIn).toList();
+    return [
+      const SizedBox(height: 18),
+      heading('People with a role only here'),
+      for (final one in all)
+        PickRow(
+          title: session.nameOf(one.userId),
+          detail: [
+            session.roleName(one.roleId),
+            if (one.place != place)
+              'From the group ${session.nameOfPlace(one.place) ?? 'it follows'}',
+          ].join('. '),
+          leading: Avatar(
+            id: one.userId,
+            name: session.nameOf(one.userId),
+            size: 24,
+          ),
+          isSelected: one == held,
+          onTap: () =>
+              ServerNavigation.of(context)(ChannelsPlace.held(place, one)),
+        ),
+      if (all.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Text('Nobody'),
+        ),
+      if (places.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () => givePlaceRole(context, session, places: places),
+            child: const Text('Give a role here'),
+          ),
+        ),
+      ],
+    ];
   }
 
   @override
@@ -367,19 +428,30 @@ class _PlacePermissions extends StatelessWidget {
           version: (server.id, server.seq),
           builder: (context, overrides, reload) {
             final open = subject ?? Subject.role(everyone.id);
+            // It may have been taken away meanwhile.
+            final held = session.heldOnlyIn(place).contains(this.held)
+                ? this.held
+                : null;
             return ListAndDetail(
-              list: _subjects(context, overrides, open, isFollowing),
-              detail: OverrideEditor(
-                key: ValueKey(open),
-                session: session,
-                place: place,
-                saved: overrides.firstWhere(
-                  (entry) => entry.subject == open,
-                  orElse: () => PermissionOverride(open),
-                ),
-                onSaved: reload,
+              list: _subjects(
+                context,
+                overrides,
+                held == null ? open : null,
+                isFollowing,
               ),
-              isDetailChosen: subject != null,
+              detail: held != null
+                  ? PlaceRoleView(session: session, held: held)
+                  : OverrideEditor(
+                      key: ValueKey(open),
+                      session: session,
+                      place: place,
+                      saved: overrides.firstWhere(
+                        (entry) => entry.subject == open,
+                        orElse: () => PermissionOverride(open),
+                      ),
+                      onSaved: reload,
+                    ),
+              isDetailChosen: subject != null || held != null,
               backText: 'All roles and people',
               onBack: () => ServerNavigation.of(context)(ChannelsPlace(place)),
             );

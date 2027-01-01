@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../events/stream_plans.dart';
+import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
@@ -22,20 +24,25 @@ import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
+import '../start/start_parts.dart';
+import '../start/starter.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'more_below.dart';
+import 'message_tile.dart' show timeOf;
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'share_viewers.dart';
@@ -44,10 +51,12 @@ import 'streaming_panel.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
-bool canShare(CallService calls) =>
-    calls.shareSupport.screens ||
-    calls.shareSupport.windows ||
-    calls.shareSupport.streams;
+/// Phones share only for those who try what comes in 0.5.0.
+bool canShare(CallService calls, Settings settings) =>
+    (calls.shareSupport.screens ||
+        calls.shareSupport.windows ||
+        calls.shareSupport.streams) &&
+    (!calls.shareSupport.isPhone || settings.triesNext);
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -106,10 +115,21 @@ Future<void> pickShare(
   Session session,
   Settings settings,
 ) async {
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
+  final aboutFollowers = aboutTellingOfShare(
+    session.callChannel?.name ?? 'the channel',
+  );
+  final plan = ownPlanAbout(session, session.callChannel?.id);
+  final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      plannedFor: plannedFor,
+      // Often meant for the people there, as with [tellsFollowers].
+      startsPlanned: false,
+      tellsFollowers: tellsFollowers ? false : null,
+      aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
       limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
@@ -122,6 +142,9 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
+  session.streams
+    ..tellsFollowersOfShare = choice.tellsFollowers
+    ..isSharePlanned = plan != null && choice.isPlanned;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -131,6 +154,10 @@ Future<void> pickShare(
         password: StreamPassword(SystemSecret.streamPassword(settings)),
         kbps: choice.maxKbps,
         limitsInWords: limitsInWords(session.screenLimits, isStream: true),
+        tellsFollowers: tellsFollowers ? choice.tellsFollowers : null,
+        aboutFollowers: aboutFollowers,
+        onTellsFollowers: (tells) =>
+            session.streams.tellsFollowersOfShare = tells,
       ),
     );
   }
@@ -199,6 +226,9 @@ class CallActions {
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
 
+  /// Whether this device can share at all, and may.
+  bool get canShareHere => canShare(_calls, _settings);
+
   bool get isSharing => _state.shares.any((share) => share.isMine);
 
   Future<void> Function()? get stopSharing =>
@@ -209,7 +239,7 @@ class CallActions {
       _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls)
+          canShare(_calls, _settings)
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -370,7 +400,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && canShare(calls))
+    if (hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (
@@ -531,6 +561,7 @@ class CallBar extends StatelessWidget {
     this.onSoundboard,
     this.soundboardKey,
     this.whispers,
+    this.starter,
     this.isPhone = false,
     this.isTyping = false,
     this.isLow = false,
@@ -556,6 +587,9 @@ class CallBar extends StatelessWidget {
 
   /// Null on a phone.
   final Whispers? whispers;
+
+  /// Knows whether the person is here only because Null9 started. Null in a window of its own.
+  final Starter? starter;
 
   /// Shows what this person watches.
   final VoidCallback onWatch;
@@ -617,6 +651,7 @@ class CallBar extends StatelessWidget {
         recordings,
         whispers,
         sleepTimer,
+        starter,
         settings,
       ]),
       builder: (context, _) {
@@ -650,7 +685,9 @@ class CallBar extends StatelessWidget {
         final buttons = [
           for (final control in controls)
             if (sends.isEmpty || !_sendsPicture(control))
-              CallButton(control, isIconOnly: isTyping || isLow),
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -762,6 +799,9 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
+        final started = isIn && (starter?.hasJustJoined ?? false)
+            ? const StartSign()
+            : null;
         final cameraProblems = CameraProblems(session: session);
         // A phone has a line of its own for it.
         final seen = isSeen && !isPhone
@@ -817,11 +857,13 @@ class CallBar extends StatelessWidget {
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
             ),
             if (isIn) microphone,
+            if (!isTitleAbove) ?started,
             ?seen,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
@@ -885,7 +927,7 @@ class CallBar extends StatelessWidget {
             if (!isTyping)
               Wrap(
                 spacing: 16,
-                children: [?music, ?whisperReady, ?prioritySign],
+                children: [?started, ?music, ?whisperReady, ?prioritySign],
               ),
           ];
           // Above the keyboard, the rest shares a small part of the screen.
@@ -986,6 +1028,7 @@ class CallBar extends StatelessWidget {
                     ...shares,
                     ?seenLine,
                     ?sleeps,
+                    ?started,
                     Column(
                       children: [
                         Row(
@@ -1221,6 +1264,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';

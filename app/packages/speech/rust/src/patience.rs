@@ -27,12 +27,12 @@ impl Drop for Place {
     }
 }
 
-/// Does `work` on a thread of its own. None if it takes longer than `limit`, or if it panics.
+/// Does `work` on a thread of its own, and waits no longer than `limit` for it.
 pub(crate) fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
-) -> Option<Result<T, Failure>> {
-    let place = Place::take()?;
+) -> Result<T, Failure> {
+    let place = Place::take().ok_or(Failure::TooSlow)?;
     let (tell, answer) = mpsc::sync_channel(1);
     thread::Builder::new()
         .name("speech".into())
@@ -41,8 +41,14 @@ pub(crate) fn within<T: Send + 'static>(
             // Nobody may be waiting any more.
             let _ = tell.send(work());
         })
-        .ok()?;
-    answer.recv_timeout(limit).ok()
+        .map_err(|_| Failure::Other)?;
+    answer.recv_timeout(limit).unwrap_or_else(|why| {
+        Err(match why {
+            mpsc::RecvTimeoutError::Timeout => Failure::TooSlow,
+            // It panicked.
+            mpsc::RecvTimeoutError::Disconnected => Failure::Other,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -54,8 +60,8 @@ mod tests {
     fn gives_up_and_lets_others_go_on() {
         let short = Duration::from_millis(20);
         let long = Duration::from_secs(20);
-        assert!(matches!(within(long, || Ok(7)), Some(Ok(7))));
-        assert!(matches!(within(long, || Err::<(), _>(Failure::Other)), Some(Err(_))));
+        assert!(matches!(within(long, || Ok(7)), Ok(7)));
+        assert!(matches!(within(long, || Err::<(), _>(Failure::Other)), Err(Failure::Other)));
 
         let (release, held) = mpsc::channel::<()>();
         let held = std::sync::Arc::new(std::sync::Mutex::new(held));
@@ -66,18 +72,18 @@ mod tests {
                 Ok(())
             })
         };
-        assert!(hang().is_none());
-        assert!(matches!(within(long, || Ok(8)), Some(Ok(8))));
+        assert!(matches!(hang(), Err(Failure::TooSlow)));
+        assert!(matches!(within(long, || Ok(8)), Ok(8)));
         // Those that hang don't pile up.
         for _ in 0..MOST + 2 {
-            assert!(hang().is_none());
+            assert!(matches!(hang(), Err(Failure::TooSlow)));
         }
         assert!(RUNNING.load(Ordering::Relaxed) <= MOST);
-        assert!(within(long, || Ok(9)).is_none());
+        assert!(matches!(within(long, || Ok(9)), Err(Failure::TooSlow)));
 
         drop(release);
         let mut tries = 0;
-        while !matches!(within(long, || Ok(10)), Some(Ok(10))) {
+        while !matches!(within(long, || Ok(10)), Ok(10)) {
             tries += 1;
             assert!(tries < 1000);
             thread::sleep(Duration::from_millis(10));

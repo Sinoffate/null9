@@ -157,6 +157,14 @@ impl Calls {
         places.filter(|(_, place)| !place.guest).map(|(device, _)| device.user).collect()
     }
 
+    /// Only those who have a device there whose app is connected at this moment. A lost
+    /// connection keeps its place in the call for a while.
+    pub fn connected_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        let places = places.unwrap_or_default().into_iter();
+        places.filter(|(_, place)| place.line.is_some()).map(|(device, _)| device.user).collect()
+    }
+
     /// True if this device is in the group of that call, and not only on its way in.
     pub fn is_member(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
@@ -705,7 +713,8 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
                     empty.insert(Access::find(&mut db, server, speaker.user).await?)
                 }
             };
-            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id));
+            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id))
+                && !app.rounds.mutes_anywhere(speaker.user, Instant::now());
             (!may).then_some(WhisperEnd::Removed)
         } else {
             Some(WhisperEnd::Removed)
@@ -827,6 +836,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     let people = app.keys.people_in(id);
     app.priority.keep_only(id, |device| app.keys.is_in_call(device, id));
     app.rounds.follow(id, &app.keys.accounts_in(id), Instant::now());
+    app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
     knocks::update(app, id, &people);

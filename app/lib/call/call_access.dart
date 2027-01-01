@@ -102,7 +102,10 @@ class CallAccess {
   }
 
   /// Who the token is for: `<user id>:<session id>`.
-  String get identity {
+  String get identity => identityIn(token);
+
+  /// Who a token of the media server is for.
+  static String identityIn(String token) {
     try {
       final claims = base64Url.normalize(token.split('.')[1]);
       return (jsonDecode(utf8.decode(base64Url.decode(claims))) as Map)['sub']

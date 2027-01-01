@@ -6,14 +6,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
-import '../files/outgoing_file.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../free_times/ask_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
@@ -140,7 +141,8 @@ class _CommandLineState extends State<CommandLine> {
   bool _mayWrite(Channel channel) =>
       widget.writer.isChannelShown &&
       channel.kind == ChannelKind.text &&
-      channel.may('send_messages');
+      channel.may('send_messages') &&
+      !_session.needsForm(channel);
 
   KeyEventResult _onKey(KeyEvent event) {
     if (!isCommand(_text.text) || _text.value.isComposingRangeValid) {
@@ -276,6 +278,14 @@ class _CommandLineState extends State<CommandLine> {
         style: style,
       );
     }
+    if (channel != null &&
+        widget.writer.isChannelShown &&
+        _session.needsForm(channel)) {
+      return Text(
+        'New messages here need the form. Type /form to fill it in.',
+        style: style,
+      );
+    }
     // The bar above has a button for it too.
     if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
@@ -301,19 +311,14 @@ class _CommandLineState extends State<CommandLine> {
       text: _text,
       maxFileBytes: maxBytes,
       fits: (text) => tooLong(text.trim()) <= 0,
-      builder: (context, formatters, asText) => _line(
-        context,
-        formatters: formatters,
-        asText: asText,
-        maxBytes: maxBytes,
-      ),
+      builder: (context, pastes) =>
+          _line(context, pastes: pastes, maxBytes: maxBytes),
     );
   }
 
   Widget _line(
     BuildContext context, {
-    required List<TextInputFormatter> formatters,
-    required VoidCallback? Function(OutgoingFile file) asText,
+    required PasteChoices pastes,
     required int? maxBytes,
   }) {
     final palette = context.palette;
@@ -321,6 +326,8 @@ class _CommandLineState extends State<CommandLine> {
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
+    final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final hasTasks = mayWrite && _session.hasTasks(channel);
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -347,8 +354,18 @@ class _CommandLineState extends State<CommandLine> {
               padding: EdgeInsets.symmetric(
                 horizontal: widget.isPhone ? 14 : 24,
               ),
-              child: VoiceBar(timeline: timeline, onSent: widget.onSent),
+              child: VoiceBar.of(timeline, onSent: widget.onSent),
             ),
+          ListenableBuilder(
+            listenable: _text,
+            builder: (_, _) => switch (pastes.note()) {
+              final note? => Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                child: note,
+              ),
+              null => const SizedBox.shrink(),
+            },
+          ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
               valueListenable: timeline.draftFiles,
@@ -360,7 +377,7 @@ class _CommandLineState extends State<CommandLine> {
                         listenable: _text,
                         builder: (_, _) => AttachedFiles(
                           files: timeline.draftFiles,
-                          asText: asText,
+                          asText: pastes.asText,
                         ),
                       ),
                     ),
@@ -386,18 +403,34 @@ class _CommandLineState extends State<CommandLine> {
                   ),
                 ),
                 Expanded(
-                  child: _field(channel, formatters, mayWrite: mayWrite),
+                  child: _field(channel, pastes.formatters, mayWrite: mayWrite),
                 ),
-                if (timeline != null && (maxBytes != null || mayMakePolls))
+                if (timeline != null &&
+                    (maxBytes != null ||
+                        mayMakePolls ||
+                        mayFindTimes ||
+                        hasTasks))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
                     onMakePoll: mayMakePolls
                         ? () => unawaited(makePoll(context, _session, timeline))
                         : null,
+                    onFindTime: mayFindTimes
+                        ? () => unawaited(
+                            askForFreeTimes(context, _session, timeline),
+                          )
+                        : null,
+                    onAddTask: hasTasks
+                        ? () =>
+                              unawaited(makeTaskIn(context, _session, channel))
+                        : null,
                   ),
                 if (maxBytes != null && timeline != null)
-                  RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),
+                  RecordVoiceButton(
+                    draft: timeline.voiceDraft,
+                    maxFileBytes: maxBytes,
+                  ),
                 // On the keyboard of a phone it is hard to find.
                 if (widget.isPhone && _text.text.isEmpty)
                   IconButton(

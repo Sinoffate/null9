@@ -30,9 +30,13 @@ Future<LiveSocket> connectLive(ServerAddress address, String token) =>
     _connect(address.live, token, pingEvery: const Duration(seconds: 25));
 
 /// The same for the connection that only carries notifications. It sends nothing by
-/// itself, because that would keep a phone awake.
-Future<LiveSocket> connectQuiet(ServerAddress address, String token) =>
-    _connect(address.liveNotifications, token);
+/// itself, because that would keep a phone awake. [withStreams] asks for those of people
+/// whom the person follows, too.
+Future<LiveSocket> connectQuiet(
+  ServerAddress address,
+  String token, {
+  required bool withStreams,
+}) => _connect(address.liveNotifications(withStreams: withStreams), token);
 
 Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
   try {
@@ -92,6 +96,8 @@ sealed class LiveUpdate {
       },
       userId: json['user_id'] as String?,
       tournamentId: json['tournament_id'] as String?,
+      channelId: json['channel_id'] as String?,
+      taskId: json['task_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -181,6 +187,16 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'reports_changed' => LiveReportsChanged(
+      json['server_id'] as String,
+      isNew: json['is_new'] as bool,
+    ),
+    'report_handled' => LiveReportHandled(json['server_id'] as String),
+    'stream_started' => LiveStreamStarted(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      messageId: json['message_id'] as String,
+    ),
     'match_ready' => LiveMatchReady(
       channelId: json['channel_id'] as String,
       tournamentId: json['tournament_id'] as String,
@@ -197,6 +213,12 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
+    'task_given' => LiveTaskGiven(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      taskId: json['task_id'] as String,
+    ),
+    'task_seen' => LiveTaskSeen(json['task_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -324,6 +346,8 @@ class LiveEvent extends LiveUpdate {
     this.message,
     this.userId,
     this.tournamentId,
+    this.channelId,
+    this.taskId,
   });
 
   final String serverId;
@@ -336,6 +360,12 @@ class LiveEvent extends LiveUpdate {
 
   /// The tournament that it is about, if it is about one.
   final String? tournamentId;
+
+  /// The channel that it is about, if it is about one.
+  final String? channelId;
+
+  /// The task that it is about, if it is about one.
+  final String? taskId;
 }
 
 /// Too much was missed: load the server again.
@@ -401,6 +431,23 @@ class LiveStreamReactions extends LiveUpdate {
   final List<StreamReaction> reactions;
 }
 
+/// The reports on a server that this person can read are no longer as they were.
+class LiveReportsChanged extends LiveUpdate {
+  const LiveReportsChanged(this.serverId, {this.isNew = false});
+
+  final String serverId;
+
+  /// Whether someone just sent one.
+  final bool isNew;
+}
+
+/// Someone looked at a report that this person sent.
+class LiveReportHandled extends LiveUpdate {
+  const LiveReportHandled(this.serverId);
+
+  final String serverId;
+}
+
 /// Someone wants this person's attention.
 class LivePoke extends LiveUpdate {
   const LivePoke({
@@ -421,6 +468,21 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// Someone whom this person follows went live.
+class LiveStreamStarted extends LiveUpdate {
+  const LiveStreamStarted({
+    required this.serverId,
+    required this.channelId,
+    required this.messageId,
+  });
+
+  final String serverId;
+  final String channelId;
+
+  /// The id of the stream.
+  final String messageId;
 }
 
 /// This person can play a match of a tournament now.
@@ -451,6 +513,25 @@ class LiveEventReminderChanged extends LiveUpdate {
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
+}
+
+/// Someone gave this person a task.
+class LiveTaskGiven extends LiveUpdate {
+  const LiveTaskGiven({
+    required this.serverId,
+    required this.channelId,
+    required this.taskId,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String taskId;
+}
+
+/// This person saw a task that was new for them, or it is no longer theirs.
+class LiveTaskSeen extends LiveUpdate {
+  const LiveTaskSeen(this.taskId);
+  final String taskId;
 }
 
 /// Another device of this person changed whose whispers they accept.

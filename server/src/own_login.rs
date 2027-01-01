@@ -21,7 +21,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -110,13 +110,16 @@ impl OwnLogin {
 }
 
 /// The login service, if there is one that went through the test on the command line.
-pub async fn on(app: &App) -> Result<Option<&Service>> {
+///
+/// Whoever holds a connection already has to hand it over as `db`. If many held one and waited
+/// for a second, none would be left.
+pub async fn on<'a>(app: &'a App, db: impl PgExecutor<'_>) -> Result<Option<&'a Service>> {
     let Some(service) = &app.own_login.service else { return Ok(None) };
     let query = "SELECT EXISTS (SELECT FROM login_services WHERE issuer = $1 AND client_id = $2)";
     let is_on: bool = sqlx::query_scalar(query)
         .bind(service.settings.issuer())
         .bind(service.settings.client_id())
-        .fetch_one(&app.db)
+        .fetch_one(db)
         .await?;
     Ok(is_on.then_some(service))
 }
@@ -129,7 +132,7 @@ pub struct Shown {
 }
 
 pub async fn show_strangers(app: &App) -> Result<Option<Shown>> {
-    Ok(on(app).await?.map(|service| Shown {
+    Ok(on(app, &app.db).await?.map(|service| Shown {
         host: service.settings.host().into(),
         is_open: service.settings.is_open,
     }))
@@ -171,6 +174,8 @@ enum Aim {
     ChangeSecondStep,
     UpdateServer,
     StartOver,
+    /// With the id of that server.
+    GiveServer(Uuid),
 }
 
 impl Aim {
@@ -181,6 +186,7 @@ impl Aim {
             Aim::ChangeSecondStep => Purpose::Change(session),
             Aim::UpdateServer => Purpose::Update(session),
             Aim::StartOver => Purpose::StartOver(session),
+            Aim::GiveServer(server_id) => Purpose::GiveServer { session_id: session, server_id },
         }
     }
 }
@@ -254,7 +260,7 @@ pub async fn start_sign_in(
     Json(body): Json<Start>,
 ) -> Result<Json<Started>> {
     app.limits.own_login(address)?;
-    let service = on(&app).await?.ok_or(NOT_ON)?;
+    let service = on(&app, &app.db).await?.ok_or(NOT_ON)?;
     if setup::has_no_accounts(&app.db).await? {
         return Err(NOT_ON);
     }
@@ -301,7 +307,7 @@ pub async fn start_signed_in(
     Json(body): Json<StartSignedIn>,
 ) -> Result<Json<Started>> {
     app.limits.own_login(address)?;
-    let service = on(&app).await?.ok_or(NOT_ON)?;
+    let service = on(&app, &app.db).await?.ok_or(NOT_ON)?;
     let purpose = body.aim.purpose(caller.session_id);
     let mut db = app.db.acquire().await?;
     let is_tied = ties::person_of(&mut db, caller.user_id).await?.is_some();
@@ -457,7 +463,7 @@ pub async fn sign_in(
     headers: HeaderMap,
     Json(body): Json<SignIn>,
 ) -> Result<Json<SignedIn>> {
-    on(&app).await?.ok_or(NOT_ON)?;
+    on(&app, &app.db).await?.ok_or(NOT_ON)?;
     app.limits.own_login_finish(address)?;
     let held = take(&app, body.handed, Purpose::SignIn)?;
     // A paused device proves with this that it is the same one, and goes on.
@@ -556,7 +562,7 @@ pub struct NewToken {
 
 /// Ties the caller's account. Their password ends, and so do all other sessions.
 pub async fn tie(app: State, caller: Caller, Json(body): Json<Tie>) -> Result<Json<NewToken>> {
-    on(&app).await?.ok_or(NOT_ON)?;
+    on(&app, &app.db).await?.ok_or(NOT_ON)?;
     let purpose = Purpose::Tie(caller.session_id);
     let held = take(&app, body.handed, purpose)?;
     let change = Change { password: Some(body.password), fresh_sign_in: None, proof: body.proof };
@@ -601,7 +607,7 @@ pub async fn check_fresh<'a>(
     handed: Option<HandedIn>,
     purpose: Purpose,
 ) -> Result<Held<'a>> {
-    on(app).await?.ok_or(NO_ANSWER)?;
+    on(app, &mut *db).await?.ok_or(NO_ANSWER)?;
     let held = take(app, handed.ok_or(NEEDS_FRESH)?, purpose)?;
     if ties::person_of(db, caller.user_id).await?.as_ref() != Some(&held.sign_in().person) {
         held.use_up();
@@ -683,7 +689,7 @@ pub async fn log_out(
 ) -> Result<StatusCode> {
     app.limits.logout_message(address)?;
     const NO: Error = Error::Invalid(String::new());
-    let service = on(&app).await?.ok_or(NO)?;
+    let service = on(&app, &app.db).await?.ok_or(NO)?;
     let Form(LogoutMessage { logout_token }) = body.map_err(|_| NO)?;
     let message = service.read_logout(&logout_token).await.ok_or(NO)?;
     if !app.own_login.is_new(&message.id, message.expires_at) {

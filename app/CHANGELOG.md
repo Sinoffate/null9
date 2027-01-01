@@ -53,6 +53,10 @@ The first version of the app, for testing calls between a few people.
   "Always", which no channel can deny. Press a permission of a role to choose. Before you save,
   Null9 says who loses something and which private channels it opens. The person who runs the
   server has to update it first.
+- Give someone a role in one channel or group only, such as Channel Admin, under "Channel
+  permissions" in the server settings. Null9 says first what they will be able to do there and
+  whom they will rank above. Whoever makes a temporary channel can get such a role in it by
+  itself. The person who runs the server has to update it first.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -108,6 +112,9 @@ The first version of the app, for testing calls between a few people.
 - Pick a profile picture, still or moving, and write a few words about yourself. Click
   someone's picture or their name in the people list to see their profile. Moving pictures
   play when you point at them, always or never, as you choose.
+- New to Null9? After you make an account, a few short notes show you where to talk, write and
+  share your screen. Skip them whenever you like. "Show the tour" in Null9 settings, under
+  Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
@@ -125,6 +132,8 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Or sit around a campfire: the people in your call are around the fire, which leans to whoever
   talks. Pick "Campfire" in the same place.
+- Or walk into an arcade hall: every voice channel is a machine, with its people around it and
+  shared screens on its glass. Pick "Arcade hall" in the same place, also on Android.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
   skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
@@ -256,12 +265,19 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- Find out why a call sounds bad: press the button behind the ping, or the one in Null9
+  settings, under Voice and sound. Say a sentence, and hear it come back from the server the way
+  others would. Null9 then says in one sentence what is wrong and what to do. Nobody in the call
+  hears you meanwhile, and the server can't listen. The person who runs the server has to update
+  it first. Without that, your voice only goes around in your own device.
 - As the owner or an administrator of a server, see the ping and packet loss of everyone in a
   call: below their name in the call, and behind a right click in the list of channels. A sign
   there marks a bad connection. Their app has to be new enough too, and the person who runs the
   server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
+- Handing a server over to someone else asks for your password, and for your second step if you
+  have one.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or

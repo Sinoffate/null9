@@ -10,8 +10,9 @@ use windows::core::HSTRING;
 use crate::patience::within;
 use crate::{Failure, Sound, Voice, wav};
 
-/// Windows sometimes never answers. A text usually takes less than a second.
-const LONGEST: Duration = Duration::from_secs(6);
+/// The first use after a start reads the voices from the disk. That took 2 seconds on most of
+/// GitHub's machines, but at times up to 20, and later texts far less than one.
+const LONGEST: Duration = Duration::from_secs(60);
 
 /// The one from before, because making one takes about a second. Nobody holds this lock while
 /// Windows works.
@@ -29,8 +30,7 @@ fn installed() -> windows::core::Result<Vec<VoiceInformation>> {
 }
 
 pub(crate) fn all() -> Result<Vec<Voice>, Failure> {
-    let once = || within(LONGEST, list);
-    once().or_else(once).unwrap_or(Err(Failure::Other))
+    within(LONGEST, list)
 }
 
 fn list() -> Result<Vec<Voice>, Failure> {
@@ -45,12 +45,8 @@ fn list() -> Result<Vec<Voice>, Failure> {
 }
 
 pub(crate) fn speak(text: &str, voice: &str, speed: f64) -> Result<Sound, Failure> {
-    let once = || {
-        let (text, voice) = (text.to_owned(), voice.to_owned());
-        within(LONGEST, move || speak_now(&text, &voice, speed))
-    };
-    // The second try has a speaker of its own.
-    once().or_else(once).unwrap_or(Err(Failure::Other))
+    let (text, voice) = (text.to_owned(), voice.to_owned());
+    within(LONGEST, move || speak_now(&text, &voice, speed))
 }
 
 fn speak_now(text: &str, voice: &str, speed: f64) -> Result<Sound, Failure> {
