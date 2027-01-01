@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
 import '../files/file_source.dart';
 import '../health/machine_health.dart';
@@ -25,6 +26,9 @@ abstract interface class Null9Api implements FileSource {
   /// Roles and permissions.
   PermissionApi get permissions;
   TournamentApi get tournaments;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -256,11 +260,13 @@ abstract interface class Null9Api implements FileSource {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   });
 
   /// Only for the person who streams.
@@ -336,6 +342,9 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
   Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
 
@@ -395,6 +404,9 @@ abstract interface class Null9Api implements FileSource {
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
 
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
+
   void close();
 }
 
@@ -426,6 +438,23 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,

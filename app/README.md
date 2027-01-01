@@ -204,7 +204,8 @@ first.
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
-  time and camera out of photos before they are sent, or has the person decide.
+  time and camera out of photos before they are sent, or has the person decide. Show the
+  content of a text file only through `shown_text.dart`, which marks signs that hide or turn text.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
 - `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
@@ -227,7 +228,11 @@ first.
 - `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
   sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
   stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
-  switch for 0.5.0 off, nothing about private messages shows.
+  switch for 0.5.0 off, nothing about private messages shows. The real one is
+  `synced_direct.dart`: it talks to the server through `direct_api.dart`, and leaves keys,
+  sealing and storing to `call-keys/messages/`. `direct_storage.dart` says where each account
+  has its sealed file, whose key is in the system's key store. Signing out deletes both, also
+  with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
@@ -268,6 +273,9 @@ first.
   its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
+- `lib/picture_words/` reads the words in a picture, with the locked program in
+  [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
+  [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

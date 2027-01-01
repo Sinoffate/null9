@@ -108,6 +108,9 @@ The first version of the app, for testing calls between a few people.
 - Pick a profile picture, still or moving, and write a few words about yourself. Click
   someone's picture or their name in the people list to see their profile. Moving pictures
   play when you point at them, always or never, as you choose.
+- New to Null9? After you make an account, a few short notes show you where to talk, write and
+  share your screen. Skip them whenever you like. "Show the tour" in Null9 settings, under
+  Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
@@ -132,6 +135,8 @@ The first version of the app, for testing calls between a few people.
   repairs. Messages and the buttons of the call never break.
 - Or look out at an eerie street in a cartoon style: voice channels are wires, the people in your
   call stand below yours, and channels are old monitors. Pick "Power lines" in the same place.
+- Or take a seat on the bridge of a starship: channels are decks, your call is the crew, and a
+  shared screen is on the main screen. Pick "Starship bridge" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Turn the whole app into an old role-playing game, under Look in the settings.

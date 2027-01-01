@@ -10,7 +10,9 @@ would warn us.
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
-| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md). Not part of what we ship |
+| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md) and the two programs of [playing from two homes](../tests/jam/homes/README.md). Not part of the app |
+| miniaudio | 0.11.26 | Public domain, or MIT No Attribution | [CVE-2026-150624](https://vuldb.com/cve/CVE-2026-150624) in its WAV reader, which we leave out of the build | Speaks to the sound card in [playing from two homes](../tests/jam/homes/README.md), because we need its shortest blocks on Windows and Linux. Reads no files there. Not part of the app |
+| OpenSSL | 3.5.10 on Windows, Ubuntu 22.04's 3.0 on Linux | Apache 2.0 | None found for 3.5.10, OpenSSL's newest of that series on 2026-12-31. Ubuntu patches its own | Seals the direct connection in [playing from two homes](../tests/jam/homes/README.md), through libdatachannel. Not part of the app |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
@@ -46,7 +48,6 @@ would warn us.
 | aes-gcm | 0.11 | MIT or Apache 2.0 | None found | The cipher for those pieces. By the RustCrypto project. OpenMLS already uses it |
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
 | wasmi | 2.0.6 | MIT or Apache 2.0 | None found | Runs add-ons, in the [extension trial](../tests/extensions/README.md) only. Not part of what we ship. Its two audits are of older versions |
-| seccompiler | 0.5.0 | Apache 2.0 or BSD 3-Clause | None found | Locks the program of that trial in on Linux. By the rust-vmm project |
 | wat | 1.264.0 | MIT or Apache 2.0 | None found | Turns the add-ons in the tests of that trial from text into WebAssembly. By the Bytecode Alliance. Only the tests use it |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
@@ -68,6 +69,7 @@ would warn us.
 | Old Standard TT | From the npm package `@fontsource/old-standard-tt` 6.0.1 | SIL OFL 1.1 | Not applicable | The headlines of the front page interface. The licence reserves no font name. The same script makes it |
 | Oswald | From the npm package `@fontsource/oswald` 6.0.1 | SIL OFL 1.1 | Not applicable | The front page's own words. The licence reserves no font name. The same script makes it |
 | DotGothic16 and Zen Old Mincho | From the npm packages @fontsource/dotgothic16 6.0.1 and @fontsource/zen-old-mincho 6.0.1 | SIL OFL 1.1 | Not applicable | The letters of the power lines. `scripts/interface_fonts.py` checks the hashes of the packages and makes our files. Only European letters, 124 KB in place of 7.6 MB with the Japanese ones, which their licences allow under the same names. Read only when that interface is chosen |
+| Chakra Petch | From the npm package `@fontsource/chakra-petch` 6.0.2 | SIL OFL 1.1 | Not applicable | The letters of the starship bridge. The licence reserves no font name. The same script checks the hash of the package and makes our file, 51 KB. Read only when that interface is chosen |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
 | Grenze and Grenze Gotisch | From Google Fonts, 2026-12-30 | SIL OFL 1.1, no reserved name | Not applicable | The lettering of the [Grim Engine](design/main-screens.md#the-grim-engine), 120 KB for both. Only the letters of European languages and the weights it uses. Loaded once someone opens it. `scripts/interface_fonts.py` checks the hash of the originals and makes our files |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
@@ -92,14 +94,18 @@ would warn us.
 | polling | 3.12 | MIT or Apache 2.0 | None found | Waits for the shell and the app at once. alacritty_terminal already uses it, and takes nothing else |
 | unicode-width | 0.2 | MIT or Apache 2.0 | None found | Says which characters are marks on another one, for a shared terminal. alacritty_terminal already uses it |
 | Flite, with its voice "slt" | Commit `6c9f20d` | Like BSD, with [a few notices](../app/licenses/flite.txt) | Not in a database we could reach | The voice on Linux, which has none of its own that every system has. The build downloads the source, checks its hash and compiles only what we need, unchanged. The GPL files in it are for a build system that we don't use. eSpeak NG and Piper are under the GPL, so we can't build them in. The [security model](security-model.md#speech) says how we keep odd text away from it |
+| Tesseract | 5.5.6 | Apache 2.0 | None found for this version. Those of 2026 need a damaged file with the data of a language, and we only have our own | Reads the words in pictures, in a [locked program of its own](../app/words_part/README.md) on Windows and Linux. The build checks the hash of its source, and leaves out downloads, archives, its old engine and its windows. [The trial](https://github.com/Sinoffate/null9/issues/846) says why not ocrs: it was several times slower, took more memory and knows no accents |
+| Tesseract's data for 10 languages | `tessdata_fast` at `8816944` | Apache 2.0 | Not applicable | English, Chinese (simplified), French, German, Italian, Japanese, Korean, Portuguese, Russian and Spanish, 25 MB, about 11 MB in the download. Built into that program after a check of each hash |
+| Leptonica | Commit `0597961`, of 2026-12-30 | BSD 2-Clause | None found after that commit. The release 1.87.0 has CVE-2026-137063 and CVE-2026-112213 | Prepares the picture for Tesseract. A commit, because the newest release lacks a year of [fixes for its memory](../app/words_part/README.md#why-this-leptonica). Built without anything that reads or writes files with pictures |
+| seccompiler | 0.5.0 | Apache 2.0 or BSD 3-Clause | None found | Locks that program in on Linux. By the rust-vmm project. The [extension trial](../tests/extensions/README.md) uses it for the same |
 | unicode-normalization | 0.1.26 | MIT or Apache 2.0, and Unicode 3.0 | None found | Takes the accents off letters for that voice. The call keys already use it |
-| cc | 1.16 | MIT or Apache 2.0 | None found | Compiles Flite. It runs only while building |
+| cc | 1.16 | MIT or Apache 2.0 | None found | Compiles Flite, and our side of Tesseract. It runs only while building |
 | flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
 | opusic-sys | 0.7.9 | BSD 3-Clause | None found | Records and plays voice messages, on every system. It builds the unchanged C code of Opus 1.6.1, which comes with it. WebRTC has Opus inside, but gives no access to it. Our own code around it is small. The "Voice messages" workflow checks it |
 | ogg | 0.9.2 | BSD 3-Clause | None found | Reads and writes the container of voice messages. It is all Rust, so a damaged file can't break memory. Brings in only `byteorder` (MIT or Unlicense) |
 | fs4 | 1.1.1 | MIT or Apache 2.0 | None found | Says how much room a disk has, before a recording starts |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
-| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model and the source of Flite. They run only while building |
+| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model and the sources of Flite, Tesseract and Leptonica. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
 | webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. |
@@ -155,6 +161,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   share part makes the certificate itself with `rcgen`.
 - **New versions for the share part.** Dependabot can't follow them, so
   [look by hand](../app/share_part/README.md#look-for-new-versions).
+- **New versions of Tesseract and Leptonica.** Dependabot doesn't follow them, so
+  [look by hand](../app/words_part/README.md#look-for-new-versions).
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.
@@ -192,8 +200,10 @@ app gets another WebRTC version. Then:
    and FFmpeg's commit in the file.
 3. Update the address and the hash in `scripts/opus_notice.sh`. Opus 1.6.1 has the same text.
 
-The notice of Opus is not in the repository, because the owner wants to keep its text out.
-`scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
+The notices of Opus and `seccompiler` are not in the repository, because the owner wants to keep
+their texts out. `scripts/opus_notice.sh` downloads them, checks their hashes and puts them into the app.
+After an update of `seccompiler`, update its address and hash there, and the hash in
+`scripts/rust_notices.py`. The builds on
 GitHub run it. Run it yourself before giving anyone a build of your own, and don't commit the
 change.
 

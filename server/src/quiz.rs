@@ -3,6 +3,8 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    fmt,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -24,8 +26,7 @@ const AT_LEAST: Duration = Duration::from_secs(5);
 /// How long the quiz waits for whoever asks, once they are gone.
 const KEPT: Duration = Duration::from_secs(60);
 
-/// As it comes from whoever asks. Like `Quiz`, it is not `Debug`, so that no question can end up
-/// in a log.
+/// As it comes from whoever asks. It is not `Debug`, so that no question can end up in a log.
 #[derive(Deserialize)]
 pub struct Written {
     /// For each question.
@@ -55,7 +56,8 @@ pub struct Quiz {
     gone: Option<Instant>,
     here: HashSet<Uuid>,
     time: Duration,
-    questions: Vec<Question>,
+    /// Shared, because each change is passed on as a copy of the whole quiz.
+    questions: Arc<[Question]>,
     /// The question it is at, and how it stands.
     at: usize,
     opened: Instant,
@@ -81,9 +83,7 @@ enum State {
 /// A quiz as one person may see it.
 #[derive(Serialize)]
 pub struct Shown {
-    /// Who asks.
-    asks: Uuid,
-    /// How long the quiz still waits for them, if they are gone.
+    /// How long the quiz still waits for whoever asks, if they are gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_seconds: Option<u64>,
     /// The question it is at, counted from 1.
@@ -94,7 +94,7 @@ pub struct Shown {
     counted: usize,
     /// While the question is open.
     #[serde(skip_serializing_if = "Option::is_none")]
-    seconds_left: Option<u64>,
+    time_left: Option<u64>,
     /// Not for people who came after it was opened.
     #[serde(skip_serializing_if = "Option::is_none")]
     question: Option<ShownQuestion>,
@@ -115,7 +115,7 @@ pub struct Shown {
     points: Option<Vec<Points>>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 struct ShownQuestion {
     text: String,
     answers: Vec<String>,
@@ -125,6 +125,19 @@ struct ShownQuestion {
 struct Points {
     user_id: Uuid,
     points: u32,
+}
+
+/// Without the questions, so that none can end up in a log.
+impl fmt::Debug for Quiz {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Quiz")
+    }
+}
+
+impl fmt::Debug for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Shown")
+    }
 }
 
 impl Question {
@@ -179,12 +192,19 @@ impl Quiz {
         })
     }
 
-    /// Takes an answer, counted from 0, or changes it. Answers whether anything is different.
-    pub fn answer(&mut self, user_id: Uuid, answer: usize, now: Instant) -> Result<bool> {
+    /// Takes an answer, counted from 0, to a question, counted from 1, or changes it. Answers
+    /// whether anything is different.
+    pub fn answer(
+        &mut self,
+        user_id: Uuid,
+        question: usize,
+        answer: usize,
+        now: Instant,
+    ) -> Result<bool> {
         if user_id == self.asks {
             return Err(Error::Forbidden("You ask the questions."));
         }
-        if self.state_at(now) != State::Open {
+        if self.state_at(now) != State::Open || question != self.at + 1 {
             return Err(Error::Conflict("The time is up."));
         }
         match self.people.get(&user_id) {
@@ -232,6 +252,15 @@ impl Quiz {
         self.state = State::Over;
     }
 
+    pub fn is_over(&self) -> bool {
+        self.state == State::Over
+    }
+
+    /// It is over, and every question was asked.
+    pub fn is_finished(&self) -> bool {
+        self.is_over() && self.counted == self.questions.len()
+    }
+
     /// Notices who is in the call now, and what time it is. Answers whether that changed
     /// anything.
     pub fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
@@ -254,12 +283,11 @@ impl Quiz {
         let question = (self.state != State::Over && self.people.contains_key(&user_id))
             .then(|| &self.questions[self.at]);
         Shown {
-            asks: self.asks,
             kept_seconds: self.gone.map(|gone| left(gone + KEPT)),
             number: self.at + 1,
             questions: self.questions.len(),
             counted: self.counted,
-            seconds_left: is_open.then(|| left(self.opened + self.time)),
+            time_left: is_open.then(|| left(self.opened + self.time)),
             question: question
                 .map(|q| ShownQuestion { text: q.text.clone(), answers: q.answers.clone() }),
             may_answer: is_open && user_id != self.asks && self.people.get(&user_id) == Some(&true),
@@ -368,7 +396,7 @@ mod tests {
         }
 
         fn answer(&mut self, who: Uuid, answer: usize, second: u64) -> Result<bool> {
-            self.quiz.answer(who, answer, self.at(second))
+            self.quiz.answer(who, self.quiz.at + 1, answer, self.at(second))
         }
 
         fn follow(&mut self, here: &[Uuid], second: u64) -> bool {
@@ -389,7 +417,7 @@ mod tests {
         }
 
         fn is_open(&self) -> bool {
-            self.see(self.bob).seconds_left.is_some()
+            self.see(self.bob).time_left.is_some()
         }
     }
 
@@ -444,7 +472,7 @@ mod tests {
     #[test]
     fn nobody_is_sent_the_right_answer_before_the_time_is_up() {
         let mut s = scene(2);
-        s.quiz.questions[0].answers[1] = "the right one".into();
+        Arc::make_mut(&mut s.quiz.questions)[0].answers[1] = "the right one".into();
         s.answer(s.bob, 0, 1).unwrap();
         let sent = |s: &Scene, who| serde_json::to_value(s.see(who)).unwrap();
         for who in [s.bob, s.cat, s.dan, Uuid::new_v4()] {
@@ -489,6 +517,16 @@ mod tests {
         assert_eq!(s.see(s.bob).took, Some(vec![0, 1, 0]));
         assert_eq!(s.see(s.bob).your_points, 1);
         assert!(!s.follow(&s.all(), 22));
+    }
+
+    #[test]
+    fn an_answer_that_comes_late_is_not_for_the_next_question() {
+        let mut s = scene(2);
+        s.next(s.ann, 20).unwrap();
+        assert!(is_conflict(s.quiz.answer(s.bob, 1, 1, s.at(21))));
+        assert!(is_conflict(s.quiz.answer(s.bob, 3, 1, s.at(21))));
+        assert_eq!(s.see(s.bob).answered, 0);
+        assert!(s.quiz.answer(s.bob, 2, 1, s.at(21)).unwrap());
     }
 
     #[test]
@@ -557,7 +595,7 @@ mod tests {
         // Nobody may have looked at the clock yet, and the answer still counts.
         s.next(s.ann, 20).unwrap();
         let shown = s.quiz.seen_by(s.bob, s.at(25));
-        assert_eq!((shown.number, shown.seconds_left), (2, Some(15)));
+        assert_eq!((shown.number, shown.time_left), (2, Some(15)));
         assert_eq!((shown.your_points, shown.answered, shown.your_answer), (1, 0, None));
         assert_eq!(shown.question.unwrap().text, "Question number 1");
         // A second press by mistake skips nothing.

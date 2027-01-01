@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../files/file_source.dart';
 import '../files/outgoing_file.dart';
 import '../two_factor/models.dart';
+import '../voice_messages/voice_draft.dart';
 
 /// Private conversations, as the screens see them. Keys, storing and sending are behind
 /// this, and `docs/direct-messages.md` says how they work.
@@ -157,6 +158,10 @@ abstract interface class DirectChat implements Listenable {
   set draft(String text);
   ValueNotifier<List<OutgoingFile>> get draftFiles;
 
+  /// A voice message that is recorded or waits to be sent. Only in memory, and thrown away
+  /// with the end of [DirectMessages].
+  ValueNotifier<VoiceDraft?> get voiceDraft;
+
   /// Why nothing can be sent now, or null if it can. Before [id] is set this can come a
   /// moment after opening, once the devices of the others are known.
   DirectHold? get hold;
@@ -212,6 +217,9 @@ abstract interface class DirectChat implements Listenable {
   /// The person writes to devices that nobody confirmed. Only where
   /// [HoldNewDevice.maySendAnyway]. They stay [DirectTrust.nobody].
   Future<void> sendAnyway(HoldNewDevice hold);
+
+  /// The person says that those who had left may be here again.
+  Future<void> letStay(HoldReturned hold);
 
   /// The person goes on after [HoldNotPrivate]. This device asks to be put back.
   Future<void> goOn();
@@ -272,6 +280,23 @@ class HoldNewDevice extends DirectHold {
   int get hashCode => Object.hash(maySendAnyway, Object.hashAll(devices));
 }
 
+/// [people] had left the group or were taken out, and are in it again. This device can't know
+/// whether someone added them. Ends with [DirectChat.takeOut] or [DirectChat.letStay].
+class HoldReturned extends DirectHold {
+  const HoldReturned(this.people);
+
+  final List<DirectPerson> people;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HoldReturned && listEquals(other._ids, _ids);
+
+  List<String> get _ids => [for (final one in people) one.id];
+
+  @override
+  int get hashCode => Object.hashAll(_ids);
+}
+
 /// A device under the person's own name that they don't know. It ends with
 /// [DirectChat.removeUnknown], or with comparing codes as with anyone else's device.
 class HoldOwnDevice extends DirectHold {
@@ -317,6 +342,9 @@ enum DirectTrust {
 
   /// Nobody confirmed it, and it came later.
   nobody,
+
+  /// Its person had left the group, and is in it again. See [HoldReturned].
+  returned,
 }
 
 @immutable

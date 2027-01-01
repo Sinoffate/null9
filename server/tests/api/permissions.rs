@@ -293,12 +293,17 @@ async fn screen_limits_are_off_until_a_manager_sets_them(db: PgPool) {
 
 /// What a call token says, once its signature and times are checked.
 pub fn claims(call: &Value) -> Value {
-    let token = text(&call["token"]);
+    claims_for(&call["token"], 300)
+}
+
+/// The same for a token that lasts so many seconds.
+pub fn claims_for(token: &Value, seconds: u64) -> Value {
+    let token = text(token);
     let key = DecodingKey::from_secret(CALL_SECRET.as_bytes()).unwrap();
     let rules = Validation::new(Algorithm::HS256);
     let claims = decode::<Value>(&token, &key, &rules).unwrap().claims;
     let left = claims["exp"].as_u64().unwrap() - get_current_timestamp();
-    assert!((240..=300).contains(&left), "{left}");
+    assert!((seconds * 4 / 5..=seconds).contains(&left), "{left}");
     claims
 }
 

@@ -57,6 +57,8 @@ tests/front-window/desktop.sh gnome
 (cd tests/voices && .venv/bin/python -m unittest)
 # After a change in tests/jam/. Set up tests/media/ first. The whole trial is in its README.
 (cd tests/jam && PYTHONPATH=../media ../media/.venv/bin/python -m unittest)
+# After a change in tests/jam/homes/. Build it first, as its README says.
+(cd tests/jam/homes && build/jam-homes-test && python3 try.py build/jam-homes)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 ```
@@ -89,6 +91,9 @@ For changes in `tests/extensions/`, run the same four there, also with `--releas
 no database.
 
 For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
+
+For changes in `app/words_part/`, run the same four there, with `--release` for clippy and the
+tests. They need no database, but CMake and a C++ compiler, and download Tesseract.
 
 For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
 They need no database, but clang 21 or newer and a LiveKit server, as its README says.
