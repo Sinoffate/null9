@@ -22,6 +22,7 @@ import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../tour/tour.dart';
 import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
@@ -33,6 +34,9 @@ import 'parts.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
 import 'pins_view.dart';
+import '../decisions/decision_window.dart';
+import '../decisions/decision_words.dart';
+import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
@@ -128,6 +132,7 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      DecisionsScope.of(context) == null,
       _session.showsPolls,
     );
   }
@@ -393,6 +398,14 @@ class _TimelineViewState extends State<TimelineView>
       onPin: PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
+            )
+          : null,
+      onDecide:
+          DecisionsScope.of(context) != null &&
+              mayDecide(widget.channel) &&
+              !message.isStream
+          ? () => unawaited(
+              askWhatWasDecided(context, _session, widget.channel, message),
             )
           : null,
       onDelete: isMine || widget.channel.may('manage_messages')
@@ -666,33 +679,37 @@ class _TimelineViewState extends State<TimelineView>
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: widget.channel.may('send_messages')
-                ? VoiceBar.of(
-                    _timeline,
-                    onSent: _toNewest,
-                    orElse: Composer(
-                      session: _session,
-                      channelId: widget.channel.id,
-                      controller: _text,
-                      focusNode: _writing,
-                      hint: _timeline.root?.isStream ?? false
-                          ? 'Message the stream chat'
-                          : _isThread
-                          ? 'Reply'
-                          : 'Message ${widget.channel.name}',
-                      files: _timeline.draftFiles,
-                      voiceDraft: _timeline.voiceDraft,
-                      maxFileBytes: widget.channel.may('attach_files')
-                          ? _session.server?.maxFileBytes
-                          : null,
-                      onMakePoll: _session.hasPolls
-                          ? () => unawaited(_makePoll())
-                          : null,
-                      onSend: _send,
-                      // Otherwise it would take the keyboard from the command line.
-                      takesFocus: _isThread || !context.palette.hasLines,
-                      onTyped: (text) => _session.typing.typed(
-                        _timeline,
-                        isEmpty: text.trim().isEmpty,
+                ? TourTarget(
+                    // On a phone, the list of channels has it.
+                    stop: _isThread ? null : TourStop.write,
+                    child: VoiceBar.of(
+                      _timeline,
+                      onSent: _toNewest,
+                      orElse: Composer(
+                        session: _session,
+                        channelId: widget.channel.id,
+                        controller: _text,
+                        focusNode: _writing,
+                        hint: _timeline.root?.isStream ?? false
+                            ? 'Message the stream chat'
+                            : _isThread
+                            ? 'Reply'
+                            : 'Message ${widget.channel.name}',
+                        files: _timeline.draftFiles,
+                        voiceDraft: _timeline.voiceDraft,
+                        maxFileBytes: widget.channel.may('attach_files')
+                            ? _session.server?.maxFileBytes
+                            : null,
+                        onMakePoll: _session.hasPolls
+                            ? () => unawaited(_makePoll())
+                            : null,
+                        onSend: _send,
+                        // Otherwise it would take the keyboard from the command line.
+                        takesFocus: _isThread || !context.palette.hasLines,
+                        onTyped: (text) => _session.typing.typed(
+                          _timeline,
+                          isEmpty: text.trim().isEmpty,
+                        ),
                       ),
                     ),
                   )

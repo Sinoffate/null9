@@ -1,6 +1,6 @@
 //! Asks the media server, LiveKit, who is in its rooms, and takes people out of them.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, error::Error as _, io, time::Duration};
 
 use futures_util::{StreamExt, TryStreamExt, stream};
 use jsonwebtoken::{EncodingKey, Header, encode, get_current_timestamp};
@@ -407,7 +407,7 @@ impl Media {
         let grant = Grant { iss: &self.config.api_key, nbf: now, exp: now + TOKEN_SECONDS, video };
         let token = sign(&self.config, &grant)?;
         let url = format!("{}/twirp/livekit.RoomService/{method}", self.config.url);
-        let failed = |e: reqwest::Error| Error::Internal(format!("{method}: {e}"));
+        let failed = |e: reqwest::Error| Error::Internal(format!("{method}: {}", explain(&e)));
         let reply = self.client.post(url).bearer_auth(token).json(&body).send().await;
         let reply = reply.map_err(failed)?;
         if reply.status() == StatusCode::NOT_FOUND && method != "ListRooms" {
@@ -422,7 +422,34 @@ impl Media {
             }
         }
         let answer = serde_json::from_slice(&answer);
-        answer.map(Some).map_err(|e| Error::Internal(format!("{method}: {e}")))
+        // Its text can quote the answer.
+        answer.map(Some).map_err(|e: serde_json::Error| {
+            let kind = e.classify();
+            Error::Internal(format!("{method}: cannot read the answer: {kind:?}"))
+        })
+    }
+}
+
+/// Says what went wrong in fixed words and with the system's own reason. The error's texts can
+/// hold an address, which must not be in the log.
+fn explain(error: &reqwest::Error) -> String {
+    if let Some(status) = error.status() {
+        return format!("it answered with {}", status.as_u16());
+    }
+    let what = if error.is_timeout() {
+        "no answer in time"
+    } else if error.is_connect() {
+        "could not connect"
+    } else {
+        "the request failed"
+    };
+    let mut causes = std::iter::successors(error.source(), |&cause| cause.source());
+    match causes.find_map(|cause| cause.downcast_ref::<io::Error>()) {
+        Some(cause) => match cause.raw_os_error() {
+            Some(code) => format!("{what}: {}", io::Error::from_raw_os_error(code)),
+            None => format!("{what}: {}", cause.kind()),
+        },
+        None => what.into(),
     }
 }
 
@@ -488,6 +515,17 @@ mod tests {
         let media = livekit("ListRooms", post(answer)).await;
         let error = media.rooms().await.err().unwrap();
         assert!(format!("{error:?}").contains("too long"), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn an_error_never_quotes_the_answer_or_the_address() {
+        let media = livekit("ListRooms", post(async || r#"{"rooms":"private"}"#)).await;
+        let error = format!("{:?}", media.rooms().await.err().unwrap());
+        assert!(error.contains("cannot read") && !error.contains("private"), "{error}");
+
+        let media = livekit("ListRooms", post(async || StatusCode::UNAUTHORIZED)).await;
+        let error = format!("{:?}", media.rooms().await.err().unwrap());
+        assert!(error.contains("401") && !error.contains("127.0.0.1"), "{error}");
     }
 
     #[tokio::test]

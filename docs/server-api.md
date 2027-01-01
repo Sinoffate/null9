@@ -6,8 +6,11 @@ How apps talk to the Null9 server. The code is in `server/`.
 
 - Every address starts with `/api/v1`. Bodies are JSON, in both directions.
 - Ids are UUIDs and times are RFC 3339 text.
-- Except for `about`, `setup`, `register`, `sign-in`, `guest/look` and `guest/join`, send `Authorization: Bearer <token>`. Send
+- Except for `about`, `setup`, `register`, `sign-in`, `guest/look`, `guest/join` and what starts with [`own-login/`](#the-hosts-own-login-service), send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
+- Every answer has a random number in the header `x-request-id`. The server's
+  [log](debug-logs.md) has it on every line about that request, so it helps to find a fault. The
+  server ignores such a header in a request.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
@@ -37,7 +40,7 @@ wording:
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
-[Private messages](#private-messages), [guests](#guests) and [taking over](#taking-over) have a few codes of their own.
+[Private messages](#private-messages), [guests](#guests), [taking over](#taking-over) and [the host's own login service](#the-hosts-own-login-service) have a few codes of their own.
 
 ## Who runs the server
 
@@ -45,7 +48,7 @@ wording:
 
 ```json
 { "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null,
-  "needs_setup": false, "spares": 1 }
+  "needs_setup": false, "spares": 1, "login_service": { "host": "login.example.org", "is_open": false } }
 ```
 
 - `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
@@ -57,6 +60,8 @@ wording:
   offers to [make the first one](#accounts). Older servers leave it out.
 - `spares` says how many other machines hold a copy of everything that this server can read. The app shows
   it, so that members know. Older servers leave it out.
+- `login_service` is there if people can sign in with [the host's own login service](#the-hosts-own-login-service), and otherwise `null`.
+  With `is_open`, someone new needs no invite. Older servers leave it out.
 - A server from before this answers `404`.
 
 ## Accounts
@@ -75,7 +80,7 @@ wording:
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
-| `POST /me/delete` | `password` | `204`. [Deletes the account](#deleting-an-account) |
+| `POST /me/delete` | `password`, or [a fresh sign-in](#serious-steps) and proof | `204`. [Deletes the account](#deleting-an-account) |
 
 - `setup` makes the first account, with `is_admin`. It needs the setup code that the owner
   of the machine has. A wrong code answers `403`. Once there is any account, everything
@@ -268,6 +273,86 @@ The change counts at once in any case. Without the headers, nobody knows whether
 `GET /machines/has?change=0.1.0/16B3D48` answers `in_charge` and `machines`. `in_charge` is `false` if another machine took over
 without this change. Then the app offers to do it again. `machines` are the spares that have it by now.
 
+### The host's own login service
+
+A host can let people sign in with the login service that they have for everything, such as Authentik. [The
+design](own-login.md) says why each step is there. `about` says whether there is one, and which host it is on. Without
+one, everything here answers `404` with `no_login_service`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /own-login/attempts` | `secret_hash`, `back`, `device_name`?, `newcomer`? | `attempt` and `url`. Needs no account |
+| `POST /own-login/sign-in` | `attempt`, `secret`, `ticket`?, `newcomer`?, `tie_code`?, [proof](#two-factor-sign-in)? | `account` and `token`. Needs no account |
+| `GET /me/own-login` | | `tied_at`, `is_last_host` and `rests_at` |
+| `POST /me/own-login/attempts` | `secret_hash`, `back`, `device_name`?, `aim` | `attempt` and `url` |
+| `POST /me/own-login/tie` | `attempt`, `secret`, `ticket`?, `password`, [proof](#two-factor-sign-in)? | `token`, the new one of this device |
+| `POST /me/own-login/confirm` | `attempt`, `secret`, `ticket`, `aim` | `204`. For a [serious step](#serious-steps), before its last button |
+| `GET /own-login/accounts` | | Who is tied: `user_id`, `username`, `tied_at`, `is_resting`. Needs `is_admin` |
+
+Browsers and the login service use `/own-login/back`, `/own-login/press` and `/own-login/logout`. An app never does.
+
+#### Going through the browser
+
+1. The app makes a random secret and keeps it. `secret_hash` is its SHA-256, in base64url without padding.
+2. `back` is `{ "port": 40123 }`, where the app listens on `127.0.0.1`, or `"android"`. `device_name` is shown on a page and shortened to 40 characters.
+3. The app opens `url` in the system's browser. **It must be `https` and on the `host` from `about`,** or the app stops. The app shows that host before.
+4. The person signs in there and presses a button on a page of the Null9 server. The browser then goes to `http://127.0.0.1:40123/?ticket=...`, or on Android to
+   `null9://<the server's own name>/signed-in#...` with the ticket after the `#`. That can take 10 minutes.
+5. The app hands in the `attempt`, the `secret` and the `ticket`, within a minute.
+6. If something is missing, the answer says what. The app then sends all of it again within 5 minutes, **without `ticket`,** as that works only once.
+
+#### Signing in
+
+- Someone new sends `newcomer`, with `username`, `display_name`? and `invite`. An open server needs no invite. The app sends it when it starts, to hear early what would
+  fail, and again with the ticket. Only the second time counts.
+- `tie_code` is from the host, after they changed the login service. The app asks for it after `no_account`, and sends it only with or after the ticket.
+- **A session that rests:** send its old token as `Authorization`. If the same person signed in, the session goes on with a new token, and private messages stay.
+  In every other case it is a new session.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 403 | `sign_in_over` | Too late, used already, or not from the app that started it. Start again |
+| 403 | `no_account` | Nobody here is tied to this login. Offer to make an account, to enter a code, or to sign in with a password and tie it |
+| 403 | `wrong_code` | The `tie_code` is wrong, was used, or is older than 7 days |
+| 409 | `username_taken` | Pick another. The browser isn't needed again |
+| 409 | `login_has_account` | This login has another account already |
+| 503 | `login_service_down` | It doesn't answer |
+
+`forbidden` means that the invite is missing or not valid.
+
+#### Tying an account
+
+`aim` is `tie`. It takes the password, and the second step if there is one. After it:
+
+- **The password is gone,** and `PUT /me/password` answers `409`.
+- **Every other session is over.** This one goes on with the `token` in the answer. The old one is dead at once, also on the live connection. If the answer gets lost, the person signs in
+  as on a new device.
+
+`409` with `last_host` means that this is the only account with `is_admin` that has a password. It can't be tied or deleted. `is_last_host` says so ahead.
+
+#### Serious steps
+
+Wherever a signed-in person sends their `password` to show that it is really them, a tied account sends `fresh_sign_in` in its place, with `attempt`, `secret` and `ticket`. These are updating the server,
+deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), [starting over](#private-messages) with private messages, and [giving a server away](#giving-a-server-away). The second step is asked as well, for all of them.
+
+- `aim` says for what: `update_server`, `delete_account`, `change_second_step`, `start_over` or `{ "give_server": "<its id>" }`. It counts for one step of that kind, for the session that started it and, with an id, for that server only.
+- The ticket lasts a minute. So the app sends it to `POST /me/own-login/confirm` as soon as the browser is back. That does nothing by itself, and the person then has 5 minutes for the
+  last button in the app. The step itself gets `fresh_sign_in` without `ticket`.
+- Without it, the answer is `403` with `fresh_sign_in_needed`. With another login than the account's, it is `someone_else`.
+
+#### When a session ends or rests
+
+These come with `401`, in place of `unauthorized`:
+
+| `code` | Meaning |
+| --- | --- |
+| `session_resting` | The login service hasn't confirmed this sign-in for 24 hours. **Keep the token.** The session goes on when the service answers again. Try now and then, and offer to sign in anew |
+| `login_service_ended` | The login service ended it. It doesn't say whether the person was removed or signed out |
+| `account_tied` | The account was tied on another device |
+| `login_service_changed` | The host changed the login service. The person needs a code from them |
+
+The live connection closes with `4003` when the session rests, and with `4001` when it ended. In the last hour before it rests, the live connection sends `sign_in_rests`, and `rests_at` is set.
+
 ### Two-factor sign-in
 
 A person can add a second step to signing in: a code from any authenticator app that follows
@@ -290,6 +375,7 @@ TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), [security keys](#secu
 | `POST /me/two-factor/certificates/{certificate}/remove` | `password`, proof | `204` |
 
 - **Proof** is a `code`, a `security_key` or a `certificate`, for an account that has a second step already.
+- An account that is tied to [the host's own login service](#the-hosts-own-login-service) has no password. It sends [a fresh sign-in](#serious-steps) in its place.
 - **Signing in:** the right password without proof answers `403` with `two_factor_needed`.
   The `error` then has `second_step`: `has_app`, and `security_key` and `certificate`, which are
   `null` or what a [security key](#security-keys) or a [card](#certificates) has to sign. Send
@@ -365,7 +451,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 9 to [give a server away](#giving-a-server-away) |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account), 9 to [give a server away](#giving-a-server-away) |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -502,7 +588,7 @@ see it, in the account, the profile and the list of members:
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
-`is_admin`. If no answer arrives, the account may be gone: signing in shows which.
+`is_admin` that has a password. If no answer arrives, the account may be gone: signing in shows which.
 
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
@@ -532,7 +618,7 @@ see it, in the account, the profile and the list of members:
 | `GET /servers/{server}` | | Membership |
 | `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`?, `temporary_role_id`? | `manage_server` for the name, Seerr's address and the [role for temporary channels](#temporary-channels), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
-| `PUT /servers/{server}/owner` | `user_id`, `password`, [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
+| `PUT /servers/{server}/owner` | `user_id`, `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
 | `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `turn_off_join_sounds` |
@@ -553,7 +639,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), and `has_picks`, for those that know [who picks next](#who-picks-next). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), and `has_inner_groups`, for those with [groups in groups](#groups-in-groups). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
@@ -573,11 +659,11 @@ Members come 200 at a time, ordered by id. For the next ones, pass the last id a
 ### Giving a server away
 
 Whoever gives a server to another member can't take it back, so `PUT /servers/{server}/owner` asks
-again who is there. It takes the `password`, and a proof from an account with a
+again who is there. It takes the `password`, or [a fresh sign-in](#serious-steps), and a proof from an account with a
 [second step](#two-factor-sign-in), which the server asks for in the same way as for a change to that
 step.
 
-- Without `password`, as from an app from before this, it answers `400` with a sentence that says to
+- Without either, as from an app from before this, it answers `400` with a sentence that says to
   update Null9. The server keeps its owner.
 - A wrong password answers `403` with `forbidden`. Tries count together with those for other changes
   that take the password: 5 at once, then one a minute.
@@ -765,7 +851,7 @@ or name of a person.
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
 | `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
-| `group_updated` | Changed: `name`, `reordered` |
+| `group_updated` | Changed: `name`, `reordered`, `moved`, `follows_parent` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
@@ -958,20 +1044,21 @@ role has its place in the same order as the others.
   for someone who holds it only in one place.
 - **Rank.** For anything done in that place, a person ranks by the highest role that they hold
   there or in the server, and so does whoever they act on. Everywhere else it changes nothing.
-  Moving someone takes the rank in both channels. A change in a group takes it in every channel
-  that follows the group too.
+  Moving someone takes the rank in both channels. A change in a group takes it in every group and
+  channel that follows the group too.
 - **Giving and taking** needs `give_roles` there, a higher rank there, and everything there that
   the role allows or says never to. For one that says `always`, it takes having the same always
   there. Someone with [limits](#limits-for-roles) can't lift a person above them this way.
 - **Changing or deleting the role** also takes having what changes in every place where someone
   holds it, because it changes what they can do there.
 - **Groups.** A channel that follows its group uses the roles held in the group as well as its own.
-  When it stops following, it gets a copy of them. When it follows again, its own are dropped, and
+  So does a group that follows the group around it, and with it the channels that follow it.
+  When one stops following, it gets a copy of them. When it follows again, its own are dropped, and
   whoever does that must be allowed to give or take each one that this changes.
 - **It ends** when the person leaves the server, and with the role, the channel or the group.
 - `place-roles` lists each with `user_id`, `role_id`, and `channel_id` or `group_id`. It leaves out
   channels that the person asking cannot see. A group is in it if they can see the group or a channel
-  that follows it.
+  that follows it, also by way of an inner group.
 - `?dry_run=true` on a `PUT` or `DELETE` saves nothing and answers like a
   [trial run of a role](#limits-for-roles).
 - Up to 100 roles can be held in one channel or group.
@@ -1060,8 +1147,8 @@ it is only about channels that the person asking can see, and says nothing of ot
 | `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`?, `form_only`? | `manage_channels` for its name, its looks and `form_only`, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
-| `POST /servers/{server}/groups` | `name` | `arrange_channels` |
-| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`? | `arrange_channels` |
+| `POST /servers/{server}/groups` | `name`, `parent_id`? | `arrange_channels`, in the outer group if there is one |
+| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`?, `parent_id`?, `follows_parent`? | `arrange_channels`, also in a new outer group. `follows_parent` is explained below |
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
@@ -1090,10 +1177,32 @@ it is only about channels that the person asking can see, and says nothing of ot
   request. The others keep their order, so two people can arrange different channels at
   once. If the other one has gone, or the caller cannot see it, the answer is `400`.
 - A new channel or group comes last. So does a channel that moves to another group without
-  `after`. When a group is deleted, its channels go after those outside every group.
+  `after`. When a group is deleted, its channels go after those outside every
+  group, or after those of the group that it was in.
 - `position` is the place in the list of what the caller sees. It differs between people,
   because the real numbers would tell someone that hidden channels lie in between.
   Channels and spacers are numbered together.
+
+### Groups in groups
+
+A group can lie in another one, one level deep: a group that holds groups cannot lie in one itself.
+Such a request answers `400`. Each group has `parent_id`, the group it lies in or `null`, and
+`follows_parent`. `groups` lists each group right before the groups in it.
+
+- **Making and moving.** `POST` with `parent_id` makes a group in another one, and `PATCH` with it
+  moves one there, or out again with `null`. `after` then names a group in the same place.
+- **Permissions.** A group with `follows_parent` uses the overrides of the outer group, and so do
+  the channels that follow it. A new one follows. Setting an override in it first copies those of
+  the outer group, and it stops following, as a channel does.
+- **Moving opens nothing.** A group that moves keeps the permissions it had and stops following. To
+  follow the new one, send `parent_id` and `follows_parent: true` together. Changing
+  `follows_parent` takes what changing `follows_group` takes for a channel.
+- **Deleting** a group takes its channels to the group around it, and an outer group leaves the
+  groups in it at the top. All of them keep the permissions they had.
+- Whoever is shown a group also gets the one around it, with its name, even without a channel to
+  see there.
+- The limit of 100 groups in a server counts them all.
+- An app from before this shows the groups one below the other, each with its channels.
 
 ### Spacers
 
@@ -1215,14 +1324,14 @@ When rank or a missing permission stops one of these changes, the error also has
 
 ### Trying a change first
 
-Add `?dry_run=true` to a `PUT` of an override, to `copy`, or to `PATCH /channels/{channel}`. Nothing
-is saved, and the answer says what the change would do. A misspelled name in the address
+Add `?dry_run=true` to a `PUT` of an override, to `copy`, to `PATCH /channels/{channel}` or to
+`PATCH /servers/{server}/groups/{group}`. Nothing is saved, and the answer says what the change would do. A misspelled name in the address
 is refused with `400`:
 
 | Field | Meaning |
 | --- | --- |
 | `channels` | Channels that would change |
-| `unchanged_channels` | Channels in the same group that have overrides of their own |
+| `unchanged_channels` | Channels in the same group, or in a group in it, that have overrides of their own |
 | `people` | Each `user_id` affected, with the permissions `gained` and `lost` in those channels |
 | `more_people` | True when more than 200 people are affected. Only the first 200 are listed |
 | `check` | Stands for this result |
@@ -1239,7 +1348,7 @@ and nothing is saved.
 | `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below. With a role also `channel_id=` or `group_id=`, as if it were held only there |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
-overrides are the group's. Each entry in `permissions` has `permission`, `allowed`,
+overrides are a group's, and names that group. It can be the one around the channel's own. Each entry in `permissions` has `permission`, `allowed`,
 `role_ids` and `decided_by`:
 
 | `decided_by` | Meaning |
@@ -1426,6 +1535,9 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+  It also looks at the [words in pictures](#words-in-pictures). The text and each picture are searched
+  on their own, so words from two of them don't add up. `found_in_pictures` in the answer has the ids of the files
+  whose words match, also when the text matches too.
 
 ### Polls
 
@@ -1853,6 +1965,9 @@ whoever runs the machine stay whole until their end date.
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel` |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
+| `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
+| `GET /files/{file}/words` | | `view_channel` |
+| `DELETE /files/{file}/words` | | Having sent it, and `view_channel` |
 
 To share a file:
 
@@ -1863,7 +1978,8 @@ To share a file:
 3. Send a message with the id in `file_ids`, up to 10 for each message. `body` may then
    be left out.
 
-- A message lists its `files`, each with `id`, `name` and `size`.
+- A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
+  [words](#words-in-pictures) to ask for.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -1875,6 +1991,24 @@ To share a file:
 
 Files in [private messages](#private-messages) work the same, with a few
 [differences](direct-message-interface.md#files).
+
+### Words in pictures
+
+The app can read the words in a picture on the person's own device, and give them to the server
+before it sends the message. Search then finds the picture. The server never reads a picture itself.
+
+- `PUT` takes plain text with line breaks, up to 8,000 characters for each picture. Cut longer text at a
+  word. Empty text takes the words out again. Signs that nobody can see are left out.
+- Once the picture is sent, its words can't change, and `PUT` answers `404`. Whoever sent it can still take
+  them out with `DELETE`. Then the message arrives again as `message_updated`.
+- Without words, or if `PUT` fails, send the picture anyway. A server from before this answers `404`.
+- `GET` answers with `words`, for anyone who can see the picture, or `404` if there are none.
+- **They are for searching and for screen readers only.** Programs misread, and a changed app can send
+  other words. So show the picture with them, and show them as plain text without links. They mention
+  and notify nobody, are not in the message or what arrives live, and never go to the host's [own AI](own-ai.md).
+- File names and paths are found whole and in parts: `services` finds `/registry/services`.
+- They go with the picture. In a private message they belong inside the sealed message, so the server
+  refuses them there.
 
 ## Tournaments
 
@@ -1952,7 +2086,8 @@ limit.
 - An app that never sends key packages, such as one of 0.4, gets none of it: no live message, no notice,
   and nobody can write to it.
 - It needs `NULL9_CALL_SIGNING_KEY`, like calls. Without it, the answer is `503`.
-- The locked backup and calls from a conversation are not built yet.
+- The locked backup is not built yet. [Calls from a conversation](direct-message-interface.md#calls) are built here, and
+  not in the app.
 
 ### Blocked people
 
@@ -2495,8 +2630,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are seven kinds: the
-ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
+A round is something short that the people in one call do together. There are eight kinds: the
+ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2518,6 +2653,9 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
 | `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
 | `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
 | `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
+| `POST /channels/{channel}/round/buzzer-quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `POST /channels/{channel}/rounds/{round}/buzzer-quiz/press` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/buzzer-quiz/open`, `…/verdict`, `…/next`, `…/points`, `PUT …/question` | This device in the call, `send_messages`, and being the one who asks |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2544,7 +2682,7 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, `leader_gone`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
   account were left in a ready check, or nobody at a wheel or in a game,
   or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
@@ -2566,7 +2704,7 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
 - A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
-  last move.
+  last move, unless it says something else there.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound. Only the night of a game with secret roles touches the call.
 
@@ -2639,6 +2777,56 @@ The first question opens at once. A round of the kind `quiz` has these too:
 - **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
 - **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
   first. Each right answer is one point. A question that was still open does not count.
+
+#### Quiz with a buzzer
+
+One person asks their questions aloud, and whoever presses first may answer. To start one, send how many `questions`
+there will be, from 1 to 30, or leave it out. With `teams`, lists of user ids, people play in 2 to 10 teams:
+
+```json
+{ "questions": 12, "teams": [["<user id>", "<user id>"], ["<user id>"]] }
+```
+
+Everyone in a team has to be in the call, in one team only, and not be the one who asks. Without `teams`, everyone plays alone.
+A round of the kind `buzzer_quiz` has these too, and everyone in the call gets the same:
+
+```json
+{
+  "number": 5,
+  "questions": 12,
+  "buzzers": "pressed",
+  "first": "<user id>",
+  "wrong": "<user id>",
+  "waits": ["<user id>"],
+  "teams": [],
+  "points": [{ "user_id": "<user id>", "points": 3 }]
+}
+```
+
+- **Whoever started it asks,** and does not play. Each request but `points` names the `question` that the person had in
+  front of them, counted from 1. If the quiz is at another `number` by now, the answer is `409`.
+- **`buzzers`** is `closed` at first. `POST …/open` with `{ "question": 5 }` opens them. Once someone pressed, it is `pressed`, with that
+  person as `first`. After a right answer it is `right`, also with what the answer was `worth`.
+- **`POST …/press`** with `{ "question": 5 }` counts if it is the first one that the server handles while the buzzers are open. The
+  server takes no time from an app, so a slow connection is a small disadvantage, and the app has to say so. A press
+  that is too early, or after someone else's, answers `409` and changes nothing. Nobody is told of it. So does the press of someone who
+  waits. Someone in no team gets `403`.
+- **`POST …/verdict`** takes `{ "question": 5, "user_id": "<user id>", "right": true, "points": 1 }` about whoever is
+  `first`, or answers `409` if that is someone else by now. A right answer gives 1 to 100 `points`, or 1 if they are left out. After a wrong one the
+  buzzers are `open` again. The person is then `wrong`, and is in `waits` until the next question, with their whole team.
+- **If whoever is `first` leaves the call** before the verdict, the buzzers are `open` again, and that person waits.
+- **`POST …/next`** with `{ "question": 5 }` goes on, whether anyone knew it or not. The buzzers are `closed` then. After the last question it ends the quiz
+  with `finished`.
+- **`POST …/points`** with `{ "user_id": "<user id>", "by": -1 }` corrects the points of a person, or of their whole team, until the quiz
+  has ended. Points can go below zero.
+- **Points** are in `points` for people who play alone, the most first, and only for those who ever got any. With teams they are in `teams`:
+  `[{ "people": ["<user id>"], "points": 4 }]`. The last news has them too.
+- **The questions stay on the device** of whoever asks. Only `PUT …/question` with `{ "question": 5, "text": "…" }` sends one, of up to
+  200 characters, and everyone gets it as `question` until the next one. Whoever runs the server could read it then, and the app says so. Nothing takes the
+  answer to a question, so an app must never send it.
+- **It goes on for as long as whoever asks is in the call,** and `seconds_left` stays at 600. Once they are gone, it and `kept_seconds` count
+  down from 60. At 0, the quiz ends with `leader_gone`.
+- **The buzzer has nothing to do with the microphone.** An app must not open it for a press.
 
 #### Bingo
 
@@ -3041,6 +3229,7 @@ start from now. The server then sends:
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
@@ -3226,6 +3415,7 @@ While someone writes, their app sends this over the same connection:
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
 | 4002 | The account was deleted |
+| 4003 | The session [rests](#when-a-session-ends-or-rests). Keep the token, and try again later |
 
 ### Talking
 
@@ -3313,6 +3503,9 @@ nobody else, not even the person themselves:
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
 | Reading `about` or looking at a guest pass from one address, and anything under `/takeover`, together | 60, then 1 a second |
 | Wrong passwords and second steps for letting a spare take over, for one username from any address | 5, then 1 every 12 minutes |
+| Sign-ins in the browser started from one address | 20, then 1 every 3 minutes |
+| Sign-ins in the browser that failed when the app handed them in, from one address | 20, then 1 a minute |
+| Messages of the login service that someone signed out, from one address | 200, then 2 a second |
 | Registrations, tries at `setup`, uses of a guest pass and wrong codes for one, from one address, together | 20, then 1 a minute |
 | Guest passes open on one server | 50 |
 | Guests in one call | 10 |
@@ -3340,7 +3533,7 @@ nobody else, not even the person themselves:
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji added by one person | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
-| Files announced by one person | 50, then 1 a second |
+| Files announced by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
@@ -3381,9 +3574,14 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_BACKUP_STATUS` | Folder where the [nightly backups](self-hosting.md#back-up-every-night) say how they went, to [warn](#nightly-backups) the host. Without it, they count as off |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
-| `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
+| `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. It also encrypts what the sessions of tied accounts are renewed with. After a change, people who have two-factor sign-in need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
+| `NULL9_LOGIN_SERVICE` | The address (issuer) of the [host's own login service](#the-hosts-own-login-service), with `https://`. It needs the next two, `NULL9_ADDRESS` and `NULL9_TWO_FACTOR_KEY` too, and stays off until `test-own-login` worked |
+| `NULL9_LOGIN_CLIENT_ID`, `NULL9_LOGIN_CLIENT_SECRET` | What that service calls this server, and the secret for it |
+| `NULL9_LOGIN_CA` | The certificate authority to trust for that service, in the PEM format, if its certificate is not from a public one |
+| `NULL9_LOGIN_NEW_PEOPLE` | `everyone` lets anyone from that service make an account without an invite. `invited` unless set |
+| `NULL9_ADDRESS` | Where browsers find this server, such as `https://voice.example`. The login service sends them back there |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
@@ -3416,12 +3614,17 @@ null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
 null9-server sign-record-again
 null9-server take-over --main-is-off
+null9-server test-own-login
+null9-server untie-all
 null9-server healthcheck
 null9-server check-backups
 ```
 
 `reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
-their authenticator app or security keys, and their recovery codes.
+their authenticator app or security keys, and their recovery codes. For a tied account, `reset-password` also takes off the tie.
+
+`test-own-login` goes through the [login service](self-hosting.md#sign-in-with-your-own-login-service) with a test person, and turns it on if everything worked. The server has to run
+meanwhile. `untie-all` is for a new login service: it asks once more, ends all sessions of tied accounts, and shows a code for each.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a

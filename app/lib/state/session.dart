@@ -33,6 +33,7 @@ import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_words.dart';
+import '../decisions/decisions.dart';
 import '../tournaments/tournaments.dart';
 import '../two_factor/models.dart' show Proof;
 import '../voice_input/voice_input.dart';
@@ -257,6 +258,7 @@ class Session extends ChangeNotifier {
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
   late final tournaments = Tournaments(api.tournaments);
+  late final decisions = Decisions(api);
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
@@ -549,6 +551,9 @@ class Session extends ChangeNotifier {
   /// Whether the person sees tournaments on the server on screen, which may be too old for
   /// them.
   bool get showsTournaments => triesLater && (server?.hasTournaments ?? false);
+
+  /// Whether the person sees what was decided on the server on screen.
+  bool get showsDecisions => triesLater && (server?.hasDecisions ?? false);
 
   /// News about events that this person comes to. The same one can arrive again.
   Stream<EventNotice> get eventNotices => _eventNotices.stream;
@@ -1226,6 +1231,7 @@ class Session extends ChangeNotifier {
         channelPeople.changed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
+        decisions.lists.allChanged();
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
@@ -1786,6 +1792,7 @@ class Session extends ChangeNotifier {
         );
         if (message.isDeleted) _deletions.add(message.id);
         _messageChanges.add(message);
+        decisions.onMessage(message);
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
@@ -1812,6 +1819,10 @@ class Session extends ChangeNotifier {
         }
       case 'tournament_changed':
         tournaments.changed(serverId, event.tournamentId);
+      case 'decisions_changed':
+        if (event.channelId case final channelId?) {
+          decisions.lists.changed(channelId);
+        }
       case 'emoji_changed':
         _missEmoji(serverId);
       case _:
@@ -1822,6 +1833,7 @@ class Session extends ChangeNotifier {
         streams.miss(serverId);
         // Other channels may be there now.
         tournaments.changed(serverId);
+        decisions.lists.allChanged();
         events.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
@@ -1848,6 +1860,25 @@ class Session extends ChangeNotifier {
     if (_isDisposed) return;
     _onMessage(changed);
     _messageChanges.add(changed);
+  }
+
+  /// Marks [message] as decided, or changes what was said about it. Throws an
+  /// [ApiException].
+  Future<void> decide(
+    Message message, {
+    required String line,
+    String? replaces,
+  }) async {
+    final made = await api.decide(message.id, line: line, replaces: replaces);
+    if (_isDisposed) return;
+    decisions.lists.changed(message.channelId);
+    if (made.message case final changed?) _onMessage(changed);
+  }
+
+  /// Takes a decision off the list. Its message stays. Throws an [ApiException].
+  Future<void> removeDecision(String channelId, String id) async {
+    await api.removeDecision(id);
+    if (!_isDisposed) decisions.lists.changed(channelId);
   }
 
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
@@ -2192,12 +2223,14 @@ class Session extends ChangeNotifier {
   /// Whether choosing [channel] would bring this person into its call. Not if
   /// they are there, or on their way.
   bool canJoin(Channel channel) =>
+      mayTalkIn(channel) && _callChannelId != channel.id && !isJoining(channel);
+
+  /// Whether this person may join the call in [channel].
+  bool mayTalkIn(Channel channel) =>
       channel.kind == ChannelKind.voice &&
       channel.may('connect') &&
       !channel.isTakenOut &&
-      server?.timedOutUntil == null &&
-      _callChannelId != channel.id &&
-      !isJoining(channel);
+      server?.timedOutUntil == null;
 
   String? get callServerId => _callServerId;
 
@@ -2960,6 +2993,7 @@ class Session extends ChangeNotifier {
     _secondTry?.cancel();
     channelPeople.dispose();
     tournaments.dispose();
+    decisions.dispose();
     _talking.dispose();
     _connections.dispose();
     pictures.dispose();

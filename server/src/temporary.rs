@@ -398,6 +398,7 @@ mod tests {
             update_dir: None,
             domain: None,
             guests: true,
+            own_login: None,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
         };

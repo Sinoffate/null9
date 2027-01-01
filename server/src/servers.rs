@@ -24,7 +24,7 @@ use crate::{
     seerr,
     spacers::Spacer,
     text, threads,
-    two_factor::{self, Change, Proof},
+    two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
@@ -129,6 +129,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// So that an app can tell that groups can lie in other groups.
+    has_inner_groups: bool,
     /// The same for forms of a channel.
     has_forms: bool,
     /// The same for messages that ask when people are free.
@@ -177,10 +179,9 @@ pub struct Update {
 #[derive(Deserialize)]
 pub struct NewOwner {
     user_id: Uuid,
-    /// Apps from before this was asked for leave it out.
-    password: Option<String>,
+    /// Empty from apps that are older than this question.
     #[serde(flatten)]
-    proof: Proof,
+    who: Change,
 }
 
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
@@ -294,6 +295,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
         has_tasks: true,
@@ -477,12 +479,11 @@ pub async fn change_owner(
     require_owner(&Access::load(&mut db, id, caller.user_id).await?)?;
     // Checking a password takes a while, and others need the connection.
     drop(db);
-    let Some(password) = body.password else {
+    if body.who.password.is_none() && body.who.fresh_sign_in.is_none() {
         return invalid("Update Null9 to hand over a server. It now asks for your password.");
-    };
-    let change = Change { password, proof: body.proof };
+    }
     let purpose = Purpose::GiveServer { session_id: caller.session_id, server_id: id };
-    let (mut tx, _) = two_factor::with_proof(&app, caller, change, purpose).await?;
+    let (mut tx, _) = two_factor::with_proof(&app, caller, body.who, purpose).await?;
     // Again, because someone else may own it by now.
     require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
     set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;

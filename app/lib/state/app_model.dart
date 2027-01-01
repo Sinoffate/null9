@@ -166,6 +166,7 @@ class AppModel extends ChangeNotifier {
       if (saved != null) {
         _isSaved = true;
         final api = makeApi(saved.address)..token = saved.token;
+        settings.metPerson(isNew: false);
         _open(saved.address, api, saved.account);
       }
     } on SessionStoreException {
@@ -194,6 +195,7 @@ class AppModel extends ChangeNotifier {
   }) => _enter(
     address,
     (api) => api.signIn(username: username, password: password, proof: proof),
+    isNew: false,
   );
 
   /// Makes the first account on the new server at [address].
@@ -211,6 +213,7 @@ class AppModel extends ChangeNotifier {
       password: password,
       displayName: displayName,
     ),
+    isNew: true,
   );
 
   Future<void> register(
@@ -226,12 +229,14 @@ class AppModel extends ChangeNotifier {
       password: password,
       displayName: displayName,
     ),
+    isNew: true,
   );
 
   Future<void> _enter(
     ServerAddress address,
-    Future<SignedIn> Function(Null9Api api) ask,
-  ) async {
+    Future<SignedIn> Function(Null9Api api) ask, {
+    required bool isNew,
+  }) async {
     final api = makeApi(address);
     final SignedIn(:account, :token) = await () async {
       try {
@@ -242,6 +247,7 @@ class AppModel extends ChangeNotifier {
       }
     }();
     api.token = token;
+    settings.metPerson(isNew: isNew);
     notice = null;
     try {
       await store.save(SavedSession(address, token, account));

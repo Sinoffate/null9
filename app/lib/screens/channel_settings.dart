@@ -177,10 +177,11 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               (session.server?.groups.isNotEmpty ?? false))
             _elsewhere(
               'Group',
-              channel.groupId == null
-                  ? 'No group'
-                  : session.groupOf(channel.groupId)?.name ??
-                        "A group that you can't see",
+              switch (session.groupOf(channel.groupId)) {
+                final group? => session.pathOf(group),
+                null when channel.groupId == null => 'No group',
+                null => "A group that you can't see",
+              },
               'Move',
               () => unawaited(moveToGroup(context, session, channel)),
             ),

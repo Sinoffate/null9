@@ -316,6 +316,19 @@ abstract interface class Null9Api implements FileSource {
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
+
+  /// What was decided in a channel, the newest first, from those before a `seq`.
+  Future<DecisionPage> decisions(String channelId, {int? before});
+
+  /// Marks a message as decided, or changes what this person said about it before. The
+  /// [line] may be empty, and [replaces] is the id of an older decision. If someone else
+  /// marked it already, this gives [ApiProblem.conflict].
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  });
+  Future<void> removeDecision(String decisionId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
