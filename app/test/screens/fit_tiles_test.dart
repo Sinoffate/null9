@@ -27,7 +27,8 @@ void main() {
   test('fifteen fit in a full window on a screen of 1920 by 1080', () {
     const room = Size(1240, 880);
     final fit = fitTiles(15, room, above: 40);
-    expect((fit.columns, fit.width), (4, greaterThanOrEqualTo(300)));
+    expect(fit.columns, 4);
+    expect(fit.width, greaterThanOrEqualTo(300));
     expect(4 * (fit.width * 9 / 16 + 40) + 3 * 12, lessThanOrEqualTo(880));
   });
 }
