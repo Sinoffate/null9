@@ -57,6 +57,8 @@ jobs:
           persist-credentials: false
       - name: Check the scripts
         run: shellcheck deploy/*.sh deploy/updater/*.sh release/*.sh
+      - name: Check the setup of machines with something wrong
+        run: python3 -I deploy/test_check.py
       - name: Start a server, restore a backup and place a call
         run: deploy/test.sh
       - name: Open an invite in a browser
