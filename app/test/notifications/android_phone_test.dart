@@ -77,6 +77,7 @@ void main() {
         'alerts': true,
         'isPrivate': false,
         'lockedTitle': null,
+        'lockedBody': null,
         'isSilent': true,
         'actionIds': ['stay', 'leave'],
         'actionLabels': ['Stay', 'Leave now'],

@@ -1012,8 +1012,11 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) async {
-    _check('stream $title in $channelId');
+    _check(
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+    );
     final message = Message(
       id: 'stream-$nonce',
       channelId: channelId,
@@ -1756,6 +1759,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> muteChannel(String channelId, bool on) async {
     _check('mute $channelId $on');
     notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
+  Future<void> followStreams(String userId, bool on) async {
+    _check('follow streams of $userId $on');
+    notifications = notifications.withStreamFollow(userId, on);
   }
 
   @override
