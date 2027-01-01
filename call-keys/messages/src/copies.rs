@@ -1,11 +1,11 @@
 //! Copies of the history for another device of the same person. The file is described in
 //! `docs/direct-message-interface.md`, under "The history file".
 //!
-//! It holds only what people wrote. Nothing in it says whose a device is, or whom the person
+//! It holds only what people wrote, and who came and went. Nothing in it says whose a device is, or whom the person
 //! trusts.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs,
     io::{Read, Write as _},
     path::Path,
@@ -23,7 +23,7 @@ use crate::{
     conversation::{Conversation, State},
     error::{Error, Result},
     history::Kept,
-    news::Hole,
+    news::{Hole, NewsLine},
     sealed_file::{Opener, Sealer},
     store::{Change, kind_text},
 };
@@ -189,6 +189,10 @@ pub(crate) struct Place {
     last: u64,
     /// What the person emptied here stays empty.
     emptied: u64,
+    /// What this device said it didn't have. It knows the rest itself.
+    holes: Vec<Hole>,
+    /// Who was in the group though they had left, as far as this device knew.
+    here_but_left: BTreeSet<Uuid>,
 }
 
 pub(crate) fn read_line<T: for<'de> Deserialize<'de>>(line: Value) -> Result<T> {
@@ -247,6 +251,7 @@ impl Change<'_> {
                 messages += 1;
                 writer.line(line)
             })?;
+            self.pack_news(id, (1, i64::MAX.unsigned_abs()), |line| writer.line(line))?;
         }
         let size = writer.finish()?;
         Ok(Packed { key, size, messages })
@@ -364,6 +369,10 @@ impl Change<'_> {
                 let line: Line = read_line(line)?;
                 let place = places.get(&line.conversation_id).ok_or(Error::Damaged)?;
                 new += u64::from(self.take_line(place, &line)?);
+            } else if line.get("news").is_some() {
+                let line: NewsLine = read_line(line)?;
+                let place = places.get(&line.conversation_id).ok_or(Error::Damaged)?;
+                self.take_news(place, &line)?;
             } else if line.get("kind").is_some() {
                 let about: About = read_line(line)?;
                 let place = self.take_about(&about)?;
@@ -376,6 +385,7 @@ impl Change<'_> {
         if !has_begun {
             return Err(Error::Damaged);
         }
+        self.settle_returned(places.values())?;
         self.drop_copy(own, number)?;
         Ok(new)
     }
@@ -406,6 +416,7 @@ impl Change<'_> {
             return Err(Error::Damaged);
         }
 
+        let here_but_left = self.here_but_left(id)?;
         let mut holes = self.holes(id)?;
         if conversation.state != State::Open {
             // Once it is let in, the line goes on somewhere behind this.
@@ -439,7 +450,44 @@ impl Change<'_> {
             self.db.query_row("SELECT emptied FROM conversation WHERE id = ?1", [id], |row| {
                 row.get(0)
             })?;
-        Ok(Place { conversation, last: about.number, emptied })
+        Ok(Place { conversation, last: about.number, emptied, holes, here_but_left })
+    }
+
+    /// Takes in who came or went, but only for entries that this device doesn't have itself.
+    pub fn take_news(&self, place: &Place, line: &NewsLine) -> Result<()> {
+        let number = line.number;
+        check_number(number)?;
+        if number > place.last {
+            return Err(Error::Damaged);
+        }
+        let is_missing = place.holes.iter().any(|hole| (hole.first..=hole.last).contains(&number));
+        if let Some(kind) = line.kind()
+            && place.conversation.kind == Kind::Group
+            && is_missing
+            && number > place.emptied
+        {
+            let id = place.conversation.id;
+            self.add_news(id, number, line.sent_at, kind, line.by(), line.about(), None)?;
+        }
+        Ok(())
+    }
+
+    /// Call it once everything is in. Whoever is in a group though the copy says that they had
+    /// left is for the person to decide about, as if this device had seen it itself.
+    pub fn settle_returned<'a>(&self, places: impl Iterator<Item = &'a Place>) -> Result<()> {
+        for place in places {
+            let id = place.conversation.id;
+            let now = self.here_but_left(id)?;
+            for user in now.difference(&place.here_but_left) {
+                self.set_returned(id, *user)?;
+            }
+            // Parts of a backup can come in any order, so a later one may say that someone
+            // was added again.
+            for user in place.here_but_left.difference(&now) {
+                self.forget_returned(id, *user)?;
+            }
+        }
+        Ok(())
     }
 
     /// Returns whether it is new here.

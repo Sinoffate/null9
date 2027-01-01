@@ -25,6 +25,7 @@ decision, and what follows from it.
 | [0015](0015-finer-permissions.md) | Add TeamSpeak's level of control with named settings | Accepted |
 | [0016](0016-direct-messages-with-mls.md) | Encrypt direct messages with MLS, one line for each conversation | Proposed |
 | [0017](0017-direct-connections.md) | Connect two people directly for calls, messages and files | Proposed |
+| [0018](0018-reports-copy-and-serious-ones-to-the-host.md) | Keep a copy of what is reported, and send the most serious reports only to the host | Proposed |
 | [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
 | [0021](0021-guests-without-an-account.md) | Keep guests apart from accounts | Proposed |
 | [0022](0022-spare-server-with-one-in-charge.md) | Follow with spare servers, and keep one in charge | Proposed |
@@ -32,3 +33,6 @@ decision, and what follows from it.
 | [0024](0024-own-login-through-the-null9-server.md) | Let the Null9 server speak to the host's login service | Proposed |
 | [0025](0025-own-ai-that-only-answers.md) | Let an AI only answer, where all of its readers already read | Proposed |
 | [0026](0026-evening-server-trusted-by-fingerprint.md) | Trust an evening's server by the fingerprint in its invite | Proposed |
+| [0027](0027-move-as-a-planned-takeover.md) | Move a server as a planned takeover, in a file for one machine | Proposed |
+| [0028](0028-look-at-a-copy-through-the-real-server.md) | Look at a copy only through the real server | Proposed |
+| [0030](0030-step-in-with-a-way-back.md) | Let a picked member step in, slowly and with a way back | Proposed |

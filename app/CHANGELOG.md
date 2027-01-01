@@ -48,6 +48,15 @@ The first version of the app, for testing calls between a few people.
   what they share. With several roles, the most generous limit counts. The person who runs the
   server has to update it first.
 - Choose when a ban ends by itself, for example after 3 days. That needs the server update too.
+- Let a role say "Never" about a permission, for example to make a role for people who may not
+  write or talk. It beats their other roles and every channel. Administrators can also choose
+  "Always", which no channel can deny. Press a permission of a role to choose. Before you save,
+  Null9 says who loses something and which private channels it opens. The person who runs the
+  server has to update it first.
+- Give someone a role in one channel or group only, such as Channel Admin, under "Channel
+  permissions" in the server settings. Null9 says first what they will be able to do there and
+  whom they will rank above. Whoever makes a temporary channel can get such a role in it by
+  itself. The person who runs the server has to update it first.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -57,6 +66,10 @@ The first version of the app, for testing calls between a few people.
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
+- Find your own call in a long list of channels: when you join, the list scrolls to your channel
+  and the first people in it, unless you scroll away.
+- Find a page of the settings faster: they stand under headings, in Null9 settings and in the
+  settings of a server.
 - Find your way in menus faster: they are smaller, say at the top who or what they are about,
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
@@ -99,6 +112,9 @@ The first version of the app, for testing calls between a few people.
 - Pick a profile picture, still or moving, and write a few words about yourself. Click
   someone's picture or their name in the people list to see their profile. Moving pictures
   play when you point at them, always or never, as you choose.
+- New to Null9? After you make an account, a few short notes show you where to talk, write and
+  share your screen. Skip them whenever you like. "Show the tour" in Null9 settings, under
+  Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
@@ -116,6 +132,8 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Or sit around a campfire: the people in your call are around the fire, which leans to whoever
   talks. Pick "Campfire" in the same place.
+- Or walk into an arcade hall: every voice channel is a machine, with its people around it and
+  shared screens on its glass. Pick "Arcade hall" in the same place, also on Android.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
   skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
@@ -123,6 +141,8 @@ The first version of the app, for testing calls between a few people.
   repairs. Messages and the buttons of the call never break.
 - Or look out at an eerie street in a cartoon style: voice channels are wires, the people in your
   call stand below yours, and channels are old monitors. Pick "Power lines" in the same place.
+- Or take a seat on the bridge of a starship: channels are decks, your call is the crew, and a
+  shared screen is on the main screen. Pick "Starship bridge" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Turn the whole app into an old role-playing game, under Look in the settings.
@@ -172,6 +192,9 @@ The first version of the app, for testing calls between a few people.
 - Open a second channel, call or shared screen beside the first in a wide window, with the
   button at the top of a channel or a right click in the list.
 - Give roles a color. People's names have the color of their highest role that has one.
+- People who are online stand under their highest role in the people list. A switch in each role
+  hides it there, and its people then stand under their next role. The person who runs the server
+  has to update it first to hide roles.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
@@ -242,6 +265,11 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- Find out why a call sounds bad: press the button behind the ping, or the one in Null9
+  settings, under Voice and sound. Say a sentence, and hear it come back from the server the way
+  others would. Null9 then says in one sentence what is wrong and what to do. Nobody in the call
+  hears you meanwhile, and the server can't listen. The person who runs the server has to update
+  it first. Without that, your voice only goes around in your own device.
 - As the owner or an administrator of a server, see the ping and packet loss of everyone in a
   call: below their name in the call, and behind a right click in the list of channels. A sign
   there marks a bad connection. Their app has to be new enough too, and the person who runs the

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../live_alerts/follow_list.dart';
 import 'level_picker.dart';
 import 'notification_settings.dart';
 import 'phone_notifications.dart';
@@ -15,6 +16,8 @@ class NotificationsPage extends StatelessWidget {
     required this.working,
     required this.servers,
     this.phone,
+    this.findFollowed,
+    this.showsEvents = false,
     this.readAloud,
   });
 
@@ -26,6 +29,12 @@ class NotificationsPage extends StatelessWidget {
 
   /// Null on a computer.
   final PhoneNotifications? phone;
+
+  /// Says who someone is that the person follows. Null where nobody can be followed.
+  final FollowedPerson? Function(String userId)? findFollowed;
+
+  /// Whether the app shows events that people plan.
+  final bool showsEvents;
 
   /// The choices about reading messages out loud. They belong to this device only.
   final Widget? readAloud;
@@ -95,6 +104,17 @@ class NotificationsPage extends StatelessWidget {
               onChanged: (on) =>
                   saveSetting(context, () => store.setAcceptsPokes(on)),
             ),
+          if (settings.eventReminders case final reminders? when showsEvents)
+            SwitchListTile(
+              title: const Text('Remind me of events'),
+              subtitle: const Text(
+                '15 minutes before an event that you said you come to. You can also '
+                'turn it off for one event',
+              ),
+              value: reminders,
+              onChanged: (on) =>
+                  saveSetting(context, () => store.setEventReminders(on)),
+            ),
           for (final MapEntry(key: id, value: name) in servers.entries) ...[
             ListTile(
               title: Text(name),
@@ -112,6 +132,8 @@ class NotificationsPage extends StatelessWidget {
                     saveSetting(context, () => store.muteServer(id, on)),
               ),
           ],
+          if (findFollowed case final find? when settings.streamFollows != null)
+            FollowList(store: store, find: find),
           ?readAloud,
         ],
       );

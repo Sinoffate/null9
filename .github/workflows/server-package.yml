@@ -12,10 +12,15 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the jobs of the run before it. That is set for each job,
+# because the last one always runs: the new run would otherwise wait until it has.
 jobs:
   # A required check has to report on every pull request, so this workflow always
   # starts and skips the work when nothing it covers has changed.
   changes:
+    concurrency:
+      group: server-package-changes-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -41,6 +46,9 @@ jobs:
   call:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-package-call-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -58,6 +66,9 @@ jobs:
   updates:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-package-updates-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -71,6 +82,9 @@ jobs:
   spare:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-package-spare-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -85,6 +99,9 @@ jobs:
   tunnel:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-package-tunnel-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -93,7 +110,7 @@ jobs:
           persist-credentials: false
       - name: Take the program out of the image that we name
         run: |
-          image=$(sed -n 's/^ *image: \(ghostunnel.*\)/\1/p' deploy/compose.spare-*.yaml | sort -u)
+          image=$(sed -n 's/^ *image: \(ghostunnel.*\)/\1/p' deploy/compose.spare.yaml | sort -u)
           echo "$image"
           container=$(docker create "$image")
           docker cp "$container:/usr/bin/ghostunnel" /tmp/ghostunnel
@@ -105,6 +122,9 @@ jobs:
   arch:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-package-arch-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

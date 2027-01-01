@@ -1,7 +1,10 @@
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
+import '../events/planned_event.dart';
 import '../files/file_source.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
@@ -9,6 +12,7 @@ import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -22,6 +26,10 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -253,11 +261,13 @@ abstract interface class Null9Api implements FileSource {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   });
 
   /// Only for the person who streams.
@@ -301,6 +311,19 @@ abstract interface class Null9Api implements FileSource {
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
+
+  /// What was decided in a channel, the newest first, from those before a `seq`.
+  Future<DecisionPage> decisions(String channelId, {int? before});
+
+  /// Marks a message as decided, or changes what this person said about it before. The
+  /// [line] may be empty, and [replaces] is the id of an older decision. If someone else
+  /// marked it already, this gives [ApiProblem.conflict].
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  });
+  Future<void> removeDecision(String decisionId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -323,6 +346,24 @@ abstract interface class Null9Api implements FileSource {
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
+
+  /// The events of a server that the person can see and that are not over.
+  Future<List<PlannedEvent>> plannedEvents(String serverId);
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  });
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
+  Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// For the reminders of all events.
+  Future<void> setEventReminders(bool on);
 
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
@@ -367,6 +408,14 @@ abstract interface class Null9Api implements FileSource {
     required Future<void> stopped,
   });
 
+  /// Opens a private room in which this device hears itself back, for a minute at most.
+  /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
+  /// old for it, or can't do it now.
+  Future<CheckPlace?> startSoundCheck();
+
+  /// Closes that room.
+  Future<void> endSoundCheck();
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);
@@ -376,6 +425,9 @@ abstract interface class Null9Api implements FileSource {
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
+
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
 
   void close();
 }
@@ -408,6 +460,23 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,

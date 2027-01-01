@@ -2,6 +2,7 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../call_check/check_window.dart';
 import '../cameras/camera_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
@@ -10,11 +11,13 @@ import '../sound_packs/sound_packs.dart';
 import '../soundboard/soundboard_page.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../sounds/tone_player.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/voice_input.dart';
 import '../whispers/whisper_parts.dart';
+import 'call_places.dart';
 import 'priority_parts.dart';
 
 /// Gives the settings pages below it the microphone choices and the hotkeys.
@@ -37,9 +40,12 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
 }
 
 class SoundPage extends StatefulWidget {
-  const SoundPage({super.key, required this.settings});
+  const SoundPage({super.key, required this.settings, this.session});
 
   final Settings settings;
+
+  /// The server that a check for bad sound goes to.
+  final Session? session;
 
   @override
   State<SoundPage> createState() => _SoundPageState();
@@ -97,6 +103,13 @@ class _SoundPageState extends State<SoundPage> {
             test: voice.test,
             callLevel: _level,
             isForMusic: _isForMusic,
+            check: switch (widget.session) {
+              final session? when CallPlaces.maybeOf(context) != null => (
+                session.server?.name ?? 'the server',
+                () => showSoundCheck(context, session),
+              ),
+              _ => null,
+            },
             sounds: TonePlayer.forThisSystem(),
             appSounds: switch (SoundPackScope.of(context)) {
               final packs? when packs.player != null => AppSounds(packs),

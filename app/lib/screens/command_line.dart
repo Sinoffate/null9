@@ -14,6 +14,7 @@ import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
 import 'commands.dart';
 import 'mention_picker.dart';
@@ -187,7 +188,7 @@ class _CommandLineState extends State<CommandLine> {
       constraints: BoxConstraints(
         // Eight and a half of them. The half says that there are more.
         maxHeight: min(
-          MediaQuery.textScalerOf(context).scale(252),
+          ReadingScope.room(context, 252),
           MediaQuery.sizeOf(context).height * 0.4,
         ),
       ),
@@ -275,8 +276,7 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     // The bar above has a button for it too.
-    if (widget.isPhone &&
-        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3) {
+    if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
     }
     return Text(
@@ -289,13 +289,31 @@ class _CommandLineState extends State<CommandLine> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final channel = _session.channel;
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
     final maxBytes = mayWrite && channel.may('attach_files')
         ? _session.server?.maxFileBytes
         : null;
+    return LongPastes(
+      files: mayWrite ? timeline?.draftFiles : null,
+      text: _text,
+      maxFileBytes: maxBytes,
+      fits: (text) => tooLong(text.trim()) <= 0,
+      builder: (context, pastes) =>
+          _line(context, pastes: pastes, maxBytes: maxBytes),
+    );
+  }
+
+  Widget _line(
+    BuildContext context, {
+    required PasteChoices pastes,
+    required int? maxBytes,
+  }) {
+    final palette = context.palette;
+    final channel = _session.channel;
+    final timeline = _session.timeline;
+    final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
     final hints = _suggestions;
     final prompt = TextStyle(
@@ -323,8 +341,18 @@ class _CommandLineState extends State<CommandLine> {
               padding: EdgeInsets.symmetric(
                 horizontal: widget.isPhone ? 14 : 24,
               ),
-              child: VoiceBar(timeline: timeline, onSent: widget.onSent),
+              child: VoiceBar.of(timeline, onSent: widget.onSent),
             ),
+          ListenableBuilder(
+            listenable: _text,
+            builder: (_, _) => switch (pastes.note()) {
+              final note? => Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                child: note,
+              ),
+              null => const SizedBox.shrink(),
+            },
+          ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
               valueListenable: timeline.draftFiles,
@@ -332,7 +360,13 @@ class _CommandLineState extends State<CommandLine> {
                   ? const SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-                      child: AttachedFiles(files: timeline.draftFiles),
+                      child: ListenableBuilder(
+                        listenable: _text,
+                        builder: (_, _) => AttachedFiles(
+                          files: timeline.draftFiles,
+                          asText: pastes.asText,
+                        ),
+                      ),
                     ),
             ),
           Padding(
@@ -355,7 +389,9 @@ class _CommandLineState extends State<CommandLine> {
                     ),
                   ),
                 ),
-                Expanded(child: _field(channel, mayWrite: mayWrite)),
+                Expanded(
+                  child: _field(channel, pastes.formatters, mayWrite: mayWrite),
+                ),
                 if (timeline != null && (maxBytes != null || mayMakePolls))
                   AttachButton(
                     files: timeline.draftFiles,
@@ -365,7 +401,10 @@ class _CommandLineState extends State<CommandLine> {
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
-                  RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),
+                  RecordVoiceButton(
+                    draft: timeline.voiceDraft,
+                    maxFileBytes: maxBytes,
+                  ),
                 // On the keyboard of a phone it is hard to find.
                 if (widget.isPhone && _text.text.isEmpty)
                   IconButton(
@@ -396,7 +435,11 @@ class _CommandLineState extends State<CommandLine> {
     );
   }
 
-  Widget _field(Channel? channel, {required bool mayWrite}) {
+  Widget _field(
+    Channel? channel,
+    List<TextInputFormatter> formatters, {
+    required bool mayWrite,
+  }) {
     final field = Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -418,6 +461,7 @@ class _CommandLineState extends State<CommandLine> {
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
+            inputFormatters: formatters,
             style: const TextStyle(fontSize: 18),
             decoration: InputDecoration(
               filled: false,

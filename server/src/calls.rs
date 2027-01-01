@@ -29,6 +29,7 @@ use crate::{
     guests::{self, GuestCaller},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
+    rounds,
     servers::ScreenLimits,
     temporary::{self, EMPTY_FOR, Guest},
 };
@@ -37,6 +38,8 @@ type State = axum::extract::State<App>;
 
 /// Long enough to connect. Being in a call does not depend on it.
 const SECONDS: u64 = 5 * 60;
+/// The same for a sound check, which is over in a minute.
+const CHECK_SECONDS: u64 = 60;
 
 #[derive(Serialize)]
 pub struct Call {
@@ -50,6 +53,9 @@ pub struct Call {
     /// calls of guests, who have neither.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_signs: bool,
+    /// The kinds of rounds that this server knows. Left out in the same cases.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    rounds: &'static [&'static str],
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -110,9 +116,14 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     }
 
     let device = (caller.user_id, caller.session_id);
-    let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
+    // Its room closes with the next look around.
+    app.sound_checks.end(caller.session_id);
+    let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
+    let mut call = let_in(config, channel_id, device, name, permissions)?;
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
+    call.rounds = rounds::KINDS;
     Ok(Json(call))
 }
 
@@ -145,7 +156,8 @@ fn let_in(
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Call { url: config.public_url.clone(), room, token, screen_limits: None, has_signs: false })
+    let url = config.public_url.clone();
+    Ok(Call { url, room, token, screen_limits: None, has_signs: false, rounds: &[] })
 }
 
 /// The same for a guest, for the only call that they may be in.
@@ -236,6 +248,7 @@ pub async fn share(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
     if !permissions.contains(Permissions::SHARE_IN_CALL) {
         return Err(Error::Forbidden("You may not share your screen in that channel."));
     }
@@ -269,6 +282,7 @@ pub async fn share_voice(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
     if !permissions.contains(Permissions::SHARE_IN_CALL)
         || !permissions.contains(Permissions::SPEAK)
     {
@@ -315,7 +329,9 @@ pub async fn whisper(
 ) -> Result<Json<Extra>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    if !access.may_whisper_to(channel_id) {
+    if !access.may_whisper_to(channel_id)
+        || app.rounds.mutes_anywhere(caller.user_id, Instant::now())
+    {
         return Err(Error::Forbidden("You may not whisper to that channel."));
     }
     let Some(config) = &app.config.calls else {
@@ -457,6 +473,8 @@ pub enum Fix {
     /// Only a share, and its owner may still be in the call.
     EndShare,
     Limit(Vec<&'static str>),
+    /// Only a share. Its picture goes on.
+    SilenceShare,
 }
 
 pub type Fixes<'a> = Vec<(&'a Device, Fix)>;
@@ -480,6 +498,7 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
     match fix {
         Fix::Remove | Fix::EndShare => media.remove(device).await,
         Fix::Limit(sources) => media.limit(device, &sources).await,
+        Fix::SilenceShare => media.silence_share(device).await,
     }
 }
 
@@ -575,6 +594,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             sharing.push((device, (user, session), permissions));
             continue;
         }
+        let permissions = app.rounds.limit(device.channel_id, user, permissions);
         allowed.push(device);
         cameras.push(Holder {
             channel_id: device.channel_id,
@@ -592,7 +612,11 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     let too_many = app.seats.assign(&guests);
     let rooms = app.cameras.assign(&cameras);
     for ((device, guest), room) in allowed.into_iter().zip(guests).zip(rooms) {
-        let sources = media::sources(guest.permissions);
+        let mut sources = media::sources(guest.permissions);
+        // What someone says into a sound check is not for the call.
+        if device.owner().is_some_and(|(_, session)| app.sound_checks.is_running(session)) {
+            sources.retain(|source| *source != "microphone");
+        }
         if too_many.contains(&(guest.channel_id, guest.user_id)) {
             fixes.push((device, Fix::Remove));
             continue;
@@ -624,12 +648,66 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             || !permissions.contains(Permissions::SHARE_IN_CALL)
             || !device.has_share_rights(permissions)
             // Without a group, nobody could be meant to hear the voice.
-            || device.is_share_voice() && !app.keys.is_sharer(owner, device.channel_id)
+            || device.is_share_voice()
+                && (!app.keys.is_sharer(owner, device.channel_id)
+                    || app.sound_checks.is_running(owner.1))
         {
             fixes.push((device, Fix::EndShare));
+        } else {
+            let limited = app.rounds.limit(device.channel_id, owner.0, permissions);
+            if !device.has_share_rights(limited) {
+                // Only for as long as a game mutes them, so the picture may stay.
+                let fix = if device.is_share_voice() { Fix::EndShare } else { Fix::SilenceShare };
+                fixes.push((device, fix));
+            }
         }
     }
     Ok(fixes)
+}
+
+/// Takes the microphone of a device out of every call at once. [`find_fixes`] keeps it so while
+/// a sound check runs, and gives it back afterwards.
+pub async fn close_microphone(media: &Media, owner: (Uuid, Uuid)) -> Result<()> {
+    let rooms = media.rooms().await?;
+    for device in rooms.in_calls.iter().chain(&rooms.sharing) {
+        if device.owner() != Some(owner) {
+            continue;
+        }
+        if device.is_share_voice() {
+            media.remove(device).await?;
+        } else if let Some(others) = device.sources_without("MICROPHONE") {
+            media.limit(device, &others).await?;
+        }
+    }
+    Ok(())
+}
+
+/// A token for one of the two connections of a sound check. One sends and the other hears.
+pub fn check_token(
+    config: &CallConfig,
+    room: &str,
+    (user, session): (Uuid, Uuid),
+    sends: bool,
+) -> Result<String> {
+    let now = get_current_timestamp();
+    let sources = if sends { vec!["microphone"] } else { Vec::new() };
+    let ending = if sends { "send" } else { "hear" };
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: format!("{user}:{session}:check:{ending}"),
+        nbf: now,
+        exp: now + CHECK_SECONDS,
+        name: String::new(),
+        video: Video {
+            room: room.to_owned(),
+            room_join: true,
+            can_subscribe: !sends,
+            can_publish: sends,
+            can_publish_data: false,
+            can_publish_sources: sources,
+        },
+    };
+    media::sign(config, &grant)
 }
 
 /// How long a stream may go on after a restart of this server before its app has started a
@@ -670,7 +748,8 @@ pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Resul
             && device.may_send(&media::WHISPER_SOURCES)
         {
             let access = find_access(&mut db, owner, device.channel_id).await?;
-            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id));
+            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id))
+                && !app.rounds.mutes_anywhere(owner.0, Instant::now());
         }
         if !may {
             ending.push(device);

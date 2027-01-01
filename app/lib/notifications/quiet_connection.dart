@@ -6,6 +6,7 @@ import 'dart:math';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
@@ -22,6 +23,7 @@ class QuietConnection {
     required this._connect,
     required this._phone,
     required this._onNotices,
+    required this._onEvents,
     required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
@@ -39,6 +41,9 @@ class QuietConnection {
   final Future<LiveSocket> Function() _connect;
   final Phone _phone;
   final void Function(Notices notices) _onNotices;
+
+  /// Gets all news about events that still matters.
+  final void Function(List<EventNotice> notices) _onEvents;
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
@@ -102,6 +107,7 @@ class QuietConnection {
           final json = jsonDecode(text) as Json;
           if (readNotices(json) case final notices?) {
             _onNotices(notices);
+            _onEvents(readEventNotices(json));
             _onWarnings(HealthWarning.readAll(json['warnings']));
           }
         } on Object {
@@ -155,6 +161,12 @@ Notices? readNotices(Json json) => switch (json['notices']) {
   _ => null,
 };
 
+/// The server leaves them out if there are none.
+List<EventNotice> readEventNotices(Json json) => [
+  for (final notice in (json['events'] as List? ?? const []).cast<Json>())
+    ?EventNotice.read(notice),
+];
+
 DirectNotice _directNotice(Json json) => DirectNotice(
   chatId: json['conversation_id'] as String,
   number: json['number'] as int,
@@ -166,13 +178,15 @@ DirectNotice _directNotice(Json json) => DirectNotice(
 ArrivedMessage _notice(Json json) {
   final rootId = json['thread_root_id'] as String?;
   final names = json['names'] as Json;
+  final isStream = json['is_stream'] as bool? ?? false;
+  final body = json['body'] as String;
   return ArrivedMessage(
     serverId: json['server_id'] as String,
     serverName: json['server_name'] as String,
     channel: Channel(
       id: json['channel_id'] as String,
       name: json['channel_name'] as String,
-      kind: ChannelKind.text,
+      kind: isStream ? ChannelKind.voice : ChannelKind.text,
     ),
     message: Message(
       id: json['message_id'] as String,
@@ -181,11 +195,12 @@ ArrivedMessage _notice(Json json) {
       seq: json['seq'] as int,
       authorId: '',
       authorName: json['author_name'] as String,
-      body: readMentions(json['body'] as String, (id) => names[id] as String?),
+      body: isStream ? body : readMentions(body, (id) => names[id] as String?),
       nonce: '',
       createdAt: DateTime.now(),
+      isStream: isStream,
     ),
-    isMention: rootId == null,
+    isMention: rootId == null && !isStream,
     isFollowedThread: rootId != null,
   );
 }

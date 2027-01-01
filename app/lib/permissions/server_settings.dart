@@ -16,24 +16,41 @@ import 'roles_page.dart';
 import 'server_page.dart';
 import 'why_page.dart';
 
-/// The parts of the server's settings, as the list names them.
-const _parts = <(String, IconData, ServerPlace)>[
-  ('Server', Icons.dns_outlined, OverviewPlace()),
-  ('Roles', Icons.shield_outlined, RolesPlace()),
-  ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
-  ('People', Icons.people_outline, PeoplePlace()),
-  ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
-  ('Invites', Icons.person_add_alt, InvitesPlace()),
-  ('Log', Icons.history, LogPlace()),
-  ('Health', Icons.monitor_heart_outlined, HealthPlace()),
-  ('Updates', Icons.download_outlined, UpdatesPlace()),
+/// The parts of the server's settings, as the list names them, under their headings. Which
+/// part a new setting joins is in docs/design/where-things-go.md.
+const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
+  (
+    'Server',
+    [
+      ('Server', Icons.dns_outlined, OverviewPlace()),
+      ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
+    ],
+  ),
+  (
+    'People',
+    [
+      ('People', Icons.people_outline, PeoplePlace()),
+      ('Roles', Icons.shield_outlined, RolesPlace()),
+      ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
+      ('Invites', Icons.person_add_alt, InvitesPlace()),
+    ],
+  ),
+  ('Safety', [('Log', Icons.history, LogPlace())]),
+  (
+    'This machine',
+    [
+      ('Health', Icons.monitor_heart_outlined, HealthPlace()),
+      ('Updates', Icons.download_outlined, UpdatesPlace()),
+    ],
+  ),
 ];
 
 extension ServerSettings on Session {
   /// What the person may open, the first of it on top.
   List<ServerPlace> get serverPlaces => [
-    for (final (_, _, place) in _parts)
-      if (mayOpen(place)) place,
+    for (final (_, parts) in _headings)
+      for (final (_, _, place) in parts)
+        if (mayOpen(place)) place,
   ];
 }
 
@@ -67,16 +84,21 @@ class ServerSettingsList extends StatelessWidget {
             ),
           ),
         ),
-        for (final (title, icon, place) in _parts)
-          if (session.mayOpen(place))
-            ListButton(
-              icon: icon,
-              text: title,
-              colour: _isIn(place, open) ? palette.listText : palette.listMuted,
-              isBold: _isIn(place, open),
-              isSelected: _isIn(place, open),
-              onTap: () => ServerNavigation.of(context)(place),
-            ),
+        for (final (heading, parts) in _headings)
+          ...underHeading(heading, [
+            for (final (title, icon, place) in parts)
+              if (session.mayOpen(place))
+                ListButton(
+                  icon: icon,
+                  text: title,
+                  colour: _isIn(place, open)
+                      ? palette.listText
+                      : palette.listMuted,
+                  isBold: _isIn(place, open),
+                  isSelected: _isIn(place, open),
+                  onTap: () => ServerNavigation.of(context)(place),
+                ),
+          ]),
       ],
     );
   }
@@ -119,19 +141,22 @@ class ServerSettingsView extends StatelessWidget {
                 session: session,
                 roleId: roleId,
               ),
-              ChannelsPlace(:final place, :final subject) => ChannelsPage(
-                session: session,
-                place: place,
-                subject: subject,
-              ),
+              ChannelsPlace(:final place, :final subject, :final held) =>
+                ChannelsPage(
+                  session: session,
+                  place: place,
+                  subject: subject,
+                  held: held,
+                ),
               WhyPlace(:final userId, :final channelId) => WhyPage(
                 session: session,
                 userId: userId,
                 channelId: channelId,
               ),
-              PreviewPlace(:final subject) => PreviewPage(
+              PreviewPlace(:final subject, :final heldIn) => PreviewPage(
                 session: session,
                 subject: subject,
+                heldIn: heldIn,
               ),
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiPage(session: session),

@@ -3,6 +3,9 @@
 What [step 5](step-5-social.md) adds, in the words that people will read in the app. Each pull
 request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagged.
 
+- Share your screen from Android, from the page of a call. From Android 15 on, you can share a
+  single app instead. Android asks you each time, and "Stop sharing" is in the notification. The
+  share ends when the screen turns off. The sound of other apps is not shared yet.
 - Blocking someone now covers private messages as well as whispers and pokes.
 - Say how you are doing: choose Online, Away or Do not disturb in the menu behind your picture, and
   write a few words with an emoji. The words can go away by themselves. People who share a server
@@ -32,7 +35,17 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   of someone new wait as a request until you accept them.
 - "Block" in the menu of a person stops their private messages, whispers and pokes. They are
   not told.
+- Record voice messages in private conversations too. There only the people in the conversation can
+  listen to them.
+- See all files of a private conversation in its details.
 - Notifications about private messages say who wrote, and never what.
+- Only the devices of the people in a private message can read it. Whoever runs the server can
+  see who writes to whom and when, but not what. Your messages are kept sealed on your device,
+  and signing out deletes them there.
+- A new device of yours can read private messages once you compare a code on it and on one that
+  you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
+- Take your older private messages along to a new device. After you let it in, Null9 asks whether to
+  copy them. They go over sealed, so the server can't read them.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.

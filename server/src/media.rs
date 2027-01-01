@@ -13,6 +13,7 @@ use crate::{
     config::CallConfig,
     error::{Error, Result},
     permissions::Permissions,
+    sound_check::ROOM_PREFIX,
 };
 
 /// Each request takes well under this on the same machine.
@@ -58,6 +59,8 @@ pub struct Rooms {
     pub sharing: Vec<Device>,
     /// Those that only watch a share. They are not in the call.
     pub watching: Vec<Device>,
+    /// The names of the rooms in which someone checks their own sound.
+    pub sound_checks: Vec<String>,
 }
 
 /// What a connection for whispers may send, in the names that tokens use.
@@ -135,6 +138,12 @@ impl Device {
     /// Whether it may do exactly what the token of someone who only watches allows.
     pub fn only_receives(&self) -> bool {
         self.only_receives
+    }
+
+    /// What is left to send without `source`, or nothing if it may not send that anyway.
+    pub fn sources_without(&self, source: &str) -> Option<Vec<&str>> {
+        let others = || self.may_send.iter().map(String::as_str).filter(|one| *one != source);
+        self.may_send.contains(source).then(|| others().collect())
     }
 
     pub fn may_send(&self, sources: &[&str]) -> bool {
@@ -244,14 +253,16 @@ impl Media {
             .ask("ListRooms", json!({ "roomList": true }), json!({}))
             .await?
             .unwrap_or(RoomList { rooms: Vec::new() });
-        // Rooms are named after their channel. Anything else is not ours.
-        let ids = rooms.rooms.into_iter().filter_map(|room| room.name.parse::<Uuid>().ok());
+        let mut names: Vec<String> = rooms.rooms.into_iter().map(|room| room.name).collect();
+        // Rooms are named after their channel. Anything else but a sound check is not ours.
+        let ids: Vec<Uuid> = names.iter().filter_map(|name| name.parse().ok()).collect();
+        names.retain(|name| name.starts_with(ROOM_PREFIX));
         let devices: Vec<Vec<Device>> = stream::iter(ids)
             .map(|id| self.devices_in(id))
             .buffer_unordered(AT_ONCE)
             .try_collect()
             .await?;
-        let mut rooms = Rooms::default();
+        let mut rooms = Rooms { sound_checks: names, ..Rooms::default() };
         for device in devices.into_iter().flatten() {
             let of_its_kind = match device.purpose() {
                 Purpose::Call => &mut rooms.in_calls,
@@ -262,6 +273,33 @@ impl Media {
             of_its_kind.push(device);
         }
         Ok(rooms)
+    }
+
+    /// Opens a room for so many connections. It closes by itself soon after the last one left.
+    pub async fn make_room(&self, name: &str, connections: u32) -> Result<()> {
+        let body = json!({
+            "name": name,
+            "max_participants": connections,
+            "empty_timeout": 20,
+            "departure_timeout": 1,
+        });
+        self.ask::<Value>("CreateRoom", json!({ "roomCreate": true }), body).await.map(|_| ())
+    }
+
+    /// Disconnects everyone in a room. It does no harm if it is gone.
+    pub async fn delete_room(&self, name: &str) -> Result<()> {
+        let grant = json!({ "roomCreate": true });
+        self.ask::<Value>("DeleteRoom", grant, json!({ "room": name })).await.map(|_| ())
+    }
+
+    /// Ends every call, because another machine is in charge now.
+    pub async fn end_all(&self) -> Result<()> {
+        let found: Option<RoomList> =
+            self.ask("ListRooms", json!({ "roomList": true }), json!({})).await?;
+        for room in found.map_or_else(Vec::new, |found| found.rooms) {
+            self.delete_room(&room.name).await?;
+        }
+        Ok(())
     }
 
     /// Every connection to one channel's room.
@@ -329,13 +367,22 @@ impl Media {
 
     /// Sets what a device may send. LiveKit ends whatever it no longer may.
     pub async fn limit(&self, device: &Device, sources: &[&str]) -> Result<()> {
+        self.set_rights(device, sources, true).await
+    }
+
+    /// Leaves a share only its picture, as if its token had never been for sound.
+    pub async fn silence_share(&self, device: &Device) -> Result<()> {
+        self.set_rights(device, &SHARE_SOURCES, false).await
+    }
+
+    async fn set_rights(&self, device: &Device, sources: &[&str], can_hear: bool) -> Result<()> {
         let names: Vec<String> = sources.iter().map(|s| s.to_uppercase()).collect();
         let body = json!({
             "room": device.channel_id,
             "identity": device.identity,
-            // The same as in the token that `calls::join` makes.
+            // The same as in the token that `calls` makes.
             "permission": {
-                "can_subscribe": true,
+                "can_subscribe": can_hear,
                 "can_publish": !sources.is_empty(),
                 "can_publish_data": false,
                 "can_publish_sources": names,

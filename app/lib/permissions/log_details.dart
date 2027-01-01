@@ -32,9 +32,13 @@ const _labels = {
   'topic': 'Topic',
   'messages': 'Messages deleted with it',
   'color': 'Color',
+  'hidden_in_list': 'Hidden in the people list',
   'position': 'Rank',
   'people': 'People who had it',
+  'held_in_places': 'Held in one place only',
   'permissions': 'Allows',
+  'always': 'Always allows',
+  'never': 'Never',
   'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
@@ -52,12 +56,14 @@ const _labels = {
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
   'seerr_address': 'Address of Seerr, for films and series',
+  'temporary_role_id': 'Role for whoever makes a temporary channel',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',
   'max_uses': 'Most uses',
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'starts_at': 'Start, before',
 };
 
 const _times = {
@@ -67,8 +73,10 @@ const _times = {
   'joined_at',
   'sent_at',
   'expires_at',
+  'starts_at',
 };
-const _permissionLists = {'permissions', 'allow', 'deny'};
+const _ofRole = {'permissions', 'always', 'never'};
+const _permissionLists = {..._ofRole, 'allow', 'deny'};
 
 /// Everything that is known about [entry], each with a label. What only a newer server knows
 /// is there too, in the server's own words.
@@ -171,7 +179,7 @@ String _value(
   String name,
   Object? value,
 ) {
-  final isHere = name != 'permissions';
+  final isHere = !_ofRole.contains(name);
   return switch (value) {
     null || '' || [] => 'None',
     _ when name == 'seerr_address' && StreamerScope.hidesDetails(context) =>
@@ -184,6 +192,7 @@ String _value(
       null => text,
       final time => _exactly(context, time.toLocal()),
     },
+    final String id when name == 'temporary_role_id' => session.roleName(id),
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),
@@ -210,6 +219,7 @@ const _parts = {
 String _permission(Session session, String name, {required bool isHere}) {
   final rows = permissionGroups(
     hasParts: session.server?.hasPermissionParts ?? false,
+    hasPlaceRoles: session.server?.knowsPlaceRoles ?? false,
   );
   return switch (rows.each.where((p) => p.name == name).firstOrNull) {
     null => name,
