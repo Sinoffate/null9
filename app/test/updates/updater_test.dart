@@ -45,6 +45,23 @@ void main() {
     expect((installer.installs, quits), (1, 1));
   });
 
+  test('says which version comes back before it goes', () async {
+    final said = <String>[];
+    updater = Updater(
+      installed: const AppVersion(0, 2, 0),
+      download: download,
+      installer: installer,
+      calls: calls.state,
+      quit: () async => said.add('quits'),
+      beforeRestart: (version) => said.add('$version'),
+      source: releases,
+    );
+    await updater.download();
+    expect(said, isEmpty);
+    await updater.restart();
+    expect(said, ['9.0.0', 'quits']);
+  });
+
   test('passes on what the person chose', () async {
     await updater.download();
     expect((releases.withTests, download.backTo), (false, null));

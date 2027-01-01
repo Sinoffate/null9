@@ -39,6 +39,8 @@ import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
 import 'sounds/tones.dart';
+import 'start/start_channel.dart';
+import 'start/start_choice.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
 import 'state/saved_hotkeys.dart';
@@ -75,7 +77,8 @@ Future<void> main(List<String> arguments) async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
-  settings.isTestVersion = (await loadPatchNotes()).first.version.isTest;
+  final version = (await loadPatchNotes()).first.version;
+  settings.isTestVersion = version.isTest;
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -187,6 +190,11 @@ Future<void> main(List<String> arguments) async {
     plex: plex,
     seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
+  if (phone != null) {
+    watchPhoneStarts(app.starter);
+  } else if (settings.isStartedByPerson(arguments, version: '$version')) {
+    app.starter.personStarted();
+  }
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(
     app: app,
@@ -212,7 +220,10 @@ Future<void> main(List<String> arguments) async {
   );
   unawaited(updates.start());
   unawaited(
-    makeUpdater(voice.calls).then((updater) => updates.updater = updater),
+    makeUpdater(
+      voice.calls,
+      settings,
+    ).then((updater) => updates.updater = updater),
   );
   await app.start();
 }
