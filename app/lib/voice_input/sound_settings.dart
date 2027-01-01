@@ -230,9 +230,7 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
             ButtonSegment(value: NoiseSuppression.off, label: Text('Keep')),
           ],
-          selected: {
-            _isGentler ? NoiseSuppression.builtIn : settings.noise,
-          },
+          selected: {_isGentler ? NoiseSuppression.builtIn : settings.noise},
           onSelectionChanged: (choices) =>
               _changeAndStopTest(settings.withNoise(choices.first)),
         ),

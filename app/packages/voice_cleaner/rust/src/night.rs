@@ -1,7 +1,7 @@
 //! Lifts a soft voice, for people who talk softly because others sleep. It works after noise
 //! was taken out, only on an open microphone, and keeps no sound.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::SeqCst};
 use std::sync::{Mutex, PoisonError};
 
 const FULL_SCALE: f32 = 32768.0;
@@ -28,6 +28,9 @@ const QUIET_ROOM: f32 = -52.0;
 /// The quietest moment of this many seconds is the room alone.
 const SECONDS: usize = 3;
 const SECOND: u32 = 100;
+/// How many pieces a lift still counts after it is over, because whoever measures the sound
+/// hears it a little later.
+const LATER: u32 = 10;
 /// The lift changes over this part of a piece, so that it makes no click.
 const SLOPE: usize = 10;
 
@@ -52,6 +55,8 @@ struct Work {
     rooms: [f32; SECONDS],
     pieces: u32,
     was_open: bool,
+    /// For how many pieces the most of [`Night::most_lately`] is known.
+    since_most: u32,
 }
 
 impl Work {
@@ -63,6 +68,7 @@ impl Work {
         rooms: [f32::INFINITY; SECONDS],
         pieces: 0,
         was_open: false,
+        since_most: 0,
     };
 
     /// Null before there was a second to listen to.
@@ -122,6 +128,7 @@ pub struct Night {
     status: AtomicU8,
     is_open: AtomicBool,
     is_room_loud: AtomicBool,
+    most_lately: AtomicU32,
     work: Mutex<Work>,
 }
 
@@ -131,6 +138,7 @@ impl Night {
             status: AtomicU8::new(Status::Off as u8),
             is_open: AtomicBool::new(false),
             is_room_loud: AtomicBool::new(false),
+            most_lately: AtomicU32::new(1.0_f32.to_bits()),
             work: Mutex::new(Work::NEW),
         }
     }
@@ -164,10 +172,26 @@ impl Night {
         self.is_room_loud.load(SeqCst)
     }
 
+    /// The most that a piece was multiplied by within the last 0.1 seconds, at least 1. Divide a
+    /// measured level by this to get that of the microphone itself.
+    pub fn most_lately(&self) -> f32 {
+        f32::from_bits(self.most_lately.load(SeqCst))
+    }
+
     /// Takes 10 ms, in WebRTC's scale of -32768 to 32767.
     pub fn process(&self, sound: &mut [f32]) {
         let Ok(mut work) = self.work.try_lock() else { return };
-        let work = &mut *work;
+        let before = work.last;
+        self.work_on(&mut work, sound);
+        let most = before.max(work.last);
+        work.since_most += 1;
+        if most >= self.most_lately() || work.since_most > LATER {
+            work.since_most = 0;
+            self.most_lately.store(most.to_bits(), SeqCst);
+        }
+    }
+
+    fn work_on(&self, work: &mut Work, sound: &mut [f32]) {
         if self.status() != Status::On || !self.is_open.load(SeqCst) {
             work.was_open = false;
             if work.last != 1.0 {
@@ -334,6 +358,29 @@ mod tests {
         night.open(true);
         let first = after(&night, &words(-40.0, 1.0));
         assert!(loudness(&first) > NORMAL - 6.0, "{}", loudness(&first));
+    }
+
+    /// Or a gate that opens at a level would stay open because of the lift alone.
+    #[test]
+    fn a_level_divided_by_the_lift_is_that_of_the_microphone() {
+        let night = on();
+        let room = fan(-60.0, 0.01);
+        let most = |sound: &[f32]| sound.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+        after(&night, &words(-40.0, 5.0));
+        // What is measured reaches whoever asks up to 50 ms later.
+        let mut heard = std::collections::VecDeque::new();
+        for piece in 0..200 {
+            night.open(piece < 100);
+            heard.push_back(most(&after(&night, &room)));
+            if heard.len() > 5 {
+                let level = heard.pop_front().unwrap() / night.most_lately();
+                assert!(level <= most(&room) * 1.01, "{level} at {piece}");
+                if !(95..125).contains(&piece) {
+                    assert!(level >= most(&room) * 0.9, "{level} at {piece}");
+                }
+            }
+        }
+        assert_eq!(night.most_lately(), 1.0);
     }
 
     #[test]

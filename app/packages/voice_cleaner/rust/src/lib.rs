@@ -94,6 +94,12 @@ pub extern "C" fn voice_cleaner_night_room() -> bool {
     NIGHT.is_room_loud()
 }
 
+/// How many times louder the sound became lately, at least 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_cleaner_night_lift() -> f32 {
+    NIGHT.most_lately()
+}
+
 /// See `CleanerStatus` in Dart.
 #[unsafe(no_mangle)]
 pub extern "C" fn voice_cleaner_status() -> i32 {

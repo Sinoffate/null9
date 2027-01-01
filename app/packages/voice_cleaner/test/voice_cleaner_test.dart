@@ -196,13 +196,16 @@ void main() {
       expect(night.status, NightStatus.on);
       expect(loudest(), closeTo(100, 1));
       VoiceLift.setOpen(true, system: 'linux');
-      expect(loudest(), greaterThan(300));
+      final lifted = loudest();
+      expect(lifted, greaterThan(300));
+      expect(lifted / VoiceLift.now, closeTo(100, 2));
       expect(night.isRoomLoud, isTrue);
       night.stop();
       expect(night.status, NightStatus.off);
       expect(night.isRoomLoud, isFalse);
       loudest();
       expect(loudest(), closeTo(100, 1));
+      expect(VoiceLift.now, 1);
     });
 
     test('says that it did not start', () {

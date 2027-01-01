@@ -127,6 +127,11 @@ class VoiceLift {
     }
   }
 
+  /// How many times louder the microphone became lately, at least 1. Divide a measured level
+  /// by this, to get that of the microphone itself.
+  static double get now =>
+      VoiceCleaner._runsOn(Platform.operatingSystem) ? rust.nightLift() : 1;
+
   /// Call this on the main thread. Answers whether it runs.
   bool start() {
     if (!isSupported) return false;

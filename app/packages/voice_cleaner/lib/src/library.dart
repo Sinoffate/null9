@@ -43,6 +43,9 @@ external int nightStatus();
 @Native<Bool Function()>(symbol: 'voice_cleaner_night_room')
 external bool nightRoom();
 
+@Native<Float Function()>(symbol: 'voice_cleaner_night_lift')
+external double nightLift();
+
 typedef ProcessFunction = Void Function(Pointer<Float> sound, Size length);
 
 @Native<ProcessFunction>(symbol: 'voice_cleaner_process')
