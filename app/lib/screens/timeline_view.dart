@@ -24,6 +24,7 @@ import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
+import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'mention_picker.dart';
@@ -666,8 +667,8 @@ class _TimelineViewState extends State<TimelineView>
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: widget.channel.may('send_messages')
-                ? VoiceBar(
-                    timeline: _timeline,
+                ? VoiceBar.of(
+                    _timeline,
                     onSent: _toNewest,
                     orElse: Composer(
                       session: _session,
@@ -680,13 +681,19 @@ class _TimelineViewState extends State<TimelineView>
                           ? 'Reply'
                           : 'Message ${widget.channel.name}',
                       files: _timeline.draftFiles,
-                      timeline: _timeline,
+                      voiceDraft: _timeline.voiceDraft,
                       maxFileBytes: widget.channel.may('attach_files')
                           ? _session.server?.maxFileBytes
                           : null,
                       onMakePoll: _session.hasPolls
                           ? () => unawaited(_makePoll())
                           : null,
+                      onSendGif: (gif) => unawaited(
+                        _timeline.send(
+                          '',
+                          files: [gifToSend(_session.api, gif)],
+                        ),
+                      ),
                       onSend: _send,
                       // Otherwise it would take the keyboard from the command line.
                       takesFocus: _isThread || !context.palette.hasLines,
@@ -899,9 +906,10 @@ class Composer extends StatelessWidget {
     required this.focusNode,
     required this.hint,
     required this.files,
-    this.timeline,
+    required this.voiceDraft,
     required this.maxFileBytes,
     required this.onMakePoll,
+    required this.onSendGif,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -916,14 +924,17 @@ class Composer extends StatelessWidget {
   final String hint;
   final ValueNotifier<List<OutgoingFile>> files;
 
-  /// Where a voice message can be recorded. Null for none.
-  final Timeline? timeline;
+  /// Where a voice message is recorded. A [VoiceBar] has to show it.
+  final ValueNotifier<VoiceDraft?> voiceDraft;
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Sends a GIF at once and by itself. Null when none can be sent here.
+  final ValueChanged<ServerGif>? onSendGif;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -938,9 +949,9 @@ class Composer extends StatelessWidget {
       title: 'Add an emoji',
       own: own,
       serverName: session.server?.name,
-      onGifs: switch (timeline) {
-        final timeline? when maxFileBytes != null => () => unawaited(
-          _sendGif(context, timeline),
+      onGifs: switch (onSendGif) {
+        final send? when maxFileBytes != null => () => unawaited(
+          _chooseGif(context, send),
         ),
         _ => null,
       },
@@ -959,11 +970,14 @@ class Composer extends StatelessWidget {
     focusNode.requestFocus();
   }
 
-  /// It goes at once and by itself. What someone has written stays in the box.
-  Future<void> _sendGif(BuildContext context, Timeline timeline) async {
+  /// What someone has written stays in the box.
+  Future<void> _chooseGif(
+    BuildContext context,
+    ValueChanged<ServerGif> send,
+  ) async {
     final gif = await chooseGif(context, session);
     if (gif == null) return;
-    unawaited(timeline.send('', files: [gifToSend(session.api, gif)]));
+    send(gif);
     if (context.mounted) focusNode.requestFocus();
   }
 
@@ -1043,12 +1057,9 @@ class Composer extends StatelessWidget {
                                 icon: const Icon(Icons.emoji_emotions_outlined),
                                 onPressed: () => _addEmoji(context, own),
                               ),
-                          if ((timeline, maxFileBytes) case (
-                            final timeline?,
-                            final max?,
-                          ))
+                          if (maxFileBytes case final max?)
                             RecordVoiceButton(
-                              timeline: timeline,
+                              draft: voiceDraft,
                               maxFileBytes: max,
                             ),
                           IconButton(

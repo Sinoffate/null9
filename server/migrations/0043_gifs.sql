@@ -21,4 +21,6 @@ ALTER TABLE files ADD COLUMN gif_id uuid;
 -- Roles that can already do the main parts of that role get it: removing members (4), deleting
 -- messages (9), muting (14), timeouts (16) and seeing the log (17).
 UPDATE roles SET permissions = permissions | (1::bigint << 48)
-    WHERE permissions & 213520 = 213520;
+    WHERE permissions & 213520 = 213520
+        -- A test server may have run 0049 already, and a role there can say never.
+        AND coalesce((to_jsonb(roles) ->> 'never')::bigint, 0) & (1::bigint << 48) = 0;

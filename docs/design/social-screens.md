@@ -532,7 +532,8 @@ review.
 ### Writing
 
 - It is the chat of a channel, with formatted text, reactions, replies to a message, files and
-  voice messages. Threads and polls are not there.
+  voice messages. Above a recording it says "Only Tess and you can listen to this." Threads and
+  polls are not there.
 - **"Private"** beside the name opens what stands at the start of every conversation: who can
   read it, and that the server knows who writes to whom, when and how much. It
   is not "Encrypted" with a tick for people, because nobody has compared anything yet.

@@ -520,6 +520,33 @@ picked:
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
 
+## Words in pictures
+
+The app can read the words in a picture that someone is about to send, so that people find it
+later ([#909](https://github.com/Sinoffate/null9/issues/909)). A picture can come from a
+stranger, and what reads it is C and C++ code. So:
+
+- **On the device.** The server never reads a picture. On Android nothing does yet.
+- **The app opens the picture itself,** with the same checks as for every other one, and makes it
+  smaller if it has more than 16.7 million pixels. Only grey pixels go on, never the file. On
+  Windows, Flutter asks the system's own decoder about a picture that its decoder refuses, here and
+  everywhere else in the app. So a damaged picture can open there, and its words are read.
+- **A program of its own reads them,** [null9-words](../app/words_part/README.md). It is new for
+  each picture and locked in before it gets a pixel: no files, no network, no other programs, no
+  new machine code, and at most 384 MB of memory. On Linux it may only use nine calls to the
+  system. On Windows it is in an AppContainer without any permission. Where the lock fails, nothing
+  is read.
+- **After 3 seconds** it is ended from outside, whatever it does.
+- **All or nothing.** An error, a crash or too little time gives no words, never some of them.
+- **Its answer is text from a stranger.** It is checked for size and for characters that nobody
+  can see. It must only ever be shown as plain text, and go into no file, log or command.
+- **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
+  crash leaves no copy of the memory.
+
+What the lock does not stop: on Windows, a picture that takes over Tesseract can still try the
+kernel itself, and services that let such a container in. Wrong words can't be ruled out either,
+so a search result always shows the picture.
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
