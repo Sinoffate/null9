@@ -23,6 +23,8 @@ use tokio::{
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
+use reports::handling;
+
 pub mod about;
 mod access;
 pub mod accounts;
@@ -75,8 +77,10 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod picks;
 mod picture_words;
 mod pins;
+mod place_roles;
 mod planned;
 mod png;
 mod pokes;
@@ -89,6 +93,7 @@ mod quality;
 #[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod quiz;
 mod reactions;
+pub mod reports;
 mod role_limits;
 mod roles;
 mod rounds;
@@ -120,6 +125,7 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod wheel;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -142,9 +148,11 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    rings: direct::Rings,
     signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
+    passes: picks::Passes,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -212,9 +220,11 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            rings: direct::Rings::default(),
             signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
+            passes: picks::Passes::default(),
             erase: Notify::new(),
             guests: guests::Guests::default(),
             started: Instant::now(),
@@ -235,6 +245,7 @@ impl App {
                 tracing::warn!("no accounts yet: make the first one with create-admin");
             }
         }
+        reports::host::announce_if_waiting(&self.db).await?;
         tracing::info!(listen = %self.config.listen, "ready");
         Ok(())
     }
@@ -269,6 +280,7 @@ pub async fn serve(
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(picks::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -397,6 +409,20 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/reports", get(handling::list).post(reports::send))
+        .route("/servers/{server}/reports/sent", get(reports::list_sent))
+        .route("/servers/{server}/reports/readers", get(reports::readers))
+        .route(
+            "/servers/{server}/reports/{code}/taken",
+            put(handling::take).delete(handling::let_go),
+        )
+        .route(
+            "/servers/{server}/reports/{code}/hidden",
+            put(handling::hide).delete(handling::show_again),
+        )
+        .route("/servers/{server}/reports/{code}/pass-on", post(handling::pass_on))
+        .route("/servers/{server}/reports/{code}/close", post(handling::close))
+        .route("/servers/{server}/reports/{code}/reopen", post(handling::reopen))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
             "/servers/{server}/sound-packs/{pack}",
@@ -429,6 +455,15 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route("/servers/{server}/place-roles", get(place_roles::list))
+        .route(
+            "/channels/{channel}/members/{user}/roles/{role}",
+            put(place_roles::give_in_channel).delete(place_roles::take_in_channel),
+        )
+        .route(
+            "/servers/{server}/groups/{group}/members/{user}/roles/{role}",
+            put(place_roles::give_in_group).delete(place_roles::take_in_group),
+        )
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
@@ -456,7 +491,9 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
         .route("/channels/{channel}/round", get(rounds::get))
         .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
+        .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
         .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",
             put(rounds::say_ready).delete(rounds::take_back),
@@ -530,6 +567,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))
         .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/post", delete(planned::remove_post))
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
@@ -548,6 +586,11 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/picks", get(picks::list))
+        .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
+        .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))
+        .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
+        .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route(
@@ -558,6 +601,14 @@ fn router(app: App) -> Router {
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
+        .route(
+            "/me/direct/backup",
+            get(direct::show_backup)
+                .put(direct::replace_backup)
+                .delete(direct::delete_backup)
+                .layer(direct::backup_body_limit()),
+        )
+        .route("/me/direct/backup/parts", post(direct::announce_part))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
         .route("/me/direct/devices/{session}/approve", post(direct::approve))
@@ -579,7 +630,13 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
-        .route("/conversations/{conversation}/files", post(direct::announce_file));
+        .route("/conversations/{conversation}/files", post(direct::announce_file))
+        .route("/conversations/{conversation}/call", post(direct::join_call))
+        .route("/conversations/{conversation}/call/decline", post(direct::decline_call))
+        .route("/conversations/{conversation}/call/have", post(direct::have_call))
+        .route("/conversations/{conversation}/share", post(direct::share_in_call))
+        .route("/conversations/{conversation}/share-voice", post(direct::share_voice_in_call))
+        .route("/conversations/{conversation}/watch", post(direct::watch_in_call));
     Router::new()
         .route("/healthz", get(health))
         .nest("/api/v1", api)
@@ -592,6 +649,10 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route(
+            "/api/v1/me/direct/backup/parts/{part}/content",
+            get(direct::download_part).put(direct::upload_part),
+        )
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route(
             "/api/v1/servers/{server}/sound-packs",

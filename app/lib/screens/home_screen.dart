@@ -1403,6 +1403,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   timeline: session.timelineOf(channel),
                   channel: channel,
                   writer: writer,
+                  onJoin: _choose,
                   whenEmpty:
                       session.memberCount == 1 &&
                           server.permissions.contains('create_invites')

@@ -52,6 +52,7 @@ const logActions = {
   'spacer_deleted': 'Spacers deleted',
   'event_changed': 'Events changed',
   'event_called_off': 'Events called off',
+  'event_post_removed': 'Events taken out of a text channel',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -147,6 +148,8 @@ String logText(Session session, LogEntry entry) {
     'channel_updated' => _channelChange(details, place),
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
+    'event_post_removed' =>
+      'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
@@ -265,6 +268,8 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'position') != null) 'moved it',
     if (_change(details, 'color') case (_, final to))
       to == null ? 'took its color away' : 'gave it the color $to',
+    if (_change(details, 'hidden_in_list') case (_, final to))
+      to == true ? 'hid it in the people list' : 'showed it in the people list',
   ];
   for (final (list, now, before) in const [
     ('permissions', 'now allows', 'no longer allows'),

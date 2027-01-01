@@ -828,6 +828,17 @@ async fn a_removal_says_which_spare_has_it(db: PgPool) {
     assert_eq!(copied.unwrap(), "");
     assert!((5..9).contains(&started.elapsed().as_secs()), "{:?}", started.elapsed());
 
+    // Also a role that someone holds in one place only.
+    copies("VALUES (2, 'FFFFFFFF/0'), (3, '0/1')").await;
+    let groups = format!("/servers/{}/groups", machines.server);
+    let group = text(&ann.post(&groups, json!({ "name": "g" })).await.ok(201)["id"]);
+    for place in [format!("/channels/{}", machines.channel), format!("{groups}/{group}")] {
+        let held = format!("{place}/members/{}/roles/{role}", machines.bob.id);
+        ann.put(&held, json!({})).await.ok(204);
+        let (_, copied) = changed(&ann, Method::DELETE, &held, json!({})).await;
+        assert_eq!(copied.unwrap(), "2", "{place}");
+    }
+
     // Nothing that takes nothing away has this, and nothing that was refused.
     let message = json!({ "body": "hi", "nonce": Uuid::new_v4() });
     let (change, _) = changed(&ann, Method::POST, &messages, message).await;

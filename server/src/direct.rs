@@ -62,6 +62,8 @@ macro_rules! is_waited_for {
     };
 }
 
+mod backup;
+mod calls;
 mod conversations;
 mod devices;
 mod files;
@@ -71,6 +73,7 @@ mod line;
 mod news;
 mod people;
 mod places;
+mod ringing;
 mod signals;
 mod upkeep;
 
@@ -90,6 +93,15 @@ use crate::{
 };
 
 pub use self::{
+    backup::{
+        announce as announce_part, body_limit as backup_body_limit,
+        check_space as check_backup_space, delete as delete_backup, download as download_part,
+        replace as replace_backup, show as show_backup, upload as upload_part,
+    },
+    calls::{
+        MOST_DEVICES, RIGHTS as CALL_RIGHTS, is_there, join as join_call, may_call,
+        share as share_in_call, share_voice as share_voice_in_call, watch as watch_in_call,
+    },
     conversations::{
         accept, create, decline, key_packages, key_packages_for_new, leave, list, mark_read,
         open_for_friends, set_level, show, start_group,
@@ -99,6 +111,12 @@ pub use self::{
     line::{commit, entries, have, put_back, send, welcome},
     news::{News, Notice, about, notices, standing, tell},
     places::fill,
+    ringing::{
+        Notice as CallNotice, Rings, Shown as ShownCall, about as about_call,
+        check as check_ringing, check_pace, concerns_phone, decline as decline_call,
+        follow as follow_call, have as have_call, notices as call_notices,
+        standing as standing_calls, start as start_ringing, stop_all as stop_all_ringing,
+    },
     signals::{Signal, SignalNews, send as send_signal},
     upkeep::{account_closes, clean_up, watch},
 };

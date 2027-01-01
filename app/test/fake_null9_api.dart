@@ -1522,8 +1522,13 @@ class FakeNull9Api implements Null9Api {
       mayChange: old.mayChange,
       people: people ?? old.people,
       reminder: reminder,
+      post: old.post,
     ),
   );
+
+  @override
+  Future<void> removeEventPost(String eventId) async =>
+      _check('remove post $eventId');
 
   PlannedEvent _planned(String id, EventPlan plan) => _replaced(
     PlannedEvent(
@@ -1537,6 +1542,9 @@ class FakeNull9Api implements Null9Api {
       mayChange: true,
     ),
   );
+
+  static String _told(EventPlan plan) =>
+      plan.setsPost ? ', told in ${plan.postIn}' : '';
 
   PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
 
@@ -1552,13 +1560,13 @@ class FakeNull9Api implements Null9Api {
     EventPlan plan, {
     required String nonce,
   }) async {
-    _check('plan $serverId ${plan.title} in ${plan.channelId}');
+    _check('plan $serverId ${plan.title} in ${plan.channelId}${_told(plan)}');
     return _planned(nonce, plan);
   }
 
   @override
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) async {
-    _check('change $eventId ${plan.title}');
+    _check('change $eventId ${plan.title}${_told(plan)}');
     return _planned(eventId, plan);
   }
 

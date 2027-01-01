@@ -32,6 +32,7 @@ const _labels = {
   'topic': 'Topic',
   'messages': 'Messages deleted with it',
   'color': 'Color',
+  'hidden_in_list': 'Hidden in the people list',
   'position': 'Rank',
   'people': 'People who had it',
   'permissions': 'Allows',
