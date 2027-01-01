@@ -125,8 +125,6 @@ def servers(folder, system, null9_server):
     inside, address = system.inside(system.HOST), system.SERVER
     config = yaml.safe_load(SHIPPED_CONFIG.read_text(encoding="utf-8"))
     config["rtc"].update(node_ip=address, ips={"includes": [f"{address}/32"]})
-    if "PACKETS" in os.environ:  # TRIAL
-        config["logging"] = {"level": "debug", "pion_level": "debug"}
     (folder / "livekit.yaml").write_text(yaml.safe_dump(config))
     (folder / "livekit-server").write_bytes(binary())
     (folder / "livekit-server").chmod(0o700)
@@ -153,13 +151,8 @@ def servers(folder, system, null9_server):
                 address, "8443=8080", "7443=7880"),
     ):
         time.sleep(3)
-        # TRIAL
-        sniff = subprocess.Popen([*inside, "sh", "-c", "tcpdump -i any -nn -tt -l -s 80 'udp and not port 53' > $PACKETS 2>/dev/null"], start_new_session=True) if "PACKETS" in os.environ else None
         yield {"server": f"https://{address}:8443",
                "certificate": (folder / "tls.crt").read_text()}, password
-        if sniff:
-            subprocess.run(["cp", folder / "livekit.log", "/tmp/media.log"])
-            os.killpg(sniff.pid, 15)
 
 
 def measure(stays, moves, whispers, began, new, watched, silent=False):
