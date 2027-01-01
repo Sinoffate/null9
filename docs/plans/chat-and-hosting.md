@@ -1,6 +1,6 @@
 # Chat, new people and hosting
 
-Ten later picks are in [a second plan](host-and-tools.md).
+Ten later picks are in [a second plan](host-and-tools.md), eight more in [a third](everyday-tools-and-moving.md), and thirteen in [a fourth](newcomers-and-stepping-in.md).
 
 Twenty-two features that the project owner picked on 30 December 2026. The owner approved this plan the
 same day. **Nothing of it is built yet.** Work starts on everything that

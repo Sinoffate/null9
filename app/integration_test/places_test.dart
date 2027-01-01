@@ -59,18 +59,53 @@ double _loudness(
   int channels = 1,
   int side = 0,
   int start = 0,
+  int length = _rate,
 }) {
   var (real, other) = (0.0, 0.0);
-  for (var i = 0; i < _rate; i++) {
+  for (var i = 0; i < length; i++) {
     final turn = 2 * pi * tone * i / _rate;
     final one = sound[channels * (start + i) + side];
     real += one * cos(turn);
     other += one * sin(turn);
   }
-  return sqrt(real * real + other * other) / (_rate / 2);
+  return sqrt(real * real + other * other) / (length / 2);
 }
 
-typedef _Heard = ({double left, double right});
+/// The same for a tenth of a second at a time, in the first channel. It starts anew every
+/// 0.01 seconds, for the last 2.5 seconds.
+List<double> _steps(Int16List sound, {required int tone, int channels = 1}) {
+  const length = _rate ~/ 10;
+  const step = _rate ~/ 100;
+  final end = sound.length ~/ channels - length;
+  return [
+    for (var start = end - 250 * step; start < end; start += step)
+      _loudness(
+        sound,
+        tone: tone,
+        channels: channels,
+        start: start,
+        length: length,
+      ),
+  ];
+}
+
+/// How much louder [one] is than [other], which started or ended up to half a second
+/// earlier or later. They go up and down together, so they fit where that is steadiest.
+double _compare(List<double> one, List<double> other) {
+  var (spread, middle) = (double.infinity, 0.0);
+  for (var shift = -50; shift <= 50; shift++) {
+    final ratios = [
+      for (var i = 50; i < 200; i++) one[i] / max(other[i + shift], 1),
+    ]..sort();
+    final now = ratios[135] / max(ratios[15], 0.001);
+    if (now < spread) (spread, middle) = (now, ratios[75]);
+  }
+  // ignore: avoid_print
+  print('The loudest tenth is $spread times the quietest');
+  return middle;
+}
+
+typedef _Heard = ({double left, double right, List<double> steps});
 
 /// How loud both sides of [speaker] are now, or in the last second of [during].
 Future<_Heard> _listen(
@@ -100,9 +135,10 @@ Future<_Heard> _listen(
   final heard = (
     left: _loudness(sound, tone: tone, channels: 2, start: start),
     right: _loudness(sound, tone: tone, channels: 2, side: 1, start: start),
+    steps: during == null ? <double>[] : _steps(sound, tone: tone, channels: 2),
   );
   // ignore: avoid_print
-  print('$speaker: $heard');
+  print('$speaker: ${heard.left} on the left, ${heard.right} on the right');
   return heard;
 }
 
@@ -200,7 +236,8 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
 
     // The echo removal hears the same tone and turns it down now and then, so only what
-    // was recorded and heard in the same second can be compared.
+    // was recorded and heard at the same moment can be compared. The first answer says how
+    // loud the recording is beside the left ear.
     Future<(double, _Heard)> record(
       String name, {
       Map<String, double>? places,
@@ -230,19 +267,15 @@ void main() {
       ], stdoutEncoding: null);
       final sound = Uint8List.fromList(read.stdout as List<int>).buffer
           .asInt16List();
-      final recorded = _loudness(
-        sound,
-        tone: _opposite,
-        start: sound.length - _rate,
-      );
+      final recorded = _compare(_steps(sound, tone: _opposite), heard.steps);
       // ignore: avoid_print
-      print('Recorded $name: $recorded');
+      print('Recorded $name: $recorded of the left ear');
       return (recorded, heard);
     }
 
     final (middle, before) = await record('middle');
     expect(before.right, greaterThan(200));
-    expect(middle / before.right, closeTo(1, 0.15));
+    expect(middle, closeTo(1, 0.1));
 
     // The place comes while it records, and is there before the next one starts.
     for (final name in ['moved', 'placed']) {
@@ -250,7 +283,7 @@ void main() {
       expect(heard.left, greaterThan(200));
       expect(heard.left / heard.right, greaterThan(1.4), reason: name);
       // Both sides together would be 0.2.
-      expect(recorded / heard.left, closeTo(0.73, 0.15), reason: name);
+      expect(recorded, closeTo(0.73, 0.1), reason: name);
     }
   });
 

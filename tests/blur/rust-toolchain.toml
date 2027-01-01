@@ -1,0 +1,5 @@
+# The same version as the app's other parts.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

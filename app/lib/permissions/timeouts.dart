@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/parts.dart';
 import '../state/session.dart';
+import 'limit_fields.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'parts.dart';
 
@@ -19,18 +21,30 @@ String momentText(BuildContext context, DateTime time) {
     0 => 'Today $clock',
     -1 => 'Yesterday $clock',
     1 => 'Tomorrow $clock',
+    // The end of a ban can be years away.
+    _ when time.year != now.year =>
+      '${MaterialLocalizations.of(context).formatShortDate(time)} $clock',
     _ => '${MaterialLocalizations.of(context).formatMediumDate(time)} $clock',
   };
 }
 
+/// Such as "1 hour" or "2 hours".
+String unitText(int number, String unit) =>
+    number == 1 ? '1 $unit' : '$number ${unit}s';
+
 String minutesText(int minutes) {
-  String count(int number, String unit) =>
-      number == 1 ? '1 $unit' : '$number ${unit}s';
   const hour = 60, day = 24 * hour;
-  if (minutes % day == 0) return count(minutes ~/ day, 'day');
-  if (minutes % hour == 0) return count(minutes ~/ hour, 'hour');
-  return count(minutes, 'minute');
+  if (minutes % day == 0) return unitText(minutes ~/ day, 'day');
+  if (minutes % hour == 0) return unitText(minutes ~/ hour, 'hour');
+  return unitText(minutes, 'minute');
 }
+
+/// Such as "1 minute 30 seconds".
+String secondsText(int seconds) => [
+  if (seconds >= 3600) unitText(seconds ~/ 3600, 'hour'),
+  if (seconds % 3600 >= 60) unitText(seconds % 3600 ~/ 60, 'minute'),
+  if (seconds % 60 > 0) unitText(seconds % 60, 'second'),
+].join(' ');
 
 /// Takes the place of what someone who is timed out cannot use.
 class TimeoutNote extends StatelessWidget {
@@ -77,19 +91,6 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
   final _reason = TextEditingController();
   int _minutes = 10;
 
-  static const _choices = [
-    1,
-    5,
-    10,
-    30,
-    60,
-    6 * 60,
-    24 * 60,
-    3 * 24 * 60,
-    7 * 24 * 60,
-    28 * 24 * 60,
-  ];
-
   @override
   void dispose() {
     _reason.dispose();
@@ -104,6 +105,9 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
     final session = widget.session;
     final server = session.server!;
     final name = session.nameOf(widget.userId);
+    final most = server.limits?[RoleLimit.timeout.id];
+    final choices = choicesUpTo(RoleLimit.timeout.choices, most);
+    final minutes = closestTo(_minutes, choices);
     return ActionDialog(
       session: session,
       title: 'Time out $name',
@@ -112,7 +116,7 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
         await session.api.permissions.timeOut(
           server.id,
           widget.userId,
-          minutes: _minutes,
+          minutes: minutes,
           reason: _reason.text.trim(),
         );
         await session.reload();
@@ -157,10 +161,12 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
           style: const TextStyle(fontSize: 16),
         ),
         DropdownButtonFormField<int>(
-          initialValue: _minutes,
+          // What someone may choose can change while this is open.
+          key: ValueKey(most),
+          initialValue: minutes,
           decoration: const InputDecoration(labelText: 'For how long'),
           items: [
-            for (final minutes in _choices)
+            for (final minutes in choices)
               DropdownMenuItem(
                 value: minutes,
                 child: Text(minutesText(minutes)),
@@ -168,6 +174,7 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
           ],
           onChanged: (minutes) => setState(() => _minutes = minutes!),
         ),
+        OwnLimitNote(RoleLimit.timeout, most),
         LabelledField(
           label: 'Reason, if you want to give one',
           controller: _reason,

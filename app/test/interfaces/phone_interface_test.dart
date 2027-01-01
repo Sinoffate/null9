@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/badges/badge_api.dart';
+import 'package:null9/badges/offer_notice.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/interfaces/edge_strip.dart';
 import 'package:null9/interfaces/front_page/paper.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/arcade/arcade_interface.dart';
 import 'package:null9/interfaces/grim/choir.dart';
 import 'package:null9/interfaces/grim/grim_state.dart';
 import 'package:null9/interfaces/grim/hatch.dart';
@@ -21,6 +24,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
+import 'package:null9/screens/more_below.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/screens/watching_view.dart';
@@ -325,6 +329,100 @@ void main() {
         findsOne,
       );
       expect(it.session.callChannel, isNull);
+    });
+  });
+
+  group('The arcade hall on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('arcade'));
+
+    testWidgets('joins only from "Join"', (tester) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {'mako': {}},
+      });
+      await tester.tap(find.byType(CallerFigure).first);
+      await tester.pumpAndSettle();
+      expect(it.session.callChannel, isNull);
+      // Closes the menu of this person.
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Join').first);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    testWidgets('says who records at a machine before joining it', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {
+          'mako': {'recording': true},
+        },
+      });
+      expect(
+        find
+            .textContaining(
+              'Mako is recording this call. You join muted.',
+              findRichText: true,
+            )
+            .hitTestable(),
+        findsOne,
+      );
+      expect(it.session.callChannel, isNull);
+    });
+
+    for (final size in [phone, const Size(360, 600)]) {
+      testWidgets('gives a shared screen the usual buttons at $size', (
+        tester,
+      ) async {
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {
+          'mako': {
+            'sharing_screen': true,
+            'watch_groups': ['group'],
+          },
+        });
+        it.calls.watching.state.value = const WatchState(
+          watched: [
+            WatchedShare(
+              id: 1,
+              channelId: 'Workshop',
+              userId: 'mako',
+              name: 'Mako',
+              phase: WatchPhase.watching,
+              hasPicture: true,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Full screen').hitTestable(), findsOne);
+        expect(find.byTooltip('Stop watching Mako').hitTestable(), findsOne);
+      });
+    }
+
+    testWidgets('shows names and signs when it is held sideways', (
+      tester,
+    ) async {
+      await it.open(tester, size: const Size(844, 390));
+      await it.joinWorkshop(tester, {
+        'mako': {'recording': true},
+        'tess': {},
+      });
+      final floor = tester.getRect(find.byType(ArcadeInterface)).bottom;
+      for (final sign in [
+        find.descendant(
+          of: find.byType(ArcadeInterface),
+          matching: find.text('Mako'),
+        ),
+        find.descendant(
+          of: find.byType(CallerFigure),
+          matching: find.byIcon(recordingIcon),
+        ),
+      ]) {
+        expect(sign.hitTestable(), findsOne);
+        expect(tester.getRect(sign).bottom, lessThanOrEqualTo(floor));
+      }
     });
   });
 
@@ -757,6 +855,57 @@ void main() {
           }
           semantics.dispose();
         });
+      }
+
+      for (final (size, scale) in [
+        (const Size(844, 390), 1.0),
+        (const Size(360, 640), 1.0),
+        (const Size(360, 640), 2.0),
+      ]) {
+        testWidgets(
+          'keeps the notice of a badge off the call at $size, $scale, '
+          'beside the keyboard',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            it.settings
+              ..isTestVersion = true
+              ..triesLater = true;
+            final badges = it.api.badges;
+            badges.putOn(
+              'ann',
+              badges.put('🧭', 'Lost again', isGiven: true),
+              state: BadgeState.waiting,
+            );
+            await it.open(tester, size: size);
+            await it.joinWorkshop(tester, {'mako': {}});
+            tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+            addTearDown(tester.view.resetViewInsets);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text('Look at it'), findsOne);
+            expect(
+              tester.getRect(find.byType(CallBar)).top,
+              greaterThanOrEqualTo(
+                tester
+                    .getRect(
+                      find.ancestor(
+                        of: find.byType(OfferNotice),
+                        matching: find.byType(MoreBelow),
+                      ),
+                    )
+                    .bottom,
+              ),
+            );
+            final semantics = tester.ensureSemantics();
+            for (final label in ['Mute', RegExp('^Deafen'), 'Leave call']) {
+              expect(find.bySemanticsLabel(label).hitTestable(), findsOne);
+            }
+            semantics.dispose();
+          },
+        );
       }
 
       for (final (size, scale) in [

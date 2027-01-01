@@ -283,6 +283,26 @@ then neither watch nor join until they are let back in, or the call is over.
 
 [Watching a share](https://github.com/Sinoffate/null9/pull/271) shows how this looks.
 
+## Which format the picture has
+
+Every app plays H.264 and VP8. Newer formats need more, so an app that asks to watch says which
+of them it can play. The apps for Windows and Linux play AV1
+([#536](https://github.com/Sinoffate/null9/issues/536)), and Android does not. No app says or
+sends H.265 yet ([#508](https://github.com/Sinoffate/null9/issues/508)).
+
+- The person who shares chooses the format. The picture goes out as H.264 while anyone who
+  watches, or was just let in, did not name that format. That change comes at once.
+- The share goes back to the chosen format once everyone has been able to play it for 30
+  seconds, because each change is a short break for all of them.
+- If the pictures arrive in a newer format but none can be decoded for a few seconds, the
+  viewer's app asks to watch again without that format, and leaves it out until it starts
+  again. So everyone gets H.264. If no picture was ever decoded, the app has only the server's
+  word for the format, which can at worst lead to H.264.
+- Another format takes a new connection, which starts without a key and passes every check
+  again. See [Sharing from a separate part](call-keys.md#sharing-from-a-separate-part).
+- The server could change the list. Then someone sees no picture, or a share stays H.264. It
+  can't get a key that way, or change who watches.
+
 ## Messages
 
 [Call key messages](call-key-messages.md#watching-a-share) has the exact fields. In short:
@@ -290,8 +310,8 @@ then neither watch nor join until they are let back in, or the call is over.
 | From | Message | Meaning |
 | --- | --- | --- |
 | Sharer | `watch_start` | A new group, alone in it. For a stream, also which one |
-| Viewer | `watch_ask` | Which group, and a new key package. Also to begin again, when they can't follow it |
-| Server | `watch_offer` | To the sharer: this device asks, with its key package |
+| Viewer | `watch_ask` | Which group, a new key package, and which other formats than H.264 and VP8 the app can play. Also to begin again, when they can't follow it |
+| Server | `watch_offer` | To the sharer: this device asks, with its key package and the formats |
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
@@ -356,6 +376,8 @@ With real media, and with a changed server for the first four:
     one in the call hears it once. The voice and the sound of a share each open with their own
     key only. Nothing goes out with the switch off, muted, deafened, or with the talk key up.
 15. An app from before shows nobody new and no problem while that voice is on.
+16. The media connection of a viewer is rebuilt, in the call and outside it. The picture comes
+    back each time.
 
 ### What was measured
 

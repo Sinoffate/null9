@@ -3,12 +3,21 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
+import '../api/models.dart';
 import '../api/server_address.dart';
 import '../call/call_service.dart';
+import '../events/planned_event.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import 'phone.dart';
 import 'quiet_connection.dart';
+
+/// Opens the connection that only carries notifications.
+typedef QuietConnect = Future<LiveSocket> Function(
+  ServerAddress address,
+  String token, {
+  required bool withStreams,
+});
 
 /// Notifications while the app is closed, on a phone. They are off until the person turns
 /// them on, because the phone then shows that the app keeps running.
@@ -21,6 +30,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._device,
     required this._connect,
     required this._onNotices,
+    required this._onEvents,
     required this._onTurnedOff,
   }) {
     _phone.listen(onWake: _onWake, onStopped: _onStopped);
@@ -35,11 +45,11 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
 
   final Phone _phone;
   final Settings _device;
-  final Future<LiveSocket> Function(ServerAddress address, String token)
-  _connect;
+  final QuietConnect _connect;
 
-  /// [known] holds, for each server, the last event that the app saw on screen.
+  /// [known] is what [Session.pause] answered.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
+  final void Function(List<EventNotice> notices) _onEvents;
   final void Function() _onTurnedOff;
 
   Session? _session;
@@ -47,6 +57,23 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether [use] was called: a phone that just started may not have looked yet.
   bool _isKnown = false;
   QuietConnection? _quiet;
+
+  /// For the channels on the home screen: when a [quiet] connection was made, and what the
+  /// server answered on it.
+  void Function()? onQuietConnected;
+  void Function(Json calls)? onCalls;
+
+  /// The connection while the app is in the background, or null.
+  QuietConnection? get quiet => _quiet;
+
+  bool _isLookedAt = false;
+
+  /// Whether the person looks at a page of the app that Flutter does not draw.
+  set isLookedAt(bool isLookedAt) {
+    _isLookedAt = isLookedAt;
+    _apply();
+  }
+
   AppLifecycleState? _lifecycle;
   bool _isHeld = false;
   bool _hasStopped = false;
@@ -54,6 +81,9 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isOn => _device.choice<bool>(_on) ?? false;
   bool get showsWhenLocked => _device.choice<bool>(_whenLocked) ?? false;
+
+  /// Whether the server chooses what to show, and so knows about do not disturb.
+  bool get isQuiet => _quiet != null;
 
   /// Whether the phone refused to let the app run in the background, or ended that.
   bool get hasStopped => _hasStopped;
@@ -111,22 +141,34 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   void _apply() {
     final session = _session;
     if (session == null) return;
-    final isAway = switch (_lifecycle) {
-      // Null is for an app that the phone started without a screen.
-      null || AppLifecycleState.paused || AppLifecycleState.detached => true,
-      _ => false,
-    };
+    final isAway =
+        !_isLookedAt &&
+        switch (_lifecycle) {
+          // Null is for an app that the phone started without a screen.
+          null ||
+          AppLifecycleState.paused ||
+          AppLifecycleState.detached => true,
+          _ => false,
+        };
     final inCall = session.calls.state.value.phase != CallPhase.idle;
     final isQuiet = _isHeld && isAway && !inCall;
     if (isQuiet == (_quiet != null)) return;
     if (isQuiet) {
       final known = session.pause();
       _quiet = QuietConnection(
-        connect: () => _connect(session.address, session.api.token!),
+        connect: () => _connect(
+          session.address,
+          session.api.token!,
+          withStreams: _device.triesLater,
+        ),
         phone: _phone,
         onNotices: (notices) => _onNotices(notices, known),
+        onEvents: _onEvents,
+        onWarnings: (warnings) => session.healthWarnings.value = warnings,
         onSignedOut: () => session.api.onSignedOut?.call(),
         onAccountDeleted: session.onAccountDeleted,
+        onConnected: () => onQuietConnected?.call(),
+        onCalls: (calls) => onCalls?.call(calls),
       );
       unawaited(_quiet!.connect());
     } else {
