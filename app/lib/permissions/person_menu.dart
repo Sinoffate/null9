@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
+import '../live_alerts/live_follows.dart';
 import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
@@ -19,6 +20,7 @@ import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
+import 'place_roles.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -82,9 +84,11 @@ List<Widget> personActions(
             ),
           ),
         ),
+      ...onlyForYou(context, session, userId),
     ],
     [
-      if (call != null && isBelow)
+      if (call != null &&
+          session.outranksIn(Place.channel(call.id), Subject.person(userId)))
         ...callActions(context, session, userId, call),
     ],
     [
@@ -119,6 +123,17 @@ List<Widget> personActions(
           icon: Icons.shield_outlined,
           text: 'Roles',
           onPressed: () => showRolesDialog(context, session, userId),
+        ),
+      if (call != null && session.mayGiveSomeIn(Place.channel(call.id)))
+        MenuRow(
+          icon: Icons.add_moderator_outlined,
+          text: 'Give a role in ${call.name}',
+          onPressed: () => givePlaceRole(
+            context,
+            session,
+            places: [Place.channel(call.id)],
+            userId: userId,
+          ),
         ),
       if (canOpen &&
           ServerNavigation.maybeOf(context) != null &&
@@ -194,12 +209,20 @@ class PersonMenu extends StatelessWidget {
       final call? => session.nameIn(call.id, userId),
       null => session.nameOf(userId),
     };
+    final onlyHere = [
+      if (call case final call?)
+        for (final role in session.rolesOnlyIn(Place.channel(call.id), userId))
+          role.name,
+    ];
     return MenuAnchor(
       controller: controller,
       menuChildren: [
         MenuHeading(
           name,
           leading: PersonPicture(id: userId, name: name, size: 22),
+          detail: onlyHere.isEmpty
+              ? null
+              : '${listed(onlyHere)} in ${call!.name}',
         ),
         const MenuLine(),
         ...items,
@@ -484,6 +507,8 @@ class _RolesDialogState extends State<_RolesDialog> {
       action: 'Save',
       onAction: _changes.isEmpty ? null : _save,
       children: [
+        if (session.server!.knowsPlaceRoles)
+          const SectionTitle('Roles in the whole server'),
         Material(
           type: MaterialType.transparency,
           child: Column(
@@ -515,6 +540,8 @@ class _RolesDialogState extends State<_RolesDialog> {
               if (!value) key,
           },
         ),
+        if (session.server!.knowsPlaceRoles)
+          PlaceRolesOfPerson(session: session, userId: widget.userId),
       ],
     );
   }

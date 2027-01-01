@@ -798,6 +798,13 @@ def several(main, spare, other, ann):
     check("the nightly backups go on", {"backup", "backup-check"} <= set(running), running)
     check("a new key that was cut short is used by the next run",
           (DEPLOY / "secrets/two-factor-key").read_text() == following)
+    main.compose("up", "-d", "--no-build", "--force-recreate", "server")
+    wait_for_server(main, "without a spare, the server can still read who is in charge")
+    # As if there never was a takeover, and the spare was still there.
+    (DEPLOY / "spare/takeover/record").unlink()
+    main.sql("UPDATE machines SET removed_at = NULL WHERE number = 5", "spares")
+    main("./spare.sh", "remove", "5", input="yes\n")
+    wait_for_server(main)
     networks = run("docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", f"{MAIN}-database-1").stdout.strip()
     check("without a spare, the database has no network again", networks == "none" and not [
         port for address, port in listening() if port in (7885, 7886, 7887, 7888) and address == ADDRESS], networks)
@@ -809,7 +816,7 @@ def several(main, spare, other, ann):
 def clean_up(work):
     for folder, project in ((DEPLOY, MAIN), (work / "deploy", SPARE), (work / "again", AGAIN)):
         if (folder / ".env").exists():
-            Machine(folder, project).compose("--profile", "joining", "down", "--volumes",
+            Machine(folder, project).compose("--profile", "joining", "--profile", "backups", "down", "--volumes",
                                              "--remove-orphans", ok=False)
     run("docker", "image", "rm", *(f"{project}-server" for project in (MAIN, SPARE, AGAIN)), ok=False)
     network_tool("link", "del", INTERFACE, ok=False)

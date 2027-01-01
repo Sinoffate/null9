@@ -29,7 +29,6 @@ const _serverOnly = {
   'time_out_members',
   'turn_off_join_sounds',
   'view_log',
-  'give_roles',
   'share_themes',
   'remove_themes',
   'use_join_sound',

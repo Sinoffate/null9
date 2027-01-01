@@ -52,6 +52,7 @@ const logActions = {
   'spacer_deleted': 'Spacers deleted',
   'event_changed': 'Events changed',
   'event_called_off': 'Events called off',
+  'event_post_removed': 'Events taken out of a text channel',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -83,6 +84,9 @@ String logText(Session session, LogEntry entry) {
       session.channelOf(entry.channelId)?.name ??
       session.groupOf(entry.groupId)?.name ??
       (entry.groupId != null ? 'a deleted group' : 'a deleted channel');
+  final onlyIn = entry.channelId == null && entry.groupId == null
+      ? ''
+      : ' only in $place';
   return switch (entry.action) {
     'member_joined' when entry.userId == null => 'joined with an invite',
     'member_joined' when entry.userId == entry.actorId =>
@@ -126,8 +130,8 @@ String logText(Session session, LogEntry entry) {
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
-    'role_given' => 'gave $whom the role $role',
-    'role_taken' => 'took the role $role from $whom',
+    'role_given' => 'gave $whom the role $role$onlyIn',
+    'role_taken' => 'took the role $role from $whom$onlyIn',
     // Nobody did this one, so it starts the sentence itself.
     'role_withheld' =>
       '${entry.userId == null ? _capital(whom) : whom} joined without the role $role, because whoever made the invite '
@@ -147,6 +151,8 @@ String logText(Session session, LogEntry entry) {
     'channel_updated' => _channelChange(details, place),
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
+    'event_post_removed' =>
+      'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
@@ -349,6 +355,8 @@ String _serverChange(Json details) {
       'changed whether people may record calls',
     if (details['max_viewers'] != null)
       'changed how many people outside a call can watch a shared screen',
+    if (details['temporary_role_id'] != null)
+      'changed the role for whoever makes a temporary channel',
   ];
   return parts.isEmpty ? 'changed the server settings' : listed(parts);
 }

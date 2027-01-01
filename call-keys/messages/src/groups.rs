@@ -162,9 +162,16 @@ impl Change<'_> {
             State::Open | State::PutBack => {}
             State::NotPrivate => return Err(Error::NotPrivate),
             // It came with a copy, and this device was never there. So it has no list of people
-            // to compare, like for a conversation that it never heard of.
+            // to compare, like for a conversation that it never heard of. But the copy may say
+            // who had left.
             State::Out if self.was_never_in(id)? => {
-                return self.start(conversation.kind, offered, server_key);
+                let mut not_gone = Vec::with_capacity(offered.len());
+                for one in offered {
+                    if !self.has_left(id, one.identity.user)? {
+                        not_gone.push(one.clone());
+                    }
+                }
+                return self.start(conversation.kind, &not_gone, server_key);
             }
             State::Out => return Err(Error::NotInConversation),
         }
@@ -276,6 +283,7 @@ impl Change<'_> {
         self.db
             .execute("DELETE FROM outbox WHERE conversation = ?1 AND what <> 'message'", [id])?;
         self.make_again(id)?;
+        self.forget_news_behind(id, number)?;
         // What was sent in between is not to be seen here, so no count can be compared.
         self.db.execute("DELETE FROM counted WHERE conversation = ?1", [id])?;
         self.db.execute(

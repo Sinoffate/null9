@@ -188,6 +188,8 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.temporaryRoleId,
+    this.knowsPlaceRoles = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -225,6 +227,8 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      temporaryRoleId = json['temporary_role_id'] as String?,
+      knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
 
   final String? ownerId;
@@ -327,6 +331,12 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// The role that whoever makes a temporary channel holds in it, or null for none.
+  final String? temporaryRoleId;
+
+  /// Whether the server is new enough for roles that someone holds in one place only.
+  final bool knowsPlaceRoles;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -378,6 +388,8 @@ class ServerDetails extends ServerSummary {
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    temporaryRoleId: temporaryRoleId,
+    knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasEvents: hasEvents,
@@ -566,11 +578,12 @@ class Channel implements ListRow {
     this.isCameraStoppedHere = false,
     this.isTakenOut = false,
     this.readSeq = 0,
-    this.unread = 0,
+    int unread = 0,
+    this.unreadEvents = 0,
     this.mentions = 0,
     this.sound = const VoiceSound(),
     this.permissions = const {},
-  });
+  }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
     : id = json['id'] as String,
@@ -593,7 +606,8 @@ class Channel implements ListRow {
       isCameraStoppedHere = json['camera_stopped'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
-      unread = json['unread'] as int,
+      unreadMessages = json['unread'] as int,
+      unreadEvents = 0,
       mentions = json['mentions'] as int,
       // Older servers have no choice of it.
       sound = switch (json['sound']) {
@@ -632,8 +646,13 @@ class Channel implements ListRow {
   /// Whether a moderator took this person out of the call here.
   final bool isTakenOut;
   final int readSeq;
-  final int unread;
+  final int unreadMessages;
+
+  /// The events posted here after [readSeq]. The session counts them.
+  final int unreadEvents;
   final int mentions;
+
+  int get unread => unreadMessages + unreadEvents;
 
   /// Only voice channels use it.
   final VoiceSound sound;
@@ -644,9 +663,12 @@ class Channel implements ListRow {
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
       _with(readSeq: readSeq, unread: unread, mentions: mentions);
 
+  Channel withUnreadEvents(int count) => _with(unreadEvents: count);
+
   Channel _with({
     int? readSeq,
     int? unread,
+    int? unreadEvents,
     int? mentions,
     Set<String>? permissions,
   }) => Channel(
@@ -664,7 +686,8 @@ class Channel implements ListRow {
     isCameraStoppedHere: isCameraStoppedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
-    unread: unread ?? this.unread,
+    unread: unread ?? unreadMessages,
+    unreadEvents: unreadEvents ?? this.unreadEvents,
     mentions: mentions ?? this.mentions,
     sound: sound,
     permissions: permissions ?? this.permissions,
