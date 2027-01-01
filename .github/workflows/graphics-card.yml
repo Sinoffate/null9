@@ -1,0 +1,33 @@
+name: Graphics card tests
+
+# Tries the setup of the computer that runs these tests, on a machine at GitHub. The tests
+# themselves never run from here: tests/graphics-card/README.md says how they do.
+on:
+  pull_request:
+    paths: ["tests/graphics-card/**", ".github/workflows/graphics-card.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/graphics-card/**", ".github/workflows/graphics-card.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: graphics-card-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  setup:
+    name: Set up, run and remove
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The PowerShell that every Windows computer has.
+      - name: Try it
+        shell: powershell
+        run: tests/graphics-card/test.ps1
