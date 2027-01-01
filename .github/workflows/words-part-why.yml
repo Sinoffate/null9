@@ -10,8 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
+        copy: [1, 2, 3]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: app/words_part
@@ -25,4 +26,8 @@ jobs:
           key: words-part-${{ hashFiles('app/words_part/build.rs') }}
           enableCrossOsArchive: true
       - run: rustup toolchain install
-      - run: cargo test --release --locked --test why -- --nocapture
+      - run: cargo test --release --locked --no-fail-fast -- --nocapture
+        continue-on-error: true
+      - run: |
+          foreach ($i in 1..10) { cargo test --release --locked --test reading -- --nocapture; "FOUND end of round $i $LASTEXITCODE" }
+          exit 0

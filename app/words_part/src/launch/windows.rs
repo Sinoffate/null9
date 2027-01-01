@@ -106,8 +106,9 @@ impl Drop for Started {
 
 /// Starts the program in a container without any permission.
 pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
-    let begin = std::time::Instant::now();
-    let mut container = Container::new().map_err(|e| why("create profile", begin, e))?;
+    super::mark("begin", &"");
+    let mut container = Container::new().inspect_err(|e| super::mark("create profile failed", e))?;
+    super::mark("profile", &"");
     let job = make_job()?;
     let (its_input, to_program) = pipe()?;
     let (from_program, its_output) = pipe()?;
@@ -171,21 +172,17 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
             &mut process,
         )
     })
-    .map_err(|e| why("create process", begin, e))?;
+    .inspect_err(|e| super::mark("create process failed", e))?;
+    super::mark("process", &"");
     // SAFETY: both are new and ours.
     let process = unsafe {
         drop(OwnedHandle::from_raw_handle(process.hThread));
         OwnedHandle::from_raw_handle(process.hProcess)
     };
     // If this fails, the program ends with the job, and nothing has run.
-    container.delete_profile().map_err(|e| why("delete profile", begin, e))?;
-    if begin.elapsed().as_millis() > 1000 { why("slow start", begin, io::Error::other("")); }
+    container.delete_profile().inspect_err(|e| super::mark("delete profile failed", e))?;
+    super::mark("deleted", &"");
     Ok(Started { job, process, pipes: Some((to_program.into(), from_program.into())) })
-}
-
-fn why(step: &str, begin: std::time::Instant, error: io::Error) -> io::Error {
-    eprintln!("WHY {step}: {error:?} after {} ms", begin.elapsed().as_millis());
-    error
 }
 
 fn must(worked: BOOL) -> io::Result<()> {
@@ -381,7 +378,7 @@ pub fn tidy() {
         let is_ours = name.to_string_lossy().to_lowercase().starts_with(&ours);
         let age = folder.metadata().and_then(|about| about.created()).map(|made| made.elapsed());
         if is_ours && age.is_ok_and(|age| age.is_ok_and(|age| age > OLD)) {
-            eprintln!("WHY tidy {name:?} says it is older than {OLD:?}");
+            super::mark("tidy", &name);
             // SAFETY: the name ends with a zero.
             unsafe { DeleteAppContainerProfile(wide(&name).as_ptr()) };
         }

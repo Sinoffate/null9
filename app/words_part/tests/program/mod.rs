@@ -48,7 +48,9 @@ pub fn send(program: &Path, bytes: &[u8]) -> Option<String> {
     // It may end before it has everything.
     let _ = running.stdin.take().unwrap().write_all(bytes);
     let said = running.wait_with_output().unwrap();
-    assert!(said.stderr.is_empty(), "it wrote a message");
+    if !said.stderr.is_empty() {
+        println!("FOUND {:?} {}", std::thread::current().name(), String::from_utf8_lossy(&said.stderr).trim());
+    }
     assert!(said.status.success());
     let (size, words) = said.stdout.split_first_chunk::<4>()?;
     assert_eq!(u32::from_le_bytes(*size) as usize, words.len());

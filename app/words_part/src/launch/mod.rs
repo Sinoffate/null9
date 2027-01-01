@@ -64,25 +64,40 @@ pub fn talk(
         let _ = say_answer.send(answer);
     });
     let left = || end.saturating_duration_since(Instant::now());
-    let begin = Instant::now();
-    let why = |step: &str, e: &dyn std::fmt::Debug| {
+    let code = || {
         #[cfg(windows)]
-        eprintln!("WHY {step}: {e:?} after {} ms, code {:#x}", begin.elapsed().as_millis(), started.code());
+        return format!("code {:#x}", started.code());
         #[cfg(not(windows))]
-        let _ = (step, e, begin);
+        return String::new();
     };
     locked.recv_timeout(left()).map_err(|e| {
-        why("not locked", &e);
+        mark("not locked", &(e, code()));
         Stop::NotLocked
     })?;
+    mark("locked", &"");
     let answered = answer.recv_timeout(left());
-    if !matches!(answered, Ok(Ok(_))) {
-        why("no answer", &answered);
-    }
+    mark("answered", &(answered.as_ref().map(|a| a.as_ref().map(Vec::len)), code()));
     match answered {
         Ok(answer) => answer.map_err(|_| Stop::Ended),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(Stop::TooLong),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(Stop::Ended),
+    }
+}
+
+static MARKS: std::sync::Mutex<Vec<(Instant, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// For the trial.
+pub fn mark(what: &str, more: &dyn std::fmt::Debug) {
+    MARKS.lock().unwrap().push((Instant::now(), format!("{what} {more:?}")));
+}
+
+/// For the trial.
+pub fn report(good: bool) {
+    let marks = MARKS.lock().unwrap();
+    let took = marks[0].0.elapsed().as_millis();
+    if !good || took > 1500 || marks.iter().any(|(_, what)| what.starts_with("tidy")) {
+        let all = marks.iter().map(|(at, what)| format!("{} {what}", (*at - marks[0].0).as_millis()));
+        eprintln!("WHY good {good} took {took}: {}", all.collect::<Vec<_>>().join("; "));
     }
 }
 
