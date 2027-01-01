@@ -39,7 +39,9 @@ class SavedListsMenu extends StatelessWidget {
       longest: longestTitle,
       hint: titleHint,
     );
-    if (title != null && context.mounted) onChanged(lists.saveAs(title, lines));
+    // This menu may be gone by now, because a window that got narrower has a new one. What the
+    // person saved still counts.
+    if (title != null) onChanged(lists.saveAs(title, lines));
   }
 
   @override

@@ -269,7 +269,9 @@ class _SetupWindowState extends State<_SetupWindow> {
           titleHint: _titleHint,
           onOpen: (list) => _change(() => _open(list)),
           // What is in the field stays, so this alone loses nothing.
-          onChanged: (id) => _change(() => _listId = id),
+          onChanged: (id) {
+            if (mounted) _change(() => _listId = id);
+          },
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,

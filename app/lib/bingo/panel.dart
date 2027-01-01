@@ -134,9 +134,10 @@ class _BingoPanelState extends State<BingoPanel> {
   Widget _invitation(BingoWords words) {
     final game = _play.game;
     if (!widget.mayPlay) {
-      return const _Box(
+      return _Box(
         title: 'Bingo',
-        children: [
+        menu: _menu(words),
+        children: const [
           Row(
             spacing: 8,
             children: [
@@ -154,6 +155,7 @@ class _BingoPanelState extends State<BingoPanel> {
       title: isAsked
           ? 'Bingo with ${widget.nameOf(game.startedBy)}?'
           : 'Bingo is going on',
+      menu: _menu(words),
       children: [
         Muted(
           isAsked ? words.about : 'You can still get a card of your own.',
@@ -217,35 +219,40 @@ class _BingoPanelState extends State<BingoPanel> {
             onPressed: _play.canCall ? _whenReady(_play.call) : null,
             child: const Text('Bingo!'),
           ),
-          if (words.isJudge && widget.mayPlay || widget.mayEnd) _menu(words),
+          ?_menu(words),
         ],
       ),
     ],
   );
 
-  Widget _menu(BingoWords words) => MenuAnchor(
-    menuChildren: [
-      if (words.isJudge && widget.mayPlay)
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.shuffle),
-          onPressed: _whenReady(_play.dealAgain),
-          child: const Text('New cards for everyone'),
-        ),
-      if (widget.mayEnd)
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.close),
-          onPressed: _play.isConnected && !_play.isBusy
-              ? () => unawaited(_play.close())
-              : null,
-          child: const Text('End bingo for everyone'),
-        ),
-    ],
-    builder: (context, menu, _) => IconButton(
-      tooltip: 'More for bingo',
-      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-      icon: const Icon(Icons.more_horiz),
-    ),
-  );
+  /// What this person can do for everyone, also without a card. Null if that is nothing.
+  Widget? _menu(BingoWords words) => !_mayDeal(words) && !widget.mayEnd
+      ? null
+      : MenuAnchor(
+          menuChildren: [
+            if (_mayDeal(words))
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.shuffle),
+                onPressed: _whenReady(_play.dealAgain),
+                child: const Text('New cards for everyone'),
+              ),
+            if (widget.mayEnd)
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.close),
+                onPressed: _play.isConnected && !_play.isBusy
+                    ? () => unawaited(_play.close())
+                    : null,
+                child: const Text('End bingo for everyone'),
+              ),
+          ],
+          builder: (context, menu, _) => IconButton(
+            tooltip: 'More for bingo',
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            icon: const Icon(Icons.more_horiz),
+          ),
+        );
+
+  bool _mayDeal(BingoWords words) => words.isJudge && widget.mayPlay;
 
   /// Null while a press could not do anything.
   VoidCallback? _whenReady(Future<void> Function() ask) =>
@@ -397,10 +404,13 @@ class _Title extends StatelessWidget {
 
 /// Something to read or answer above the card.
 class _Box extends StatelessWidget {
-  const _Box({this.title, this.picture, required this.children});
+  const _Box({this.title, this.picture, this.menu, required this.children});
 
   final String? title;
   final Widget? picture;
+
+  /// At the end of the line with the title.
+  final Widget? menu;
   final List<Widget> children;
 
   @override
@@ -426,6 +436,7 @@ class _Box extends StatelessWidget {
                   if (picture case final picture?)
                     ExcludeSemantics(child: picture),
                   Expanded(child: _Title(title)),
+                  ?menu,
                 ],
               ),
             ...children,

@@ -290,6 +290,45 @@ void main() {
     });
   });
 
+  group('without a card', () {
+    Future<void> press(WidgetTester tester, String what) async {
+      await tester.tap(find.byTooltip('More for bingo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(what));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a moderator can still end it', (tester) async {
+      await panel(tester, gameJson(hasCard: false), mayEnd: true);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      await press(tester, 'End bingo for everyone');
+      expect(server.asked, ['close']);
+    });
+
+    testWidgets('so can one who may not write in the channel', (tester) async {
+      await panel(
+        tester,
+        gameJson(hasCard: false),
+        mayEnd: true,
+        mayPlay: false,
+      );
+      await press(tester, 'End bingo for everyone');
+      expect(server.asked, ['close']);
+    });
+
+    testWidgets('whoever judges can deal again', (tester) async {
+      await panel(tester, gameJson(hasCard: false, judge: 'ann'));
+      await press(tester, 'New cards for everyone');
+      expect(server.asked, ['deal']);
+    });
+
+    testWidgets('others get no menu', (tester) async {
+      await panel(tester, gameJson(hasCard: false));
+      expect(find.byTooltip('More for bingo'), findsNothing);
+    });
+  });
+
   group('whoever judges', () {
     testWidgets('can deal new cards, or end it', (tester) async {
       await panel(
@@ -366,6 +405,19 @@ void main() {
     await hear(tester, gameJson(called: tessCalled, marked: {1}));
     await hear(tester, gameJson(winners: ['tess']));
     expect(said, ['Tess has bingo', 'Tess wins']);
+  });
+
+  testWidgets('a screen reader hears each line that is refused', (
+    tester,
+  ) async {
+    const annCalled = {
+      'ann': [0, 1, 2],
+    };
+    await panel(tester, gameJson(called: {...tessCalled, ...annCalled}));
+    final said = listen(tester);
+    await hear(tester, gameJson(called: annCalled));
+    await hear(tester, gameJson());
+    expect(said, ['Not yet for Tess. You have bingo', 'Not yet for you']);
   });
 
   final long = [

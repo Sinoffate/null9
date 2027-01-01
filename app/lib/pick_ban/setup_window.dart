@@ -453,7 +453,9 @@ class _SetupWindowState extends State<_SetupWindow> {
           onOpen: (list) => _change(() => _open(list)),
           // What is in the field stays, so this alone loses no names that are about to be
           // played.
-          onChanged: (id) => _change(() => _listId = id),
+          onChanged: (id) {
+            if (mounted) _change(() => _listId = id);
+          },
         ),
         Choices<int?>(
           label: 'Play',

@@ -154,6 +154,22 @@ void main() {
     expect(canDeal(tester), isTrue);
   });
 
+  testWidgets('a list is saved even if the window got narrower meanwhile', (
+    tester,
+  ) async {
+    await open(tester);
+    await type(tester, sixteen);
+    await tap(tester, find.text('New list'));
+    await tap(tester, find.text('Save with a title…'));
+    tester.view.physicalSize = narrow;
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Ours');
+    await tester.pump();
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(SavedLists(settings, 'bingo').all.single.title, 'Ours');
+    expect(find.text('Ours'), findsOneWidget);
+  });
+
   for (final (name, size, scale) in [
     ('a phone', narrow, 1.0),
     ('a phone with large text', narrow, 2.0),

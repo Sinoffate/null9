@@ -50,7 +50,15 @@ class BingoWords {
   };
 
   /// What a screen reader is told when it is new.
-  List<String> get headlines => game.end != null ? [end] : [?news, ?calling];
+  List<String> get headlines =>
+      game.end != null ? [end] : [?_spokenNews, ?calling];
+
+  /// With the name, so that a second line that does not count is news too.
+  String? get _spokenNews => switch (play.news) {
+    NotYet(:final person) =>
+      'Not yet for ${person == play.me ? 'you' : nameOf(person)}',
+    _ => news,
+  };
 
   /// Who called after the one that is judged now.
   String? get next => switch (game.called.skip(1).toList()) {
