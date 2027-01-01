@@ -19,6 +19,8 @@ import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
+import '../start/start_choice.dart';
+import '../start/starter.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -144,6 +146,9 @@ class AppModel extends ChangeNotifier {
   /// The person's own run timer.
   late final openRun = OpenRun(settings, presses: hotkeys?.presses);
 
+  /// Goes where the person wants to be when they start Null9.
+  late final starter = Starter(settings, now: now);
+
   bool isStarting = true;
   bool _isSigningOut = false;
 
@@ -161,12 +166,14 @@ class AppModel extends ChangeNotifier {
       if (saved != null) {
         _isSaved = true;
         final api = makeApi(saved.address)..token = saved.token;
+        settings.metPerson(isNew: false);
         _open(saved.address, api, saved.account);
       }
     } on SessionStoreException {
       // Signing in explains what is missing.
     }
     isStarting = false;
+    starter.use(session);
     notifyListeners();
   }
 
@@ -188,6 +195,7 @@ class AppModel extends ChangeNotifier {
   }) => _enter(
     address,
     (api) => api.signIn(username: username, password: password, proof: proof),
+    isNew: false,
   );
 
   /// Makes the first account on the new server at [address].
@@ -205,6 +213,7 @@ class AppModel extends ChangeNotifier {
       password: password,
       displayName: displayName,
     ),
+    isNew: true,
   );
 
   Future<void> register(
@@ -220,12 +229,14 @@ class AppModel extends ChangeNotifier {
       password: password,
       displayName: displayName,
     ),
+    isNew: true,
   );
 
   Future<void> _enter(
     ServerAddress address,
-    Future<SignedIn> Function(Null9Api api) ask,
-  ) async {
+    Future<SignedIn> Function(Null9Api api) ask, {
+    required bool isNew,
+  }) async {
     final api = makeApi(address);
     final SignedIn(:account, :token) = await () async {
       try {
@@ -236,6 +247,7 @@ class AppModel extends ChangeNotifier {
       }
     }();
     api.token = token;
+    settings.metPerson(isNew: isNew);
     notice = null;
     try {
       await store.save(SavedSession(address, token, account));
@@ -246,6 +258,7 @@ class AppModel extends ChangeNotifier {
           'again next time.';
     }
     _open(address, api, account, isNewSignIn: true);
+    starter.use(session);
     notifyListeners();
   }
 
@@ -300,7 +313,9 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
-        settings.saveWhispers(session.account.id, const []);
+        settings
+          ..saveWhispers(session.account.id, const [])
+          ..setStartPlace(session.signedInId, null);
       }
     }
     unawaited(
@@ -348,6 +363,7 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    starter.use(null);
     notice = reason;
     notifyListeners();
     final directEnd = _closeDirect(closing, erases: isByPerson);
@@ -440,6 +456,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    starter.dispose();
     session?.dispose();
     gameSwitcher?.dispose();
     openRun.dispose();

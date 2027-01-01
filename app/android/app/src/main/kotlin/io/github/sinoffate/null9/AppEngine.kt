@@ -21,6 +21,9 @@ object AppEngine {
     var links: LinkChannel? = null
         private set
 
+    var starts: StartChannel? = null
+        private set
+
     var screen: MainActivity? = null
 
     /** The engine, for a screen. The screen starts the Dart code. */
@@ -49,6 +52,7 @@ object AppEngine {
         share = madeShare
         background = BackgroundChannel(context, messenger)
         links = LinkChannel(messenger)
+        starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
@@ -68,6 +72,7 @@ object AppEngine {
                     background = null
                     share = null
                     links = null
+                    starts = null
                 }
             },
         )
