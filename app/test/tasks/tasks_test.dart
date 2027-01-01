@@ -407,6 +407,53 @@ void main() {
     expect(opened.session.timeline!.target?.id, message.id);
   });
 
+  testDesktop('a moderator deletes a task after a question', (tester) async {
+    opened.api.tasks
+      ..add('Try the fix', by: 'mako')
+      ..add('Order a cable', by: 'mako');
+    await openList(tester);
+    Future<void> ask(String title) async {
+      await tapOn(tester, find.text(title));
+      await tapOn(tester, find.text('Delete'));
+      expect(find.text('Delete this task?'), findsOneWidget);
+    }
+
+    final delete = find.widgetWithText(FilledButton, 'Delete');
+    await ask('Try the fix');
+    await tapOn(tester, find.text('Cancel'));
+    expect(opened.api.tasks.all, contains('t1'));
+    await tapOn(tester, find.text('Delete'));
+    opened.api.tasks.failure = ApiException.offline;
+    await tapOn(tester, delete);
+    expect(find.textContaining('Not deleted.'), findsOneWidget);
+    opened.api.tasks.failure = null;
+    await tapOn(tester, delete);
+    expect(opened.api.tasks.all, isNot(contains('t1')));
+    // Back in the list, without it.
+    expect(find.text('Order a cable'), findsOneWidget);
+    expect(find.text('Try the fix'), findsNothing);
+
+    // Another moderator was faster.
+    await ask('Order a cable');
+    opened.api.tasks.all.clear();
+    await tapOn(tester, delete);
+    expect(find.text('Delete this task?'), findsNothing);
+    expect(find.text('Order a cable'), findsNothing);
+  });
+
+  testDesktop('someone who is no moderator has no way to delete a task', (
+    tester,
+  ) async {
+    opened.api.serverList = [
+      _server(held: const {'view_channel', 'send_messages'}),
+    ];
+    opened.api.tasks.add('Try the fix');
+    await openList(tester);
+    await tapOn(tester, find.text('Try the fix'));
+    expect(find.text('What happened'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+  });
+
   testDesktop('whoever may only read can still hand a task back', (
     tester,
   ) async {
