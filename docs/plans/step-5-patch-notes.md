@@ -87,3 +87,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Put groups of channels inside other groups, one level deep. Right click or hold a group's heading
   and choose "Make a group in", or drag a group below another heading. The person who runs the
   server has to update it first.
+- Slow a busy text channel down: choose in the channel's settings how long each person waits between
+  two messages, from 5 seconds to 6 hours. This takes the permission to delete messages, and people
+  who have it are not slowed. While you wait, you can go on typing, and the button to send counts
+  down. The person who runs the server has to update it first.

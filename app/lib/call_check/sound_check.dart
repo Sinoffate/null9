@@ -172,6 +172,7 @@ class SoundCheck extends ChangeNotifier {
       upload: upload,
       voiceKbps: voiceKbps,
       loudest: said == null ? null : loudestOf(said.levels),
+      isDistorted: said?.isDistorted ?? false,
       microphone: missing,
       network: network,
       isPhone: isPhone,

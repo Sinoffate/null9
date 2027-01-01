@@ -107,7 +107,11 @@ ServerDetails serverWith({
   bool knowsSeerr = true,
   bool knowsPlaceRoles = false,
   String? temporaryRoleId,
+  int? slowMode,
+  int slowWait = 0,
+  bool hasForms = false,
 }) => ServerDetails(
+  hasForms: hasForms,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
@@ -138,6 +142,8 @@ ServerDetails serverWith({
       id: 'netcode',
       name: 'netcode',
       kind: ChannelKind.text,
+      slowModeSeconds: slowMode,
+      slowModeWait: slowWait,
       permissions: held,
     ),
     if (hasVoice)

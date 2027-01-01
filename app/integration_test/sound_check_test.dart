@@ -18,11 +18,13 @@ import 'package:null9/call/call_room.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_check_room.dart';
+import 'package:null9/call/microphone_use.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call_check/findings.dart';
 import 'package:null9/call_check/sound_check.dart';
 import 'package:null9/sounds/sound_player.dart';
 
+import 'talkers.dart';
 import 'test_server.dart';
 import 'tones.dart';
 import 'two_microphones.dart';
@@ -169,6 +171,24 @@ void main() {
   testWidgets('finds nothing wrong on a good connection', (tester) async {
     expect((await check()).troubles, isEmpty);
   }, skip: _isLossy);
+
+  for (final (what, height, troubles) in [
+    ('a microphone that is set too loud', 30.0, [Trouble.distorted]),
+    ('a loud voice', 0.8, <Trouble>[]),
+  ]) {
+    testWidgets('tells how $what is', (tester) async {
+      await addTalker('Null9TestTalker', height);
+      await chooseForSystem('Null9TestTalker');
+      expect((await check()).troubles, troubles);
+      // Also where the sentence stays on this device.
+      final room = people.single.service.check.makeRoom();
+      await room.open(null);
+      final said = await room.record(SoundCheck.sentence, onLevel: (_) {});
+      await room.close();
+      expect(said.isDistorted, troubles.isNotEmpty);
+      expect(MicrophoneUse.trouble.heard, isNotNull);
+    }, skip: _isLossy);
+  }
 
   testWidgets('says that packets get lost', (tester) async {
     final found = await check();

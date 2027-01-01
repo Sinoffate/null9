@@ -433,6 +433,10 @@ String _channelChange(Json details, String place) {
       'set the sound of $place to ${mode == 'music' ? 'music' : 'voice'}',
     if (_change(details, 'sound_kbps') case (_, final kbps))
       'set the bitrate of $place to $kbps kbps',
+    if (_change(details, 'slow_mode_seconds') case (_, final int seconds))
+      seconds == 0
+          ? 'turned slow mode off in $place'
+          : 'set slow mode in $place to ${secondsText(seconds)}',
     if (_change(details, 'form_only') case (_, final isOnly))
       isOnly == true
           ? 'let only filled in forms start something new in $place'

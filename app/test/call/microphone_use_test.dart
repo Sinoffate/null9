@@ -102,6 +102,24 @@ void main() {
       expect(listened.last, isFalse);
     });
 
+    test('goes on for a check when nobody wants to be told in calls', () {
+      use
+        ..wantsTrouble = true
+        ..isChecking = true;
+      expect(listened, isEmpty);
+      use.opened('check');
+      expect(listened, [true]);
+      // A call that ends meanwhile doesn't end it.
+      use.wantsTrouble = false;
+      expect(listened, [true]);
+      use.closing('check');
+      expect(listened, [true, false]);
+      use
+        ..isChecking = false
+        ..opened('call');
+      expect(listened, [true, false]);
+    });
+
     test('is not started by what only shows the level', () {
       use
         ..wantsTrouble = true

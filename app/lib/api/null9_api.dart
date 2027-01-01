@@ -555,6 +555,9 @@ enum ApiProblem {
   notFound,
   tooFast,
 
+  /// The channel has slow mode, and this person wrote there a moment ago.
+  slowMode,
+
   /// It clashes with how things are now.
   conflict,
 
@@ -606,6 +609,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.waitSeconds,
     this.fields = const {},
   });
 
@@ -628,6 +632,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// How long to wait, with [ApiProblem.slowMode].
+  final int? waitSeconds;
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.
   final Map<String, String> fields;
