@@ -171,6 +171,17 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect((await heard()).$2, closeTo(0.1, 0.02));
 
+    // The system can stop taking sound. The app then plays streams where the voices do.
+    await _pactl(['suspend-sink', 'test_streams', '1']);
+    await _until(
+      'the app knows that nothing is heard',
+      () async =>
+          (await listener.lookAtStreamSpeaker()).status ==
+          StreamSpeakerStatus.failed,
+    );
+    await _pactl(['suspend-sink', 'test_streams', '0']);
+
+    await player.playSound(_sound(15));
     await listener.useStreamSpeaker(null);
     await Future<void>.delayed(const Duration(milliseconds: 500));
     (voices, streams) = await heard();
