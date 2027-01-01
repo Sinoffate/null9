@@ -247,7 +247,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
-    takeovers: term machine at planned copied_until place
+    takeovers: term machine at planned copied_until place moved
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
