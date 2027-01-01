@@ -2052,6 +2052,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           voice: _session.voice,
           hotkeys: _hotkeys,
           headset: _session.triesLater ? widget.app.headset : null,
+          makingWay: _session.triesLater ? widget.app.makingWay : null,
           onHotkeys: _hotkeys == null ? null : () => _showSettings(hotkeysPage),
           child: page.build(widget.settings, _session, widget.notifications),
         ),

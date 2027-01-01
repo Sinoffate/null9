@@ -61,6 +61,20 @@ abstract interface class CallService {
   /// Nobody sees this as muting. It never opens a muted microphone.
   Future<void> setMicrophoneOpen(bool open);
 
+  /// The phone of this person rings or is in use. Closes the microphone and silences the
+  /// others at once, and holds back a shared screen and a stream. Nothing opens any of them
+  /// before [endWay]. It turns the camera off too.
+  void makeWay();
+
+  /// The phone is free again. The person hears the others, unless they were deafened before.
+  ///
+  /// The microphone stays closed. Only with [opensAfter] it opens once that is done, and only
+  /// if nothing but [makeWay] closed it. The camera and what is shared wait for the person.
+  Future<void> endWay({Future<void> Function()? opensAfter});
+
+  /// Goes on with a shared screen and a stream that [makeWay] held back.
+  void goOnSharing();
+
   /// Does what helps against [CallState.microphoneProblem]: lets the system ask again, or
   /// opens its settings. The person stays muted until they unmute themselves.
   Future<void> fixMicrophone();
@@ -351,6 +365,7 @@ class CallState {
     this.isStreaming = false,
     this.shareEncoder,
     this.heardByViewers = const {},
+    this.phone = const PhoneBreak(),
   });
 
   final CallPhase phase;
@@ -442,6 +457,53 @@ class CallState {
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.
   final Set<String> heardByViewers;
+
+  /// What a phone call of this person did to this call.
+  final PhoneBreak phone;
+}
+
+/// What a phone call took from a call. See [CallService.makeWay].
+@immutable
+class PhoneBreak {
+  const PhoneBreak({
+    this.isBusy = false,
+    this.wasDeafened = false,
+    this.microphone = PhoneMicrophone.asItWas,
+    this.isShareHeld = false,
+  });
+
+  /// Whether the phone rings or is in use now.
+  final bool isBusy;
+
+  /// While [isBusy], whether the person had deafened themselves before.
+  final bool wasDeafened;
+
+  final PhoneMicrophone microphone;
+
+  /// Whether a shared screen waits for the person since then.
+  final bool isShareHeld;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhoneBreak &&
+      other.isBusy == isBusy &&
+      other.wasDeafened == wasDeafened &&
+      other.microphone == microphone &&
+      other.isShareHeld == isShareHeld;
+
+  @override
+  int get hashCode => Object.hash(isBusy, wasDeafened, microphone, isShareHeld);
+}
+
+enum PhoneMicrophone {
+  /// Nothing to say about it, also if it was closed before the phone rang.
+  asItWas,
+
+  /// The phone call closed it, and the person has not opened it since.
+  closed,
+
+  /// It opened by itself just now, because the person chose that.
+  openAgain,
 }
 
 @immutable

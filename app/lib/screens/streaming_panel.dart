@@ -11,6 +11,7 @@ import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
 import 'own_preview.dart';
+import 'panel_question.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'watch_parts.dart';
@@ -103,6 +104,17 @@ class StreamingPanel extends StatelessWidget {
               ),
             ],
           ),
+          if (state.isHeld)
+            PanelQuestion(
+              title: 'Your screen is covered',
+              text: 'Your phone rang. Viewers see a black picture.',
+              buttons: [
+                FilledButton(
+                  onPressed: session.calls.goOnSharing,
+                  child: const Text('Go on'),
+                ),
+              ],
+            ),
           OwnPreview(session: session),
           OwnReactions(session: session),
           Text(

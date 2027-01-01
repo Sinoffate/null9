@@ -50,6 +50,7 @@ object AppEngine {
         val screenOffTime = ScreenOffTime(context, messenger)
         val madeShare = ScreenShare(context, messenger)
         val headset = HeadsetButtons(context, messenger)
+        val phone = PhoneWatch(context, messenger)
         val speech = SpeechChannel(context, messenger)
         val madeWidgets = WidgetChannel(context, messenger)
         engine = made
@@ -74,6 +75,7 @@ object AppEngine {
                     screenOffTime.close()
                     madeShare.close()
                     headset.close()
+                    phone.close()
                     speech.close()
                     madeWidgets.close()
                     engine = null

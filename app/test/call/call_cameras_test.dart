@@ -320,6 +320,19 @@ void main() {
       expect(cameras.ended, isNull);
     });
 
+    testCameras('says why it went off, if it was on', (tester) async {
+      await cameras.turnOff(CameraEnd.phoneRang);
+      expect(cameras.ended, isNull);
+      await turnOn(tester);
+      final off = cameras.turnOff(CameraEnd.phoneRang);
+      expect(opened.single.enabled, isFalse);
+      await off;
+      expect(room.me.published, isEmpty);
+      expect(cameras.ended, CameraEnd.phoneRang);
+      await turnOn(tester);
+      expect(cameras.ended, isNull);
+    });
+
     testCameras('goes off while it is still being turned on', (tester) async {
       room.me.wait = Completer();
       final on = cameras.turnOn(await cameras.open());
