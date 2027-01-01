@@ -1043,6 +1043,32 @@ over other apps, because that takes a permission to draw over everything.
 
 ![The campfire on a phone, during a call](android-campfire.png)
 
+### Arcade hall
+
+![A hall of lit machines, the one of the call with people at both sides](desktop-arcade.png)
+
+- Each voice channel is a machine. The one of the call stands in front, with its people at both
+  sides, and the others are in rows behind it. The whole hall scrolls.
+- Only "Join" joins a call. Clicks on a machine or a person never do. The glass says how many
+  people are there and who records.
+- Someone who shares a screen has it on the glass of their machine. It plays there once this
+  person watches it, and never by itself. A share outside of their call is on a screen on the
+  wall, in front of all machines, also when it comes from another server.
+- The machine of the call stays in front, with its people, while another server is open.
+- The account decides what each person wears, so it is the same for everybody. This person has a
+  white shirt with a yellow stripe. A click on someone else opens the usual menu.
+- Whoever talks has a sign of sound waves and an open mouth. Mutes, recordings and warnings have
+  the usual signs. In a full call the places go as on the old radio.
+- Text channels are signs on the wall. Those with something new are lit and get a place first.
+- The usual panel about the call and the four buttons stand below the hall. The buttons stay in
+  place when someone shares a screen.
+- Lamps go round the machine of the call, and whoever talks stands on their toes. Both only move
+  while someone in the call talks, as the fish of the dive.
+- On a phone the people stand in front of their machine, and the signs slide sideways above.
+- The machines can't be played. Nothing in the hall is from a real game.
+
+![The arcade hall on a phone, during a call](android-arcade.png)
+
 ### Role-playing game
 
 ![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
