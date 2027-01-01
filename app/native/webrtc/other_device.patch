@@ -1,0 +1,336 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 19961f1..8874862 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -118,6 +118,7 @@ rtc_shared_library("libwebrtc") {
+     "src/internal/custom_audio_transport_impl.h",
+     "src/internal/local_audio_track.cc",
+     "src/internal/local_audio_track.h",
++    "src/internal/told_audio_processing.h",
+     "src/internal/vcm_capturer.cc",
+     "src/internal/vcm_capturer.h",
+     "src/internal/video_capturer.cc",
+@@ -287,6 +288,8 @@ rtc_shared_library("libwebrtc") {
+     "../media:rtc_media_base",
+     "../modules/audio_device:audio_device",
+     "../modules/audio_processing:api",
++    "../common_audio",
++    "../modules/audio_processing:aec_dump_interface",
+     "../modules/audio_processing:audio_processing",
+     "../modules/video_capture:video_capture_module",
+     "../pc:libjingle_peerconnection",
+diff --git a/include/rtc_audio_processing.h b/include/rtc_audio_processing.h
+index 908a16a..e4b2c29 100644
+--- a/include/rtc_audio_processing.h
++++ b/include/rtc_audio_processing.h
+@@ -1,6 +1,8 @@
+ #ifndef LIB_WEBRTC_RTC_AUDIO_PROCESSING_HXX
+ #define LIB_WEBRTC_RTC_AUDIO_PROCESSING_HXX
+ 
++#include <cstdint>
++
+ #include "rtc_types.h"
+ 
+ namespace libwebrtc {
+@@ -28,6 +30,19 @@ class RTCAudioProcessing : public RefCountInterface {
+ 
+   virtual void SetRenderPreProcessing(
+       CustomProcessing* render_pre_processing) = 0;
++
++  /**
++   * @brief Tells the echo removal about sound that the app plays on another
++   * device than WebRTC. It is not played here, and changes nothing that is.
++   *
++   * Takes 10 ms at 48 kHz with two channels in turns: 480 samples for each,
++   * just as loud as they are played. Several calls for the same 10 ms add up.
++   *
++   * Call it from AudioTrackSink::OnData of a received track. The sound then
++   * belongs to the 10 ms that WebRTC plays next. While nobody calls it, the
++   * echo removal works as if this did not exist.
++   */
++  virtual void AddSoundOfOtherDevice(const int16_t* samples) = 0;
+ };
+ 
+ }  // namespace libwebrtc
+diff --git a/src/internal/told_audio_processing.h b/src/internal/told_audio_processing.h
+new file mode 100644
+index 0000000..0e712cd
+--- /dev/null
++++ b/src/internal/told_audio_processing.h
+@@ -0,0 +1,214 @@
++#ifndef INTERNAL_TOLD_AUDIO_PROCESSING_H_
++#define INTERNAL_TOLD_AUDIO_PROCESSING_H_
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++#include <limits>
++#include <memory>
++#include <span>
++#include <utility>
++#include <vector>
++
++#include "api/audio/audio_processing.h"
++#include "api/audio/audio_view.h"
++#include "api/scoped_refptr.h"
++#include "common_audio/resampler/include/push_resampler.h"
++#include "modules/audio_processing/include/aec_dump.h"
++#include "rtc_base/synchronization/mutex.h"
++#include "rtc_base/thread_annotations.h"
++
++namespace webrtc {
++
++// Stands between WebRTC and its audio processing. WebRTC shows the mix that it
++// is about to play to the echo removal in there. This adds the sound that the
++// app plays on another device to what is shown, and leaves the mix itself as
++// it is. Without such a sound, it only passes everything on.
++class ToldAudioProcessing : public AudioProcessing {
++ public:
++  explicit ToldAudioProcessing(scoped_refptr<AudioProcessing> inner)
++      : inner_(std::move(inner)) {}
++
++  // 10 ms at 48 kHz, with two channels in turns.
++  void AddSoundOfOtherDevice(const int16_t* samples) {
++    MutexLock lock(&mutex_);
++    for (size_t i = 0; i < other_.size(); ++i)
++      other_[i] = Limit(other_[i] + samples[i]);
++    has_other_ = true;
++  }
++
++  int ProcessReverseStream(const int16_t* const src,
++                           const StreamConfig& input_config,
++                           const StreamConfig& output_config,
++                           int16_t* const dest) override {
++    if (!AddOther(src, input_config)) {
++      return inner_->ProcessReverseStream(src, input_config, output_config,
++                                          dest);
++    }
++    // WebRTC asks for the form that it gives, so the mix can stay as it is. In
++    // any other case, what is played matters more than the echo.
++    if (input_config != output_config) {
++      return inner_->ProcessReverseStream(src, input_config, output_config,
++                                          dest);
++    }
++    if (dest != src)
++      std::copy_n(src, input_config.num_samples(), dest);
++    // The answer goes nowhere, or the other device's sound would play here too.
++    unplayed_.resize(output_config.num_samples());
++    return inner_->ProcessReverseStream(shown_.data(), input_config,
++                                        output_config, unplayed_.data());
++  }
++
++  // Everything below only passes on.
++  int Initialize() override { return inner_->Initialize(); }
++  int Initialize(const ProcessingConfig& c) override {
++    return inner_->Initialize(c);
++  }
++  void ApplyConfig(const Config& c) override { inner_->ApplyConfig(c); }
++  int proc_sample_rate_hz() const override {
++    return inner_->proc_sample_rate_hz();
++  }
++  int proc_split_sample_rate_hz() const override {
++    return inner_->proc_split_sample_rate_hz();
++  }
++  size_t num_input_channels() const override {
++    return inner_->num_input_channels();
++  }
++  size_t num_proc_channels() const override {
++    return inner_->num_proc_channels();
++  }
++  size_t num_output_channels() const override {
++    return inner_->num_output_channels();
++  }
++  size_t num_reverse_channels() const override {
++    return inner_->num_reverse_channels();
++  }
++  void set_output_will_be_muted(bool muted) override {
++    inner_->set_output_will_be_muted(muted);
++  }
++  bool get_output_will_be_muted() override {
++    return inner_->get_output_will_be_muted();
++  }
++  void SetRuntimeSetting(RuntimeSetting s) override {
++    inner_->SetRuntimeSetting(s);
++  }
++  bool PostRuntimeSetting(RuntimeSetting s) override {
++    return inner_->PostRuntimeSetting(s);
++  }
++  int ProcessStream(const int16_t* const src,
++                    const StreamConfig& in,
++                    const StreamConfig& out,
++                    int16_t* const dest) override {
++    return inner_->ProcessStream(src, in, out, dest);
++  }
++  int ProcessStream(const float* const* src,
++                    const StreamConfig& in,
++                    const StreamConfig& out,
++                    float* const* dest) override {
++    return inner_->ProcessStream(src, in, out, dest);
++  }
++  int ProcessReverseStream(const float* const* src,
++                           const StreamConfig& in,
++                           const StreamConfig& out,
++                           float* const* dest) override {
++    return inner_->ProcessReverseStream(src, in, out, dest);
++  }
++  int AnalyzeReverseStream(const float* const* data,
++                           const StreamConfig& c) override {
++    return inner_->AnalyzeReverseStream(data, c);
++  }
++  bool GetLinearAecOutput(
++      std::span<std::array<float, 160>> linear) const override {
++    return inner_->GetLinearAecOutput(linear);
++  }
++  void set_stream_analog_level(int level) override {
++    inner_->set_stream_analog_level(level);
++  }
++  int recommended_stream_analog_level() const override {
++    return inner_->recommended_stream_analog_level();
++  }
++  int set_stream_delay_ms(int delay) override {
++    return inner_->set_stream_delay_ms(delay);
++  }
++  int stream_delay_ms() const override { return inner_->stream_delay_ms(); }
++  void set_stream_key_pressed(bool pressed) override {
++    inner_->set_stream_key_pressed(pressed);
++  }
++  bool CreateAndAttachAecDump(absl::string_view name,
++                              int64_t max,
++                              TaskQueueBase* queue) override {
++    return inner_->CreateAndAttachAecDump(name, max, queue);
++  }
++  bool CreateAndAttachAecDump(FILE* file,
++                              int64_t max,
++                              TaskQueueBase* queue) override {
++    return inner_->CreateAndAttachAecDump(file, max, queue);
++  }
++  void AttachAecDump(std::unique_ptr<AecDump> dump) override {
++    inner_->AttachAecDump(std::move(dump));
++  }
++  void DetachAecDump() override { inner_->DetachAecDump(); }
++  AudioProcessingStats GetStatistics() override {
++    return inner_->GetStatistics();
++  }
++  AudioProcessingStats GetStatistics(bool has_remote) override {
++    return inner_->GetStatistics(has_remote);
++  }
++  Config GetConfig() const override { return inner_->GetConfig(); }
++
++ private:
++  static constexpr int kRate = 48000;
++  static constexpr size_t kFrames = kRate / 100;
++
++  static int16_t Limit(int32_t sample) {
++    return static_cast<int16_t>(
++        std::clamp<int32_t>(sample, std::numeric_limits<int16_t>::min(),
++                            std::numeric_limits<int16_t>::max()));
++  }
++
++  // Puts the mix and the other device's sound into shown_. Returns false if
++  // there is no such sound for these 10 ms.
++  bool AddOther(const int16_t* mix, const StreamConfig& config) {
++    std::array<int16_t, kFrames * 2> other;
++    {
++      MutexLock lock(&mutex_);
++      if (!has_other_)
++        return false;
++      std::transform(other_.begin(), other_.end(), other.begin(), Limit);
++      other_.fill(0);
++      has_other_ = false;
++    }
++    // The mix can have another rate, and a single channel.
++    const size_t frames = config.num_frames();
++    const size_t channels = config.num_channels();
++    resampled_.resize(frames * 2);
++    resampler_.Resample(
++        InterleavedView<const int16_t>(other.data(), kFrames, 2),
++        InterleavedView<int16_t>(resampled_.data(), frames, 2));
++    shown_.resize(frames * channels);
++    for (size_t i = 0; i < frames; ++i) {
++      const int32_t left = resampled_[2 * i];
++      const int32_t right = resampled_[2 * i + 1];
++      for (size_t c = 0; c < channels; ++c) {
++        const int32_t added =
++            channels == 1 ? (left + right) / 2 : (c % 2 == 0 ? left : right);
++        shown_[i * channels + c] = Limit(mix[i * channels + c] + added);
++      }
++    }
++    return true;
++  }
++
++  const scoped_refptr<AudioProcessing> inner_;
++  Mutex mutex_;
++  std::array<int32_t, kFrames * 2> other_ RTC_GUARDED_BY(mutex_) = {};
++  bool has_other_ RTC_GUARDED_BY(mutex_) = false;
++  // Only for the thread that plays.
++  PushResampler<int16_t> resampler_;
++  std::vector<int16_t> resampled_, shown_, unplayed_;
++};
++
++}  // namespace webrtc
++
++#endif  // INTERNAL_TOLD_AUDIO_PROCESSING_H_
+diff --git a/src/rtc_audio_processing_impl.cc b/src/rtc_audio_processing_impl.cc
+index d0b460e..bb898ca 100644
+--- a/src/rtc_audio_processing_impl.cc
++++ b/src/rtc_audio_processing_impl.cc
+@@ -2,6 +2,7 @@
+ 
+ #include "api/audio/builtin_audio_processing_builder.h"
+ #include "api/environment/environment_factory.h"
++#include "api/make_ref_counted.h"
+ #include "modules/audio_processing/audio_buffer.h"
+ #include "modules/audio_processing/ns/ns_common.h"
+ #include "rtc_base/logging.h"
+@@ -90,6 +91,7 @@ RTCAudioProcessingImpl::RTCAudioProcessingImpl() {
+ 
+   webrtc::AudioProcessing::Config config;
+   apm_->ApplyConfig(config);
++  told_apm_ = webrtc::make_ref_counted<webrtc::ToldAudioProcessing>(apm_);
+ }
+ 
+ RTCAudioProcessingImpl::~RTCAudioProcessingImpl() {}
+@@ -104,4 +106,8 @@ void RTCAudioProcessingImpl::SetRenderPreProcessing(
+   render_pre_processor_->SetExternalAudioProcessing(processor);
+ }
+ 
++void RTCAudioProcessingImpl::AddSoundOfOtherDevice(const int16_t* samples) {
++  told_apm_->AddSoundOfOtherDevice(samples);
++}
++
+ }  // namespace libwebrtc
+\ No newline at end of file
+diff --git a/src/rtc_audio_processing_impl.h b/src/rtc_audio_processing_impl.h
+index d85c1b4..71a2130 100644
+--- a/src/rtc_audio_processing_impl.h
++++ b/src/rtc_audio_processing_impl.h
+@@ -5,6 +5,7 @@
+ 
+ #include "modules/audio_processing/include/audio_processing.h"
+ #include "rtc_audio_processing.h"
++#include "src/internal/told_audio_processing.h"
+ 
+ namespace libwebrtc {
+ 
+@@ -20,14 +21,18 @@ class RTCAudioProcessingImpl : public RTCAudioProcessing {
+   void SetRenderPreProcessing(
+       RTCAudioProcessing::CustomProcessing* render_pre_processing) override;
+ 
++  void AddSoundOfOtherDevice(const int16_t* samples) override;
++
+   virtual webrtc::scoped_refptr<webrtc::AudioProcessing> GetAudioProcessing() {
+-    return apm_;
++    return told_apm_;
+   }
+ 
+  private:
+   CustomProcessingAdapter* capture_post_processor_;
+   CustomProcessingAdapter* render_pre_processor_;
+   webrtc::scoped_refptr<webrtc::AudioProcessing> apm_;
++  // The one above, which also hears of sound on other devices.
++  webrtc::scoped_refptr<webrtc::ToldAudioProcessing> told_apm_;
+ };
+ 
+ }  // namespace libwebrtc

@@ -1,6 +1,6 @@
 //! Asks the media server, LiveKit, who is in its rooms, and takes people out of them.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, error::Error as _, io, time::Duration};
 
 use futures_util::{StreamExt, TryStreamExt, stream};
 use jsonwebtoken::{EncodingKey, Header, encode, get_current_timestamp};
@@ -13,6 +13,7 @@ use crate::{
     config::CallConfig,
     error::{Error, Result},
     permissions::Permissions,
+    sound_check::ROOM_PREFIX,
 };
 
 /// Each request takes well under this on the same machine.
@@ -58,6 +59,8 @@ pub struct Rooms {
     pub sharing: Vec<Device>,
     /// Those that only watch a share. They are not in the call.
     pub watching: Vec<Device>,
+    /// The names of the rooms in which someone checks their own sound.
+    pub sound_checks: Vec<String>,
 }
 
 /// What a connection for whispers may send, in the names that tokens use.
@@ -137,6 +140,12 @@ impl Device {
         self.only_receives
     }
 
+    /// What is left to send without `source`, or nothing if it may not send that anyway.
+    pub fn sources_without(&self, source: &str) -> Option<Vec<&str>> {
+        let others = || self.may_send.iter().map(String::as_str).filter(|one| *one != source);
+        self.may_send.contains(source).then(|| others().collect())
+    }
+
     pub fn may_send(&self, sources: &[&str]) -> bool {
         self.may_send.len() == sources.len()
             && sources.iter().all(|s| self.may_send.contains(&s.to_uppercase()))
@@ -152,7 +161,8 @@ pub fn sources(permissions: Permissions) -> Vec<&'static str> {
     if permissions.contains(Permissions::USE_CAMERA) {
         sources.push("camera");
     }
-    if permissions.contains(Permissions::SHARE_SCREEN) {
+    // A visitor lacks `connect`, and a visit is not for sharing.
+    if permissions.contains(Permissions::SHARE_IN_CALL) {
         sources.push("screen_share");
         if permissions.contains(Permissions::SEND_SHARE_SOUND) {
             sources.push("screen_share_audio");
@@ -244,14 +254,16 @@ impl Media {
             .ask("ListRooms", json!({ "roomList": true }), json!({}))
             .await?
             .unwrap_or(RoomList { rooms: Vec::new() });
-        // Rooms are named after their channel. Anything else is not ours.
-        let ids = rooms.rooms.into_iter().filter_map(|room| room.name.parse::<Uuid>().ok());
+        let mut names: Vec<String> = rooms.rooms.into_iter().map(|room| room.name).collect();
+        // Rooms are named after their channel. Anything else but a sound check is not ours.
+        let ids: Vec<Uuid> = names.iter().filter_map(|name| name.parse().ok()).collect();
+        names.retain(|name| name.starts_with(ROOM_PREFIX));
         let devices: Vec<Vec<Device>> = stream::iter(ids)
             .map(|id| self.devices_in(id))
             .buffer_unordered(AT_ONCE)
             .try_collect()
             .await?;
-        let mut rooms = Rooms::default();
+        let mut rooms = Rooms { sound_checks: names, ..Rooms::default() };
         for device in devices.into_iter().flatten() {
             let of_its_kind = match device.purpose() {
                 Purpose::Call => &mut rooms.in_calls,
@@ -262,6 +274,33 @@ impl Media {
             of_its_kind.push(device);
         }
         Ok(rooms)
+    }
+
+    /// Opens a room for so many connections. It closes by itself soon after the last one left.
+    pub async fn make_room(&self, name: &str, connections: u32) -> Result<()> {
+        let body = json!({
+            "name": name,
+            "max_participants": connections,
+            "empty_timeout": 20,
+            "departure_timeout": 1,
+        });
+        self.ask::<Value>("CreateRoom", json!({ "roomCreate": true }), body).await.map(|_| ())
+    }
+
+    /// Disconnects everyone in a room. It does no harm if it is gone.
+    pub async fn delete_room(&self, name: &str) -> Result<()> {
+        let grant = json!({ "roomCreate": true });
+        self.ask::<Value>("DeleteRoom", grant, json!({ "room": name })).await.map(|_| ())
+    }
+
+    /// Ends every call, because another machine is in charge now.
+    pub async fn end_all(&self) -> Result<()> {
+        let found: Option<RoomList> =
+            self.ask("ListRooms", json!({ "roomList": true }), json!({})).await?;
+        for room in found.map_or_else(Vec::new, |found| found.rooms) {
+            self.delete_room(&room.name).await?;
+        }
+        Ok(())
     }
 
     /// Every connection to one channel's room.
@@ -329,13 +368,22 @@ impl Media {
 
     /// Sets what a device may send. LiveKit ends whatever it no longer may.
     pub async fn limit(&self, device: &Device, sources: &[&str]) -> Result<()> {
+        self.set_rights(device, sources, true).await
+    }
+
+    /// Leaves a share only its picture, as if its token had never been for sound.
+    pub async fn silence_share(&self, device: &Device) -> Result<()> {
+        self.set_rights(device, &SHARE_SOURCES, false).await
+    }
+
+    async fn set_rights(&self, device: &Device, sources: &[&str], can_hear: bool) -> Result<()> {
         let names: Vec<String> = sources.iter().map(|s| s.to_uppercase()).collect();
         let body = json!({
             "room": device.channel_id,
             "identity": device.identity,
-            // The same as in the token that `calls::join` makes.
+            // The same as in the token that `calls` makes.
             "permission": {
-                "can_subscribe": true,
+                "can_subscribe": can_hear,
                 "can_publish": !sources.is_empty(),
                 "can_publish_data": false,
                 "can_publish_sources": names,
@@ -360,7 +408,7 @@ impl Media {
         let grant = Grant { iss: &self.config.api_key, nbf: now, exp: now + TOKEN_SECONDS, video };
         let token = sign(&self.config, &grant)?;
         let url = format!("{}/twirp/livekit.RoomService/{method}", self.config.url);
-        let failed = |e: reqwest::Error| Error::Internal(format!("{method}: {e}"));
+        let failed = |e: reqwest::Error| Error::Internal(format!("{method}: {}", explain(&e)));
         let reply = self.client.post(url).bearer_auth(token).json(&body).send().await;
         let reply = reply.map_err(failed)?;
         if reply.status() == StatusCode::NOT_FOUND && method != "ListRooms" {
@@ -375,7 +423,34 @@ impl Media {
             }
         }
         let answer = serde_json::from_slice(&answer);
-        answer.map(Some).map_err(|e| Error::Internal(format!("{method}: {e}")))
+        // Its text can quote the answer.
+        answer.map(Some).map_err(|e: serde_json::Error| {
+            let kind = e.classify();
+            Error::Internal(format!("{method}: cannot read the answer: {kind:?}"))
+        })
+    }
+}
+
+/// Says what went wrong in fixed words and with the system's own reason. The error's texts can
+/// hold an address, which must not be in the log.
+fn explain(error: &reqwest::Error) -> String {
+    if let Some(status) = error.status() {
+        return format!("it answered with {}", status.as_u16());
+    }
+    let what = if error.is_timeout() {
+        "no answer in time"
+    } else if error.is_connect() {
+        "could not connect"
+    } else {
+        "the request failed"
+    };
+    let mut causes = std::iter::successors(error.source(), |&cause| cause.source());
+    match causes.find_map(|cause| cause.downcast_ref::<io::Error>()) {
+        Some(cause) => match cause.raw_os_error() {
+            Some(code) => format!("{what}: {}", io::Error::from_raw_os_error(code)),
+            None => format!("{what}: {}", cause.kind()),
+        },
+        None => what.into(),
     }
 }
 
@@ -441,6 +516,17 @@ mod tests {
         let media = livekit("ListRooms", post(answer)).await;
         let error = media.rooms().await.err().unwrap();
         assert!(format!("{error:?}").contains("too long"), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn an_error_never_quotes_the_answer_or_the_address() {
+        let media = livekit("ListRooms", post(async || r#"{"rooms":"private"}"#)).await;
+        let error = format!("{:?}", media.rooms().await.err().unwrap());
+        assert!(error.contains("cannot read") && !error.contains("private"), "{error}");
+
+        let media = livekit("ListRooms", post(async || StatusCode::UNAUTHORIZED)).await;
+        let error = format!("{:?}", media.rooms().await.err().unwrap());
+        assert!(error.contains("401") && !error.contains("127.0.0.1"), "{error}");
     }
 
     #[tokio::test]

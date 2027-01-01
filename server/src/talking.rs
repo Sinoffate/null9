@@ -12,7 +12,7 @@ use serde::Deserialize;
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
 
-use crate::{App, access::Access, auth::Caller, media};
+use crate::{App, access::Access, media};
 
 /// The most often that anyone is told.
 const EVERY: Duration = Duration::from_millis(250);
@@ -96,13 +96,13 @@ impl Talking {
 }
 
 /// Handles a message, if it is about talking. Says whether it was.
-pub fn receive(app: &App, caller: &Caller, text: &str) -> bool {
+pub fn receive(app: &App, session: Uuid, text: &str) -> bool {
     let Ok(FromApp::Talking { channel_id, talking }) = serde_json::from_str(text) else {
         return false;
     };
     // Whoever says it too often is not heard. What they said last soon ends by itself.
-    if app.limits.talking(caller.session_id).is_ok() {
-        app.talking.say(caller.session_id, channel_id, talking, Instant::now());
+    if app.limits.talking(session).is_ok() {
+        app.talking.say(session, channel_id, talking, Instant::now());
     }
     true
 }

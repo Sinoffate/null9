@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../theme/look.dart';
+import '../theme/reading.dart';
 import '../theme/theme_file.dart';
 import '../theme/theme_picture.dart';
 
@@ -105,6 +106,12 @@ enum PictureMotion {
   never,
 }
 
+/// Shared settings of one account, as text by name. See `SettingsSync`.
+typedef Synced = ({String account, Map<String, String> values});
+
+/// The thumb that reaches the buttons of a call on a phone.
+enum CallThumb { left, right }
+
 /// What a person chose on this device, whoever is signed in.
 ///
 /// Nothing secret belongs here: the file is not encrypted.
@@ -115,6 +122,7 @@ class Settings extends ChangeNotifier {
   Look _look = Look.standard;
   List<Look> _themes = const [];
   final Map<String, Object> _choices = {};
+  Map<String, Object> _forNow = const {};
 
   /// Whether the last change could not be kept.
   bool hasFailed = false;
@@ -180,6 +188,51 @@ class Settings extends ChangeNotifier {
   bool get triesLater => isTestVersion && (choice<bool>(_later) ?? false);
   set triesLater(bool tries) => setChoice(_later, tries ? true : null);
 
+  static const _tour = 'tour';
+
+  /// Whether the first tour still waits for a server to show.
+  bool get isTourDue => choice<String>(_tour) == 'due';
+
+  /// Someone signed in, with an account that they just made if they are [isNew]. Whoever had
+  /// one before knows their way around.
+  void metPerson({required bool isNew}) {
+    if (choice<String>(_tour) == null) {
+      setChoice(_tour, isNew ? 'due' : 'seen');
+    }
+  }
+
+  void tourSeen() => setChoice(_tour, 'seen');
+
+  static const _space = 'reading.space';
+  static const _font = 'reading.font';
+  static const _wholeApp = 'reading.whole_app';
+
+  /// The space and the font that make text easier to read for this person. Only messages have
+  /// them at first. No theme holds it, because people share those.
+  Reading get reading => triesLater
+      ? Reading(
+          space:
+              TextSpace.values.asNameMap()[choice<String>(_space)] ??
+              TextSpace.normal,
+          hasFont: choice<bool>(_font) ?? false,
+          isWholeApp: choice<bool>(_wholeApp) ?? false,
+        )
+      : Reading.normal;
+  set reading(Reading reading) {
+    final Reading(:space, :hasFont, :isWholeApp) = reading;
+    setChoice(_space, space == TextSpace.normal ? null : space.name);
+    setChoice(_font, hasFont ? true : null);
+    setChoice(_wholeApp, isWholeApp ? true : null);
+  }
+
+  static const _thumb = 'call.thumb';
+
+  /// For which thumb the buttons of a call stand on this phone. Null for the usual place. It
+  /// depends on the size of the phone, so the person's other devices don't get it.
+  CallThumb? get callThumb =>
+      triesLater ? CallThumb.values.asNameMap()[choice<String>(_thumb)] : null;
+  set callThumb(CallThumb? thumb) => setChoice(_thumb, thumb?.name);
+
   static const _typing = 'typing.shared';
 
   /// Whether others see when this person is typing.
@@ -191,6 +244,43 @@ class Settings extends ChangeNotifier {
   /// Whether others see that this person is away once nobody uses this device.
   bool get sharesIdle => choice<bool>(_idle) ?? false;
   set sharesIdle(bool shares) => setChoice(_idle, shares ? true : null);
+
+  static const _shared = 'settings.shared';
+
+  /// Whether this device has the same settings as the person's others, as far as they are
+  /// among the `SharedSettings`.
+  bool get sharesSettings => choice<bool>(_shared) ?? true;
+  set sharesSettings(bool shares) {
+    // When it is turned on again, what the others have counts, and not what was changed here.
+    if (!shares) _synced = null;
+    setChoice(_shared, shares ? null : false);
+  }
+
+  Synced? _synced;
+
+  /// The shared settings as an account had them on its server when this device last heard.
+  Synced? get synced => _synced;
+  set synced(Synced? synced) {
+    _synced = synced;
+    _saveSoon();
+  }
+
+  /// [look] as the person's other devices get it. Its picture stays on this device, and only
+  /// the id goes along, so that a device that has the picture still shows it.
+  Map<String, Object> toShared(Look look) => {
+    'theme': _withoutPicture(look),
+    'picture': ?(look.picture?.id ?? _unread[look]),
+  };
+
+  /// The opposite of [toShared]. Null for anything that this version would not have written.
+  Future<Look?> fromShared(Object json) => switch (json) {
+    // One with a picture inside would take long to read.
+    {'theme': {'null9_theme': 1 || 2} && final theme} => _theme(
+      theme,
+      json['picture'],
+    ),
+    _ => Future.value(),
+  };
 
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
@@ -233,7 +323,7 @@ class Settings extends ChangeNotifier {
   /// A small choice that another part of the app keeps here: a [bool], a [num]
   /// or a [String]. Null if there is none, or it has another type.
   T? choice<T extends Object>(String name) {
-    final value = _choices[name];
+    final value = _forNow[name] ?? _choices[name];
     return value is T ? value : null;
   }
 
@@ -241,8 +331,18 @@ class Settings extends ChangeNotifier {
   Iterable<String> choicesWith(String prefix) =>
       _choices.keys.where((name) => name.startsWith(prefix));
 
+  /// Choices that count in place of the normal ones until this changes, such as while a
+  /// game runs. They are never kept. Anything that the person chooses meanwhile counts at
+  /// once, and stays.
+  set choicesForNow(Map<String, Object> choices) {
+    if (mapEquals(choices, _forNow)) return;
+    _forNow = {...choices};
+    notifyListeners();
+  }
+
   void setChoice(String name, Object? value) {
     assert(value == null || value is bool || value is num || value is String);
+    if (_forNow.containsKey(name)) _forNow = {..._forNow}..remove(name);
     if (value == null) {
       _choices.remove(name);
     } else {
@@ -253,9 +353,10 @@ class Settings extends ChangeNotifier {
 
   /// Removes the choices whose name starts with [prefix].
   void dropChoices(String prefix) {
-    final before = _choices.length;
+    final before = _choices.length + _forNow.length;
     _choices.removeWhere((name, _) => name.startsWith(prefix));
-    if (_choices.length != before) _changed();
+    _forNow = {..._forNow}..removeWhere((name, _) => name.startsWith(prefix));
+    if (_choices.length + _forNow.length != before) _changed();
   }
 
   /// Takes what it can read. Anything else stays as in a new app.
@@ -288,6 +389,18 @@ class Settings extends ChangeNotifier {
           _choices[key] = value!;
         }
       }
+    }
+    if (saved['synced'] case {
+      'account': final String account,
+      'values': final Map<String, Object?> values,
+    }) {
+      _synced = (
+        account: account,
+        values: {
+          for (final MapEntry(:key, :value) in values.entries)
+            if (value is String) key: value,
+        },
+      );
     }
     notifyListeners();
   }
@@ -350,6 +463,10 @@ class Settings extends ChangeNotifier {
 
   void _changed() {
     notifyListeners();
+    _saveSoon();
+  }
+
+  void _saveSoon() {
     _saveAgain = true;
     if (!_isSaving) unawaited(_save());
   }
@@ -363,6 +480,8 @@ class Settings extends ChangeNotifier {
         'look': _withoutPicture(_look),
         'themes': [for (final theme in _themes) _withoutPicture(theme)],
         'choices': _choices,
+        if (_synced case (:final account, :final values))
+          'synced': {'account': account, 'values': values},
         'pictures': [
           for (final look in looks) look.picture?.id ?? _unread[look],
         ],

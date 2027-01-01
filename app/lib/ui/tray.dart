@@ -50,6 +50,22 @@ class Tray {
     tell();
   }
 
+  static var _saysCameraIsOn = false;
+  static VoidCallback? _onStopCamera;
+
+  /// Says in the icon's menu that others see this person, with an entry that calls
+  /// [onStop]. The window that says so is out of sight then.
+  void showCamera({required bool isOn, VoidCallback? onStop}) {
+    _onStopCamera = isOn ? onStop : null;
+    if (isOn == _saysCameraIsOn) return;
+    _saysCameraIsOn = isOn;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'stopCamera') throw MissingPluginException();
+      _onStopCamera?.call();
+    });
+    unawaited(_ask('setTrayCamera', isOn));
+  }
+
   Future<TraySupport> support() async {
     final answer = await _ask('traySupport');
     return (

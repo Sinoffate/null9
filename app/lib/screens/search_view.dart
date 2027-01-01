@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
+import '../direct/direct_words.dart';
+import '../message_body/message_body.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -10,10 +14,18 @@ import 'parts.dart';
 
 /// Finds messages and replies on the server on screen.
 class SearchView extends StatefulWidget {
-  const SearchView({super.key, required this.session, required this.onOpen});
+  const SearchView({
+    super.key,
+    required this.session,
+    required this.onOpen,
+    required this.onOpenChat,
+  });
 
   final Session session;
   final Future<void> Function(Message message) onOpen;
+
+  /// Opens a private conversation at a message.
+  final void Function(DirectChat chat, DirectMessage message) onOpenChat;
 
   @override
   State<SearchView> createState() => _SearchViewState();
@@ -26,6 +38,10 @@ class _SearchViewState extends State<SearchView> {
   String _query = '';
   List<Message>? _found;
   bool _hasMore = false;
+
+  /// Whether to look in private conversations, which only this device can.
+  bool _isHere = false;
+  List<DirectFound>? _foundHere;
   bool _isBusy = false;
   String? _problem;
 
@@ -43,7 +59,8 @@ class _SearchViewState extends State<SearchView> {
     if (query.isEmpty) return;
     _query = query;
     _found = null;
-    await _load();
+    _foundHere = null;
+    await (_isHere ? _look() : _load());
   }
 
   Future<void> _load() async {
@@ -67,6 +84,65 @@ class _SearchViewState extends State<SearchView> {
       _problem = error.message;
     }
     setState(() => _isBusy = false);
+  }
+
+  /// Looks in what is stored on this device.
+  Future<void> _look() async {
+    final search = ++_search;
+    final direct = widget.session.readyDirect;
+    if (direct == null) return;
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    try {
+      final found = await direct.search(_query);
+      if (!mounted || search != _search) return;
+      _foundHere = found;
+    } on ApiException catch (error) {
+      if (!mounted || search != _search) return;
+      _problem = error.message;
+    }
+    setState(() => _isBusy = false);
+  }
+
+  void _setHere(bool isHere) {
+    if (isHere == _isHere) return;
+    _search++;
+    setState(() {
+      _isHere = isHere;
+      _isBusy = false;
+      _problem = null;
+      _found = null;
+      _foundHere = null;
+      _hasMore = false;
+    });
+  }
+
+  Widget _resultHere(DirectFound found) {
+    final session = widget.session;
+    final (:chat, :message) = found;
+    return OpenableMessage(
+      onTap: () => widget.onOpenChat(chat, message),
+      child: MessageFrame(
+        authorId: message.authorId,
+        name: message.authorId == session.account.id
+            ? 'You'
+            : session.nameInChat(chat, message.authorId),
+        time: message.at,
+        detail:
+            'in ${nameOfChat(chat)}, '
+            '${MaterialLocalizations.of(context).formatMediumDate(message.at)}',
+        children: [
+          ReadableWidth(
+            child: MessageBody(
+              text: message.body,
+              mentionName: (id) => session.nameInChat(chat, id),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _result(Message message) {
@@ -98,10 +174,28 @@ class _SearchViewState extends State<SearchView> {
 
   @override
   Widget build(BuildContext context) {
-    final found = _found;
+    final found = _isHere ? _foundHere : _found;
+    final hasDirect = widget.session.readyDirect != null;
     return ListView(
       padding: context.palette.page(),
       children: [
+        if (hasDirect) ...[
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SegmentedButton(
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  label: Text(widget.session.server?.name ?? 'This server'),
+                ),
+                const ButtonSegment(value: true, label: Text('On this device')),
+              ],
+              selected: {_isHere},
+              onSelectionChanged: (chosen) => _setHere(chosen.single),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         LabelledField(
           label: 'Words to find',
           controller: _field,
@@ -110,8 +204,11 @@ class _SearchViewState extends State<SearchView> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Finds whole words. Use "quotes" for an exact phrase, and -word to '
-          'leave a word out.',
+          _isHere
+              ? 'Finds whole words in your direct messages. The words are not sent '
+                    'to the server, and only what is on this device can be found.'
+              : 'Finds whole words. Use "quotes" for an exact phrase, and -word to '
+                    'leave a word out.',
           style: TextStyle(fontSize: 14, color: context.palette.muted),
         ),
         const SizedBox(height: 12),
@@ -134,12 +231,16 @@ class _SearchViewState extends State<SearchView> {
               style: TextStyle(fontSize: 15, color: context.palette.muted),
             ),
           ),
-        for (final message in found ?? const <Message>[]) _result(message),
+        if (_isHere)
+          for (final one in _foundHere ?? const <DirectFound>[])
+            _resultHere(one)
+        else
+          for (final message in _found ?? const <Message>[]) _result(message),
         if (_problem case final problem?)
           Note(
             text: problem,
             action: OutlinedButton(
-              onPressed: _load,
+              onPressed: _isHere ? _look : _load,
               child: const Text('Try again'),
             ),
           )
