@@ -22,11 +22,17 @@ void main() {
       name[1]!.toLowerCase(),
   };
 
-  Future<rtc.RTCPeerConnection> open() async {
-    final connection = await CallConnections(
+  Future<rtc.RTCPeerConnection> open({bool watches = false}) async {
+    final connections = CallConnections(
       decrypt: (_) async {},
       encrypt: (_, _) async {},
-    ).connect({});
+    );
+    if (watches) {
+      connections
+        ..isWatched = ((_) => true)
+        ..setNewer = (_, _) async {};
+    }
+    final connection = await connections.connect({});
     addTearDown(connection.dispose);
     return connection;
   }
@@ -57,7 +63,7 @@ void main() {
     await ours.setRemoteDescription(everything);
     final answer = await ours.createAnswer();
     expect(codecsIn(answer.sdp), containsAll(['opus', 'vp8', 'rtx']));
-    expect(received, containsAll(codecsIn(answer.sdp)));
+    expect(sent, containsAll(codecsIn(answer.sdp)));
     await ours.setLocalDescription(answer);
     await other.setRemoteDescription(answer);
 
@@ -67,6 +73,18 @@ void main() {
     expect(codecsIn(offer.sdp), containsAll(['opus', 'vp8', 'rtx']));
     expect(sent, containsAll(codecsIn(offer.sdp)));
     await sender.setLocalDescription(offer);
+  });
+
+  testWidgets('a share that someone watches may also come in a newer format', (
+    _,
+  ) async {
+    final other = await rtc.createPeerConnection({});
+    addTearDown(other.dispose);
+    await addBoth(other);
+    final ours = await open(watches: true);
+    await ours.setRemoteDescription(await other.createOffer());
+    final answer = await ours.createAnswer();
+    expect(codecsIn(answer.sdp), received);
   });
 
   testWidgets('a picture in another codec is declined, and the rest goes on', (

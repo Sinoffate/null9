@@ -186,6 +186,45 @@ class CallEncryption extends E2EEManager {
   /// The names of the tracks with keys of their own that we would open.
   Iterable<String> get received => _receivedWith.keys;
 
+  bool _isPictureWatched(String? name) =>
+      _receivedWith[name]?.source == TrackSource.screenShareVideo;
+
+  /// Whether the media server's [track] in [room] is the picture of a share that we would
+  /// open. The server could lie about it, and [setNewer] makes that harmless.
+  bool isWatched(Room room, String track) =>
+      room.remoteParticipants.values.any((person) {
+        final publication = person.trackPublications[track];
+        final own = _receivedWith[publication?.name];
+        return own != null &&
+            own.sender == person.identity &&
+            own.source == TrackSource.screenShareVideo &&
+            publication!.source == own.source;
+      });
+
+  /// The receivers that may get a newer format than H.264.
+  final _newer = <String>{};
+
+  /// Says whether [receiver] may get a newer format. If so, it loses every key but that of a
+  /// share that we watch, and gets no other. A camera in such a format is then never
+  /// decrypted, and so never reaches the decoder.
+  Future<void> setNewer(rtc.RTCRtpReceiver receiver, bool mayBeNewer) async {
+    final id = receiver.receiverId;
+    if (!mayBeNewer) {
+      _newer.remove(id);
+      return;
+    }
+    _newer.add(id);
+    final cryptor = _incoming[id];
+    if (cryptor == null) return;
+    final track = cryptor.track;
+    if (track != null && _isPictureWatched(_owners[track])) return;
+    if (track != null) _close(track);
+    cryptor.release();
+    final before = cryptor.keys;
+    cryptor.keys = null;
+    await before?.place(id, null);
+  }
+
   /// Closes the track [name], and tells the media server to send no more of it. To open it
   /// again, it has to be asked for again, because a track gets its keys when it arrives.
   void stopReceiving(String name) {
@@ -410,7 +449,10 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
-    final right = _keysFor(event);
+    var right = _keysFor(event);
+    if (_newer.contains(receiver) && !_isPictureWatched(right?.name)) {
+      right = null;
+    }
     final owner = _owners[track] = right?.name ?? event.participant.identity;
     _gate.add(track);
     cryptor.release();
@@ -504,20 +546,13 @@ class CallEncryption extends E2EEManager {
       Future.wait(
         publications.where(isWorkingOn).map((publication) async {
           final track = publication.track!;
-          if (!await _usesAllowedCodec(publication, track)) {
-            _fail(publication, track);
-          }
+          if (!await _usesAllowedCodec(track)) _fail(publication, track);
         }),
       );
 
-  /// Only a share that arrives may have a newer format.
-  Future<bool> _usesAllowedCodec(
-    TrackPublication publication,
-    Track track,
-  ) async {
-    final isWatched =
-        track is! LocalTrack &&
-        publication.source == TrackSource.screenShareVideo;
+  /// Only the picture of a share that we watch may have a newer format.
+  Future<bool> _usesAllowedCodec(Track track) async {
+    final isWatched = _isPictureWatched(_owners[track]);
     try {
       final codec = await readCodec(track);
       return codec != null &&
@@ -676,7 +711,7 @@ class CallEncryption extends E2EEManager {
       case rtc.FrameCryptorState.FrameCryptorStateKeyRatcheted:
         break;
       case rtc.FrameCryptorState.FrameCryptorStateOk:
-        final isAllowed = await _usesAllowedCodec(publication, track);
+        final isAllowed = await _usesAllowedCodec(track);
         if (cryptor.lastReport != state) return;
         if (!isAllowed) {
           _fail(publication, track);

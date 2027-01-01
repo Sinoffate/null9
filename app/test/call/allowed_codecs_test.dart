@@ -20,7 +20,11 @@ void main() {
       lines(['v=0', 'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=rtpmap:96 VP8/90000']),
     );
     expect(
-      withAllowedCodecs(offer, newer: {ShareFormat.av1}),
+      withAllowedCodecs(offer, newerIn: {1}, newer: {ShareFormat.av1}),
+      withAllowedCodecs(offer),
+    );
+    expect(
+      withAllowedCodecs(offer, newerIn: {0}, newer: {ShareFormat.av1}),
       lines([
         'v=0',
         'm=video 9 UDP/TLS/RTP/SAVPF 96 45 46',

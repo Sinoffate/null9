@@ -410,6 +410,8 @@ class LiveKitCallService implements CallService {
         isForMusic: () => _sound.isForMusic,
       );
       connections.isStereo = (track) => isShareSoundIn(room!, track);
+      connections.isWatched = (track) => encryption.isWatched(room!, track);
+      connections.setNewer = encryption.setNewer;
       await encryption.takeOver(room);
       if (isCancelled()) return;
       _listen(room);

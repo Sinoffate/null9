@@ -9,8 +9,13 @@ import 'share_support.dart';
 /// us. So this keeps a codec only if a line in the usual form names it, and drops every
 /// other line about codecs.
 ///
-/// [newer] has the newer formats of shares that may arrive too.
-String withAllowedCodecs(String sdp, {Set<ShareFormat> newer = const {}}) {
+/// [newerIn] has the parts, counted from 0, in which a share that someone watches arrives.
+/// Only those may have the formats [newer] too.
+String withAllowedCodecs(
+  String sdp, {
+  Set<int> newerIn = const {},
+  Set<ShareFormat>? newer,
+}) {
   final parts = <List<String>>[[]];
   // As the media library splits them.
   for (final line in sdp.split(RegExp('[\r\n]+'))) {
@@ -19,7 +24,11 @@ String withAllowedCodecs(String sdp, {Set<ShareFormat> newer = const {}}) {
   }
   return [
     ...parts.first,
-    for (final part in parts.skip(1)) ..._onlyAllowed(part, newer),
+    for (final (place, part) in parts.skip(1).indexed)
+      ..._onlyAllowed(
+        part,
+        newerIn.contains(place) ? newer ?? ShareFormat.playedHere : const {},
+      ),
   ].map((line) => '$line\r\n').join();
 }
 
