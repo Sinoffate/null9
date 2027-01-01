@@ -1067,7 +1067,7 @@ async fn a_gif_of_the_server_stays_in_a_report_after_it_was_removed(db: PgPool) 
     assert!(has_copy(&for_host).await);
 
     // Nothing is left behind.
-    s.ann.delete(&format!("/servers/{}", s.id)).await.ok(204);
+    s.ann.delete_server(&s.id).await.ok(204);
     assert!(has_copy(&for_host).await);
     host::act(&app, &for_host, Action::Keep(0)).await.unwrap();
     null9_server::events::clean_up_once(&db).await.unwrap();

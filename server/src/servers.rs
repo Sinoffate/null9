@@ -24,6 +24,7 @@ use crate::{
     roles::{self, Role},
     seerr,
     spacers::Spacer,
+    stand_ins::{self, OwnerChange},
     text, threads,
     two_factor::{self, Change},
 };
@@ -150,6 +151,10 @@ pub struct Details {
     has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for a stand-in of the owner.
+    has_stand_ins: bool,
+    /// Who took over from whom, for 30 days, or null.
+    owner_change: Option<OwnerChange>,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
@@ -286,6 +291,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
+    let owner_change = stand_ins::last_change(&mut db, id).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -313,6 +319,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_counters: true,
         has_predictions: true,
         has_picks: true,
+        has_stand_ins: true,
+        owner_change,
         away,
         lockdown,
     })
@@ -476,6 +484,7 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let purpose = Purpose::DeleteServer { session_id: caller.session_id, server_id: id };
     let mut tx = owner_with_proof(&app, caller, id, body, purpose).await?;
+    stand_ins::require_no_way_back(&mut tx, id).await?;
     reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
@@ -529,32 +538,62 @@ pub async fn change_owner(
     }
     let purpose = Purpose::GiveServer { session_id: caller.session_id, server_id: id };
     let mut tx = owner_with_proof(&app, caller, id, body.who, purpose).await?;
-    set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;
+    set_owner(&mut tx, id, body.user_id, Handover::Given(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lock the server first. Fails with `NotFound` if the new owner is not a member. `actor`
-/// is empty when it was done on the command line.
+/// How a server gets another owner.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Handover {
+    /// The owner, who is named here, gives it to someone.
+    Given(Uuid),
+    /// The stand-in gets it from the server itself.
+    SteppedIn,
+    /// The old owner takes it back from them.
+    TakenBack,
+    /// It goes back to the old owner, because the new one deletes their account.
+    Returned,
+    /// On the command line. Only this goes past the way back of an old owner.
+    ByHost,
+}
+
+/// The only place that changes who owns a server. Lock the server first. Fails with `NotFound`
+/// if the new owner is not a member. Ends the stand-in, and refuses whatever an old owner who
+/// can still take the server back has to be safe from.
 pub async fn set_owner(
     db: &mut PgConnection,
     id: Uuid,
     new_owner: Uuid,
-    actor: Option<Uuid>,
+    how: Handover,
 ) -> Result<()> {
     Access::load(db, id, new_owner).await?;
+    stand_ins::before_new_owner(db, id, new_owner, how).await?;
+    let old_owner: Uuid = sqlx::query_scalar("SELECT owner_id FROM servers WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await?;
     sqlx::query("UPDATE servers SET owner_id = $2 WHERE id = $1")
         .bind(id)
         .bind(new_owner)
         .execute(&mut *db)
         .await?;
     reports::owner_changed(db, id, new_owner).await?;
-    Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
+    stand_ins::after_new_owner(db, id, (old_owner, new_owner), how).await?;
+    let (actor, how) = match how {
+        Handover::Given(owner) => (Some(owner), None),
+        Handover::SteppedIn => (None, Some("stepped_in")),
+        Handover::TakenBack => (Some(new_owner), Some("taken_back")),
+        Handover::Returned => (None, Some("returned")),
+        Handover::ByHost => (None, Some("by_host")),
+    };
+    let entry = Entry::new("owner_changed").person(new_owner).detail_if("how", how);
+    entry.add_by(db, id, actor).await?;
     events::emit(db, id, Event::ServerUpdated).await?;
     events::emit(db, id, Event::AccessChanged).await?;
     Ok(())
 }
 
-fn require_owner(access: &Access) -> Result<()> {
+pub fn require_owner(access: &Access) -> Result<()> {
     if access.is_owner { Ok(()) } else { Err(Error::Forbidden("Only the owner can do that.")) }
 }

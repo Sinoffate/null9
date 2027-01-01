@@ -114,6 +114,8 @@ async fn prepare(
     two_factor::note_used(&mut tx, &takeover.used).await?;
     // Someone who was taken out of a call would get back into the old group.
     sqlx::query("DELETE FROM call_groups").execute(&mut *tx).await?;
+    // Also after a planned one: every count of days starts anew on another machine.
+    sqlx::query("SELECT stand_ins_start_anew()").execute(&mut *tx).await?;
     if !takeover.planned {
         // Otherwise the numbers of what was lost would be given out again, and apps that saw
         // those would skip the new ones.
