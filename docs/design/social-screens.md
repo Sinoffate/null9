@@ -533,6 +533,9 @@ review.
   copy".
 - **One that can't be read** says "This message can't be opened on this device". It never shows
   letters without meaning.
+- **"Files" in the details** lists the files of the conversation that this device knows of, the
+  newest first. Who sent one, and when, leads to its message. Voice messages are not in it, nor are
+  files of someone this person blocked. A request has no list before it is accepted.
 - **Search** in the top bar has a part "On this device" for conversations. The words are not
   sent to the server, and the page says so.
 
