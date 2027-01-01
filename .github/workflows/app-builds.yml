@@ -29,7 +29,7 @@ env:
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
-  WEBRTC_RELEASE: webrtc-m150.7871.10-2
+  WEBRTC_RELEASE: webrtc-m150.7871.10-4
 
 defaults:
   run:
@@ -96,13 +96,13 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: d0a2a41ca3bde26ce00e7f04b2779f6f2da7f0c12bb0e87469d8adffd9b7f7e2
+            webrtc_sha256: be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: d4e5c2eefe96d84870012d9e00470926e52d22d982cfa1a381ab31d2fa1a5ec4
+            webrtc_sha256: 673688156373e1752a979507f53d5abc715d6808ffd97c47acf441d5689f0845
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
@@ -150,6 +150,12 @@ jobs:
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test how the command for scripts reads its arguments
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror app/native/test/control_command_test.cpp \
+            app/native/control_command/control_command.cc -o "$RUNNER_TEMP/control_command_test"
+          "$RUNNER_TEMP/control_command_test"
       # These press real keys on the build machine's own screen.
       - name: Test push to talk on X11
         if: matrix.name == 'Linux'
@@ -212,10 +218,14 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
-      - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
+      - name: Test the sounds, games, security keys, smart cards, copied secrets and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart test/direct/windows_clipboard_test.dart
+      - name: Test the connection for other programs on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/control/program_door_test.dart
       # Windows gives names, links and open files other meanings.
       - name: Test unpacking a shared save on Windows
         if: matrix.name == 'Windows'
@@ -292,6 +302,14 @@ jobs:
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      # With the app as people get it, because its size decides how long a command takes.
+      - name: Test the command for scripts
+        if: matrix.name != 'Android'
+        working-directory: app
+        run: |
+          command=$PWD/build/linux/x64/release/bundle/null9
+          [ "$RUNNER_OS" != Windows ] || command=$(cygpath -aw build/windows/x64/runner/Release/null9.exe)
+          NULL9_COMMAND=$command flutter test test/control/null9_command_test.dart
       # Windows' own echo removal would cut off the high tones of every voice.
       - name: Check that WebRTC removes echo itself
         if: matrix.name == 'Windows'

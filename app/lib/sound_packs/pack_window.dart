@@ -133,7 +133,7 @@ class _PackWindowState extends State<_PackWindow> {
     final count = _pack.sounds.length;
     return [
       if (widget.from case final from?) 'From $from.',
-      if (count == Tone.values.length)
+      if (count == packTones.length)
         'All eight sounds are in it.'
       else
         '${words[count - 1]} ${count == 1 ? 'sound is' : 'sounds are'} in it. The '
@@ -144,7 +144,7 @@ class _PackWindowState extends State<_PackWindow> {
   /// Those that nobody could tell apart.
   Iterable<(Tone, Tone)> get _alike sync* {
     final ids = {
-      for (final tone in Tone.values)
+      for (final tone in packTones)
         tone: _pack.ids[tone] ?? OwnSounds.idOf(_samples(tone)),
     };
     for (final group in [...ToneSettings.microphone, ...ToneSettings.joining]) {
@@ -185,21 +185,21 @@ class _PackWindowState extends State<_PackWindow> {
               spacing: 4,
               children: [
                 if (isWide)
-                  for (var i = 0; i < Tone.values.length; i += 2)
+                  for (var i = 0; i < packTones.length; i += 2)
                     Row(
                       spacing: 16,
                       children: [
-                        for (final tone in Tone.values.skip(i).take(2))
+                        for (final tone in packTones.skip(i).take(2))
                           Expanded(child: _row(tone)),
                       ],
                     )
                 else
-                  for (final tone in Tone.values) _row(tone),
+                  for (final tone in packTones) _row(tone),
               ],
             ),
             if (_pack.quieted.isNotEmpty)
               Text(
-                'Null9 made ${[for (final tone in Tone.values)
+                'Null9 made ${[for (final tone in packTones)
                   if (_pack.quieted.contains(tone)) '"${tone.title}"'].join(', ')} quieter.',
                 style: muted,
               ),
@@ -210,9 +210,7 @@ class _PackWindowState extends State<_PackWindow> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 OutlinedButton.icon(
-                  onPressed: _isBusy
-                      ? null
-                      : () => unawaited(_play(Tone.values)),
+                  onPressed: _isBusy ? null : () => unawaited(_play(packTones)),
                   icon: const Icon(Icons.play_arrow),
                   label: const Text('Play all'),
                 ),

@@ -27,7 +27,7 @@ use uuid::Uuid;
 use self::{
     call::{Call, Device, Saved},
     recording::Recordings,
-    watch::{Answer, Start, Watching},
+    watch::{Answer, Audience, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
         Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
@@ -192,6 +192,11 @@ impl Calls {
     /// The channel, stream, user and watch group of every stream.
     pub fn running_streams(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).running()).unwrap_or_default()
+    }
+
+    /// Who sees the picture of this stream now. `None` while nothing of it is shared.
+    pub fn audience(&self, stream_id: Uuid) -> Option<Audience> {
+        lock(self.watching.as_ref()?).audience(stream_id)
     }
 
     /// Ends what is shared of these streams.
@@ -834,6 +839,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
+    app.lines.keep_only(id, &people);
     knocks::update(app, id, &people);
     if let Room::Conversation(id) = room {
         direct::follow_call(app, id, &people).await;

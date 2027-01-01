@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../sounds/tone_player.dart';
 import '../sounds/tone_settings.dart';
-import '../sounds/tones.dart';
 import '../theme/palette.dart';
 import 'pack_choices.dart';
 import 'pack_window.dart';
@@ -110,14 +109,14 @@ class AppSounds extends StatelessWidget {
         pack.isAll(tones) ? pack.name : '${pack.name}, changed by you',
         [
           if (pack.from case final from?) 'From $from',
-          '${pack.countIn(tones)} of ${Tone.values.length} sounds',
+          '${pack.countIn(tones)} of ${packTones.length} sounds',
         ].join('. '),
       ),
       _ when changed > 0 => (
         'Your own choice',
-        '$changed of ${Tone.values.length} sounds are not the original ones',
+        '$changed of ${packTones.length} sounds are not the original ones',
       ),
-      _ => ('The original sounds', 'All ${Tone.values.length} of them'),
+      _ => ('The original sounds', 'All ${packTones.length} of them'),
     };
     return Container(
       constraints: const BoxConstraints(maxWidth: 640),

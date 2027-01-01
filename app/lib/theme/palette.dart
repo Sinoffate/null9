@@ -207,6 +207,12 @@ class Palette extends ThemeExtension<Palette> {
   /// The same, on the channel list.
   Color? roleOnList(Color? colour) => _role(colour, [list, selection]);
 
+  /// [colour], or one close to it that can be read on the background and on panels.
+  Color onMain(Color colour) => _readable(colour, [main, panel]);
+
+  /// The same, on the channel list and the bars.
+  Color onList(Color colour) => _readable(colour, [list, selection, bar]);
+
   Color? _role(Color? colour, List<Color> backs) =>
       colour == null || !showsRoleColours ? null : _readable(colour, backs);
 

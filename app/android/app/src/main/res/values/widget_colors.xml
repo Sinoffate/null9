@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As in `Look.standard` and `Palette` of the Dart code. -->
+<resources>
+    <color name="widget_back">#0D2B2F</color>
+    <color name="widget_row">#122022</color>
+    <color name="widget_text">#EAF3F0</color>
+    <color name="widget_muted">#9FB0B0</color>
+    <color name="widget_accent">#FFD24D</color>
+    <color name="widget_on_accent">#0C2528</color>
+</resources>
