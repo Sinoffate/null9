@@ -460,7 +460,7 @@ class _InCallState extends State<_InCall> {
         CallDetailsButton(
           connection: calls.connection,
           colour: palette.muted,
-          warning: palette.warning,
+          warning: palette.trouble,
           onCheck: () => showSoundCheck(context, session),
         ),
       Wrap(
@@ -878,7 +878,7 @@ class _Person extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border.all(
           width: 3,
-          color: facts.isTalking ? palette.accent : Colors.transparent,
+          color: facts.isTalking ? palette.talkingFill : Colors.transparent,
         ),
         borderRadius: BorderRadius.circular(isTile ? 22 : 14),
       ),

@@ -19,7 +19,7 @@ class SeenSign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colour = context.palette.listAccent;
+    final colour = context.palette.listTalking;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,

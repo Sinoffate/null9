@@ -52,14 +52,23 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    expect(
-      tester.getTopLeft(section).dy,
-      lessThan(tester.getTopLeft(find.text('Interface')).dy),
-    );
+    // The rest is below it, out of sight.
+    expect(section, findsOneWidget);
+    expect(find.text('Interface'), findsNothing);
     expect(button('Back to normal'), findsNothing);
     expect(
       tester.widget<RadioGroup<bool>>(find.byType(RadioGroup<bool>)).groupValue,
       isFalse,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Interface'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(LookPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
   });
 

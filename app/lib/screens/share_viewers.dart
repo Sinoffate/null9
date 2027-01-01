@@ -52,7 +52,7 @@ class OwnSharePanel extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          border: Border.all(color: palette.listAccent),
+          border: Border.all(color: palette.listTalking),
           borderRadius: palette.corners,
         ),
         child: Column(
@@ -65,7 +65,7 @@ class OwnSharePanel extends StatelessWidget {
                 Icon(
                   isStreaming ? Icons.cast : Icons.monitor,
                   size: 18,
-                  color: palette.listAccent,
+                  color: palette.listTalking,
                 ),
                 Expanded(
                   child: Text(
@@ -78,7 +78,7 @@ class OwnSharePanel extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
-                      color: palette.listAccent,
+                      color: palette.listTalking,
                     ),
                   ),
                 ),

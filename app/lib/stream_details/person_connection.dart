@@ -46,7 +46,7 @@ class ConnectionLine extends StatelessWidget {
       if (words.isEmpty) return const SizedBox.shrink();
       final palette = context.palette;
       final hasProblem = details!.problem != null;
-      final colour = hasProblem ? palette.warning : palette.muted;
+      final colour = hasProblem ? palette.trouble : palette.muted;
       return Semantics(
         label: hasProblem ? 'Bad connection, $words' : 'Connection, $words',
         excludeSemantics: true,

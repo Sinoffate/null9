@@ -750,7 +750,7 @@ class _Meter extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 14,
                         color: isTalking
-                            ? palette.listAccent
+                            ? palette.listTalking
                             : palette.listMuted,
                       ),
                     ),
@@ -762,7 +762,7 @@ class _Meter extends StatelessWidget {
                     painter: _Bar(
                       share: volume / CallVolumes.loudest,
                       isTalking: isTalking,
-                      on: isTalking ? palette.listAccent : palette.listMuted,
+                      on: isTalking ? palette.listTalking : palette.listMuted,
                       off: palette.selection,
                     ),
                   ),

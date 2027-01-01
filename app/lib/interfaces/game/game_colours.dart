@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../../theme/sign_colours.dart';
 import '../page_look.dart';
 
 /// Every colour of the role-playing game. It has its own instead of those of the theme,
@@ -16,6 +17,12 @@ abstract final class GameColours {
   static const muted = Color(0xFFC9B8EE);
   static const gold = Color(0xFFFFD84D);
   static const danger = Color(0xFFFF9C8F);
+
+  /// For a sign that warns or says who records, which follows what the person picked.
+  static Color warningIn(BuildContext context) =>
+      context.palette.signs == SignColours.theme
+      ? danger
+      : context.palette.danger;
 
   /// The strength of the monster, and how loud someone is.
   static const foeBar = Color(0xFFFF6B5E);

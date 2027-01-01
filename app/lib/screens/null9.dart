@@ -96,7 +96,9 @@ class _Null9State extends State<Null9> {
       SceneFont.standIn = reading.appFont;
       _buildAllAgain(context);
     }
-    final palette = appPalette(settings).withFont(reading.appFont);
+    final palette = appPalette(settings)
+        .withSigns(settings.signColours)
+        .withFont(reading.appFont);
     return MaterialApp(
       title: 'Null9',
       debugShowCheckedModeBanner: false,
@@ -114,6 +116,7 @@ class _Null9State extends State<Null9> {
             reading: reading,
             child: SignShapes(
               hasSecond: settings.triesLater,
+              colours: settings.signColours,
               child: StreamerScope(
                 mode: app.streamerMode,
                 child: ListenableBuilder(

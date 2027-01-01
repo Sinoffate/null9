@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../theme/look.dart';
 import '../theme/reading.dart';
+import '../theme/sign_colours.dart';
 import '../theme/theme_file.dart';
 import '../theme/theme_picture.dart';
 
@@ -221,6 +222,16 @@ class Settings extends ChangeNotifier {
     setChoice(_font, hasFont ? true : null);
     setChoice(_wholeApp, isWholeApp ? true : null);
   }
+
+  static const _signs = 'signs.colours';
+
+  /// The colours of signs, such as who talks. No theme holds it, because people share those.
+  SignColours get signColours => triesLater
+      ? SignColours.values.asNameMap()[choice<String>(_signs)] ??
+            SignColours.theme
+      : SignColours.theme;
+  set signColours(SignColours colours) =>
+      setChoice(_signs, colours == SignColours.theme ? null : colours.name);
 
   static const _thumb = 'call.thumb';
 

@@ -56,7 +56,7 @@ class HealthCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final colour = switch (state) {
-      HealthState.watch => palette.warning,
+      HealthState.watch => palette.trouble,
       HealthState.act => palette.danger,
       _ => measureColour(palette, palette.panel),
     };

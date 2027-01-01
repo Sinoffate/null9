@@ -162,7 +162,7 @@ class WhisperPanel extends StatelessWidget {
       final devices = whispers.sortedListeners;
       final more = devices.length - _mostShown;
       return CustomPaint(
-        painter: _Dashes(palette.listAccent),
+        painter: _Dashes(palette.listTalking),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -173,14 +173,14 @@ class WhisperPanel extends StatelessWidget {
               Row(
                 spacing: 8,
                 children: [
-                  Icon(whisperIcon, size: 18, color: palette.listAccent),
+                  Icon(whisperIcon, size: 18, color: palette.listTalking),
                   Expanded(
                     child: Text(
                       'Whispering to ${devicesInWords(devices.length)}',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
-                        color: palette.listAccent,
+                        color: palette.listTalking,
                       ),
                     ),
                   ),
