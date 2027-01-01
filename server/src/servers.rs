@@ -18,6 +18,7 @@ use crate::{
     lockdown::{self, Lockdown},
     log::Entry,
     move_in::MoveIn,
+    newcomers,
     permissions::Permissions,
     reports,
     role_limits::{Limit, Limits},
@@ -109,6 +110,9 @@ pub struct Details {
     /// When the caller's timeout ends, if they have one.
     #[serde(with = "time::serde::rfc3339::option")]
     timed_out_until: Option<OffsetDateTime>,
+    /// How many seconds the caller can only read because they are new, or null. Not a time, so
+    /// that a wrong clock does no harm.
+    writes_in_seconds: Option<i64>,
     roles: Vec<Role>,
     groups: Vec<Group>,
     /// Only the channels the caller can see.
@@ -159,6 +163,8 @@ pub struct Details {
     away: Option<Away>,
     /// The one that is on, or null.
     lockdown: Option<Lockdown>,
+    /// What people have to do before they are in. Older servers ask nothing.
+    newcomer_checks: newcomers::Summary,
 }
 
 #[derive(Deserialize)]
@@ -268,7 +274,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let mut db = app.db.acquire().await?;
     // Read the event number first: anything that changes while the rest loads is
     // then delivered again as a live update instead of being missed.
-    let server: Server = sqlx::query_as(
+    let server: Option<Server> = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
@@ -278,8 +284,9 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     )
     .bind(id)
     .bind(user_id)
-    .fetch_one(&mut *db)
+    .fetch_optional(&mut *db)
     .await?;
+    let Some(server) = server else { return Err(newcomers::refusal(&mut db, id, user_id).await?) };
     let access = Access::load(&mut db, id, user_id).await?;
     let Listed { groups, channels, spacers } = channels::listed(&mut db, &access).await?;
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
@@ -292,11 +299,13 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
     let owner_change = stand_ins::last_change(&mut db, id).await?;
+    let newcomer_checks = newcomers::summary(&mut db, id).await?;
     Ok(Details {
         server,
         permissions: access.server,
         limits: access.limits,
         timed_out_until: access.timed_out_until,
+        writes_in_seconds: access.writes_in(),
         roles,
         groups,
         channels,
@@ -323,6 +332,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         owner_change,
         away,
         lockdown,
+        newcomer_checks,
     })
 }
 

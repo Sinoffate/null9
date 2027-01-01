@@ -102,6 +102,15 @@ pub enum Personal {
         server_id: Uuid,
         is_new: bool,
     },
+    /// The person is on their way into a server, and something about that changed.
+    JoiningChanged {
+        server_id: Uuid,
+    },
+    /// Only for those who may let people in. `is_new` is true at most once an hour.
+    NewcomersChanged {
+        server_id: Uuid,
+        is_new: bool,
+    },
     /// Someone looked at a report that the person sent.
     ReportHandled {
         server_id: Uuid,
@@ -391,6 +400,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
         "DELETE FROM lockdowns WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM lockdowns WHERE until < now() LIMIT 5000))",
+        "DELETE FROM newcomers WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM newcomers WHERE expires_at < now() LIMIT 5000))",
+        "UPDATE members SET let_in_at = NULL WHERE let_in_at < now() - interval '1 day'",
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",

@@ -34,6 +34,9 @@ pub struct Access {
     pub limits: Limits,
     /// During a timeout, when it ends. The owner cannot have one.
     pub timed_out_until: Option<OffsetDateTime>,
+    /// For someone who joined lately and can only read at first: when that ends. Never for the
+    /// owner.
+    writes_at: Option<OffsetDateTime>,
     /// The voice channels where a moderator muted them, and those whose call a moderator
     /// took them out of. Neither can happen to the owner.
     muted_in: Vec<Uuid>,
@@ -108,9 +111,11 @@ impl Access {
         server_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
-        type Found = (Uuid, bool, Option<OffsetDateTime>, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+        type Time = Option<OffsetDateTime>;
+        type Found = (Uuid, bool, Time, Time, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
+                 CASE WHEN m.writes_at > clock_timestamp() THEN m.writes_at END,
                  EXISTS (SELECT FROM lockdowns d WHERE d.server_id = s.id AND d.read_only
                        AND d.until > clock_timestamp()),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
@@ -151,13 +156,14 @@ impl Access {
         let known = roles.iter().map(|r| (r.role.id, &r.role)).collect();
         let built = Self::build(db, server_id, people.collect(), &known).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
-            let (user_id, is_owner, until, is_read_only, muted_in, removed_from, no_camera_in) =
-                found;
+            let (user_id, is_owner, until, writes_at, is_read_only, ..) = found;
+            let (.., muted_in, removed_from, no_camera_in) = found;
             if !is_owner {
                 access.is_read_only = is_read_only;
                 access.server = access.server & !access.closed(access.server);
-                if until.is_some() {
-                    access.timed_out_until = until;
+                access.timed_out_until = until;
+                access.writes_at = writes_at;
+                if access.only_reads() {
                     access.server = access.server & Permissions::TIMED_OUT;
                 }
                 access.muted_in = muted_in;
@@ -306,6 +312,7 @@ impl Access {
             server,
             limits,
             timed_out_until: None,
+            writes_at: None,
             is_read_only: false,
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
@@ -406,11 +413,29 @@ impl Access {
         self.at(channel_id)
     }
 
+    /// Whether a timeout, or having just joined, leaves them nothing but reading.
+    pub fn only_reads(&self) -> bool {
+        self.timed_out_until.is_some() || self.writes_at.is_some()
+    }
+
+    /// How many seconds someone who has just joined still has to wait.
+    pub fn writes_in(&self) -> Option<i64> {
+        let left = self.writes_at? - OffsetDateTime::now_utc();
+        Some(left.whole_seconds().max(0) + 1)
+    }
+
+    /// Refuses what takes no permission but to read to someone who can only read now. `refusal`
+    /// is for a timeout.
+    pub fn require_more_than_reading(&self, refusal: &'static str) -> Result<()> {
+        if self.timed_out_until.is_some() {
+            return Err(Error::Forbidden(refusal));
+        }
+        self.writes_in().map_or(Ok(()), |seconds| Err(Error::NewHere(seconds)))
+    }
+
     /// Whether someone inside may let them into the call here although they lack `connect`.
     pub fn may_visit(&self, channel_id: Uuid) -> bool {
-        self.can_view(channel_id)
-            && self.timed_out_until.is_none()
-            && !self.is_removed_from(channel_id)
+        self.can_view(channel_id) && !self.only_reads() && !self.is_removed_from(channel_id)
     }
 
     /// Whether they may be in the call here. `is_let_in` is for someone who was let in for this
@@ -430,7 +455,7 @@ impl Access {
     pub fn group(&self, group_id: Uuid) -> Permissions {
         let layers = self.layers(group_id);
         let settled = layers.decides(Permissions::VIEW_CHANNEL).is_some();
-        if self.can_view(group_id) || settled || self.timed_out_until.is_some() {
+        if self.can_view(group_id) || settled || self.only_reads() {
             return self.at(group_id);
         }
         layers.apply_unseen(self.server) & Permissions::ANY_OF_CHANNELS
@@ -486,7 +511,7 @@ impl Access {
 
     fn without_lockdown(&self, place: Uuid) -> Permissions {
         let held = self.lasting_in(place);
-        if self.timed_out_until.is_some() {
+        if self.only_reads() {
             return held & Permissions::TIMED_OUT;
         }
         let mut lost = Permissions::NONE;
@@ -543,11 +568,14 @@ impl Access {
         if self.is_owner {
             return Reason::Owner;
         }
-        if self.timed_out_until.is_some()
+        if self.only_reads()
             && !Permissions::TIMED_OUT.contains(permission)
             && self.can_view(channel_id)
         {
-            return Reason::Timeout;
+            return match self.timed_out_until {
+                Some(_) => Reason::Timeout,
+                None => Reason::NewHere,
+            };
         }
         if self.closed(self.without_lockdown(channel_id)).contains(permission) {
             return Reason::Lockdown;
@@ -643,7 +671,19 @@ impl Access {
         self.channel(channel_id).contains(Permissions::VIEW_CHANNEL)
     }
 
+    /// Says so if they would have this, but for having just joined.
+    fn require_not_new(&self, held: Permissions, permission: Permissions) -> Result<()> {
+        let is_the_reason = self.timed_out_until.is_none()
+            && held.contains(permission)
+            && !Permissions::TIMED_OUT.contains(permission);
+        match self.writes_in() {
+            Some(seconds) if is_the_reason => Err(Error::NewHere(seconds)),
+            _ => Ok(()),
+        }
+    }
+
     pub fn require(&self, permission: Permissions) -> Result<()> {
+        self.require_not_new(self.from_roles, permission)?;
         let lost = self.closed(self.from_roles);
         let is_the_reason = lost.has_any(permission) && self.from_roles.contains(permission);
         if is_the_reason && self.timed_out_until.is_none() {
@@ -659,6 +699,7 @@ impl Access {
         if !held.contains(Permissions::VIEW_CHANNEL) {
             return Err(Error::NotFound);
         }
+        self.require_not_new(self.lasting_in(place), permission)?;
         if !held.contains(permission) && self.without_lockdown(place).contains(permission) {
             return Err(READ_ONLY);
         }
@@ -760,6 +801,8 @@ pub enum Reason {
     Removed,
     /// They are timed out, whatever else would apply.
     Timeout,
+    /// They have just joined, and can only read at first.
+    NewHere,
     /// Only moderators can write now.
     Lockdown,
     /// These roles say never.
@@ -1022,7 +1065,7 @@ mod tests {
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and tables, which came later and are empty at first.
         let later =
-            crate::MIGRATOR.iter().filter(|m| [44, 49, 79, 83, 105, 109].contains(&m.version));
+            crate::MIGRATOR.iter().filter(|m| [44, 49, 79, 83, 105, 109, 124].contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }
@@ -1036,7 +1079,8 @@ mod tests {
         assert_eq!(old[LAST_OLD as usize], Permissions::PRIORITY_SPEAKER);
         let old_ones = old.iter().fold(Permissions::NONE, |all, p| all | *p);
         // Added since, by migrations of their own.
-        let later = Permissions::MANAGE_EMOJI | Permissions::TURN_OFF_BANNERS;
+        let later =
+            Permissions::MANAGE_EMOJI | Permissions::TURN_OFF_BANNERS | Permissions::EDIT_WELCOME;
         let parts = Permissions::PARTS.map(|(broad, parts)| (broad, parts & !later));
 
         // Different settings each time, the same in every run.

@@ -16,7 +16,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, Query},
     log::Entry,
-    overrides,
+    newcomers, overrides,
     permissions::Permissions,
 };
 
@@ -85,7 +85,23 @@ pub async fn seen_by(db: &mut PgConnection, access: &Access) -> Result<Option<Lo
 
 /// Refuses someone new while it is on. Only counts if the server is locked.
 pub async fn require_open(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
-    if find(db, server_id).await?.is_some() { Err(PAUSED) } else { Ok(()) }
+    if is_on(db, server_id).await? { Err(PAUSED) } else { Ok(()) }
+}
+
+pub async fn is_on(db: &mut PgConnection, server_id: Uuid) -> Result<bool> {
+    Ok(find(db, server_id).await?.is_some())
+}
+
+/// The same for people whose invite is used up already.
+pub async fn require_open_for_newcomers(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    if is_on(db, server_id).await? {
+        return Err(Error::Refused(
+            StatusCode::FORBIDDEN,
+            "joining_paused",
+            "This server is not taking new people right now. Try again later.",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn start(
@@ -113,6 +129,8 @@ pub async fn start(
     .bind(body.read_only)
     .fetch_one(&mut *tx)
     .await?;
+    newcomers::lockdown_lasts(&mut tx, server_id, lockdown.until - OffsetDateTime::now_utc())
+        .await?;
     Entry::new("lockdown_started")
         .moment("until", lockdown.until)
         .detail("read_only", lockdown.read_only)
@@ -144,6 +162,7 @@ pub async fn change(
     .bind(body.read_only)
     .fetch_one(&mut *tx)
     .await?;
+    newcomers::lockdown_lasts(&mut tx, server_id, new.until - old.until).await?;
     Entry::new("lockdown_changed")
         .change("until", Moment(old.until), Moment(new.until))
         .change("read_only", old.read_only, new.read_only)
@@ -163,6 +182,7 @@ pub async fn end(app: State, caller: Caller, Path(server_id): Path<Uuid>) -> Res
         .bind(server_id)
         .execute(&mut *tx)
         .await?;
+    newcomers::lockdown_lasts(&mut tx, server_id, OffsetDateTime::now_utc() - old.until).await?;
     Entry::new("lockdown_ended")
         .moment("until", old.until)
         .detail("read_only", old.read_only)

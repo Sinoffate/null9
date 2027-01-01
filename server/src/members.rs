@@ -13,7 +13,7 @@ use crate::{
     extract::{Json, Path, Query},
     log::Entry,
     looks::{Frame, NameEffect},
-    overrides,
+    newcomers, overrides,
     permissions::Permissions,
     protection::{self, Act},
     role_limits::Limit,
@@ -219,6 +219,7 @@ pub async fn ban(
         access.require(Permissions::UNDO_BANS)?;
     }
     let had = remove_member(&mut tx, server_id, user_id, Going::Removed).await?;
+    let was_waiting = newcomers::banned(&mut tx, server_id, user_id).await?;
     let mut entry = Entry::new("member_banned")
         .person(user_id)
         .detail("reason", reason)
@@ -226,6 +227,7 @@ pub async fn ban(
         .moment("until", until)
         .moment("old_until", old_until.flatten())
         .detail("was_member", had.is_some())
+        .detail_if("was_waiting", was_waiting.then_some(true))
         .detail_if("old_reason", old_reason);
     if let Some(had) = had {
         entry = had.note(entry);

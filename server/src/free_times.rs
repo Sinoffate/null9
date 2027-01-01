@@ -294,9 +294,7 @@ pub async fn answer(
     let question = message.free_times.as_ref().ok_or(Error::NotFound)?;
     let marks = body.check(&question.days)?;
     if !marks.is_empty() {
-        if access.timed_out_until.is_some() {
-            return Err(Error::Forbidden("You can't answer during a timeout."));
-        }
+        access.require_more_than_reading("You can't answer during a timeout.")?;
         access.require_not_read_only(message.channel_id)?;
         if question.ends_at <= OffsetDateTime::now_utc() {
             return Err(Error::Conflict("The last day is over."));
@@ -383,7 +381,7 @@ pub async fn plan(
     let all = Access::find_all(db, access.server_id, &free).await?;
     let coming: Vec<Uuid> = all
         .values()
-        .filter(|person| person.can_view(voice_channel) && person.timed_out_until.is_none())
+        .filter(|person| person.can_view(voice_channel) && !person.only_reads())
         .map(|person| person.user_id)
         .collect();
     sqlx::query(

@@ -81,6 +81,7 @@ mod members;
 mod messages;
 mod move_in;
 mod names;
+mod newcomers;
 mod notifications;
 mod order;
 mod overrides;
@@ -426,6 +427,20 @@ fn router(app: App) -> Router {
         .route("/me/blocks", get(whispers::blocks))
         .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
+        .route("/me/joining", get(newcomers::joining))
+        .route("/servers/{server}/joining", delete(newcomers::take_back))
+        .route("/servers/{server}/joining/rules", post(newcomers::accept_rules))
+        .route("/servers/{server}/joining/request", post(newcomers::ask))
+        .route("/servers/{server}/joining/seen", post(newcomers::seen))
+        .route(
+            "/servers/{server}/newcomer-checks",
+            get(newcomers::settings).put(newcomers::change_settings),
+        )
+        .route("/servers/{server}/newcomers", get(newcomers::list))
+        .route(
+            "/servers/{server}/newcomers/{user}",
+            put(newcomers::let_in).delete(newcomers::refuse),
+        )
         .route(
             "/servers",
             get(servers::list).post(servers::create).layer(DefaultBodyLimit::max(move_in::BYTES)),

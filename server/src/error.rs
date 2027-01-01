@@ -39,6 +39,8 @@ pub enum Error {
     TooManyRequests,
     /// How many seconds the person still has to wait in this channel.
     SlowMode(i32),
+    /// How many seconds someone who has just joined can still only read.
+    NewHere(i64),
     /// Which answers in a form were refused.
     FormWrong(Vec<forms::Wrong>),
     Unavailable(&'static str),
@@ -101,8 +103,22 @@ impl IntoResponse for Error {
             // With a code of its own, because apps send again by themselves after
             // `too_many_requests`.
             Error::SlowMode(wait) => {
-                wait_seconds = Some(wait);
+                wait_seconds = Some(i64::from(wait));
                 (StatusCode::TOO_MANY_REQUESTS, "slow_mode", slow_mode::message(wait))
+            }
+            Error::NewHere(seconds) => {
+                wait_seconds = Some(seconds);
+                let message = match (seconds + 59) / 60 {
+                    1 => "You are new here. You can write and join calls in 1 minute.".into(),
+                    m @ 2..=90 => {
+                        format!("You are new here. You can write and join calls in {m} minutes.")
+                    }
+                    m => {
+                        let hours = (m + 59) / 60;
+                        format!("You are new here. You can write and join calls in {hours} hours.")
+                    }
+                };
+                (StatusCode::FORBIDDEN, "new_here", message)
             }
             Error::FormWrong(wrong) => {
                 fields = Some(wrong);

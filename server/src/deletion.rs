@@ -157,6 +157,7 @@ pub async fn close(
     for query in [
         "DELETE FROM whisper_blocks WHERE user_id = $1 OR blocked_id = $1",
         "DELETE FROM invites WHERE created_by = $1",
+        "DELETE FROM newcomers WHERE user_id = $1",
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM login_ties WHERE user_id = $1",
         "DELETE FROM tie_codes WHERE user_id = $1",

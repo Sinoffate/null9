@@ -36,6 +36,7 @@ wording:
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 403 | `joining_paused`, `read_only` | See [lockdown](#lockdown) |
+| 403, 409 | `rules_needed`, `approval_needed`, `not_let_in`, `new_here`, `rules_changed`, `already_let_in`, `already_refused` | See [checks for new members](#checks-for-new-members) |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
@@ -270,7 +271,7 @@ server's name. It asks over HTTPS, and the certificate has to be for that name.
 #### Removals and copies
 
 After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
-account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
+account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, refusing someone who asks to be let in, changing the [checks for new members](#checks-for-new-members), ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
 changing a [lockdown](#lockdown), a server
 with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
 
@@ -314,7 +315,7 @@ Browsers and the login service use `/own-login/back`, `/own-login/press` and `/o
 
 #### Signing in
 
-- Someone new sends `newcomer`, with `username`, `display_name`? and `invite`. An open server needs no invite. The app sends it when it starts, to hear early what would
+- Someone new sends `newcomer`, with `username`, `display_name`? and `invite`. An open server needs no invite. `knows_checks` is as for [an invite](#checks-for-new-members). The app sends it when it starts, to hear early what would
   fail, and again with the ticket. Only the second time counts.
 - `tie_code` is from the host, after they changed the login service. The app asks for it after `no_account`, and sends it only with or after the ticket.
 - **A session that rests:** send its old token as `Authorization`. If the same person signed in, the session goes on with a new token, and private messages stay.
@@ -637,9 +638,19 @@ see it, in the account, the profile and the list of members:
 | `PUT /servers/{server}/bans/{user}` | `reason`?, `minutes`? | `ban_members`. To make a ban end sooner, `undo_bans` too |
 | `DELETE /servers/{server}/bans/{user}` | | `undo_bans` |
 | `GET /servers/{server}/invites` | | `create_invites`. Others' need `manage_invites` too |
-| `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1), `role_id`? | `create_invites`. With a role, also being allowed to give it |
+| `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1), `role_id`?, `skips_approval`? (false) | `create_invites`. With a role, also being allowed to give it. With `skips_approval`, also `let_in_members` |
 | `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_invites` |
-| `POST /invites/accept` | `code` | |
+| `POST /invites/accept` | `code`, `knows_checks`? (false) | |
+| `GET /me/joining` | | |
+| `POST /servers/{server}/joining/rules` | `rules_id` | Being on the way in. [See below](#checks-for-new-members) |
+| `POST /servers/{server}/joining/request` | `answer`? | Being on the way in |
+| `DELETE /servers/{server}/joining` | | Being on the way in |
+| `POST /servers/{server}/joining/seen` | | |
+| `GET /servers/{server}/newcomers` | | `let_in_members` |
+| `PUT /servers/{server}/newcomers/{user}` | | `let_in_members`. Lets them in |
+| `DELETE /servers/{server}/newcomers/{user}` | | `let_in_members`. Refuses them |
+| `GET /servers/{server}/newcomer-checks` | | Membership |
+| `PUT /servers/{server}/newcomer-checks` | `has_rules`, `rules`?, `needs_approval`, `question`?, `wait_minutes`? | `edit_welcome` |
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
@@ -658,6 +669,8 @@ see it, in the account, the profile and the list of members:
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
+`newcomer_checks` says which [checks for new members](#checks-for-new-members) are on, and is missing
+on older servers. `writes_in_seconds` is how long the caller can still only read because of them, or `null`.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
@@ -826,6 +839,81 @@ pass the last `seq` as `before`. Each has `user_id`, `username`, `display_name`,
 `seq`, and the `invite_id` they used and who made it, `invited_by`. Those two are `null` if it isn't
 known, as for whoever made the server.
 
+### Checks for new members
+
+A server can ask something of people who join. Each check is off until someone with `edit_welcome` turns it on,
+and counts for people who use an invite after that. Nobody who is in already is asked anything,
+and neither is a [guest](#guests).
+
+| Setting | Meaning |
+| --- | --- |
+| `has_rules`, `rules` | People accept these words first. Up to 4,000 characters |
+| `needs_approval`, `question` | Someone with `let_in_members` lets each person in. The question is up to 200 characters, and can be empty |
+| `wait_minutes` | For how long new members only read, from 1 minute to 1 day (1,440), or `null` |
+
+**Until someone is in, they are no member.** They see no channel, no list of members, no call and nothing else of the
+server but its name, the rules and the question. Every request about it answers `404`, except those here, and
+`GET /servers/{server}`, which says why with one of the codes below.
+
+**Joining.** An app that knows this sends `knows_checks: true` with an invite. The answer is `server_id` and `step`:
+
+| `step` | What to show |
+| --- | --- |
+| `in` | Nothing. They are a member |
+| `rules` | The rules, to accept |
+| `ask` | The question, and a button to ask to be let in |
+| `waiting` | That a moderator has to let them in |
+| `refused` | That they were not let in, and until when they can't ask again |
+
+- The invite counts as used from then on. The same person can use it again to see where they are.
+- `GET /me/joining` lists every server that the person is on their way into, each with `server_id`, `server_name`,
+  `step`, `until`, and when it is their turn `rules` (`id` and `text`) or `question`. `until` is when a request is deleted,
+  or when someone who was refused can ask again. A server that let them in lately is there
+  with `in` for a day, or until `joining/seen`.
+- `joining/rules` and `joining/request` answer with the same as one entry of that list. Accepting
+  sends the `id` of the rules that were read. If they have changed since, the answer is `409` with the code `rules_changed`.
+  An answer to the question has up to 300 characters, and may be left out.
+- `DELETE …/joining` gives up. The invite stays used. It answers `409` after a refusal.
+- Registering works the same, also with a login service: `knows_checks` goes in the same request. The account is made in any case, so look at `GET /me/joining` after it.
+
+**Older apps** don't send `knows_checks`, and get an error with a sentence that they can show. They can't ask to be let
+in, so the server does that for them, without an answer.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 403 | `rules_needed` | There are rules to accept. Only a newer app can show them |
+| 403 | `approval_needed` | A moderator has to let them in |
+| 403 | `not_let_in` | They were refused lately |
+| 403 | `joining_paused` | A [lockdown](#lockdown) is on. Nobody can accept rules, ask, or be let in as long as it lasts |
+
+**Letting people in.** `GET …/newcomers` has the `count` of those who asked, and the `people`, the oldest first and 100 at
+most. Each has `user_id`, `username`, `display_name`, `picture`, `asked_at`, `until`, `question` (as it was when they answered),
+`answer`, `role_id`, `invite_id` and `invited_by`. The last two are `null` for anyone who can't see the invite.
+
+- Of two moderators who decide at once, the second gets `409` with `already_let_in` or `already_refused`.
+- Someone who was refused can ask again after 7 days, and only that it happened is kept until then. A request that nobody
+  answers is deleted after 14 days. A lockdown doesn't count towards those 14 days.
+- Someone who waits can be banned like anyone else. To them it reads like any other ban.
+- At most 500 people can be on their way into one server. After that an invite answers `409`, and isn't used up.
+
+**An invite with `skips_approval`** lets people in without a moderator. They still accept the rules. It counts only as long
+as whoever made it has `let_in_members`, and helps someone who is waiting already. In the list of
+invites, its `code` is `null` for anyone who can't let people in.
+
+**The time before writing.** For `wait_minutes` after they get in, people can only read, as in a [timeout](#timeouts). What is
+refused answers `403` with the code `new_here` and `wait_seconds`, and `access` gives `new_here` as the reason. No
+role helps, but the owner is never stopped. `writes_in_seconds` in `GET /servers/{server}` is how long it still takes. No live event
+announces that the time is up, so the app loads the server again at that moment. Like a timeout, it is for the server only,
+and not for [private messages](#private-messages).
+
+**Changing the checks.** `PUT …/newcomer-checks` replaces all of them. What is switched off can stay there as a draft, which only
+people with `edit_welcome` are shown.
+
+- Turning a check off lets in whoever waited only for that one, and answers `409` during a lockdown if there is anyone.
+  For people with `let_in_members`, `waiting` in `GET …/newcomer-checks` says how many have asked.
+- Without `wait_minutes`, everyone who still waited can write at once. Another time counts for those who get in from then on.
+- New rules ask nothing of those who have accepted the old ones.
+
 ### Themes
 
 People share looks for the app with everyone on a server.
@@ -973,6 +1061,8 @@ or name of a person.
 | `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
 | `timeout_ended` | `until` and `reason` of the timeout |
+| `newcomer_let_in`, `newcomer_refused` | None. `user_id` [asked to be let in](#checks-for-new-members). Never what they answered |
+| `newcomer_checks_updated` | Changed: `has_rules`, `needs_approval`, `wait_minutes`. `rules` or `question` is `true` if the words changed |
 | `lockdown_started`, `lockdown_ended` | `until`, `read_only`. One that ends by itself adds no entry |
 | `lockdown_changed` | Changed: `until`, `read_only` |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
@@ -1134,7 +1224,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `let_in_members`, `edit_welcome`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -1144,6 +1234,10 @@ A few reach further than their name says:
 - `lock_down` lets someone stop the whole server from taking new people, and from writing, for up
   to 3 days. Of the roles a server starts with, none has it, but the ready-made one for
   moderators does. See [lockdown](#lockdown).
+- `let_in_members` is for deciding who gets in where [a moderator has to let people in](#checks-for-new-members). At first
+  only the owner and administrators have it, and the ready-made "Moderator".
+- `edit_welcome` is for the [checks for new members](#checks-for-new-members). Turning the approval off lets in everyone who
+  waits for it, so it reaches as far as `let_in_members` there.
 - `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
   someone who doesn't rank below, or from a channel that the person can't see.
   [Roles held in one channel or group](#roles-in-one-channel-or-group) count neither for who has it
@@ -1298,7 +1392,7 @@ it also covered has names of its own:
 | --- | --- | --- |
 | `manage_channels` | Name, topic, emoji and color | `make_channels`, `delete_channels`, `arrange_channels` (order, groups and spacers), `change_channel_sound` |
 | `manage_roles` | Making, changing and deleting roles | `give_roles`, `change_channel_permissions`, `explain_access` |
-| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji` |
+| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji`, `edit_welcome` |
 | `ban_members` | Banning | `view_bans`, `undo_bans` |
 | `mute_members` | Muting in calls | `turn_off_join_sounds` |
 | `move_members` | Moving to another call | `take_out_members`, `join_full_channels` |
@@ -1317,7 +1411,7 @@ it also covered has names of its own:
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
-  `make_events`, `invite_guests` and `lock_down` belong to none either, but any app can change them.
+  `make_events`, `invite_guests`, `lock_down` and `let_in_members` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1529,7 +1623,7 @@ The server works through these in order, and a later step beats an earlier one:
 7. what a role of theirs never allows
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
-timeout, a [lockdown](#lockdown), a mute, a stopped camera and being taken out of a call can only
+timeout, the [time before writing](#checks-for-new-members), a [lockdown](#lockdown), a mute, a stopped camera and being taken out of a call can only
 take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
@@ -1596,6 +1690,7 @@ overrides are a group's, and names that group. It can be the one around the chan
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
+| `new_here` | They have just joined, and [can only read at first](#checks-for-new-members) |
 | `lockdown` | Only moderators can write during the [lockdown](#lockdown) |
 | `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
@@ -2485,6 +2580,10 @@ kind of message by itself, at the start and whenever it changes:
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
   drops an app that is silent for two and a half times as long, and the app should do the
   same.
+- `newcomers` is there while people [ask to be let in](#checks-for-new-members) to a server where the person may do that. Each has
+  `server_id`, `server_name` and `told_at`, and nothing about who it is. Alert for each new `told_at`, which
+  changes at most once an hour. `let_in` has the servers that let the person in within the last day, each with
+  `server_id` and `server_name`, until `joining/seen`. Do not disturb holds both back.
 - `events` is there only if there is something to tell about an [event](#notices-about-events). It
   has the same notices as `event_notice`, also those that another device has shown already. They go
   once the event starts, and a day after it was called off. `started` goes when the stream
@@ -3725,6 +3824,8 @@ start from now. The server then sends:
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
+| `joining_changed` | The person is on their way into `server_id`, and something about that changed | Load `GET /me/joining` again. See [Checks for new members](#checks-for-new-members) |
+| `newcomers_changed` | Who waits to be let in to `server_id` changed. Only for those with `let_in_members` | Load them again. Tell the person if `is_new` is `true`, which is at most once an hour |
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |

@@ -73,7 +73,9 @@ permissions! {
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
     INVITE_GUESTS = 56, "invite_guests";
+    EDIT_WELCOME = 55, "edit_welcome";
     LOCK_DOWN = 57, "lock_down";
+    LET_IN_MEMBERS = 60, "let_in_members";
 }
 
 impl Permissions {
@@ -102,7 +104,8 @@ impl Permissions {
                     | Self::SWITCH_RECORDING.0
                     | Self::SET_AWAY_CHANNEL.0
                     | Self::MANAGE_INVITES.0
-                    | Self::MANAGE_EMOJI.0,
+                    | Self::MANAGE_EMOJI.0
+                    | Self::EDIT_WELCOME.0,
             ),
         ),
         (Self::BAN_MEMBERS, Self(Self::VIEW_BANS.0 | Self::UNDO_BANS.0)),
@@ -157,6 +160,7 @@ impl Permissions {
             | Self::KICK_MEMBERS.0
             | Self::HANDLE_REPORTS.0
             | Self::LOCK_DOWN.0
+            | Self::LET_IN_MEMBERS.0
             | Self::VIEW_LOG.0
             | Self::MAKE_EVENTS.0
             | Self::MANAGE_EMOJI.0,
@@ -290,7 +294,8 @@ impl Rules {
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::LET_IN_MEMBERS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -366,7 +371,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 55);
+        assert_eq!(Permissions::ALL.each().count(), 57);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -378,7 +383,8 @@ mod tests {
         let nobody = Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::LET_IN_MEMBERS;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

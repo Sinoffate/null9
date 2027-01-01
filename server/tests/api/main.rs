@@ -36,6 +36,7 @@ mod login_service;
 mod looks;
 mod messages;
 mod move_in;
+mod newcomers;
 mod notifications;
 mod order;
 mod overrides;

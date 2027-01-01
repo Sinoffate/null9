@@ -95,6 +95,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.form", "emptied"),
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
+    ("newcomers.answer", "goes with the row"),
+    ("newcomers.invited_by", "emptied"),
+    ("newcomers.user_id", "goes with the row"),
     ("overrides.user_id", "goes with the row"),
     ("picks.choice", "goes with the row"),
     ("picks.user_id", "goes with the row"),
@@ -220,6 +223,7 @@ const OTHERS: &str = "
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
+        skips_approval
     join_sounds: id samples
     lockdowns: server_id until read_only
     locked_backups: version index updated_at
@@ -232,9 +236,14 @@ const OTHERS: &str = "
         report_id role_name place_name
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
+        rules_accepted_at writes_at let_in_at
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
+    newcomer_checks: server_id has_rules rules rules_id needs_approval question wait_minutes
+        told_at
+    newcomers: server_id invite_id role_id skips_approval rules_accepted_at asked_at question
+        refused_at expires_at
     owner_changes: server_id by_host hours old_owner_saw new_owner_saw
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
@@ -558,6 +567,18 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
         maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
     }
+    // Someone they invited waits to be let in, and they wait somewhere else.
+    let checks = json!({ "has_rules": false, "needs_approval": true, "question": "Who are you?" });
+    ann.put(&format!("/servers/{id}/newcomer-checks"), checks.clone()).await.ok(204);
+    let body = json!({ "invite": zan.invite(id).await, "username": "dora", "password": PASSWORD });
+    server.anyone().post("/register", body).await.ok(201);
+    let (third, _) = ann.create_server().await;
+    ann.put(&format!("/servers/{third}/newcomer-checks"), checks).await.ok(204);
+    let body = json!({ "code": ann.invite(&third).await, "knows_checks": true });
+    zan.post("/invites/accept", body).await.ok(200);
+    let body = json!({ "answer": "Zanzibar" });
+    zan.post(&format!("/servers/{third}/joining/request"), body).await.ok(200);
+
     // They keep order, or this would stop the rest of what they do here.
     zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 

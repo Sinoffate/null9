@@ -197,7 +197,7 @@ impl Plan {
 
 impl Stored {
     fn may_be_changed_by(&self, access: &Access) -> bool {
-        access.timed_out_until.is_none()
+        !access.only_reads()
             && (self.made_by == Some(access.user_id)
                 || access.server.contains(Permissions::MAKE_EVENTS))
     }
@@ -610,8 +610,8 @@ pub async fn answer(
     app.limits.plan_answer(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let (event, access) = lock(&mut tx, id, caller.user_id).await?;
-    if body.coming && access.timed_out_until.is_some() {
-        return Err(Error::Forbidden("You can't do that during a timeout."));
+    if body.coming {
+        access.require_more_than_reading("You can't do that during a timeout.")?;
     }
     let changed = if body.coming {
         sqlx::query(

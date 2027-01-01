@@ -59,6 +59,9 @@ before opening a server to the public.
 | That they are the [stand-in](stepping-in.md) of a server's owner or were asked to be, or that they picked one: who, how long to wait, how far it is, and how many hours the server ran since the owner was last there. Never a date or time. Only the owner can see the count | Either of them ends it or leaves the server, nobody answers for 14 days, the server gets another owner, or either account is deleted |
 | That they owned a server before or after someone else, if a stand-in stepped in or the host gave it away. Everyone on that server can see it | 30 days in which the server ran, the server gets another owner, or either account is deleted. If a stand-in stepped in, it also goes when the old owner leaves |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
+| That they [ask to be let in](server-api.md#checks-for-new-members) to a server: when, with whose invite, and what they answered to its question. Only people there who may let others in can see it, with their name and picture | They are let in, refused or banned, they take it back, 14 days pass, or their account is deleted. A lockdown doesn't count towards the 14 days |
+| That a server didn't let them in, without what they wrote | 7 days, or their account is deleted |
+| When they accepted a server's rules, until when they could only read there at first, and for a day that a moderator let them in | They leave the server, or their account is deleted |
 | That they started a lockdown | It ends, or the account is deleted |
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |

@@ -239,6 +239,27 @@ impl Scene {
                 assert_eq!(who.delete(&path).await.status == 204, may);
                 made
             }
+            "edit_welcome" => {
+                let none = json!({ "has_rules": false, "needs_approval": false });
+                who.put(&format!("{server}/newcomer-checks"), none).await
+            }
+            "let_in_members" => {
+                let waits = "INSERT INTO newcomers
+                         (server_id, user_id, skips_approval, asked_at, expires_at)
+                     VALUES ($1, $2, false, now(), now() + interval '1 day')
+                     ON CONFLICT (server_id, user_id) DO UPDATE SET refused_at = NULL";
+                sqlx::query(waits)
+                    .bind(self.id.parse::<Uuid>().unwrap())
+                    .bind(self.eve.id.parse::<Uuid>().unwrap())
+                    .execute(&self.server.db)
+                    .await
+                    .unwrap();
+                let list = format!("{server}/newcomers");
+                let seen = who.get(&list).await;
+                let refused = who.delete(&format!("{list}/{}", self.eve.id)).await;
+                assert_eq!(refused.status == 204, seen.status == 200);
+                seen
+            }
             "lock_down" => {
                 let path = format!("{server}/lockdown");
                 let started = who.post(&path, json!({ "minutes": 5 })).await;
@@ -400,8 +421,10 @@ async fn try_share_of(db: PgPool, half: usize) {
         for role in roles {
             s.ann.delete(&role).await.ok(204);
         }
+        // Ann asks for so much that the server would slow her down.
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 55);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 57);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

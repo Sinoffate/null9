@@ -133,6 +133,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
 - ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
+- refusing someone who asks to be let in, and changing the [checks for new members](server-api.md#checks-for-new-members)
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
 
