@@ -768,7 +768,7 @@ or name of a person.
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
 | `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
-| `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
+| `event_changed`, `event_called_off`, `event_post_removed` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
 | `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
@@ -2122,9 +2122,10 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `post_in`?, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
 | `PUT /events/{event}` | The same without `nonce` and `from_message` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
+| `DELETE /events/{event}/post` | | Having planned it, `make_events`, or `manage_messages` in the text channel |
 | `PUT /events/{event}/answer` | `coming` | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
 
@@ -2150,7 +2151,8 @@ An event looks like this:
   "people": ["<user id>"],
   "reminder": true,
   "may_change": false,
-  "is_stream": false
+  "is_stream": false,
+  "post": { "channel_id": "<text channel id>", "seq": 1042, "may_remove": false }
 }
 ```
 
@@ -2197,6 +2199,22 @@ what is said above holds for it too, apart from this:
   them away by itself.
 - An app shows those of the next two weeks on the page with the streams. "Remind me" there is
   `PUT /events/{event}/answer`.
+
+### Posting an event in a text channel
+
+`post_in` puts the event into a text channel. That needs `send_messages` there, and slow mode counts
+it as a message. The app shows a card at the place that `seq` has among the messages.
+
+- **It is not a message.** No page of messages, search, pin, thread or notification has it, so none
+  of them can give it to someone who can't see the event's voice channel. Nobody can answer it or react
+  to it, and older apps don't show it.
+- `post` is `null` for an event that is in no text channel, and for someone who can't see that channel.
+- In a `PUT`, `post_in` can be left out for no change, or `null` to take the card away. Another channel
+  moves the card there, after everything that was written before. Other changes keep its place.
+- `DELETE` takes only the card away. Doing that to someone else's event goes into the log.
+- `unread` of the channel doesn't count the card. An app adds those after `read_seq` from the list of
+  events. [Reading](#messages) the channel up to the `seq` of a card works as for a message.
+- The card goes when the event leaves the list, and when either channel is deleted.
 
 ### Notices about events
 

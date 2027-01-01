@@ -1086,8 +1086,11 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) async {
-    _check('stream $title in $channelId');
+    _check(
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+    );
     final message = Message(
       id: 'stream-$nonce',
       channelId: channelId,
@@ -1617,8 +1620,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       mayChange: old.mayChange,
       people: people ?? old.people,
       reminder: reminder,
+      post: old.post,
     ),
   );
+
+  @override
+  Future<void> removeEventPost(String eventId) async =>
+      _check('remove post $eventId');
 
   PlannedEvent _planned(String id, EventPlan plan) => _replaced(
     PlannedEvent(
@@ -1632,6 +1640,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       mayChange: true,
     ),
   );
+
+  static String _told(EventPlan plan) =>
+      plan.setsPost ? ', told in ${plan.postIn}' : '';
 
   PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
 
@@ -1647,13 +1658,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     EventPlan plan, {
     required String nonce,
   }) async {
-    _check('plan $serverId ${plan.title} in ${plan.channelId}');
+    _check('plan $serverId ${plan.title} in ${plan.channelId}${_told(plan)}');
     return _planned(nonce, plan);
   }
 
   @override
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) async {
-    _check('change $eventId ${plan.title}');
+    _check('change $eventId ${plan.title}${_told(plan)}');
     return _planned(eventId, plan);
   }
 
@@ -1822,6 +1833,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> muteChannel(String channelId, bool on) async {
     _check('mute $channelId $on');
     notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
+  Future<void> followStreams(String userId, bool on) async {
+    _check('follow streams of $userId $on');
+    notifications = notifications.withStreamFollow(userId, on);
   }
 
   @override

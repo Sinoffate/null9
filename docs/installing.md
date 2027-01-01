@@ -1,7 +1,10 @@
 # Installing the app
 
-There is no release yet. This is how it will work from the first one. Every version is on
-the [releases page](https://github.com/Sinoffate/null9/releases).
+For a first time with pictures, see [Get started as a tester](getting-started.md). This page has
+the details.
+
+Every version is on the [releases page](https://github.com/Sinoffate/null9/releases). So far there are
+only [test versions](#test-versions), marked as pre-releases. The newest is at the top.
 
 | System | File | How |
 | --- | --- | --- |
@@ -57,11 +60,14 @@ The app checks its own updates, but nothing checks the first download for you. T
 hand, install [minisign](https://jedisct1.github.io/minisign/), and download
 `null9-update.json` and `null9-update.json.minisig` from the same release.
 
-1. Check the list. The public key will be printed here once it exists:
+1. Check the list. This is the public key for test versions. Stable versions will have another
+   one, which will be printed here once it exists:
 
    ```sh
-   minisign -Vm null9-update.json -P PUBLIC_KEY
+   minisign -Vm null9-update.json -P RWTb26RFPM62oWHkyGQV1Ea3e71sn2/t3T11e9tMLpNs3gHTTaRsgC+Y
    ```
+
+   It should say "Signature and comment signature verified", and name the version you chose.
 
 2. Show the hash of your file, and compare it with the `sha256` for that file in
    `null9-update.json`:

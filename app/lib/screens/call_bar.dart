@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
@@ -106,10 +107,16 @@ Future<void> pickShare(
   Session session,
   Settings settings,
 ) async {
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
+  final aboutFollowers = aboutTellingOfShare(
+    session.callChannel?.name ?? 'the channel',
+  );
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      tellsFollowers: tellsFollowers ? false : null,
+      aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
       limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
@@ -122,6 +129,7 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
+  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -131,6 +139,10 @@ Future<void> pickShare(
         password: StreamPassword(SystemSecret.streamPassword(settings)),
         kbps: choice.maxKbps,
         limitsInWords: limitsInWords(session.screenLimits, isStream: true),
+        tellsFollowers: tellsFollowers ? choice.tellsFollowers : null,
+        aboutFollowers: aboutFollowers,
+        onTellsFollowers: (tells) =>
+            session.streams.tellsFollowersOfShare = tells,
       ),
     );
   }

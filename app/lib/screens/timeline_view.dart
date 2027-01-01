@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../events/event_post.dart';
+import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../gifs/gif_chooser.dart';
@@ -61,6 +63,7 @@ class TimelineView extends StatefulWidget {
     this.whenEmpty,
     this.isInWindow = false,
     this.writer,
+    this.onJoin,
   });
 
   final Session session;
@@ -75,6 +78,9 @@ class TimelineView extends StatefulWidget {
 
   /// Where messages are written, if that is not here.
   final LineWriter? writer;
+
+  /// Joins the call of an event that was posted here.
+  final ValueChanged<Channel>? onJoin;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -138,6 +144,15 @@ class _TimelineViewState extends State<TimelineView>
   Timeline get _timeline => widget.timeline;
   bool get _isThread => _timeline.root != null;
 
+  /// The events posted here. They are not messages, so each stands below the message before it.
+  List<PlannedEvent> get _posts =>
+      _isThread ? const [] : _session.eventsPostedIn(widget.channel.id);
+
+  int get _newestSeq => max(
+    _timeline.messages.lastOrNull?.seq ?? 0,
+    _posts.lastOrNull?.post?.seq ?? 0,
+  );
+
   /// Plays the voice messages here.
   VoicePlayer? _player;
 
@@ -150,6 +165,7 @@ class _TimelineViewState extends State<TimelineView>
       _text.addListener(() => _timeline.draft = _text.text);
     }
     _timeline.addListener(_onChange);
+    _session.events.addListener(_onChange);
     _onChange();
   }
 
@@ -178,6 +194,7 @@ class _TimelineViewState extends State<TimelineView>
     if (widget.writer == null) _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
     _timeline.removeListener(_onChange);
+    _session.events.removeListener(_onChange);
     if (_player case final player?
         when _timeline.messages.any(
           (message) => message.files.any((file) => file.id == player.playing),
@@ -250,7 +267,7 @@ class _TimelineViewState extends State<TimelineView>
     final isReadingBack = position.pixels > 80;
     if (isReadingBack == (_heldAt != null)) return;
     setState(() {
-      _heldAt = isReadingBack ? _timeline.messages.lastOrNull?.seq : null;
+      _heldAt = isReadingBack ? _newestSeq : null;
     });
     _markRead();
   }
@@ -398,8 +415,43 @@ class _TimelineViewState extends State<TimelineView>
         ? _timeline.pending
         : const <PendingMessage>[];
     final root = _timeline.root;
+    final posts = [
+      for (final event in _posts)
+        if (held == null || event.post!.seq <= held) event,
+    ];
+
+    /// Those after the message at [at] of [shown], and before the next one.
+    List<PlannedEvent> postsAfter(int at) {
+      final isLast = at == shown.length - 1;
+      if (isLast ? _timeline.hasNewer : at < 0 && _timeline.hasOlder) {
+        return const [];
+      }
+      final from = at < 0 ? 0 : shown[at].seq;
+      return [
+        for (final event in posts)
+          if (event.post!.seq > from &&
+              (isLast || event.post!.seq < shown[at + 1].seq))
+            event,
+      ];
+    }
+
+    Widget cards(List<PlannedEvent> posts) => Column(
+      children: [
+        for (final event in posts)
+          Padding(
+            key: ValueKey(event.id),
+            padding: EdgeInsets.only(top: palette.gap),
+            child: EventPost(
+              session: _session,
+              event: event,
+              onJoin: widget.onJoin,
+            ),
+          ),
+      ],
+    );
+    final first = postsAfter(-1);
     // The page of a stream has its title already.
-    final hasTop = root != null || _timeline.hasOlder;
+    final hasTop = root != null || _timeline.hasOlder || first.isNotEmpty;
     final count = pending.length + shown.length;
     final target = _target;
     // What came after the target goes on the other side of the center.
@@ -421,6 +473,14 @@ class _TimelineViewState extends State<TimelineView>
       target,
       ownId: _session.account.id,
     );
+    if (posts.isNotEmpty) {
+      for (var at = -1; at < shown.length; at++) {
+        if (postsAfter(at).isEmpty) continue;
+        followers.remove(
+          at + 1 < shown.length ? shown[at + 1] : pending.firstOrNull,
+        );
+      }
+    }
     // Without this, a new message would give every other one a new place, and Flutter would
     // make them all again.
     late final places = {
@@ -440,7 +500,8 @@ class _TimelineViewState extends State<TimelineView>
         if (_timeline.hasOlder) {
           return const Center(child: Text('Loading older messages…'));
         }
-        if (root!.isStream) return const _AboutChat();
+        if (root == null) return cards(first);
+        if (root.isStream) return const _AboutChat();
         return _ThreadTop(
           count: _timeline.messages.length,
           child: _tile(root, isInThread: true),
@@ -480,6 +541,7 @@ class _TimelineViewState extends State<TimelineView>
                 isInThread: _isThread,
                 follows: followers.contains(message),
               ),
+            if (posts.isNotEmpty) cards(postsAfter(at)),
           ],
         ),
       );
@@ -549,7 +611,10 @@ class _TimelineViewState extends State<TimelineView>
               ),
       );
     }
-    final isEmpty = _timeline.messages.isEmpty && _timeline.pending.isEmpty;
+    final isEmpty =
+        _timeline.messages.isEmpty &&
+        _timeline.pending.isEmpty &&
+        _posts.isEmpty;
     if (isEmpty && !_isThread) {
       return Center(
         child:
@@ -569,8 +634,7 @@ class _TimelineViewState extends State<TimelineView>
   @override
   Widget build(BuildContext context) {
     final held = _heldAt;
-    final hasNewer =
-        held != null && (_timeline.messages.lastOrNull?.seq ?? 0) > held;
+    final hasNewer = held != null && _newestSeq > held;
     final isAway =
         held != null || (_target != null && (_timeline.hasNewer || !_isLow));
     final inset = _isThread
