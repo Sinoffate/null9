@@ -50,7 +50,7 @@ async fn it_is_off_until_a_manager_chooses_a_channel(db: PgPool) {
     assert_eq!(seen().await, Value::Null);
     // A server that has one can still be deleted.
     cat.patch(&path, json!({ "away": wanted })).await.ok(204);
-    ann.delete(&path).await.ok(204);
+    ann.delete_server(&id).await.ok(204);
 }
 
 #[sqlx::test]

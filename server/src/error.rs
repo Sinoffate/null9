@@ -5,7 +5,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
+use tokio::task::JoinError;
 use uuid::Uuid;
+
+use crate::{forms, slow_mode};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -31,7 +34,13 @@ pub enum Error {
     NotFound,
     Conflict(&'static str),
     Gone(&'static str),
+    /// A refusal that an app acts on by its code: that code, and the text for people.
+    Refused(StatusCode, &'static str, &'static str),
     TooManyRequests,
+    /// How many seconds the person still has to wait in this channel.
+    SlowMode(i32),
+    /// Which answers in a form were refused.
+    FormWrong(Vec<forms::Wrong>),
     Unavailable(&'static str),
     Internal(String),
 }
@@ -44,6 +53,8 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let mut about = (None, None);
         let mut second_step = None;
+        let mut wait_seconds = None;
+        let mut fields = None;
         let (status, code, message) = match self {
             Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
             Error::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.into()),
@@ -81,11 +92,23 @@ impl IntoResponse for Error {
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
             Error::Gone(m) => (StatusCode::GONE, "gone", m.into()),
+            Error::Refused(status, code, m) => (status, code, m.into()),
             Error::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
                 "Too many requests. Wait a moment and try again.".into(),
             ),
+            // With a code of its own, because apps send again by themselves after
+            // `too_many_requests`.
+            Error::SlowMode(wait) => {
+                wait_seconds = Some(wait);
+                (StatusCode::TOO_MANY_REQUESTS, "slow_mode", slow_mode::message(wait))
+            }
+            Error::FormWrong(wrong) => {
+                fields = Some(wrong);
+                let message = "Some fields of the form are missing or not right.";
+                (StatusCode::BAD_REQUEST, "form_wrong", message.into())
+            }
             Error::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.into()),
             Error::Internal(detail) => {
                 tracing::error!(detail, "request failed");
@@ -104,6 +127,12 @@ impl IntoResponse for Error {
         }
         if let Some(kinds) = second_step {
             body["error"]["second_step"] = kinds;
+        }
+        if let Some(wait) = wait_seconds {
+            body["error"]["wait_seconds"] = json!(wait);
+        }
+        if let Some(fields) = fields {
+            body["error"]["fields"] = json!(fields);
         }
         (status, Json(body)).into_response()
     }
@@ -130,6 +159,14 @@ impl From<sqlx::Error> for Error {
             )),
             _ => Error::Internal(error.to_string()),
         }
+    }
+}
+
+impl From<JoinError> for Error {
+    /// Its own text would quote the message of a panic, which can hold anything.
+    fn from(error: JoinError) -> Self {
+        let what = if error.is_panic() { "crashed" } else { "was stopped" };
+        Error::Internal(format!("a part of the work {what}"))
     }
 }
 

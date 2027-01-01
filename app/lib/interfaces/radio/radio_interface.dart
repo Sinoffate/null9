@@ -2,7 +2,10 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
+import '../title_trims.dart';
 import '../../api/models.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/call_bar.dart';
 import '../../state/closed.dart';
@@ -31,6 +34,7 @@ final radioInterface = AppInterface(
     page: (_) => RadioLook.paper,
   ),
   pages: RadioLook.pages.of,
+  trim: radioTrim,
   fonts: const [SceneFont.limelight, SceneFont.josefinSans],
 );
 
@@ -104,7 +108,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
         max(0, rooms.length - 1).toDouble(),
       );
       return Theme(
-        data: RadioLook.plate.theme,
+        data: SceneTheme.themeIn(context, RadioLook.plate),
         child: DefaultTextStyle(
           style: RadioLook.label.copyWith(fontSize: 17, color: RadioLook.cream),
           child: LayoutBuilder(
@@ -213,7 +217,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
     final tubes = (box.maxHeight * 0.24).clamp(120.0, 180.0);
     final double dial = max(
       // Two rows of rooms, each with up to three lines.
-      40 + 136 * MediaQuery.textScalerOf(context).scale(1),
+      40 + 136 * ReadingScope.room(context),
       min(box.maxHeight * 0.32, 420.0),
     );
     const inset = 18.0, header = 52.0;
@@ -436,7 +440,10 @@ class _RadioInterfaceState extends State<RadioInterface> {
                   ],
                 ),
               ),
-            if (call != null) _Keys(host: host, channel: call),
+            if (call != null)
+              CallSpot(
+                child: _Keys(host: host, channel: call),
+              ),
           ],
         );
       },
@@ -780,10 +787,8 @@ class _TextKeys extends StatelessWidget {
     this.hasOpen = true,
   });
 
-  static final _nameStyle = RadioLook.label.copyWith(
-    fontSize: 15,
-    color: RadioLook.keyInk,
-  );
+  static TextStyle get _nameStyle =>
+      RadioLook.label.copyWith(fontSize: 15, color: RadioLook.keyInk);
 
   final InterfaceHost host;
   final int most;

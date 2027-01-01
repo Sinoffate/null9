@@ -214,3 +214,15 @@ Future<void> writeTime(
       await chooseMoment(context, typed: typed.trim());
   if (moment != null) write(writeMoment(moment));
 }
+
+/// Lets the person choose a time, and writes it where their cursor is.
+Future<void> addMoment(
+  BuildContext context,
+  MessageController controller,
+  FocusNode focus,
+) async {
+  final chosen = await chooseMoment(context);
+  if (chosen == null || !context.mounted) return;
+  controller.write(writeMoment(chosen));
+  focus.requestFocus();
+}

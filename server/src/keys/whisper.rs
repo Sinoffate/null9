@@ -42,6 +42,8 @@ pub struct Place {
     pub line: Option<u64>,
     /// It is in the call's group, and not only on its way in.
     pub member: bool,
+    /// Someone without an account.
+    pub guest: bool,
 }
 
 struct Whisper {
@@ -108,7 +110,7 @@ pub struct Question {
 pub struct Answers {
     /// Why the speaker may not whisper, if so.
     pub groups: HashMap<Uuid, Option<WhisperEnd>>,
-    /// Who accepts whispers from whom: listener, then speaker.
+    /// Who may be reached by a group and accepts it: the group, then the listener.
     pub accepts: HashSet<(Uuid, Uuid)>,
 }
 
@@ -556,11 +558,10 @@ impl Whispers {
                 continue;
             }
             let Some(whisper) = self.groups.get(&group_id) else { continue };
-            let speaker = whisper.speaker.user;
             let unwilling: Vec<Device> = whisper
                 .seats
                 .keys()
-                .filter(|device| !answers.accepts.contains(&(device.user, speaker)))
+                .filter(|device| !answers.accepts.contains(&(group_id, device.user)))
                 .copied()
                 .collect();
             for device in unwilling {
@@ -588,7 +589,7 @@ impl Whispers {
                 place.member
                     && device.user != speaker.user
                     && whisper.to.contains(device.user)
-                    && answers.accepts.contains(&(device.user, speaker.user))
+                    && answers.accepts.contains(&(group_id, device.user))
                     && self.strikes.get(&(speaker, **device)).is_none_or(|n| *n < STRIKES)
                     && !whisper.seats.contains_key(device)
                     // It has to be out before it can come back in.

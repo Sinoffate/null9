@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'moment.dart';
@@ -13,24 +14,11 @@ Future<DateTime?> chooseMoment(
   BuildContext context, {
   DateTime? from,
   String? typed,
-}) {
-  final isPhone = MediaQuery.sizeOf(context).width < phoneWidth;
-  Widget build(BuildContext context) =>
-      _MomentWindow(isPhone: isPhone, from: from, typed: typed ?? '');
-  return isPhone
-      ? Navigator.of(context)
-            .push(MaterialPageRoute(fullscreenDialog: true, builder: build))
-      : showDialog(context: context, builder: build);
-}
+}) => showCallWindow(context, _MomentWindow(from: from, typed: typed ?? ''));
 
 class _MomentWindow extends StatefulWidget {
-  const _MomentWindow({
-    required this.isPhone,
-    required this.from,
-    required this.typed,
-  });
+  const _MomentWindow({required this.from, required this.typed});
 
-  final bool isPhone;
   final DateTime? from;
   final String typed;
 
@@ -49,6 +37,8 @@ class _MomentWindowState extends State<_MomentWindow> {
   /// The first one on screen.
   late DateTime _first;
   bool _isStarted = false;
+
+  bool get _isPhone => MediaQuery.sizeOf(context).width < phoneWidth;
 
   bool get _has24Hours => MediaQuery.alwaysUse24HourFormatOf(context);
 
@@ -191,7 +181,7 @@ class _MomentWindowState extends State<_MomentWindow> {
                       day: day,
                       today: today,
                       isChosen: day == _day,
-                      isPhone: widget.isPhone,
+                      isPhone: _isPhone,
                       onPressed: () => setState(() => _day = day),
                     ),
                   ),
@@ -253,7 +243,7 @@ class _MomentWindowState extends State<_MomentWindow> {
         LabelledField(
           label: 'Time',
           controller: _clock,
-          autofocus: !widget.isPhone,
+          autofocus: !_isPhone,
           onSubmitted: add,
           button: IconButton(
             tooltip: 'Choose on a clock',
@@ -298,60 +288,17 @@ class _MomentWindowState extends State<_MomentWindow> {
         ),
       ],
     );
-    final title = widget.from == null ? 'Add a time' : 'Change the time';
-    final cancel = OutlinedButton(
-      onPressed: () => Navigator.pop(context),
-      child: const Text('Cancel'),
-    );
-    final done = FilledButton(
-      onPressed: add,
-      child: Text(widget.from == null ? 'Add it' : 'Change it'),
-    );
-    if (widget.isPhone) {
-      return Scaffold(
-        appBar: AppBar(
-          leading: const BackButton(),
-          title: Text(title, style: palette.heading(20)),
+    return CallWindow(
+      title: widget.from == null ? 'Add a time' : 'Change the time',
+      width: 392,
+      close: 'Cancel',
+      actions: [
+        FilledButton(
+          onPressed: add,
+          child: Text(widget.from == null ? 'Add it' : 'Change it'),
         ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: content,
-                ),
-              ),
-              Divider(height: 1, color: palette.line),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(child: cancel),
-                    Expanded(child: done),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return AlertDialog(
-      title: Row(
-        children: [
-          Expanded(child: Text(title, style: palette.heading(20))),
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
-      ),
-      scrollable: true,
-      content: SizedBox(width: 392, child: content),
-      actions: [cancel, done],
+      ],
+      children: [content],
     );
   }
 }

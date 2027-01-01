@@ -4,7 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/message_body/message_controller.dart';
 import 'package:null9/screens/message_tile.dart';
+import 'package:null9/screens/timeline_view.dart' show EditDialog;
 import 'package:null9/times/moment.dart';
+import 'package:null9/times/read_moments.dart';
+import 'package:null9/tasks/task_words.dart' show titleFrom;
+import 'package:null9/api/models.dart' show Message;
 import 'package:null9/times/moment_sign.dart';
 
 import '../permissions/open_app.dart';
@@ -90,11 +94,10 @@ void main() {
     expect(copied, writeMoment(_moment));
   });
 
-  testDesktop('the plus menu adds a time', (tester) async {
+  testDesktop('the button beside the box adds a time', (tester) async {
     await open(tester);
     await write(tester, 'Free on ');
-    await tapOn(tester, find.byTooltip('Add to the message'));
-    await tapOn(tester, find.text('Add a time'));
+    await tapOn(tester, find.byTooltip('Add a time'));
     await tapOn(tester, find.text('Tomorrow'));
     await tester.enterText(field('Time'), 'soon');
     await tester.pumpAndSettle();
@@ -242,6 +245,92 @@ void main() {
     expect(find.textContaining('In your time zone.'), findsOneWidget);
   });
 
+  test('where no sign can stand, a time is plain words', () {
+    final text = 'at ${writeMoment(_moment)}!';
+    expect(readMoments(text, isLocal: true), 'at $_shown!');
+    expect(readMoments(text, isLocal: false), 'at ${momentWords(_moment)}!');
+  });
+
+  test('the title of a task says a time in UTC, for everyone', () {
+    final message = Message(
+      id: 'm1',
+      channelId: 'c1',
+      seq: 1,
+      authorId: 'tess',
+      authorName: 'Tess',
+      body: 'Call at ${writeMoment(_moment)}',
+      nonce: 'm1',
+      createdAt: _moment,
+    );
+    expect(titleFrom(message, (_) => null), 'Call at ${momentWords(_moment)}');
+  });
+
+  group('in a call on a phone', () {
+    Future<void> openInCall(WidgetTester tester) async {
+      opened.api.post('netcode', writeMoment(_moment), by: 'tess');
+      await opened.open(tester, size: phone);
+      opened.settings.triesLater = true;
+      await opened.session.joinCall(opened.session.channelHere('room')!);
+      await tester.pumpAndSettle();
+      if (find.text(_shown).evaluate().isEmpty) {
+        await tapOn(tester, find.text('netcode').first);
+      }
+    }
+
+    Finder ofCall(String label) => find.bySemanticsLabel(label).hitTestable();
+
+    Future<void> leave(WidgetTester tester) async {
+      expect(ofCall('Mute'), findsOneWidget);
+      expect(ofCall('Deafen, to hear nothing and be muted'), findsOneWidget);
+      await tapOn(tester, ofCall('Leave call'));
+      expect(opened.calls.leaveCount, 1);
+    }
+
+    testWidgets('its buttons stay in reach while someone adds a time', (
+      tester,
+    ) async {
+      await openInCall(tester);
+      await tapOn(tester, find.byTooltip('Add a time'));
+      await leave(tester);
+      await tapOn(tester, find.text('Add it'));
+      expect(controller(tester).text, isNotEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('and while the full date shows', (tester) async {
+      await openInCall(tester);
+      await tapOn(tester, find.text(_shown));
+      expect(find.text('Sunday, 3 March 2019, 8:00 PM'), findsOneWidget);
+      await leave(tester);
+      expect(find.text('Sunday, 3 March 2019, 8:00 PM'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Sunday, 3 March 2019, 8:00 PM'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('and while someone changes the time of a message', (
+      tester,
+    ) async {
+      final changed = writeMoment(DateTime(2019, 3, 5, 20));
+      opened.api.post('netcode', 'at $changed', by: 'ann');
+      await openInCall(tester);
+      final mine = find.ancestor(
+        of: find.text('5 March 2019, 8:00 PM'),
+        matching: find.byType(MessageTile),
+      );
+      await tapOn(
+        tester,
+        find.descendant(of: mine, matching: find.byTooltip('Message options')),
+      );
+      await tapOn(tester, find.text('Edit'));
+      await tapOn(tester, find.text('5 March 2019, 8:00 PM').last);
+      expect(find.text('Change the time'), findsOneWidget);
+      await leave(tester);
+      await tapOn(tester, find.byTooltip('Back').hitTestable());
+      expect(find.text('Change the time'), findsNothing);
+      expect(find.byType(EditDialog), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  });
+
   testDesktop('/time adds the next such time, and does not send it', (
     tester,
   ) async {
@@ -256,7 +345,7 @@ void main() {
 
   testDesktop('without the switch, /time is a message', (tester) async {
     await open(tester, tries: false);
-    expect(find.byTooltip('Add to the message'), findsNothing);
+    expect(find.byTooltip('Add a time'), findsNothing);
     await write(tester, '/time 18:00');
     await press(tester, LogicalKeyboardKey.enter);
     expect(find.textContaining('/time 18:00'), findsOneWidget);

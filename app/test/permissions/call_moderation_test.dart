@@ -108,6 +108,51 @@ void main() {
 
   final menu = find.byTooltip('Options for Tess');
 
+  // This app is from before guests. The server names them outside `calls`.
+  testDesktop('A guest is there as Someone, and hides nobody', (tester) async {
+    await it.open(tester);
+    const guest = '6f6d3f0e-0f5c-4c53-9c5b-0a4a3c1b2d10';
+    const signs = {
+      'sharing_screen': false,
+      'muted': false,
+      'being_removed': false,
+    };
+    it.live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': <String>['tess'],
+      'calls': {
+        'den': {guest: signs, 'tess': signs},
+      },
+      'guests': {
+        'den': {
+          guest: {
+            'name': 'Gus',
+            'guest_of': 'tess',
+            'may_speak': true,
+            'expires_at': '2026-12-30T22:20:00Z',
+          },
+        },
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(it.session.callers('den').keys, {guest, 'tess'});
+    expect(find.text('Someone'), findsOneWidget);
+    expect(find.text('Tess'), findsWidgets);
+
+    // The same from inside the call.
+    await tapOn(tester, find.text('den').first);
+    await it.session.joinCall(it.session.server!.channels.first);
+    it.calls.state.value = CallState(
+      phase: CallPhase.inCall,
+      maySpeak: true,
+      people: [_person('ann', isMe: true), _person('tess'), _person(guest)],
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Options for Someone'), findsOneWidget);
+    expect(menu, findsOneWidget);
+  });
+
   group('A moderator', () {
     testDesktop('mutes someone, and ends it', (tester) async {
       await join(tester);

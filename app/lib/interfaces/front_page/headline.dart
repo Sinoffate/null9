@@ -21,10 +21,10 @@ String headlineOf(
   String Function(String id) nameOf, {
   String Function(DateTime moment)? timeInWords,
 }) {
-  final words = message.body.trim().isEmpty
+  final words = message.words.trim().isEmpty
       ? message.files.map((file) => file.name).join(', ')
       : _wordsOf(
-          parseMessage(message.body, hasMoments: timeInWords != null),
+          parseMessage(message.words, hasMoments: timeInWords != null),
           nameOf,
           timeInWords,
         );

@@ -4,8 +4,13 @@ import '../theme/palette.dart';
 
 /// Something to do from a menu.
 class MenuAction {
-  const MenuAction(this.icon, this.text, this.onPressed, {String? spoken})
-    : spoken = spoken ?? text;
+  const MenuAction(
+    this.icon,
+    this.text,
+    this.onPressed, {
+    String? spoken,
+    this.typed,
+  }) : spoken = spoken ?? text;
 
   final IconData icon;
 
@@ -15,6 +20,9 @@ class MenuAction {
   /// The same where no menu says what it is about, as screen readers offer it.
   final String spoken;
   final VoidCallback onPressed;
+
+  /// What someone can type to do the same.
+  final String? typed;
 }
 
 /// One line of a menu.
@@ -35,7 +43,7 @@ class MenuRow extends StatelessWidget {
     VoidCallback? onPressed,
     this.isHarmful = false,
     this.overflowAxis = Axis.horizontal,
-  }) : typed = null,
+  }) : typed = action.typed,
        icon = action.icon,
        text = action.text,
        onPressed = onPressed ?? action.onPressed;
@@ -81,9 +89,12 @@ class MenuRow extends StatelessWidget {
 
 /// Says at the top of a menu who or what it is about.
 class MenuHeading extends StatelessWidget {
-  const MenuHeading(this.text, {super.key, this.leading});
+  const MenuHeading(this.text, {super.key, this.leading, this.detail});
 
   final String text;
+
+  /// A smaller line below it.
+  final String? detail;
   final Widget? leading;
 
   @override
@@ -97,15 +108,29 @@ class MenuHeading extends StatelessWidget {
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 240),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: context.palette.text,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: context.palette.text,
+                  ),
+                ),
+                if (detail case final detail?)
+                  Text(
+                    detail,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: context.palette.muted,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

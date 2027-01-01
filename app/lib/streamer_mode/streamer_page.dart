@@ -97,6 +97,20 @@ class StreamerPage extends StatelessWidget {
                       ? (isOn) => StreamerMode.setHolding(settings, isOn: isOn)
                       : null,
                 ),
+                if (settings.triesLater)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Still tell me about people going live'),
+                    subtitle: Text(
+                      'It never says who, where or what, because viewers may see it.',
+                      style: muted,
+                    ),
+                    value: StreamerMode.tellsLive(settings),
+                    onChanged: isUsed
+                        ? (isOn) =>
+                              StreamerMode.setTellingLive(settings, isOn: isOn)
+                        : null,
+                  ),
                 const SizedBox(height: 12),
                 Text(
                   'Warnings about encryption, recording and your microphone always '

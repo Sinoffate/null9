@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/call_places.dart';
 import '../theme/palette.dart';
 import 'moment.dart';
 
@@ -67,34 +68,49 @@ class _MomentSignState extends State<MomentSign> {
     }
   }
 
-  Future<void> _showDate() => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) {
-      final distance = distanceTo(widget.moment, now: DateTime.now());
-      return SafeArea(
-        child: SizedBox(
-          width: double.infinity,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 6,
-              children: [
-                Text(_date(context), style: context.palette.heading(20)),
-                Text(
-                  '${distance[0].toUpperCase()}${distance.substring(1)}. '
-                  'In your time zone.',
-                  style: TextStyle(fontSize: 15, color: context.palette.muted),
-                ),
-              ],
-            ),
-          ),
+  /// Above the buttons of a call, where a phone has them at the bottom.
+  Future<void> _showDate() {
+    final sheet = CallPlaces.maybeOf(context)?.sheet;
+    if (sheet != null && sheet.hasPlace) {
+      return sheet.show(
+        Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: Builder(builder: _dateSheet),
         ),
       );
-    },
-  );
+    }
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: _dateSheet,
+    );
+  }
+
+  Widget _dateSheet(BuildContext context) {
+    final distance = distanceTo(widget.moment, now: DateTime.now());
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        width: double.infinity,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              Text(_date(context), style: context.palette.heading(20)),
+              Text(
+                '${distance[0].toUpperCase()}${distance.substring(1)}. '
+                'In your time zone.',
+                style: TextStyle(fontSize: 15, color: context.palette.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   String _date(BuildContext context, {bool withYear = true}) => longMoment(
     widget.moment,

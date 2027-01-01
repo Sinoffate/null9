@@ -11,7 +11,12 @@ const PickedSize fullSize = (width: null, height: null);
 /// What someone picked for a share, to offer it again next time. It never holds which
 /// screen or window they shared.
 class SharePicks {
-  const SharePicks({this.aim = ShareAim.motion, this.size, this.frameRate});
+  const SharePicks({
+    this.aim = ShareAim.motion,
+    this.size,
+    this.frameRate,
+    this.format = ShareFormat.h264,
+  });
 
   /// Those of last time, or those of a new app.
   factory SharePicks.load(Settings settings) => SharePicks(
@@ -23,11 +28,15 @@ class SharePicks {
       final rate? when rate > 0 => rate,
       _ => null,
     },
+    format:
+        ShareFormat.values.asNameMap()[settings.choice<String>(_formatName)] ??
+        ShareFormat.h264,
   );
 
   static const _aimName = 'share.aim';
   static const _sizeName = 'share.size';
   static const _rateName = 'share.frame_rate';
+  static const _formatName = 'share.format';
   static const _full = 'full';
 
   final ShareAim aim;
@@ -38,6 +47,9 @@ class SharePicks {
   /// Null follows the advice.
   final int? frameRate;
 
+  /// It stays picked where it is not possible.
+  final ShareFormat format;
+
   void save(Settings settings) => settings
     ..setChoice(_aimName, aim == ShareAim.motion ? null : aim.name)
     ..setChoice(_sizeName, switch (size) {
@@ -45,7 +57,8 @@ class SharePicks {
       fullSize => _full,
       (:final width, :final height) => [?width, ?height].join('x'),
     })
-    ..setChoice(_rateName, frameRate);
+    ..setChoice(_rateName, frameRate)
+    ..setChoice(_formatName, format == ShareFormat.h264 ? null : format.name);
 
   /// Reads "full", "1920x1080" or "1080". Null for anything else.
   static PickedSize? _readSize(String? text) {
@@ -63,11 +76,13 @@ class SharePicks {
       other is SharePicks &&
       other.aim == aim &&
       other.size == size &&
-      other.frameRate == frameRate;
+      other.frameRate == frameRate &&
+      other.format == format;
 
   @override
-  int get hashCode => Object.hash(aim, size, frameRate);
+  int get hashCode => Object.hash(aim, size, frameRate, format);
 
   @override
-  String toString() => 'SharePicks(${aim.name}, $size, $frameRate)';
+  String toString() =>
+      'SharePicks(${aim.name}, $size, $frameRate, ${format.name})';
 }
