@@ -1010,6 +1010,21 @@ async fn a_gif_of_the_server_stays_in_a_report_after_it_was_removed(db: PgPool) 
     s.mo.delete(&hidden).await.ok(204);
     assert_eq!(load(&file).await, 200);
 
+    // The copy goes with the report, although the message stays.
+    let (_, other_message, other) = send().await;
+    let serious = json!({ "message_id": other_message, "reason": "harm_to_child" });
+    let ends = s.report(&s.bob, serious).await;
+    let copy = s.server.files.join("kept").join(&other);
+    assert!(copy.exists());
+    host::act(&app, &ends, Action::Keep(0)).await.unwrap();
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    let gone = s.message(&s.bob, "x").await;
+    s.bob.delete(&format!("/messages/{gone}")).await.ok(204);
+    while copy.exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(load(&other).await, 200);
+
     // Without the GIF, the message comes back, but only the host still has what was in it.
     let serious = json!({ "message_id": message, "reason": "harm_to_child" });
     let for_host = s.report(&s.bob, serious).await;

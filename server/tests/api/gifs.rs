@@ -32,7 +32,7 @@ async fn load(who: &Client, path: &str) -> (u16, Vec<u8>) {
     (response.status().as_u16(), response.bytes().await.unwrap().to_vec())
 }
 
-async fn choose(who: &Client, channel: &str, gif: &str) -> Reply {
+pub async fn choose(who: &Client, channel: &str, gif: &str) -> Reply {
     who.post(&format!("/channels/{channel}/gifs"), json!({ "gif_id": gif })).await
 }
 

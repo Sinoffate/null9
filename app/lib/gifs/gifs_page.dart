@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/file_picker.dart';
+import '../files/file_settings.dart';
 import '../files/image_check.dart';
 import '../files/photo_details.dart';
 import '../files/picture_motion.dart';
@@ -22,6 +23,9 @@ import 'gif_picture.dart';
 const _most = 1000;
 const _longestName = 60;
 const _maxPixels = 2100000;
+
+/// How many the page shows at first, and adds each time. Each one loads its whole file.
+const _atOnce = 30;
 
 /// A name to begin with, from the name of a file.
 String gifNameFromFile(String file) {
@@ -82,6 +86,7 @@ class _GifsPageState extends State<GifsPage> {
   late final String _serverId = widget.session.serverId!;
   bool _isLoading = true;
   bool _isBusy = false;
+  int _shown = _atOnce;
   GifList? _list;
   String? _problem;
 
@@ -191,16 +196,20 @@ class _GifsPageState extends State<GifsPage> {
         SizedBox(
           width: 72,
           height: 54,
-          child: Image(
-            image: GifPicture(
-              _api,
-              gif.id,
-              maxSide: (72 * MediaQuery.devicePixelRatioOf(context)).round(),
-            ),
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
-          ),
+          child: FileSettings.loadsPictures(context)
+              ? Image(
+                  image: GifPicture(
+                    _api,
+                    gif.id,
+                    maxSide: (72 * MediaQuery.devicePixelRatioOf(context))
+                        .round(),
+                  ),
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) =>
+                      const Icon(Icons.broken_image_outlined),
+                )
+              : const Icon(Icons.gif_box_outlined),
         ),
         Expanded(
           child: PermissionRow(
@@ -276,9 +285,17 @@ class _GifsPageState extends State<GifsPage> {
         PictureMotionControl(
           builder: (_, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [for (final gif in all) _row(gif)],
+            children: [for (final gif in all.take(_shown)) _row(gif)],
           ),
         ),
+        if (all.length > _shown)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: () => setState(() => _shown += _atOnce),
+              child: Text('Show more (${all.length - _shown} left)'),
+            ),
+          ),
       ],
     );
   }

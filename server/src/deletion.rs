@@ -312,6 +312,9 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            // Other people's messages with one still list a file, which has its name.
+            "UPDATE files SET name = 'GIF.gif' WHERE gif_id IN (
+                 SELECT id FROM gifs WHERE added_by = $1 AND server_id = $2)",
             "DELETE FROM gifs WHERE added_by = $1 AND server_id = $2",
             // The tasks stay, for whoever has them.
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,

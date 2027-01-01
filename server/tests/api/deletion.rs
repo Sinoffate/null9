@@ -349,7 +349,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
     ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
-    gifs::add(zan, id, "Zanzibar waves").await;
+    let waves = gifs::add(zan, id, "Zanzibar waves").await;
+    let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
+    ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 

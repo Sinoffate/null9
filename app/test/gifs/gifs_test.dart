@@ -256,6 +256,30 @@ void main() {
     PickedFile file(String name, Uint8List bytes) =>
         (name: name, size: bytes.length, read: (_) => Stream.value(bytes));
 
+    testDesktop('loads only some at a time', (tester) async {
+      for (var i = 0; i < 40; i++) {
+        it.api.putGif('Rave $i', _gif);
+      }
+      await openPage(tester);
+      expect(find.text('Happy dance'), findsNothing);
+      await tapOn(tester, find.text('Show more (11 left)'));
+      expect(find.text('Happy dance'), findsOneWidget);
+      expect(find.textContaining('Show more'), findsNothing);
+    });
+
+    testDesktop('loads none for people who turned that off', (tester) async {
+      it.settings.setChoice('pictures.load', false);
+      await openPage(tester);
+      expect(find.text('Happy dance'), findsOneWidget);
+      expect(find.byIcon(Icons.gif_box_outlined), findsWidgets);
+      expect(
+        tester
+            .widgetList<Image>(find.byType(Image))
+            .where((image) => image.image is GifPicture),
+        isEmpty,
+      );
+    });
+
     testDesktop('adds one without the notes in its file', (tester) async {
       await openPage(tester);
       expect(find.textContaining('1 GIF, '), findsOneWidget);
