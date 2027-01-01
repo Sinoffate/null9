@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -271,6 +272,44 @@ void main() {
         expect(_places(tester), before);
       },
     );
+  }
+
+  for (final scale in [1.0, 1.3, 2.0]) {
+    testWidgets('everything fits with the most space in text, $scale', (
+      tester,
+    ) async {
+      setScale(tester, scale);
+      it.settings.reading = const Reading(
+        space: TextSpace.widest,
+        hasFont: true,
+        isWholeApp: true,
+      );
+      await tester.runAsync(Reading.loadFont);
+      await join(tester, talks: true);
+      void fits() {
+        expect(tester.takeException(), isNull);
+        for (final name in _names) {
+          expect(_call(name).hitTestable(), findsOne, reason: name);
+          for (final words in tester.renderObjectList<RenderParagraph>(
+            find.descendant(of: _call(name), matching: find.byType(RichText)),
+          )) {
+            expect(words.didExceedMaxLines, isFalse, reason: name);
+          }
+        }
+        expect(find.byType(TalkButton).hitTestable(), findsOne);
+      }
+
+      fits();
+      await _openNetcode(tester);
+      fits();
+      type(tester);
+      await tester.pumpAndSettle();
+      fits();
+      await it.calls.setMuted(true);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('You are muted').hitTestable(), findsWidgets);
+    });
   }
 
   testWidgets('a check of the sound is said beside the button to hold', (

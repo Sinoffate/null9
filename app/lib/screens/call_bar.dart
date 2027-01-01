@@ -948,6 +948,7 @@ class CallBar extends StatelessWidget {
               !isTyping ||
               !isLarge &&
                   EncryptionStatus.of(state).step != EncryptionStep.encrypted;
+          final hasRows = OneHandPanel.hasRows(context, isTyping: isTyping);
           final isJoining =
               state.phase == CallPhase.joining || state.phase == CallPhase.idle;
           final controls = callControls(
@@ -1005,14 +1006,14 @@ class CallBar extends StatelessWidget {
                                 ),
                               ),
                 ),
-                isIconOnly: isTyping && !isLarge,
-                isBeside: isLarge,
+                isIconOnly: isTyping && !hasRows,
+                isBeside: hasRows,
                 isOpen: isOpen,
               );
               Widget button(CallControl control) => CallButton(
                 control,
-                isIconOnly: isTyping && !isLarge,
-                isBeside: isLarge,
+                isIconOnly: isTyping && !hasRows,
+                isBeside: hasRows,
               );
               return _CallPanel(
                 padding: EdgeInsets.zero,
@@ -1038,6 +1039,7 @@ class CallBar extends StatelessWidget {
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
                       ?sleeps,
+                      ?started,
                       ?trouble,
                       ?music,
                       ?prioritySign,
@@ -1237,8 +1239,8 @@ class CallBar extends StatelessWidget {
                     ...shares,
                     ?seenLine,
                     ?sleeps,
-                    ?trouble,
                     ?started,
+                    ?trouble,
                     Column(
                       children: [
                         Row(

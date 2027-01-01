@@ -519,6 +519,7 @@ release after 0.5.0, it needs the switch "Try what comes after 0.5.0".
   and 64 by 48 above the keyboard. The gap keeps a thumb from leaving by accident.
 - The row keeps its width on a large phone, so that nothing moves out of reach.
 - With large text there are two rows: mute and deafen in the lower one, "More" and leave above.
+  With more space in large text too, they are one row of icons above the keyboard.
 - "More" opens from the same side. What opens over the page of a call ends above the buttons, so
   mute, deafen and leave stay in view.
 - Buttons never move by themselves. News, such as a stream to watch, goes above them.

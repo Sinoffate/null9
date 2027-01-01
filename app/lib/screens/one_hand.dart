@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../interfaces/app_interface.dart' show chosenInterface;
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'more_below.dart';
 import 'parts.dart';
 
@@ -80,9 +81,15 @@ class OneHandPanel extends StatelessWidget {
   /// As wide as the smallest phone has it, so that a thumb doesn't have to reach farther.
   static const _largeWidth = 340.0;
 
+  /// Whether the buttons need two rows. With more space in large text too, nothing would be
+  /// left above the keyboard, so there they are a row of icons.
+  static bool hasRows(BuildContext context, {required bool isTyping}) =>
+      hasLargeText(context) && !(isTyping && ReadingScope.isRoomy(context));
+
   @override
   Widget build(BuildContext context) {
     final isLarge = hasLargeText(context);
+    final hasTwo = hasRows(context, isTyping: isTyping);
     final height = MediaQuery.sizeOf(context).height;
     final rowHeight = isTyping
         ? 48.0
@@ -93,7 +100,7 @@ class OneHandPanel extends StatelessWidget {
         ? Alignment.centerLeft
         : Alignment.centerRight;
     final below =
-        (isLarge ? 2 * rowHeight + 12 : rowHeight) +
+        (hasTwo ? 2 * rowHeight + 12 : rowHeight) +
         (talk == null ? 0 : 90) +
         (name == null ? 0 : 60);
     final most = isTyping ? height * 0.2 : max(80.0, height * 0.5 - below);
@@ -150,7 +157,7 @@ class OneHandPanel extends StatelessWidget {
               explicitChildNodes: true,
               child: FocusTraversalGroup(
                 policy: OrderedTraversalPolicy(),
-                child: isLarge ? _twoRows(rowHeight) : _oneRow(rowHeight),
+                child: hasTwo ? _twoRows(rowHeight) : _oneRow(rowHeight),
               ),
             ),
           ),
