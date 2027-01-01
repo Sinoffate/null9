@@ -53,3 +53,12 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
   their menu, their profile, or with "Add a friend". The list shows who is online and what they
   play, and friends can write to each other without asking first.
+- Report a message, a file or a person: right-click it, or hold it on a phone. You choose what is
+  wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
+  about harm to a child, about intimate images or about the server's owner go only to whoever runs
+  the server. Under Settings, "Reports you sent" on the page "Account" says how far they are.
+- People with the new permission "Handle reports" get a page for them. From there they can hide the
+  message, time out, remove or ban the person, and write down how it ended.
+- The tools for moderators and admins are in the list on the left, in a part called "Moderation":
+  reports, people, invites and the log. You see those that you may use.
+  Press the heading to open the part. It shows how many new reports there are.

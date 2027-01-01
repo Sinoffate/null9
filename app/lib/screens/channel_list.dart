@@ -16,6 +16,7 @@ import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
+import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
@@ -96,6 +97,8 @@ class ChannelList extends StatefulWidget {
     required this.onStreams,
     this.onRequests,
     required this.onSettings,
+    required this.onTool,
+    this.openTool,
     this.onBeside,
     this.onPeople,
     this.above,
@@ -136,6 +139,12 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the settings of the server.
   final VoidCallback onSettings;
+
+  /// Opens a page of that part.
+  final void Function(ServerPlace place) onTool;
+
+  /// The one that is on screen.
+  final ServerPlace? openTool;
 
   /// Opens a channel beside the one on screen. Null where there is no room for two.
   final void Function(Channel channel)? onBeside;
@@ -694,6 +703,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isInThreads &&
         !widget.isInEvents &&
         !widget.isInStreams &&
+        widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
@@ -1076,6 +1086,13 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ?widget.above,
+        if (session.hasModeration)
+          ModerationPart(
+            session: session,
+            settings: widget.settings,
+            open: widget.openTool,
+            onOpen: widget.onTool,
+          ),
         ...channelSections(server).expand(section),
         SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)

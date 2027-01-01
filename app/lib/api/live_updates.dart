@@ -173,6 +173,11 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'reports_changed' => LiveReportsChanged(
+      json['server_id'] as String,
+      isNew: json['is_new'] as bool,
+    ),
+    'report_handled' => LiveReportHandled(json['server_id'] as String),
     'match_ready' => LiveMatchReady(
       channelId: json['channel_id'] as String,
       tournamentId: json['tournament_id'] as String,
@@ -379,6 +384,23 @@ class LiveTyping extends LiveUpdate {
   final String? rootId;
   final String userId;
   final bool isTyping;
+}
+
+/// The reports on a server that this person can read are no longer as they were.
+class LiveReportsChanged extends LiveUpdate {
+  const LiveReportsChanged(this.serverId, {this.isNew = false});
+
+  final String serverId;
+
+  /// Whether someone just sent one.
+  final bool isNew;
+}
+
+/// Someone looked at a report that this person sent.
+class LiveReportHandled extends LiveUpdate {
+  const LiveReportHandled(this.serverId);
+
+  final String serverId;
 }
 
 /// Someone wants this person's attention.

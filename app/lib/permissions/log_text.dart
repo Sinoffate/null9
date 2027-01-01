@@ -28,6 +28,10 @@ const logActions = {
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
   'reaction_removed': 'Reactions removed',
+  'report_hidden': 'Reported messages hidden',
+  'report_shown': 'Reported messages shown again',
+  'report_closed': 'Reports closed',
+  'report_reopened': 'Reports opened again',
   'theme_removed': 'Themes taken out',
   'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
@@ -115,6 +119,13 @@ String logText(Session session, LogEntry entry) {
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
+    'report_hidden' =>
+      'hid the message in report ${text('code') ?? ''}, by $whom',
+    'report_shown' =>
+      'showed the message in report ${text('code') ?? ''} again, by $whom',
+    'report_closed' => 'closed report ${text('code') ?? ''} about $whom',
+    'report_reopened' =>
+      'opened report ${text('code') ?? ''} about $whom again',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
     'emoji_renamed' => switch (_change(details, 'name')) {

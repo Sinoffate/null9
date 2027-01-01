@@ -235,6 +235,7 @@ class AppNotifications {
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
+      session.reportUpdates.listen(_onReport),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.eventNotices.listen(_onEvent),
@@ -331,6 +332,7 @@ class AppNotifications {
     _matches?.clearAll();
     unawaited(_notifier?.hold());
     unawaited(_notifier?.clearPoke());
+    unawaited(_notifier?.clearReports());
   }
 
   /// Tells someone who is looking at another app that nobody hears them any more.
@@ -430,6 +432,27 @@ class AppNotifications {
     unawaited(flashWindow());
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
+  }
+
+  /// The app itself shows it to someone who is looking at it.
+  Future<void> _onReport(LiveUpdate update) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    if (update case LiveReportsChanged(:final serverId)) {
+      final server = session?.servers
+          .where((server) => server.id == serverId)
+          .firstOrNull;
+      if (server != null) unawaited(_notifier?.reported(server.name));
+    } else {
+      unawaited(_notifier?.reportHandled());
+    }
   }
 
   /// The person closed the window about their pokes.

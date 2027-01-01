@@ -159,6 +159,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// What is open in the server's settings. On a phone, null shows the list.
   ServerPlace? _serverPlace;
 
+  /// Whether it was opened from the list of channels, which stays then.
+  bool _isTool = false;
+
   /// The stream on screen, as it was when it was opened. Null for the list of them.
   Message? _openedStream;
 
@@ -200,6 +203,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ReadyMatch? _shownMatch;
   Timer? _matchGoes;
   late final StreamSubscription<LivePoke> _fromPokes;
+  late final StreamSubscription<LiveUpdate> _fromReports;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
@@ -274,6 +278,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
     _fromMatchNotices = widget.notifications.openedMatches.listen(_openMatch);
     _fromPokes = _session.pokes.listen(_onPoke);
+    _fromReports = _session.reportUpdates.listen(_onReport);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
@@ -411,6 +416,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// For a screen reader.
+  void _onReport(LiveUpdate update) {
+    if (update is! LiveReportHandled || !mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Your report was looked at.')));
+  }
+
   void _say(String words) {
     if (!mounted) return;
     unawaited(
@@ -524,6 +536,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromMatchNotices.cancel());
     _matchGoes?.cancel();
     unawaited(_fromPokes.cancel());
+    unawaited(_fromReports.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
@@ -984,12 +997,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       : _session.streams.find(_shownShare?.streamId ?? '');
 
   void _openServer(ServerPlace? place) => setState(() {
+    _isTool = _isTool && _pane == _Pane.server && place != null;
     _pane = _Pane.server;
     _serverPlace = place;
   });
 
-  void _openServerSettings({required bool isPhone}) =>
-      _openServer(isPhone ? null : _session.serverPlaces.firstOrNull);
+  /// Opens a page of the settings beside the list of channels.
+  void _openTool(ServerPlace place) => setState(() {
+    _pane = _Pane.server;
+    _serverPlace = place;
+    _isTool = true;
+  });
+
+  void _openServerSettings({required bool isPhone}) {
+    _isTool = false;
+    _openServer(isPhone ? null : _session.serverPlaces.firstOrNull);
+  }
 
   void _showUpdate() {
     widget.updates.dismiss();
@@ -1174,7 +1197,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _openAllChats();
     } else if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
-    } else if (_pane == _Pane.server && _serverPlace != null) {
+    } else if (_pane == _Pane.server && _serverPlace != null && !_isTool) {
       _openServer(switch (_serverPlace) {
         HealthPlace(showsWeek: true) => const HealthPlace(),
         _ => null,
@@ -1738,7 +1761,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
-              ? 'Close server settings'
+              ? (_isTool ? 'Close this page' : 'Close server settings')
               : 'Close ${_pane.name}',
         ),
         Expanded(child: body!),
@@ -2193,6 +2216,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,
       isInRequests: _pane == _Pane.requests,
       onSettings: () => _openServerSettings(isPhone: isPhone),
+      onTool: _openTool,
+      openTool: _pane == _Pane.server && _isTool ? _serverPlace : null,
       onPeople: isPhone ? _showPeople : null,
       above: _privateSection(),
       isElsewhere: _pane == _Pane.direct || _pane == _Pane.friends,
@@ -2243,7 +2268,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           children: [
             Expanded(
-              child: _pane == _Pane.server
+              child: _pane == _Pane.server && !_isTool
                   ? ServerSettingsList(session: _session, open: _serverPlace)
                   : _pane == _Pane.settings
                   ? SettingsList(
@@ -2394,6 +2419,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ]),
         builder: (context, _) => ServerNavigation(
           open: _openServer,
+          openMessage: _openMessage,
           child: PinsScope(
             show: _hasPins ? _showPins : null,
             child: VoiceMessageScope(

@@ -95,6 +95,18 @@ void main() {
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
       entry(
+        'report_closed',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'code': 'K7QM', 'outcome': 'acted'},
+      ): 'closed report K7QM about Tess',
+      entry(
+        'report_hidden',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'code': 'K7QM'},
+      ): 'hid the message in report K7QM, by Tess',
+      entry(
         'role_given',
         user: 'tess',
         role: 'builder',

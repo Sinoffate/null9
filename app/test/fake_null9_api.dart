@@ -24,6 +24,7 @@ import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
+import 'reports/fake_report_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -62,6 +63,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     (method, path, {body, query}) =>
         askDirect(method, path, body: body, query: query),
   );
+
+  @override
+  late final FakeReportApi reports = FakeReportApi(this);
 
   @override
   late final FakeTournamentApi tournaments = FakeTournamentApi(this);

@@ -29,6 +29,7 @@ import '../permissions/models.dart';
 import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
+import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
@@ -256,6 +257,7 @@ class Session extends ChangeNotifier {
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
+  late final reports = ReportNews(api.reports.reports);
   late final pictures = ProfilePictures(api);
   late final emojiPictures = ProfilePictures.emoji(api);
   late final _joinSounds = LoadedJoinSounds(api);
@@ -376,6 +378,7 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _reportUpdates = StreamController<LiveUpdate>.broadcast();
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
@@ -478,6 +481,10 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// A [LiveReportsChanged] for each new report that this person can read, and a
+  /// [LiveReportHandled] when someone looked at one of theirs.
+  Stream<LiveUpdate> get reportUpdates => _reportUpdates.stream;
 
   /// Matches of tournaments that this person can play from now on.
   Stream<ReadyMatch> get readyMatches => _readyMatches.stream;
@@ -1079,6 +1086,7 @@ class Session extends ChangeNotifier {
         _talking.reconnected();
         _closedNews.reconnected();
         _connections.reconnected();
+        reports.reconnected();
         _activity?.reconnected();
         _idleNews?.reconnected();
         _callConnections.add(null);
@@ -1165,6 +1173,14 @@ class Session extends ChangeNotifier {
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+      case LiveReportsChanged(:final serverId, :final isNew) when triesNext:
+        reports.changed(serverId);
+        if (isNew) _reportUpdates.add(update);
+      case LiveReportHandled() when triesNext:
+        _reportUpdates.add(update);
+      case LiveReportsChanged() || LiveReportHandled():
+        // Someone who doesn't see the next release has no screens for them.
+        break;
       case LiveMatchReady(:final channelId, :final tournamentId, :final number):
         unawaited(_onMatchReady(channelId, tournamentId, number));
       case LiveEventNotice(:final notice):
@@ -1819,6 +1835,7 @@ class Session extends ChangeNotifier {
     events.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
+    reports.forget(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -2738,6 +2755,7 @@ class Session extends ChangeNotifier {
     tournaments.dispose();
     _talking.dispose();
     _connections.dispose();
+    reports.dispose();
     pictures.dispose();
     events.dispose();
     emojiPictures.dispose();
@@ -2765,6 +2783,7 @@ class Session extends ChangeNotifier {
       _chatRequests,
       _directNews,
       _pokes,
+      _reportUpdates,
       _readyMatches,
       _eventNotices,
       _reads,

@@ -15,6 +15,7 @@ import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
+import '../reports/report_window.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
@@ -124,6 +125,40 @@ class _MessageTileState extends State<MessageTile> {
     ),
   );
 
+  bool get _mayReport =>
+      !widget.message.isDeleted &&
+      widget.session.mayReport(widget.message.authorId);
+
+  /// Several things can be wrong with a message that has files.
+  Widget _reportRow() {
+    final message = widget.message;
+    void report(ReportSubject subject) =>
+        unawaited(showReportWindow(context, widget.session, subject));
+    if (message.files.isEmpty) {
+      return reportRow(() => report(ReportedMessage(message)));
+    }
+    if (message.files case [final file] when message.body.isEmpty) {
+      return reportRow(() => report(ReportedFile(message, file)));
+    }
+    return SubmenuButton(
+      leadingIcon: const Icon(reportIcon),
+      menuChildren: [
+        MenuRow(
+          icon: Icons.chat_bubble_outline,
+          text: 'The whole message',
+          onPressed: () => report(ReportedMessage(message)),
+        ),
+        for (final file in message.files)
+          MenuRow(
+            icon: Icons.insert_drive_file_outlined,
+            text: file.name,
+            onPressed: () => report(ReportedFile(message, file)),
+          ),
+      ],
+      child: const Text('Report'),
+    );
+  }
+
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
@@ -177,6 +212,7 @@ class _MessageTileState extends State<MessageTile> {
             child: Text(session.nameOf(message.authorId)),
           ),
       ],
+      [if (_mayReport) _reportRow()],
       [
         if (widget.onPin case final pin? when !message.isDeleted)
           MenuRow(

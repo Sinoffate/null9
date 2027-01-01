@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../reports/models.dart' show ReportOutcome;
 import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -61,6 +62,10 @@ const _labels = {
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'code': 'Report',
+  'outcome': 'Outcome',
+  'message_deleted': 'The message was deleted',
+  'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
 };
 
@@ -190,6 +195,8 @@ String _value(
       null => text,
       final time => _exactly(context, time.toLocal()),
     },
+    final String outcome when name == 'outcome' =>
+      ReportOutcome.read(outcome)?.title ?? outcome,
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),

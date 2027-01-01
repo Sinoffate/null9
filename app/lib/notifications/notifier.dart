@@ -407,6 +407,37 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
+  // -9 is for turns.
+  static const _reportId = -10;
+  static const _handledId = -11;
+
+  /// Says that someone sent a report which this person can read, without a name or a reason.
+  Future<void> reported(String server) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _reportId,
+        title: 'There is a new report in ${noticeText(server)}',
+        body: 'Open Null9 to read it.',
+      ),
+    ),
+  );
+
+  /// Says that someone looked at a report from this person.
+  Future<void> reportHandled() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _handledId,
+        title: 'Your report was looked at',
+        body: 'Thank you.',
+      ),
+    ),
+  );
+
+  Future<void> clearReports() => _inOrder(() async {
+    await _system.clear(_reportId);
+    await _system.clear(_handledId);
+  });
+
   /// These go on downwards, far from the others, so that both can grow.
   static int _healthId(HealthPart about) => -100 - about.index;
 

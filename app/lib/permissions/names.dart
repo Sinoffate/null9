@@ -117,7 +117,12 @@ class PermissionGroup {
       ];
     }
     // No server without the parts knows these.
-    if (const {_poke, _camera, makeEvents}.contains(parts.first.name)) {
+    if (const {
+      _poke,
+      _camera,
+      makeEvents,
+      handleReports,
+    }.contains(parts.first.name)) {
       return const [];
     }
     if (!hasParts) return [this];
@@ -173,6 +178,9 @@ const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
 const makeEvents = 'make_events';
 const _camera = 'use_camera';
+
+/// Lets someone read what people report.
+const handleReports = 'handle_reports';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -440,6 +448,15 @@ const _groups = [
       _Reach.serverOnly,
       'Read the log',
       alsoFor: 'audit history view',
+    ),
+  ]),
+  PermissionGroup._(_server, 'Handle reports', [
+    PermissionInfo._(
+      handleReports,
+      _Reach.serverOnly,
+      'Handle reports',
+      detail: 'Read what people report, and close it',
+      alsoFor: 'moderate complaints abuse',
     ),
   ]),
   PermissionGroup._(

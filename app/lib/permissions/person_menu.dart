@@ -8,6 +8,7 @@ import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
 import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
+import '../reports/report_window.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -88,6 +89,18 @@ List<Widget> personActions(
         ...callActions(context, session, userId, call),
     ],
     [
+      if (session.mayReport(userId))
+        reportRow(
+          () => unawaited(
+            showReportWindow(
+              context,
+              session,
+              ReportedPerson(userId, call: call),
+            ),
+          ),
+        ),
+    ],
+    [
       if (isBelow &&
           may('turn_off_join_sounds') &&
           (member.joinSound != null || member.isJoinSoundOff))
@@ -136,20 +149,15 @@ List<Widget> personActions(
           icon: Icons.person_remove_outlined,
           text: 'Remove from ${server.name}',
           isHarmful: true,
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (_) => _RemoveDialog(session: session, userId: userId),
-          ),
+          onPressed: () =>
+              unawaited(showRemoveDialog(context, session, userId)),
         ),
       if (isBelow && may('ban_members'))
         MenuRow(
           icon: Icons.block,
           text: 'Ban from ${server.name}',
           isHarmful: true,
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (_) => _BanDialog(session: session, userId: userId),
-          ),
+          onPressed: () => unawaited(showBanDialog(context, session, userId)),
         ),
     ],
   ]);
@@ -298,6 +306,26 @@ class _InviteCleanerState extends State<_InviteCleaner> {
     );
   }
 }
+
+/// Takes someone out of the server.
+Future<void> showRemoveDialog(
+  BuildContext context,
+  Session session,
+  String userId,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _RemoveDialog(session: session, userId: userId),
+);
+
+/// Takes someone out of the server for good.
+Future<void> showBanDialog(
+  BuildContext context,
+  Session session,
+  String userId,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _BanDialog(session: session, userId: userId),
+);
 
 class _RemoveDialog extends StatefulWidget {
   const _RemoveDialog({required this.session, required this.userId});

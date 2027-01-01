@@ -16,6 +16,7 @@ import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../reports/report_api.dart';
 import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
@@ -50,6 +51,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   late final PermissionApi permissions = HttpPermissionApi(_ask);
   @override
   late final DirectApi direct = DirectApi(_ask);
+
+  @override
+  late final ReportApi reports = HttpReportApi(_ask);
 
   @override
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
