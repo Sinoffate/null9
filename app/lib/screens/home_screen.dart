@@ -28,6 +28,7 @@ import '../files/line_link.dart';
 import '../files/text_files.dart';
 import '../files/text_page.dart';
 import '../friends/friends_view.dart';
+import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -82,6 +83,7 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'beside.dart';
 import 'call_bar.dart';
+import '../voice_widgets/voice_widgets.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
@@ -137,6 +139,7 @@ class HomeScreen extends StatefulWidget {
     required this.settings,
     required this.updates,
     required this.notifications,
+    this.voiceWidgets,
   });
 
   final AppModel app;
@@ -144,6 +147,9 @@ class HomeScreen extends StatefulWidget {
   final Settings settings;
   final UpdateChecks updates;
   final AppNotifications notifications;
+
+  /// Null on a computer.
+  final VoiceWidgets? voiceWidgets;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -261,6 +267,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
     });
+    if (widget.voiceWidgets case final widgets?) {
+      widgets.addListener(_onWidgetPress);
+      _session.addListener(_onWidgetPress);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onWidgetPress());
+    }
     _fromHealth = widget.notifications.healthOpened.listen((_) {
       if (!mounted || !_session.mayOpen(const HealthPlace())) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -281,6 +292,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
+    widget.app.headset?.actions = _headsetActions;
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -518,6 +530,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _watching.state.removeListener(_onWatching);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    if (widget.app.headset case final headset?
+        when identical(headset.actions, _headsetActions)) {
+      headset.actions = null;
+    }
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
@@ -535,7 +551,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromSleepNotice.cancel());
     _sleepTimer.dispose();
     _volumes.dispose();
-    _session.removeListener(_onSession);
+    _session
+      ..removeListener(_onSession)
+      ..removeListener(_onWidgetPress);
+    widget.voiceWidgets?.removeListener(_onWidgetPress);
     _cameraChoices.dispose();
     _priority.dispose();
     _recordings.dispose();
@@ -594,6 +613,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Does what the button for [action] does, with the same limits.
+  /// Kept, so that a newer screen's are not taken away.
+  late final HeadsetActions _headsetActions = (
+    mute: () => _callActions.mute,
+    leave: () => _callActions.leave(),
+  );
+
+  CallActions get _callActions =>
+      CallActions(context, _session, widget.settings, _priority);
+
   void _onHotkey(HotkeyUse use) {
     final call = CallActions(context, _session, widget.settings, _priority);
     if (use case SoundHotkey(:final soundId)) {
@@ -718,6 +746,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!await joinCall(context, _session, channel) || !mounted) return;
     }
     _open(channel);
+  }
+
+  /// Does what someone pressed on the home screen of their phone. It waits until the app
+  /// knows what is going on, so this looks again with every change.
+  void _onWidgetPress() {
+    final widgets = widget.voiceWidgets!;
+    final press = widgets.press;
+    if (press == null || !mounted) return;
+    final channel = switch (press) {
+      OpenNotifications() => null,
+      JoinFromWidget(:final serverId, :final channelId) => () {
+        if (!_session.isLive || _session.loadedServer(serverId) == null) {
+          return null;
+        }
+        return _session.loadedChannel(channelId);
+      }(),
+    };
+    if (press is JoinFromWidget && channel == null) return;
+    widgets.pressDone();
+    // A dialog would cover it.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (press is JoinFromWidget) {
+      if (_session.serverId != press.serverId) {
+        _session.selectServer(press.serverId);
+      }
+      unawaited(_choose(channel!));
+    } else {
+      _showSettings(notificationsPage);
+    }
   }
 
   void _goBackToCall() {
@@ -979,7 +1036,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _hasWideHeader =>
       MediaQuery.sizeOf(context).width >= ReadingScope.room(context, 1000);
 
-  Widget _startButton() => canShare(_session.calls)
+  Widget _startButton() => canShare(_session.calls, widget.settings)
       ? ValueListenableBuilder(
           valueListenable: _session.calls.streaming.state,
           builder: (context, state, _) => FilledButton(
@@ -1020,6 +1077,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openVerified() => _showSettings(verifiedPage);
+  void _openSound() => _showSettings(soundPage);
 
   void _showSettings(SettingsPage page) => setState(() {
     _pane = _Pane.settings;
@@ -1743,6 +1801,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         VoiceScope(
           voice: _session.voice,
           hotkeys: _hotkeys,
+          headset: _session.triesLater ? widget.app.headset : null,
+          onHotkeys: _hotkeys == null ? null : () => _showSettings(hotkeysPage),
           child: page.build(widget.settings, _session, widget.notifications),
         ),
       ),
@@ -2450,6 +2510,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     sheet: _sheet,
                     openCall: _openCall,
                     openVerified: _openVerified,
+                    openSound: _openSound,
                     watch: _watch,
                     openWatched: _openWatched,
                     openStream: (id) {

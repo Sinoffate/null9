@@ -12,6 +12,15 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
+  Null9 settings, under Voice and sound, what it does. There you can also try what your headset
+  sends. It does nothing until you choose.
+- On Android, a call keeps going while the screen is off or another app is in front, and shows a
+  notification meanwhile.
+- **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
+  voice channels. You see who is there without opening the app, and a press joins the call. It is right
+  within a minute while you use your phone, and says how old it is without a connection. It can show
+  numbers in place of names, and needs "Notifications on this phone".
 
 ## Streams
 
@@ -71,5 +80,7 @@ without the switch "Try what comes after 0.5.0", which
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
   warning comes once, on your computer or your phone.
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
+- The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
+  when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.

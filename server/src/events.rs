@@ -401,10 +401,12 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
              SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
              WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
-        // Files that were announced or uploaded, but never sent.
+        // Files that were announced or uploaded, but never sent. Also parts of a backup that no
+        // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
-                 AND created_at < now() - interval '1 day' LIMIT 5000))",
+                 AND in_backup IS NOT TRUE AND created_at < now() - interval '1 day'
+             LIMIT 5000 FOR UPDATE SKIP LOCKED))",
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

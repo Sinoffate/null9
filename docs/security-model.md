@@ -25,6 +25,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
 | What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
 | The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
+| The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -65,6 +66,8 @@ server does:
   passes on for that holds internet addresses, and is neither stored nor logged. The sender can't tell whether it was passed on. A message that then goes directly leaves only its
   size and SHA-256 on the server.
 - **It deletes a sealed file once every device has it,** and after 30 days at the latest.
+- **A [locked backup](direct-messages.md#the-locked-backup) is only kept, never opened.** The server gets neither the backup code
+  nor anything made from it, so nobody can try codes there. Only the person's approved devices can load, replace or delete it.
 - **What it still knows:** who is in which conversation, on how many devices, who sends when and
   roughly how much, and who has blocked whom.
 - **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
@@ -336,6 +339,18 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Trouble with the microphone
+
+The app tells someone when they are hard to hear or distorted, as
+[voice settings](voice-settings.md#trouble-with-the-microphone) describes. For that it listens to their
+own microphone, on their device.
+
+- It hears nothing of a closed or muted microphone. The microphone's own track starts and stops
+  it, so no part of the app can open one without the other knowing.
+- Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
+  else learns of the hint.
+- It never opens the microphone or changes how loud it is.
+
 ## Text files
 
 The app shows the start of every text file that people share, and all of it when someone presses it.
@@ -448,16 +463,24 @@ the people in the call have. Nobody who runs a server can see it.
 
 ## Choosing what to share
 
-While the window for sharing a screen is open, and at no other time, the app tests how fast
+While the window for sharing a screen is open, and once in a
+[check for bad sound](#hearing-oneself-back), the app tests how fast
 it can send to the Null9 server. The person who runs the server can see that person's upload
-speed and that they opened the window. The test holds only random filler, which the server
+speed and that they opened the window or ran a check. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+On Android, the system asks before every share and shows its own sign while it runs. The
+pictures go through the same keys and the same gate as those of a computer. In a call, or while
+viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
+the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
+passwords being typed can show in the picture, and the window for sharing says so.
 
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as
-[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+[server API](server-api.md#hearing-oneself-back) describes. The app uses it to find
+out why a call sounds bad, once the person presses "Start".
 
 - **The server can't listen.** The app makes a key for each check, gives it only to its own two
   connections, and never sends, saves or logs it. There is no call key in it.
@@ -468,6 +491,13 @@ The server can open a private room in which someone hears their own voice come b
   check starts, so a mistake in the app can't let the test into the call.
 - **It ends by itself.** The server closes the room after a minute at the latest, also if the
   app crashed or the server started anew.
+- **If it breaks off, the person stays muted.** That is so after a crash, a lost connection or when
+  someone else got in. When it ends as it should, the microphone is as before, unless the person or
+  a moderator muted it meanwhile.
+- **No whisper goes out meanwhile.** The server closes only the microphone of the call and the one
+  for viewers, so the app keeps the connections for whispers silent.
+- **Nothing is kept.** The sentence stays in memory until the check ends. The result stays on the
+  device until the window closes. Copied, it has no names, addresses or names of devices.
 - **What the server can see:** who runs a check, when, and how the connection does.
 
 ## Speech
@@ -501,6 +531,25 @@ picked:
 - **Private messages** are read only if the person turns that on too, and never in
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
+
+## Buttons on headsets
+
+Pressing the button on a headset can mute, unmute or leave a call. It does nothing until the
+person chooses that, and only during a call.
+
+- **It can open the microphone in a pocket.** So a sound always says whether the microphone is
+  open or muted, also for someone who turned such sounds off. On Android, the notification of a
+  call says it on the locked phone too.
+- **It does only what the button on the screen does.** Someone muted by a moderator stays muted.
+- **The system can say "unmute" without a press.** Windows does so when a call begins. The app
+  drops that, and anything that asks for what is so already.
+- **The system learns that there is a call,** as with a phone call. It gets no names, neither of
+  people nor of a channel. On Android the call is not in the list of calls.
+- **While the phone rings or is in use,** the button belongs to the phone.
+- **During a call, a service on Android keeps the microphone** while other apps are in front or the
+  screen is off. Its notification shows all that time. It has no names, because everyone can read
+  it on a locked phone.
+- Trying the button in the settings changes nothing in a call.
 
 ## Streamer mode
 
@@ -633,6 +682,23 @@ No other company passes notifications on, so none can see them, or that there ar
   the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
   notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
   the phone can press "Stay" or "Leave now" there.
+
+### Voice channels on the home screen
+
+On Android, a widget can show who is in up to 4 voice channels that the person chose. Others can
+read a home screen, so there is a choice to show numbers in place of names. Streamer mode always shows
+numbers.
+
+- The phone asks the server over the connection above, at most once a minute, and only while the phone
+  is unlocked with its screen on. The server learns which channels are on the home screen, and when the
+  phone was in use. It stores and logs neither.
+- The server checks each answer against what the person may see then. A hidden channel looks like an
+  empty one.
+- The app keeps the names in memory only, and the widget drops them after 30 minutes without news and after
+  signing out. The names of the chosen channels and their server are in a file that other apps can't read.
+- From Android 16 on, the widget stays off the lock screen. If a phone shows it there all the same, it has
+  numbers only.
+- Any app can open Null9's screen. A secret that only the widget has keeps them from making it join a call.
 
 ## Planned, not built
 

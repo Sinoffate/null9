@@ -27,10 +27,12 @@ import '../state/system_secret.dart';
 import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
@@ -42,13 +44,16 @@ import 'priority_parts.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'streaming_panel.dart';
+import 'trouble_note.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
-bool canShare(CallService calls) =>
-    calls.shareSupport.screens ||
-    calls.shareSupport.windows ||
-    calls.shareSupport.streams;
+/// Phones share only for those who try what comes in 0.5.0.
+bool canShare(CallService calls, Settings settings) =>
+    (calls.shareSupport.screens ||
+        calls.shareSupport.windows ||
+        calls.shareSupport.streams) &&
+    (!calls.shareSupport.isPhone || settings.triesNext);
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -200,6 +205,9 @@ class CallActions {
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
 
+  /// Whether this device can share at all, and may.
+  bool get canShareHere => canShare(_calls, _settings);
+
   bool get isSharing => _state.shares.any((share) => share.isMine);
 
   Future<void> Function()? get stopSharing =>
@@ -210,7 +218,7 @@ class CallActions {
       _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls)
+          canShare(_calls, _settings)
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -371,7 +379,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && canShare(calls))
+    if (hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (
@@ -658,7 +666,9 @@ class CallBar extends StatelessWidget {
         final buttons = [
           for (final control in controls)
             if (sends.isEmpty || !_sendsPicture(control))
-              CallButton(control, isIconOnly: isTyping || isLow),
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -825,6 +835,7 @@ class CallBar extends StatelessWidget {
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
@@ -955,6 +966,7 @@ class CallBar extends StatelessWidget {
             ),
           );
         }
+        final trouble = TroubleNote.of(calls);
         final perRow = palette.hasLines ? 2 : buttons.length;
         final seenLine = isSeen && isPhone
             ? SeenLine(session: session, onStop: actions.stopCamera)
@@ -965,6 +977,8 @@ class CallBar extends StatelessWidget {
           // Never out of sight.
           if (!isRoomy) ?recorded,
           ...shares,
+          // On a phone, large text leaves no room outside of what scrolls.
+          if (!isPhone) ?trouble,
         ];
         final roomyPart = switch ((isPhone, recorded == null)) {
           (true, true) => 0.22,
@@ -994,6 +1008,7 @@ class CallBar extends StatelessWidget {
                     ...shares,
                     ?seenLine,
                     ?sleeps,
+                    ?trouble,
                     Column(
                       children: [
                         Row(
@@ -1038,6 +1053,7 @@ class CallBar extends StatelessWidget {
                               spacing: 12,
                               children: [
                                 if (isLastMinute) sleepNews,
+                                if (isPhone) ?trouble,
                                 about,
                                 ...panels,
                               ],
@@ -1052,7 +1068,13 @@ class CallBar extends StatelessWidget {
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.sizeOf(context).height * 0.22,
                         ),
-                        child: SingleChildScrollView(child: about),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 12,
+                            children: [?trouble, about],
+                          ),
+                        ),
                       ),
                       ...panels,
                     ] else ...[
@@ -1229,6 +1251,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';

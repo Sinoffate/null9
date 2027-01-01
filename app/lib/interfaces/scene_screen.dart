@@ -99,6 +99,7 @@ class WatchesHere extends StatelessWidget {
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,
+      openSound: places.openSound,
       watch: host.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,

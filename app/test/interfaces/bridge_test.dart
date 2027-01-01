@@ -524,6 +524,7 @@ class _Places extends StatelessWidget {
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,
+      openSound: places.openSound,
       watch: places.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,

@@ -645,6 +645,7 @@ class Session extends ChangeNotifier {
   /// each private conversation.
   Map<String, int> pause() {
     _isPaused = true;
+    _isLive = false;
     _live.stop();
     _callDisconnections.add(null);
     return {
@@ -655,8 +656,14 @@ class Session extends ChangeNotifier {
   }
 
   void _onLiveStatus() {
-    if (!liveStatus.value.isConnected) _callDisconnections.add(null);
+    if (liveStatus.value.isConnected) return;
+    _isLive = false;
+    _callDisconnections.add(null);
   }
+
+  /// Whether the live updates run, so that what this knows is right at this moment.
+  bool get isLive => _isLive;
+  bool _isLive = false;
 
   /// Gets everything that was missed since [pause].
   void resume() {
@@ -1446,6 +1453,12 @@ class Session extends ChangeNotifier {
       key: value.keys,
   };
 
+  /// Whether the server said who is in the calls on [serverId] since it was last connected.
+  bool knowsCalls(String serverId) => _isLive && _calls.containsKey(serverId);
+
+  /// A server, or null until it has loaded.
+  ServerDetails? loadedServer(String id) => _details[id];
+
   /// Who the server says is in the call that this device is in.
   Map<String, Caller> get callersInCall =>
       _calls[_callServerId]?[_callChannelId] ?? const {};
@@ -1560,6 +1573,7 @@ class Session extends ChangeNotifier {
   }
 
   void _onReady(Map<String, int> cursors) {
+    _isLive = !_isPaused;
     // The server says it again if there is still a call.
     _calls.clear();
     _liveStreams.clear();
