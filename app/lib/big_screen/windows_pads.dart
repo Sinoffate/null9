@@ -87,10 +87,32 @@ class WindowsPads extends PolledPads {
     if (sticks.y.isBack) PadButton.down,
   };
 
+  /// The folder of Windows itself. By its name alone, Windows would take a file that lies
+  /// beside Null9 or in the folder that it was started from.
+  static String? _systemFolder() {
+    final folder = calloc<Uint16>(_longest);
+    try {
+      // Windows has this one loaded already, in every program.
+      final length = DynamicLibrary.open('kernel32.dll')
+          .lookupFunction<
+            Uint32 Function(Pointer<Utf16>, Uint32),
+            int Function(Pointer<Utf16>, int)
+          >('GetSystemDirectoryW')(folder.cast(), _longest);
+      if (length == 0 || length >= _longest) return null;
+      return folder.cast<Utf16>().toDartString(length: length);
+    } finally {
+      calloc.free(folder);
+    }
+  }
+
+  static const _longest = 260;
+
   static final int Function(int, Pointer<_XState>)? _getState = () {
+    final folder = _systemFolder();
+    if (folder == null) return null;
     for (final name in ['xinput1_4.dll', 'xinput9_1_0.dll']) {
       try {
-        return DynamicLibrary.open(name).lookupFunction<
+        return DynamicLibrary.open('$folder\\$name').lookupFunction<
           Uint32 Function(Uint32, Pointer<_XState>),
           int Function(int, Pointer<_XState>)
         >('XInputGetState');

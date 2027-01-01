@@ -167,4 +167,14 @@ void main() {
     expect(heard, ['deafen down', 'deafen up']);
     expect(kernel.pads.signs.value, isNull);
   });
+
+  test('finds a gamepad that took the name of a keyboard', () async {
+    kernel.plugIn('event3', keys: FakeKernel.keyboardKeys);
+    kernel.pads.open();
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(kernel.pads.signs.value, isNull);
+    kernel.plugIn('event3');
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    expect(kernel.pads.signs.value, isNotNull);
+  });
 }

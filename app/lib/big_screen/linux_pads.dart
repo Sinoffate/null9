@@ -19,6 +19,12 @@ class LinuxPads extends PolledPads {
   final _pads = <String, _Pad>{};
   final _sinceLook = Stopwatch();
 
+  /// The devices that are no gamepads, so that they aren't read about at every look. Another
+  /// device can take the name of one in between, so they are asked again now and then.
+  final _others = <String>{};
+  int _looks = 0;
+  static const _askAgain = 4;
+
   /// How often to look for gamepads that came or went.
   static const _look = Duration(milliseconds: 500);
 
@@ -43,6 +49,8 @@ class LinuxPads extends PolledPads {
       _Libc.close(pad.file);
     }
     _pads.clear();
+    _others.clear();
+    _looks = 0;
     _sinceLook
       ..stop()
       ..reset();
@@ -65,10 +73,15 @@ class LinuxPads extends PolledPads {
     } on FileSystemException {
       // There are none, or a sandbox hides them.
     }
+    if (_looks++ % _askAgain == 0) _others.clear();
     var about = {
       for (final name in names)
-        name: ?_pads[name]?.about ?? PadAbout.read('$_about/$name/device'),
+        if (!_others.contains(name))
+          name: ?_pads[name]?.about ?? PadAbout.read('$_about/$name/device'),
     };
+    _others
+      ..clear()
+      ..addAll(names.where((name) => !about.containsKey(name)));
     // Steam makes gamepads of its own from the real ones, and both would count.
     if (about.values.any((one) => one.isFromSteam)) {
       about = {
