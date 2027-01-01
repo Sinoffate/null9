@@ -4,12 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../ui/tray.dart';
+import '../ui/window_frame.dart';
 
-/// The page of the settings about the app's window.
+/// The page of the settings about how Null9 starts, and about its window.
 class WindowPage extends StatefulWidget {
-  const WindowPage({super.key, required this.settings});
+  const WindowPage({super.key, required this.settings, this.start});
 
   final Settings settings;
+
+  /// Where Null9 starts. Null for who can't choose that.
+  final Widget? start;
 
   @override
   State<WindowPage> createState() => _WindowPageState();
@@ -31,7 +35,13 @@ class _WindowPageState extends State<WindowPage> {
             type: MaterialType.transparency,
             child: ListView(
               padding: context.palette.page(top: 12),
-              children: _switches(support.data),
+              children: [
+                ?widget.start,
+                if (Tray.here != null) ...[
+                  if (widget.start != null) const Divider(height: 32),
+                  ..._switches(support.data),
+                ],
+              ],
             ),
           ),
         ),
@@ -74,6 +84,14 @@ class _WindowPageState extends State<WindowPage> {
         onChanged: hasNoTray
             ? null
             : (value) => Tray.setCloses(settings, value),
+      ),
+      _switch(
+        title: "Use the system's title bar",
+        text:
+            'Otherwise the title bar of the window has the colors of your '
+            'theme, or the look of the interface you chose.',
+        value: WindowFrame.usesSystemFrame(settings),
+        onChanged: (value) => WindowFrame.setUsesSystemFrame(settings, value),
       ),
     ];
   }

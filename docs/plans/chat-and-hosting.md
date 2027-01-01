@@ -1,6 +1,6 @@
 # Chat, new people and hosting
 
-Ten later picks are in [a second plan](host-and-tools.md).
+Ten later picks are in [a second plan](host-and-tools.md), eight more in [a third](everyday-tools-and-moving.md), and thirteen in [a fourth](newcomers-and-stepping-in.md).
 
 Twenty-two features that the project owner picked on 30 December 2026. The owner approved this plan the
 same day. **Nothing of it is built yet.** Work starts on everything that
@@ -409,8 +409,9 @@ From the project owner:
 1. Is an iPhone app worth 99 US dollars a year?
 2. For the spare server: is there a second machine, and does it stand in the same house?
 
-From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a security design. They are [written](https://github.com/Sinoffate/null9/pull/662) and wait for
-review. Where they say something else than this page, they count.
+From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a security design. They are written:
+[guests](../guests.md), [linked servers](../linked-servers.md), [a spare server](../spare-server.md) and
+[sharing a terminal](../shared-terminal.md). Where they say something else than this page, they count.
 
 **Nothing was tried yet.** What this page says about Discord, TeamSpeak, Apple and PostgreSQL comes from the pages linked here, read on
 30 December 2026.

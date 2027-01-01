@@ -33,7 +33,12 @@ class MessageColors {
   final Color codeBackground;
   final Color text;
 
-  static const codeFont = TextStyle(fontFamily: Palette.codeFont);
+  static const codeFont = TextStyle(
+    fontFamily: Palette.codeFont,
+    // Its columns line up, whatever space a person has in text.
+    letterSpacing: 0,
+    wordSpacing: 0,
+  );
 
   late final _code = {
     for (final MapEntry(:key, :value) in _codeHues.entries)

@@ -19,6 +19,33 @@ interface: the service's own documentation decides the shape.
 - No colour, size or spacing is fixed in a screen's code. All of them come from the
   theme.
 
+A new feature gets its place from [where things go](where-things-go.md).
+
+## The first tour
+
+![A note of the tour beside the first voice channel](desktop-tour.png)
+
+Someone who just made an account gets up to four short notes: the first voice channel, the message box,
+the line "Streams", and the settings. People who had an account before the tour existed, or who sign in
+on another device, don't get it. `app/lib/tour/` has it.
+
+- **A small card** with an arrow stands beside its place, and a line goes around that place. The card never covers
+  it. The rest of the window isn't darkened and works as always. Nothing slides.
+- **It presses nothing,** joins no call and sends nothing.
+- **Only what is there:** a note is left out without the permission, on an older server, or where this device
+  can't share.
+- **"Skip"** is on every note but the last, which has "Done". Escape does the same while the
+  card has the keyboard. The card takes the keyboard only if nobody is typing, and gives it back.
+- **Opening something or joining a call is not "Skip".** The card goes away, and the next note comes once the
+  channels are on screen again without a call.
+- **It counts as seen** from the first note on, also if the app closes. This is kept on the device, and the server
+  doesn't learn of it. "Show the tour" under "Updates" starts it again.
+- **The first note** has "Test your microphone", which opens "Voice and sound".
+- **On a phone** the second note points at the first text channel, because the message box is on its own page.
+- **In another interface** the same sentences stand in one window without arrows.
+
+![The tour on a phone](android-tour.png)
+
 ## Using the room
 
 ![A channel in the tighter layout](desktop-tight-chat.png)
@@ -153,6 +180,23 @@ Screen readers have the same actions on each channel and heading.
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
+### Muting notifications
+
+Everyone can mute text channels for themselves. Nobody else can see it.
+
+- **One channel:** "Mute notifications" in its menu, behind a right click or a long press, and
+  behind the bell at the top of the open channel.
+- **All text channels of a server at once:** "Mute all text channels" behind the same bell, in the
+  menu of the "Text" heading and of the empty part of the list, and in the settings under
+  Notifications.
+- **A muted channel notifies about nothing,** not even mentions. It still shows what is unread,
+  and a bell with a line through it at the end of its row. A count of mentions takes that place
+  while there is one.
+- **Unmuting brings back** what was chosen before, such as "All messages" for one channel. While
+  all are muted, each channel's menu offers "Unmute all text channels" in place of its own mute.
+- It follows the person to their other devices. An older server knows no mutes, and the app then
+  leaves these entries out.
+
 ### Channel settings
 
 ![The settings of a voice channel in one window](desktop-channel-settings.png)
@@ -189,6 +233,27 @@ A press on a heading closes the channels below it, and another one opens them. "
 - **Arranging** works as before. A channel dropped on a closed heading goes to the top of the group,
   which stays closed. Adding a spacer opens the group, so that it can be seen.
 - **Screen readers** read a heading as a button that is expanded or collapsed, with what is new.
+
+### Groups in groups
+
+![Two groups, Discord and TeamSpeak, each with a channel and two groups in it](desktop-inner-groups.png)
+
+A group can hold other groups, for example one for each place that people moved in from. They stand
+below its channels, a little to the right. Nothing changes on a server until someone makes one.
+
+- **One level deep.** More levels would leave no room for names in the list, above all on a phone.
+- **Making one:** "Make a group in Discord" in the menu of the outer group. It follows the
+  permissions of that group until someone changes that.
+- **Moving one:** drag it by its heading to right below another heading or between the groups there.
+  For an empty group, that is the middle of its heading. The line starts further right when the group
+  would go inside. Below all groups is a place to make it the last one.
+  "Move to a group" in its menu does the same without a mouse. Moving asks about permissions the way
+  it does for a channel.
+- **Closing** the outer group closes everything in it, and its heading counts all that is new
+  there. The inner ones keep their own choice for when it opens again.
+- **Deleting** a group keeps its channels. They go to the group around it, or out of every group.
+  Nobody gains or loses access.
+- An older server has no groups in groups, and the app then leaves these entries out.
 
 ### Spacers
 
@@ -269,6 +334,11 @@ as the sounds for muting.
   person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
+- **They can have a speaker of their own,** as "Null9's own sounds" under "Voice and sound".
+  "Streams and the soundboard" is the choice beside it, on Windows and Linux.
+  So can the sound that a recording begins with and messages that are read out, because this
+  is one choice for all of them. At first they play where the call does. If their speaker is
+  unplugged during a call, they go back there within 2 seconds.
 
 ### How the built-in sounds sound
 
@@ -325,13 +395,18 @@ people's roles.
 - Each person takes one line: the name, then the role. The username shows when the mouse is
   over it, and screen readers say it. If it is not the same as the name, it always stands
   beside it, because someone can take another person's name but not their username.
+- Whoever is online stands under their highest role, in the order of the roles, with the number
+  of people beside its name. Those without a role stand last, under "Others online", or under
+  "Online" when nobody has a role. A role that is [hidden in the people
+  list](permission-screens.md) makes no group, and the list does not name it. The project owner
+  asked for this on 2026-12-30.
 - "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
   that every name stays easy to read.
 - The app remembers the width, whether it is open and what is folded on the device.
 
 A name has the colour of the person's highest role that has one: here, beside messages,
-under voice channels and in the call. The role's name stands beside the person's name
-here, so that the colour is never the only sign. The app changes the shade where it would
+under voice channels and in the call. The role's name stands above or beside the
+person's name here, so that the colour is not the only sign, unless the role is hidden here. The app changes the shade where it would
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.
 
@@ -439,6 +514,48 @@ other screens, and the full call screen has a large hold-to-talk button.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
 
+### The buttons of a call for one thumb
+
+On an Android phone, "Look" in the settings has "Arrange the app" with three choices: "As usual",
+"Left thumb" and "Right thumb". It is "As usual" at first, and is kept on this phone only. Until the
+release after 0.5.0, it needs the switch "Try what comes after 0.5.0".
+
+- From the corner at the chosen side: mute, deafen, "More", a gap, leave. Each button is 64 by 56,
+  and 64 by 48 above the keyboard. The gap keeps a thumb from leaving by accident.
+- The row keeps its width on a large phone, so that nothing moves out of reach.
+- With large text there are two rows: mute and deafen in the lower one, "More" and leave above.
+  With more space in large text too, they are one row of icons above the keyboard.
+- "More" opens from the same side. What opens over the page of a call ends above the buttons, so
+  mute, deafen and leave stay in view.
+- Buttons never move by themselves. News, such as a stream to watch, goes above them.
+- A screen reader and the Tab key meet the buttons in the same order as "As usual", for both thumbs.
+- Tablets, a phone held sideways or too low for the buttons, and the other interfaces keep the usual
+  buttons. The setting then says so.
+
+New signs and offers in a call go above the buttons, in `news` or `fixed` of `OneHandPanel`
+(`app/lib/screens/one_hand.dart`), and never between them.
+
+### Sharing the screen of a phone
+
+Only behind "Try what is coming in 0.5.0", until 0.4.0 is out.
+
+- "Share your screen" stands on the page of the call. The window after it warns that
+  notifications can show in the picture, and asks to keep passwords and the bank closed.
+  The person can choose the size of the picture there.
+- "Go on" opens Android's own question, every time. From Android 15 on, and on
+  some phones with Android 14, the person picks one app or the whole screen there. Refusing it
+  is not an error, so the app says nothing.
+- In a call, a notification says "Not sharing yet" during that question. Android shows it
+  because Null9 already holds the microphone, so that the person is still heard beside the
+  app that they choose.
+- While the share runs, a notification says so, with "Stop sharing". The page of the call has
+  the same button.
+- The picture turns with the phone. The size that the person chose counts for the short side,
+  so upright and sideways are equally sharp.
+- The share ends when the person or Android ends it, when the call ends, when the person
+  loses the permission, and when the screen turns off. The app says why, unless the person
+  ended it.
+
 ## Watching a shared screen
 
 ![Desktop window with a shared screen in the centre](desktop-screen-share.png)
@@ -519,6 +636,26 @@ is on the page of the call, because the panel has no room for it.
 - The owner and administrators of the server get the ping and packet loss too, as the last line
   of the panel says.
 
+### Finding out why it sounds bad
+
+The panel always ends with "Find out why it sounds bad", also without a warning. Without a call
+the button is in Settings, "Voice and sound", and in the command line it is `/check`. The person
+says a sentence, hears it come back from the server, and says whether they heard it. The window
+then has one sentence with what is wrong, what to do and a button that leads there.
+
+- **It never changes a setting by itself,** and nothing starts before "Start".
+- **The others don't hear the person until the result shows.** The call panel says "Muted
+  during the check". Its buttons can still be pressed beside the window on a computer, and
+  "Unmute" ends the check.
+- A press beside the window doesn't close it. "Stop", the cross and Escape end the check at once.
+- On a phone it is a page, with the call panel below it.
+- "Copy the result" copies text without names, addresses or the names of devices.
+- It can't tell on Android that a voice is distorted.
+
+Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
+Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
+[voice-settings.md](../voice-settings.md#when-a-check-calls-a-voice-too-quiet).
+
 ### The connections of others
 
 **Asked for by the project owner, 2026-12-30:** administrators see the ping and packet loss of
@@ -549,7 +686,8 @@ in the window, in full screen, and in the call panel of the person who shares.
   used. Escape or a press somewhere else closes it.
 - The first sentence says what to look at if the stream stutters: lost packets, a connection
   or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
-- The numbers are about the last 4 seconds. The app measures only while the panel is open.
+- The numbers are about the last 4 seconds. The app measures only while the panel is
+  open, and for [how a stream went](../streams.md#how-a-stream-went) while someone watches one's own.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
 - A viewer sees what each side works with: "Mako encodes with" and "You decode with". The
@@ -710,6 +848,28 @@ People start from a ready-made theme and change it with a live preview. The
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
+### Easier reading
+
+More space in text, in three steps, and the font OpenDyslexic. It is the first part of
+the page "Look" ([drawings](easier-reading-screens.md)), and behind the switch for what comes after 0.5.0.
+
+- It is the person's own and not a part of a theme. No theme, theme file, server or time of day
+  changes it, and a shared theme does not carry it. The small picture of a shared theme shows
+  the theme without it.
+- "Messages only" is chosen at first. That is what people wrote, in every interface, and the field
+  for a new message. "The whole app" is everything, also the lettering of other interfaces.
+- The widest step puts 0.12 times the size of the letters between them and 0.16 times between
+  words. Messages always have lines of 1.5 times the size. The whole app gets 1.4 to 1.5.
+- With the widest step in the whole app, the list of channels is 320 pixels wide. Words that no
+  longer fit beside each other in a choice go below each other.
+- With "the whole app", letters larger than those of messages, such as headings, get the same
+  space as messages and so a smaller share of their size. Flutter takes one number for all sizes.
+- Code keeps its own font and the space between its letters, so that columns line up.
+- Mute, deafen, leave and the call sign stay whole and in view with all of it, on a phone too.
+- What no longer fits in the panel of the call scrolls, and its buttons do not. Another interface
+  that would have too little room gives way to the normal view, and a line above says so.
+- The app promises no effect of the font.
+
 ### Pictures of your own
 
 ![A channel with a picture of hills behind the messages, and a theme with the same picture](desktop-own-picture.png)
@@ -774,6 +934,29 @@ Nostalgia looks like the green game launchers of the early 2000s. It uses the "R
 corners, which are square and give buttons a light and a dark edge, as if they stand out.
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
+
+## Title bar
+
+![Twelve title bars: three themes in the normal view, and one for each interface](desktop-title-bars.png)
+
+On Windows and Linux, the app draws the title bar of its window itself: in the colours of the
+theme, or in the look of the chosen interface. It has the app's name at the left, and the usual
+buttons to minimize, maximize and close at the right, in their usual shapes.
+
+- It works as in any other window: drag it to move or snap the window, press it twice to
+  maximize, and right click it for the window's menu, if the desktop has one. The edges resize the window. "Minimize to
+  tray" and "Close to tray" count for its buttons too.
+- On Windows, the system still treats it as the title bar. So it does the moving and snapping,
+  and Windows 11 offers its layouts at the button to maximize. On Linux, the app hands the mouse
+  to the desktop when someone grabs the title bar or an edge.
+- "Use the system's title bar" in the settings, under Window, brings the other one back. That
+  choice stays on the device.
+- The edge bar has none. A stream in its own window keeps the title bar of the system.
+- Under Linux the window has a thin line around it, but no shadow. Some desktops, such as those
+  that tile all windows, may show their own title bar as well.
+
+An interface can draw on it with `trim` in its `AppInterface`. Only quiet things belong there,
+and nothing behind the name or the buttons that makes them hard to see.
 
 ## Other interfaces
 
@@ -976,6 +1159,32 @@ over other apps, because that takes a permission to draw over everything.
 
 ![The campfire on a phone, during a call](android-campfire.png)
 
+### Arcade hall
+
+![A hall of lit machines, the one of the call with people at both sides](desktop-arcade.png)
+
+- Each voice channel is a machine. The one of the call stands in front, with its people at both
+  sides, and the others are in rows behind it. The whole hall scrolls.
+- Only "Join" joins a call. Clicks on a machine or a person never do. The glass says how many
+  people are there and who records.
+- Someone who shares a screen has it on the glass of their machine. It plays there once this
+  person watches it, and never by itself. A share outside of their call is on a screen on the
+  wall, in front of all machines, also when it comes from another server.
+- The machine of the call stays in front, with its people, while another server is open.
+- The account decides what each person wears, so it is the same for everybody. This person has a
+  white shirt with a yellow stripe. A click on someone else opens the usual menu.
+- Whoever talks has a sign of sound waves and an open mouth. Mutes, recordings and warnings have
+  the usual signs. In a full call the places go as on the old radio.
+- Text channels are signs on the wall. Those with something new are lit and get a place first.
+- The usual panel about the call and the four buttons stand below the hall. The buttons stay in
+  place when someone shares a screen.
+- Lamps go round the machine of the call, and whoever talks stands on their toes. Both only move
+  while someone in the call talks, as the fish of the dive.
+- On a phone the people stand in front of their machine, and the signs slide sideways above.
+- The machines can't be played. Nothing in the hall is from a real game.
+
+![The arcade hall on a phone, during a call](android-arcade.png)
+
 ### Role-playing game
 
 ![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
@@ -1163,6 +1372,41 @@ least eight letters fit, because the tag has their number. The sign of a warning
 little height is left, the monitors are only names at the top, and the street scrolls.
 
 ![Power lines on a phone, during a call](android-power-lines.png)
+
+### Starship bridge
+
+![The bridge of a starship with four made-up creatures at their desks, and a shared screen on the main screen](desktop-starship-bridge.png)
+
+- Voice channels are the decks of a ship. "Join" on a deck is the only way to join a call, and the
+  deck says first who records. "Look" stands there where a person may not join. The number of a
+  deck is only its place in the list, so a screen reader leaves it out.
+- Everyone in this person's call sits at a desk on the bridge. This person has the red chair. The
+  look of a creature comes only from the account's id. Whoever talks has the sign of sound waves and
+  lights on the desk that move. Mutes, recordings and warnings have the usual signs.
+- They stay there while another server is open, as in every interface with people. Their menu then
+  has only the volume, because the rest of it would act on the server on screen.
+- The desks are as large as the window lets them be. In a full call the places go as on the old
+  radio. A long name is cut on a desk, and is whole when pointed at, for a screen reader and in
+  the menu of the person.
+- What this person watches is on the main screen, with the same picture, checks, questions and
+  buttons as the [usual page](#watching-a-shared-screen). "Watch" is the only way to start, and
+  several screens are in a menu, which also leads to all of them side by side. Without anything to
+  watch, there are stars.
+- Text channels are the log. Amber means something new. The log can be closed for a larger bridge.
+- Mute, deafen and leave stay where they are when someone shares or a warning appears. What is
+  shared has a card between them and the panel about the call, or above both in a narrow window.
+- Stars and lights move only while someone in the call talks, as the fish of the dive.
+
+On a phone the log, the bridge and the decks are below each other. Held sideways during a call, the
+bridge comes first, and the log is one row that slides sideways.
+
+![The starship bridge on a phone, during a call](android-starship-bridge.png)
+
+![The starship bridge on a phone held sideways](android-starship-bridge-sideways.png)
+
+The main screen is `app/lib/interfaces/scene_screen.dart`, and any interface can have one. It asks
+for a stream only through `InterfaceHost.watch`. `CallDock.holdsButtonsStill` keeps the buttons in
+their place.
 
 ## When something is missing or wrong
 

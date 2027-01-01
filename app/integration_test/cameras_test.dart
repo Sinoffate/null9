@@ -269,7 +269,13 @@ void main() {
     await call.moderate('PUT', ann.id, 'camera-stop');
     final cameras = ann.service.cameras;
     await untilShown(tester, 'it is off', () => !cameras.isOn, ann);
-    expect(cameras.ended, isNotNull);
+    // The app stops it as soon as it hears of it from either server, and says so.
+    await untilShown(
+      tester,
+      'ann reads why',
+      () => ann.session.callNotice?.contains('stopped your camera') ?? false,
+      ann,
+    );
     await untilShown(
       tester,
       'it is off for ben',

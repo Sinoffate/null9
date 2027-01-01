@@ -253,6 +253,46 @@ async fn a_muted_or_timed_out_person_cannot_whisper_anywhere(db: PgPool) {
     media.wait_for(&other, &[&host]).await;
 }
 
+/// Otherwise a night would have a way around it.
+#[sqlx::test]
+async fn whispers_end_when_a_game_mutes_the_speaker(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let (lounge, other) = (ann.voice_channel(&id).await, make_voice(&ann, &id, "other").await);
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let mut anns = Whisperer::new(&ann, &lounge).await;
+    let mut bobs = Whisperer::beside(&mut anns, &bob, &lounge).await;
+    let mut cats = Whisperer::new(&cat, &other).await;
+    bobs.whisper_to(&mut cats, &cat, &other).await;
+    let whispering = extra(&bob).await;
+    media.set(json!({ (other.as_str()): [whispering] }));
+
+    let roles = json!({ "roles": [{ "name": "Spy", "count": 1 }], "others": "Agent" });
+    let game = ann.post(&format!("/channels/{lounge}/round/secret-roles"), roles).await.ok(201);
+    let game = format!("/channels/{lounge}/rounds/{}", text(&game["id"]));
+    bob.put(&format!("{game}/player"), Value::Null).await.ok(204);
+    let dan = server.join(&ann, &id, "dan").await;
+    let mut dans = Phone::new(&dan, &lounge).await;
+    dans.join().await;
+    dans.wait_for("call_wait").await;
+    dan.put(&format!("{game}/player"), Value::Null).await.ok(204);
+    ann.post(&format!("{game}/deal"), Value::Null).await.ok(204);
+    bobs.assert_nothing_new().await;
+
+    ann.put(&format!("{game}/night"), Value::Null).await.ok(204);
+    assert_eq!(bobs.hear_of("whisper_ended").await["reason"], "removed");
+    assert_eq!(cats.hear_of("whisper_ended").await["reason"], "over");
+    media.wait_for(&other, &[]).await;
+    bob.post(&format!("/channels/{other}/whisper"), Value::Null).await.ok(403);
+    bobs.start_is_refused(&other, json!({ "people": [cat.id] })).await;
+
+    bob.delete(&format!("{game}/player")).await.ok(204);
+    bobs.whisper_to(&mut cats, &cat, &other).await;
+}
+
 #[sqlx::test]
 async fn someone_missing_looks_the_same_whatever_the_reason(db: PgPool) {
     let server = TestServer::start(db).await;
@@ -299,6 +339,37 @@ async fn someone_missing_looks_the_same_whatever_the_reason(db: PgPool) {
     // Dan changes his mind, and is asked.
     dan.put("/me/whispers", json!({ "on": true })).await.ok(204);
     dans.accept().await;
+}
+
+/// A role can say whose whispers its people hear. The speaker is not told about it.
+#[sqlx::test]
+async fn a_role_says_who_may_whisper_to_its_people(db: PgPool) {
+    let (_media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let (lounge, other) = (ann.voice_channel(&id).await, make_voice(&ann, &id, "other").await);
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let friend = ann.give_role(&id, &cat, json!([])).await;
+    let quiet = ann.give_role(&id, &cat, json!([])).await;
+    let path = format!("/servers/{id}/roles/{quiet}");
+    ann.patch(&path, json!({ "protection": { "whisper": [friend] } })).await.ok(200);
+
+    let mut bobs = Whisperer::new(&bob, &lounge).await;
+    let mut cats = Whisperer::new(&cat, &other).await;
+    bobs.start(&other, json!({ "people": [cat.id] })).await;
+    cats.assert_nothing_new().await;
+    // With the named role he reaches her, in the same group.
+    let held = format!("/servers/{id}/members/{}/roles/{friend}", bob.id);
+    ann.put(&held, Value::Null).await.ok(204);
+    cats.accept().await;
+    bobs.let_in().await;
+    bobs.commit().await;
+    cats.welcome().await;
+    // And no longer without it.
+    ann.delete(&held).await.ok(204);
+    cats.hear_of("whisper_ended").await;
 }
 
 #[sqlx::test]
@@ -433,7 +504,32 @@ async fn people_choose_whose_whispers_they_hear(db: PgPool) {
     bob.put("/me/whispers", json!({ "on": true })).await.ok(204);
     assert_eq!(bob.get("/me/whispers").await.ok(200), start);
     bob.put(&format!("/me/whispers/blocked/{}", bob.id), Value::Null).await.ok(400);
-    bob.put(&format!("/me/whispers/blocked/{}", Uuid::new_v4()), Value::Null).await.ok(404);
+    // An answer of its own for an id that is not in use would tell someone who is blocked
+    // whether an account is still there.
+    bob.put(&format!("/me/whispers/blocked/{}", Uuid::new_v4()), Value::Null).await.ok(204);
+    assert_eq!(bob.get("/me/whispers").await.ok(200), start);
+}
+
+/// The same list for whispers and everything else, at an old and a new address.
+#[sqlx::test]
+async fn there_is_one_list_of_blocked_people(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let list = async || bob.get("/me/blocks").await.ok(200)["blocked"].clone();
+    assert_eq!(list().await, json!([]));
+    let (old, new) = (format!("/me/whispers/blocked/{}", ann.id), format!("/me/blocks/{}", ann.id));
+    for (block, unblock) in [(&old, &new), (&new, &old)] {
+        bob.put(block, Value::Null).await.ok(204);
+        assert_eq!(list().await, json!([ann.id]));
+        assert_eq!(bob.get("/me/whispers").await.ok(200)["blocked"], json!([ann.id]));
+        bob.delete(unblock).await.ok(204);
+        assert_eq!(list().await, json!([]));
+    }
+    bob.put(&format!("/me/blocks/{}", bob.id), Value::Null).await.ok(400);
+    bob.put(&format!("/me/blocks/{}", Uuid::new_v4()), Value::Null).await.ok(204);
+    assert_eq!(list().await, json!([]));
 }
 
 #[sqlx::test]

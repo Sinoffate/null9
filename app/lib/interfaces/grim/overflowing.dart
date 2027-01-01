@@ -100,7 +100,8 @@ class _OverflowingState extends State<Overflowing> {
               return GrimTap(
                 label: words,
                 onTap: _go,
-                child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     spacing: 5,

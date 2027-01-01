@@ -6,6 +6,8 @@ import 'package:null9/notifications/notifications_page.dart';
 import 'package:null9/notifications/phone.dart';
 import 'package:null9/notifications/phone_notifications.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 import '../fake_settings_store.dart';
 import 'fake_phone.dart';
@@ -33,6 +35,10 @@ class FakeStore implements NotificationSettingsStore {
       _save(settings.value.copyWith(acceptsPokes: on));
 
   @override
+  Future<void> setEventReminders(bool on) =>
+      _save(settings.value.copyWith(eventReminders: on));
+
+  @override
   Future<void> setHideText(bool on) =>
       _save(settings.value.copyWith(hideText: on));
 
@@ -43,6 +49,18 @@ class FakeStore implements NotificationSettingsStore {
   @override
   Future<void> setChannel(String channelId, NotifyLevel? level) =>
       _save(settings.value.withChannel(channelId, level));
+
+  @override
+  Future<void> muteServer(String serverId, bool on) =>
+      _save(settings.value.withServerMuted(serverId, on));
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) =>
+      _save(settings.value.withChannelMuted(channelId, on));
+
+  @override
+  Future<void> followStreams(String userId, bool on) =>
+      _save(settings.value.withStreamFollow(userId, on));
 }
 
 void main() {
@@ -53,8 +71,12 @@ void main() {
     working = ValueNotifier(true);
   });
 
-  Future<void> open(WidgetTester tester, Widget child) =>
-      tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
+  Future<void> open(WidgetTester tester, Widget child) => tester.pumpWidget(
+    MaterialApp(
+      theme: Palette.of(Look.standard).theme,
+      home: Scaffold(body: child),
+    ),
+  );
 
   Future<void> openPage(WidgetTester tester) => open(
     tester,
@@ -91,7 +113,12 @@ void main() {
   testWidgets('a channel follows its server until it is set', (tester) async {
     await open(
       tester,
-      ChannelLevelPicker(store: store, serverId: 'home', channelId: 'general'),
+      ChannelLevelPicker(
+        store: store,
+        serverId: 'home',
+        channelId: 'general',
+        channelName: 'general',
+      ),
     );
     const follow = 'Same as the server (Mentions only)';
     await tester.tap(find.byTooltip('Notifications: $follow'));
@@ -105,6 +132,75 @@ void main() {
     await tester.tap(find.text(follow));
     await tester.pumpAndSettle();
     expect(store.settings.value.channels, isEmpty);
+  });
+
+  testWidgets('mutes one channel or all, and the levels stay', (tester) async {
+    await open(
+      tester,
+      ChannelLevelPicker(
+        store: store,
+        serverId: 'home',
+        channelId: 'general',
+        channelName: 'general',
+      ),
+    );
+    // A server that knows no mutes.
+    final bell = find.byType(IconButton);
+    await tester.tap(bell);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Mute'), findsNothing);
+    await tester.tap(find.text('All messages'));
+    await tester.pumpAndSettle();
+
+    store.settings.value = const NotificationSettings(
+      channels: {'general': NotifyLevel.all},
+      mutes: (servers: {}, channels: {}),
+    );
+    NotifyLevel level(String channel) =>
+        store.settings.value.levelFor(serverId: 'home', channelId: channel);
+    Future<void> choose(String text) async {
+      await tester.pumpAndSettle();
+      await tester.tap(bell);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Mute notifications');
+    expect(find.byTooltip('Notifications: muted'), findsOneWidget);
+    expect(level('general'), NotifyLevel.nothing);
+    expect(level('other'), NotifyLevel.mentions);
+    await choose('Unmute notifications');
+    expect(level('general'), NotifyLevel.all);
+
+    await choose('Mute all text channels');
+    expect(level('general'), NotifyLevel.nothing);
+    expect(level('other'), NotifyLevel.nothing);
+    expect(
+      find.byTooltip('Notifications: all text channels are muted'),
+      findsOneWidget,
+    );
+    await tester.tap(bell);
+    await tester.pumpAndSettle();
+    expect(find.text('Mute notifications'), findsNothing);
+    await tester.tap(find.text('Unmute all text channels'));
+    await tester.pumpAndSettle();
+    expect(level('general'), NotifyLevel.all);
+    expect(level('other'), NotifyLevel.mentions);
+  });
+
+  testWidgets('the page mutes a whole server', (tester) async {
+    await openPage(tester);
+    const name = 'Mute all text channels in Home';
+    expect(find.text(name), findsNothing);
+    store.settings.value = const NotificationSettings(
+      mutes: (servers: {}, channels: {}),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(name));
+    await tester.pumpAndSettle();
+    expect(store.settings.value.isServerMuted('home'), isTrue);
+    expect(store.settings.value.isServerMuted('other'), isFalse);
   });
 
   testWidgets('says when a change was not saved', (tester) async {
@@ -141,8 +237,9 @@ void main() {
     final choices = PhoneNotifications(
       phone: phone,
       device: Settings(FakeSettingsStore()),
-      connect: (_, _) => throw UnimplementedError(),
+      connect: (_, _, {required withStreams}) => throw UnimplementedError(),
       onNotices: (_, _) {},
+      onEvents: (_) {},
       onTurnedOff: () {},
     );
     addTearDown(choices.dispose);
