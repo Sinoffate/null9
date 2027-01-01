@@ -2493,7 +2493,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   bool _fits(AppInterface interface, Size size) {
     if (interface.isEdgeBar) return true;
-    final least = interface.leastSize * max(1, _roominess / 1.25);
+    // The big screen draws its text larger itself. Counting that here would make it too large
+    // for its own room, and have it come and go without end.
+    final least = interface.isBigScreen
+        ? interface.leastSize
+        : interface.leastSize * max(1, _roominess / 1.25);
     return size.width >= least.width && size.height >= least.height;
   }
 
