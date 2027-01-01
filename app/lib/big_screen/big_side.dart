@@ -324,7 +324,8 @@ List<BigCallControl> bigControls(
   BigScreen screen,
   Channel channel,
 ) {
-  final holds = screen.home?.holdsToTalk ?? false;
+  final home = screen.home;
+  final holds = home?.holdsToTalk ?? false;
   return [
     for (final one in callControls(
       host.call,
@@ -337,7 +338,8 @@ List<BigCallControl> bigControls(
         (
           control: one,
           button: PadButton.mute,
-          onHold: (isHeld) => screen.home?.hold(isHeld),
+          onHold: home?.hold,
+          onLetGo: home?.letGo,
         )
       else
         (
@@ -348,6 +350,7 @@ List<BigCallControl> bigControls(
               ? PadButton.mute
               : PadButton.deafen,
           onHold: null,
+          onLetGo: null,
         ),
   ];
 }
@@ -358,6 +361,7 @@ typedef BigCallControl = ({
   /// The button of a gamepad that does the same.
   PadButton? button,
   void Function(bool isHeld)? onHold,
+  VoidCallback? onLetGo,
 });
 
 /// One of [bigControls].
@@ -378,7 +382,7 @@ class BigControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final (:control, :button, :onHold) = this.control;
+    final (:control, :button, :onHold, :onLetGo) = this.control;
     final (back, front) = control.isLeave
         ? (palette.leave, palette.onLeave)
         : control.isOn
@@ -398,6 +402,7 @@ class BigControl extends StatelessWidget {
       hint: text,
       onSelect: onHold == null ? control.onTap : null,
       onHold: onHold,
+      onLetGo: onLetGo,
       child: Builder(
         builder: (context) => Row(
           mainAxisSize: isShort ? MainAxisSize.min : MainAxisSize.max,

@@ -459,7 +459,8 @@ hold the microphone open.
 - **Null9 opens gamepads only while that mode is chosen and its window is in front.** Linux would let it
   read them all the time. While the system hasn't said whether the window is in front, they stay closed.
 - **Whoever holds a button to talk is cut off** when they let go, when the gamepad is gone, and when
-  another program comes to the front. What is held when Null9 comes back doesn't count.
+  another program comes to the front. What is held when Null9 comes back doesn't count. With a mouse or a
+  finger it also ends when the call has to reconnect, or when something opens over the button.
 - **What appears by itself takes no press for a second,** so a press meant for a list can't let anyone in.
 - Which gamepad it is stays on the device. Null9 looks only at its maker and model number, for the signs on the
   buttons.

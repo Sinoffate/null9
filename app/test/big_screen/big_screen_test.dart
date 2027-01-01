@@ -1,12 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/big_screen/big_screen.dart';
+import 'package:null9/big_screen/big_side.dart';
 import 'package:null9/big_screen/big_start.dart';
 import 'package:null9/big_screen/pads.dart';
+import 'package:null9/big_screen/pick.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 
 import '../fake_settings_store.dart';
@@ -122,6 +129,110 @@ void main() {
       expect(await isHeard(tester), isTrue);
       couch.pads.release(PadButton.select);
       expect(await isHeard(tester), isFalse);
+    });
+
+    final talk = find.widgetWithText(BigControl, 'Hold to talk');
+
+    Future<TestGesture> startWithMouse(WidgetTester tester) async {
+      await couch.holdToTalk(tester);
+      await couch.open(tester);
+      await couch.join(tester, 'Workshop');
+      final mouse = await tester.startGesture(
+        tester.getCenter(talk),
+        kind: PointerDeviceKind.mouse,
+      );
+      expect(await isHeard(tester), isTrue);
+      return mouse;
+    }
+
+    testDesktop('is heard while they hold it with a mouse', (tester) async {
+      final mouse = await startWithMouse(tester);
+      await mouse.up();
+      expect(await isHeard(tester), isFalse);
+    });
+
+    testDesktop('is not heard after a reconnect with nobody holding it', (
+      tester,
+    ) async {
+      final mouse = await startWithMouse(tester);
+      final ann = Couch.person('ann', 'Ann');
+      couch.setPeople([ann], phase: CallPhase.reconnecting);
+      await tester.pumpAndSettle();
+      await mouse.up();
+      await tester.pump(VoiceGate.keyTail);
+      couch.setPeople([ann]);
+      await tester.pumpAndSettle();
+      expect(await isHeard(tester), isFalse);
+      // The button works again.
+      final again = await tester.startGesture(
+        tester.getCenter(talk),
+        kind: PointerDeviceKind.mouse,
+      );
+      expect(await isHeard(tester), isTrue);
+      await again.up();
+      expect(await isHeard(tester), isFalse);
+    });
+
+    testDesktop('has to press again after a reconnect', (tester) async {
+      final mouse = await startWithMouse(tester);
+      final ann = Couch.person('ann', 'Ann');
+      couch.setPeople([ann], phase: CallPhase.reconnecting);
+      await tester.pumpAndSettle();
+      couch.setPeople([ann]);
+      await tester.pumpAndSettle();
+      expect(await isHeard(tester), isFalse);
+      await mouse.up();
+    });
+
+    testDesktop('with a mouse is not heard once a game is in front', (
+      tester,
+    ) async {
+      final mouse = await startWithMouse(tester);
+      Couch.inFront(tester, isIt: false);
+      await tester.pump();
+      expect(couch.it.calls.state.value.isMicrophoneOpen, isFalse);
+      Couch.inFront(tester);
+      expect(await isHeard(tester), isFalse);
+      await mouse.up();
+    });
+
+    testDesktop('is not heard once the button is gone', (tester) async {
+      final mouse = await startWithMouse(tester);
+      couch.it.settings.interface = null;
+      await tester.pumpAndSettle();
+      expect(talk, findsNothing);
+      expect(await isHeard(tester), isFalse);
+      await mouse.up();
+    });
+
+    testWidgets('is not heard once a window opens over the button', (
+      tester,
+    ) async {
+      final heard = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: Palette.of(Look.standard).theme,
+          home: Pick(
+            label: 'Talk',
+            onHold: (isHeld) => heard.add(isHeld ? 'open' : 'closed'),
+            onLetGo: () => heard.add('closed at once'),
+            child: const Text('Talk'),
+          ),
+        ),
+      );
+      final finger = await tester.startGesture(
+        tester.getCenter(find.text('Talk')),
+      );
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.text('Talk')),
+          builder: (_) => const Text('Over it'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(heard, ['open', 'closed at once']);
+      await finger.up();
+      expect(heard, hasLength(2));
     });
   });
 

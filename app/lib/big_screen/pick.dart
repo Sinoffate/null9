@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
@@ -13,6 +15,7 @@ class Pick extends StatefulWidget {
     this.onTurn,
     this.isUpright = false,
     this.onHold,
+    this.onLetGo,
     this.onSelected,
     this.hint,
     this.colour,
@@ -39,6 +42,11 @@ class Pick extends StatefulWidget {
 
   /// Says when it is held, for a button to talk. Takes the place of [onSelect].
   final void Function(bool isHeld)? onHold;
+
+  /// Called in place of `onHold(false)` when something else than the person ended it, such as
+  /// a window that opened over this or another program in front. What it closes has to close
+  /// at once.
+  final VoidCallback? onLetGo;
 
   /// Called when it becomes selected.
   final VoidCallback? onSelected;
@@ -102,10 +110,9 @@ class PickState extends State<Pick> {
           ),
         },
         child: Builder(
-          builder: (context) => Listener(
-            onPointerDown: hold == null ? null : (_) => hold(true),
-            onPointerUp: hold == null ? null : (_) => hold(false),
-            onPointerCancel: hold == null ? null : (_) => hold(false),
+          builder: (context) => _Holding(
+            onHold: hold,
+            onLetGo: widget.onLetGo,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onSelect == null
@@ -145,6 +152,97 @@ class PickState extends State<Pick> {
       ),
     );
   }
+}
+
+/// Says when a mouse or a finger holds [child]. It lets go whenever it is unsure, and then
+/// waits for a new touch.
+class _Holding extends StatefulWidget {
+  const _Holding({
+    required this.onHold,
+    required this.onLetGo,
+    required this.child,
+  });
+
+  /// Null while it can't be held.
+  final void Function(bool isHeld)? onHold;
+  final VoidCallback? onLetGo;
+  final Widget child;
+
+  @override
+  State<_Holding> createState() => _HoldingState();
+}
+
+class _HoldingState extends State<_Holding> with WidgetsBindingObserver {
+  /// What holds it.
+  int? _pointer;
+
+  /// From when it was touched, because the widget may have none any more when it ends.
+  VoidCallback? _letGo;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _stop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Something opened over it.
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) _stop();
+  }
+
+  @override
+  void didUpdateWidget(_Holding old) {
+    super.didUpdateWidget(old);
+    if (widget.onHold == null) _stop();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stop();
+    super.dispose();
+  }
+
+  /// Stops without the person asking for it.
+  void _stop() {
+    if (_pointer == null) return;
+    _pointer = null;
+    // This also runs while widgets are built, and closing the microphone changes some.
+    if (_letGo case final letGo?) scheduleMicrotask(letGo);
+  }
+
+  void _onDown(PointerDownEvent event) {
+    final hold = widget.onHold;
+    if (hold == null || _pointer != null) return;
+    _pointer = event.pointer;
+    _letGo = widget.onLetGo;
+    hold(true);
+  }
+
+  void _onUp(PointerUpEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
+    widget.onHold?.call(false);
+  }
+
+  void _onCancel(PointerCancelEvent event) {
+    if (event.pointer == _pointer) _stop();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _onDown,
+    onPointerUp: _onUp,
+    onPointerCancel: _onCancel,
+    child: widget.child,
+  );
 }
 
 /// Tells what is on a [Pick] whether that is selected, and so which colours can be read.
