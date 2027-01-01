@@ -23,6 +23,8 @@ use tokio::{
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
+use reports::handling;
+
 pub mod about;
 mod access;
 pub mod accounts;
@@ -78,6 +80,7 @@ mod phones;
 mod pick_ban;
 mod picks;
 mod pins;
+mod place_roles;
 mod planned;
 mod png;
 mod pokes;
@@ -89,6 +92,7 @@ mod profiles;
 mod quality;
 mod quiz;
 mod reactions;
+pub mod reports;
 mod role_limits;
 mod roles;
 mod rounds;
@@ -99,6 +103,7 @@ mod servers;
 pub mod setup;
 mod slow_mode;
 mod sound;
+mod sound_check;
 mod sound_packs;
 mod spacers;
 pub mod spare;
@@ -143,6 +148,7 @@ pub struct Shared {
     phones: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
+    sound_checks: sound_check::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
@@ -214,6 +220,7 @@ impl App {
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
+            sound_checks: sound_check::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
@@ -241,6 +248,7 @@ impl App {
                 tracing::warn!("no accounts yet: make the first one with create-admin");
             }
         }
+        reports::host::announce_if_waiting(&self.db).await?;
         tracing::info!(listen = %self.config.listen, "ready");
         Ok(())
     }
@@ -404,6 +412,20 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/reports", get(handling::list).post(reports::send))
+        .route("/servers/{server}/reports/sent", get(reports::list_sent))
+        .route("/servers/{server}/reports/readers", get(reports::readers))
+        .route(
+            "/servers/{server}/reports/{code}/taken",
+            put(handling::take).delete(handling::let_go),
+        )
+        .route(
+            "/servers/{server}/reports/{code}/hidden",
+            put(handling::hide).delete(handling::show_again),
+        )
+        .route("/servers/{server}/reports/{code}/pass-on", post(handling::pass_on))
+        .route("/servers/{server}/reports/{code}/close", post(handling::close))
+        .route("/servers/{server}/reports/{code}/reopen", post(handling::reopen))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
             "/servers/{server}/sound-packs/{pack}",
@@ -436,6 +458,15 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route("/servers/{server}/place-roles", get(place_roles::list))
+        .route(
+            "/channels/{channel}/members/{user}/roles/{role}",
+            put(place_roles::give_in_channel).delete(place_roles::take_in_channel),
+        )
+        .route(
+            "/servers/{server}/groups/{group}/members/{user}/roles/{role}",
+            put(place_roles::give_in_group).delete(place_roles::take_in_group),
+        )
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
@@ -647,6 +678,7 @@ fn router(app: App) -> Router {
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
+        .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))

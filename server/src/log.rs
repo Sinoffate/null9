@@ -4,7 +4,8 @@
 //! Entries are added in the same transaction as the change, and nothing can edit them.
 //! They never hold message text or invite codes. `details` never holds the id or name of a
 //! person, because deleting an account could not clear it there. An entry about a channel or group that
-//! someone cannot see is left out for them completely.
+//! someone cannot see is left out for them completely, and so is one about a report that they
+//! cannot read.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -20,7 +21,7 @@ use crate::{
     extract::{Json, Path, Query},
     overrides::{self, Place},
     permissions::Permissions,
-    roles,
+    reports, roles,
 };
 
 type State = axum::extract::State<App>;
@@ -33,12 +34,13 @@ pub struct Entry {
     person: Option<Uuid>,
     role: Option<Uuid>,
     place: Option<Place>,
+    report: Option<Uuid>,
     details: Map<String, Value>,
 }
 
 impl Entry {
     pub fn new(action: &'static str) -> Self {
-        Self { action, person: None, role: None, place: None, details: Map::new() }
+        Self { action, person: None, role: None, place: None, report: None, details: Map::new() }
     }
 
     pub fn person(mut self, id: impl Into<Option<Uuid>>) -> Self {
@@ -54,6 +56,12 @@ impl Entry {
     /// Hides the entry from people who cannot see this channel or group.
     pub fn place(mut self, place: impl Into<Option<Place>>) -> Self {
         self.place = place.into();
+        self
+    }
+
+    /// Hides the entry from everyone who cannot read this report.
+    pub fn report(mut self, id: Uuid) -> Self {
+        self.report = Some(id);
         self
     }
 
@@ -107,18 +115,20 @@ pub async fn add_all(
     server_id: Uuid,
     actor: Option<Uuid>,
 ) -> Result<()> {
+    let reports: Vec<_> = entries.iter().map(|entry| entry.report).collect();
     let (channels, groups): (Vec<_>, Vec<_>) =
         entries.iter().map(|entry| entry.place.map_or((None, None), Place::ids)).unzip();
     sqlx::query(
         "INSERT INTO log
              (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details,
-              by_server, role_name, place_name)
-         SELECT e.id, $1, $2, action, person, role, channel, grp, e.details, $2 IS NULL,
+              by_server, report_id, role_name, place_name)
+         SELECT e.id, $1, $2, action, person, role, channel, grp, e.details, $2 IS NULL, report,
              (SELECT name FROM roles WHERE id = role),
              coalesce((SELECT name FROM channels WHERE id = channel),
                  (SELECT name FROM channel_groups WHERE id = grp))
          FROM unnest($3::uuid[], $4::text[], $5::uuid[], $6::uuid[], $7::uuid[], $8::uuid[],
-             $9::jsonb[]) e (id, action, person, role, channel, grp, details)",
+             $9::jsonb[], $10::uuid[])
+             e (id, action, person, role, channel, grp, details, report)",
     )
     .bind(server_id)
     .bind(actor)
@@ -129,6 +139,7 @@ pub async fn add_all(
     .bind(channels)
     .bind(groups)
     .bind(entries.into_iter().map(|entry| Value::Object(entry.details)).collect::<Vec<_>>())
+    .bind(reports)
     .execute(db)
     .await?;
     Ok(())
@@ -153,8 +164,11 @@ pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Plac
         .bind(server_id)
         .bind(channel_id)
         .bind(group_id)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
+        if let Some(channel_id) = channel_id {
+            reports::keep_open(db, server_id, channel_id).await?;
+        }
     }
     Ok(())
 }
@@ -228,6 +242,7 @@ pub async fn list(
         .into_iter()
         .filter(|id| access.group(*id).contains(Permissions::VIEW_CHANNEL))
         .collect();
+    let reports = reports::readable(&mut db, &access, None).await?;
     let mut entries: Vec<Shown> = sqlx::query_as(
         "SELECT id, created_at, actor_id, by_server, action, user_id, role_id, channel_id,
              group_id, role_name, place_name, details
@@ -242,7 +257,8 @@ pub async fn list(
              AND ($9::uuid IS NULL OR channel_id = $9 OR group_id = $9)
              AND ($10::timestamptz IS NULL OR created_at >= $10)
              AND ($11::timestamptz IS NULL OR created_at < $11)
-         ORDER BY id DESC LIMIT $12",
+             AND (report_id IS NULL OR report_id = ANY($12))
+         ORDER BY id DESC LIMIT $13",
     )
     .bind(server_id)
     .bind(access.server.contains(Permissions::ADMINISTRATOR))
@@ -255,21 +271,25 @@ pub async fn list(
     .bind(wanted.place_id)
     .bind(wanted.since)
     .bind(wanted.until)
+    .bind(reports)
     .bind(PAGE + 1)
     .fetch_all(&mut *db)
     .await?;
     let has_more = entries.len() as i64 > PAGE;
     entries.truncate(PAGE as usize);
-    let mut ids: Vec<Uuid> =
-        entries.iter().flat_map(|e| [e.actor_id, e.user_id]).flatten().collect();
-    ids.sort_unstable();
-    ids.dedup();
+    let ids = entries.iter().flat_map(|e| [e.actor_id, e.user_id]).flatten().collect();
+    let people = people(&mut db, ids).await?;
+    Ok(Json(Page { entries, has_more, people }))
+}
+
+/// What these people are called now. Leaves out whoever is deleting their account.
+pub async fn people(db: &mut PgConnection, ids: Vec<Uuid>) -> Result<Vec<Person>> {
     let people = sqlx::query_as(
         "SELECT id, username, display_name FROM users
          WHERE id = ANY($1) AND NOT being_deleted ORDER BY id",
     )
     .bind(ids)
-    .fetch_all(&mut *db)
+    .fetch_all(db)
     .await?;
-    Ok(Json(Page { entries, has_more, people }))
+    Ok(people)
 }

@@ -71,6 +71,7 @@ class ChatDetails extends StatelessWidget {
                   label: 'Name of the group',
                   action: 'Save',
                   initial: chat.name,
+                  longest: longestGroupName,
                   onName: chat.rename,
                 ),
               ),
@@ -200,7 +201,9 @@ class ChatDetails extends StatelessWidget {
 
   Widget _device(BuildContext context, DirectDevice device, {int? number}) {
     final palette = context.palette;
-    final isUnknown = device.trust == DirectTrust.nobody;
+    final isUnknown =
+        device.trust == DirectTrust.nobody ||
+        device.trust == DirectTrust.returned;
     final colour = isUnknown ? palette.danger : palette.muted;
     return Row(
       spacing: 6,
@@ -208,7 +211,8 @@ class ChatDetails extends StatelessWidget {
         Icon(
           switch (device.trust) {
             DirectTrust.verified => Icons.verified_user_outlined,
-            DirectTrust.nobody => Icons.warning_amber_rounded,
+            DirectTrust.nobody ||
+            DirectTrust.returned => Icons.warning_amber_rounded,
             _ => Icons.devices_outlined,
           },
           size: 16,

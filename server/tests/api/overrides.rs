@@ -657,6 +657,6 @@ async fn an_older_app_keeps_the_parts_it_does_not_know(db: PgPool) {
     assert_eq!(saved["allow"], json!(["share_screen", "start_streams", "share_sound"]));
     assert_eq!(saved["deny"], json!([]));
     // Some parts are only for the whole server.
-    let everywhere = json!({ "allow": ["give_roles"], "knows_parts": true });
+    let everywhere = json!({ "allow": ["manage_invites"], "knows_parts": true });
     ann.put(&format!("{own}/{base}"), everywhere).await.ok(400);
 }

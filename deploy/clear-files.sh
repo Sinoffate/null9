@@ -14,13 +14,15 @@ trap 'exit 1' INT TERM
 
 # The files on disk are listed first, because the database knows about every file before
 # it is uploaded. So one that is shared at this moment is never mistaken for a leftover.
-# A file counts only in its own folder, named after its last two characters. Anything
-# else, such as uploads in progress in files/partial, is left alone.
+# A file counts only in its own folder, named after its last two characters, or in files/kept,
+# where those go that only a report still holds. Anything else, such as uploads in progress in
+# files/partial, is left alone.
 find files -mindepth 2 -maxdepth 2 -type f > "$work/found"
-sed -nE 's|^files/(..)/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{10}\1)$|\2|p' "$work/found" |
-    LC_ALL=C sort > "$work/on-disk"
+sed -nE -e 's|^files/(..)/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{10}\1)$|\2|p' \
+    -e 's|^files/kept/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$|\1|p' "$work/found" |
+    LC_ALL=C sort -u > "$work/on-disk"
 docker compose exec -T database psql -qAtU null9 -d null9 -v ON_ERROR_STOP=1 \
-    -c "SELECT id FROM files" < /dev/null > "$work/ids"
+    -c "SELECT id FROM files UNION SELECT file_id FROM report_files WHERE kept" < /dev/null > "$work/ids"
 LC_ALL=C sort "$work/ids" > "$work/known"
 LC_ALL=C comm -23 "$work/on-disk" "$work/known" > "$work/leftover"
 
@@ -36,6 +38,6 @@ if [ "$answer" != yes ]; then
     exit 1
 fi
 while read -r id; do
-    rm -f "files/${id#"${id%??}"}/$id"
+    rm -f "files/${id#"${id%??}"}/$id" "files/kept/$id"
 done < "$work/leftover"
 echo "Deleted."

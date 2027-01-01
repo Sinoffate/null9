@@ -215,6 +215,39 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Reports
+
+A report holds something that hurt someone, and says who can't be trusted. So it must reach only
+those who should act on it.
+
+- Moderators never see who reported something or how many did. The answers, live messages and log
+  hold no id of theirs. What someone writes, or a private message that only two people have,
+  can still give it away. The app has to say that before sending.
+- One rule in the server decides who may know about a report, and the list, every action, the live
+  messages and the log all use it. Nobody reads a report about themselves or about someone who
+  doesn't rank below them, or from a channel they can't see. For anything else the answer is
+  the same as for a report that doesn't exist. Codes are random and don't count up.
+- Harm to a child, intimate images and reports about a server's owner reach only whoever runs
+  the machine, through a command on it. There is no request for them, so no stolen account can
+  read them. The server's output only says that one is waiting.
+- The server keeps its own copy of what was reported, so deleting it doesn't destroy the
+  evidence. Nobody can download that copy. Only the command on the machine opens it, and each
+  time is noted. The note is a memory aid: whoever runs the machine can change the database.
+- Files that only a report keeps don't count for the person who shared them, because that would
+  tell them of the report. So that nobody can fill the server by reporting and deleting, reports
+  can keep at most half of the space for files, and those for moderators half of that. Each
+  person has a limit too. Beyond it, a file goes with its message, and the report says so. Someone
+  with a helper could use up their own limit on purpose. The text, name and size stay even then.
+- What a report shows from private messages is a claim. Their encryption stays as it is, and
+  the server can't check the text.
+- When a moderator hides a message, the log says that they deleted it, as for any other. Only those who may
+  know of the report see that there was one.
+- When the host hides a message with the command, the log says nothing, because that entry could
+  only come from a report to the host. A moderator who notices the gap could guess it. We accept that,
+  because the message has to go at once.
+
+[Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
@@ -270,6 +303,8 @@ Deleting an account erases what its server holds about the person, in the databa
 the disk. A test fails when a new column in the database is not accounted for. These remain:
 
 - What other people wrote, even about the person.
+- A report about them to whoever runs the machine, with its copies and their username, until its
+  end date. Otherwise someone could erase the evidence of a crime.
 - Backups that the owner of the server made before, until they delete them. If the
   [nightly backups](self-hosting.md#back-up-every-night) are on, they hold deleted things for up to
   4 weeks, or as long as the owner set. That goes for deleted messages and files too.
@@ -302,6 +337,25 @@ and so can everyone who can read the channel. The app says so each time someone 
   loudspeakers, the microphone can still pick it up, as it does any sound in the room.
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
+
+## Text files
+
+The app shows the start of every text file that people share, and all of it when someone presses it.
+What is in it can be anything.
+
+- **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
+  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+- **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
+  themselves". A larger file shows its start. In a private conversation, a larger one shows only its
+  name, because all of a file has to be there before the app can tell that nobody changed it.
+- **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
+  pasting the text presses no keys. "Save" gives the file as it was sent.
+- **A link to a line** has the server's address and the ids of the message and the file, and for a
+  private conversation its id. It has no name and no text, and gives nobody access: the server answers only
+  people who can see the message, and a private one opens only on a device that has it. Only the app's own
+  messages open such a link. The app leaves it alone when another program or a page opens it.
+- **A long paste becomes a file on the device.** It is sent like any other file, and encrypted in a
+  private conversation. Nothing of it is written to the disk before.
 
 ## Invites as links
 
@@ -402,6 +456,22 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Hearing oneself back
+
+The server can open a private room in which someone hears their own voice come back from it, as
+[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+
+- **The server can't listen.** The app makes a key for each check, gives it only to its own two
+  connections, and never sends, saves or logs it. There is no call key in it.
+- **Nobody else gets in.** The two ways in go only to the device that asked, one only sends and the
+  other only receives, and the media server refuses a third connection. The app stops sending when it sees
+  anyone else, in case the server doesn't keep to this.
+- **The call can't hear it.** The server closes the person's microphone for the call before the
+  check starts, so a mistake in the app can't let the test into the call.
+- **It ends by itself.** The server closes the room after a minute at the latest, also if the
+  app crashed or the server started anew.
+- **What the server can see:** who runs a check, when, and how the connection does.
+
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
@@ -430,8 +500,9 @@ picked:
   settings say so.
 - **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
   addresses.
-- **Private messages are never read.** They need a choice of their own first, and must stay silent
-  in [streamer mode](#streamer-mode).
+- **Private messages** are read only if the person turns that on too, and never in
+  [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
+  people and conversations without notifications are left out.
 
 ## Streamer mode
 

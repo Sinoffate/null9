@@ -76,6 +76,9 @@ class ServerAddress {
   /// As a browser would call the server.
   String get origin => _base.origin;
 
+  /// Its host, and its port if that is not the usual one.
+  String get authority => _base.authority;
+
   bool get _isPlain => _base.scheme == 'http';
 
   @override
