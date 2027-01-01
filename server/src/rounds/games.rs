@@ -1,5 +1,5 @@
 //! The small games in a call, as kinds of rounds. Their rules are in `four.rs`, `quiz.rs`,
-//! `bingo.rs` and `pick_ban.rs`.
+//! `bingo.rs`, `pick_ban.rs` and `buzzer.rs`.
 
 use sqlx::PgConnection;
 
@@ -307,6 +307,114 @@ async fn pick_ban(
     let now = Instant::now();
     app.rounds.play(place, now, |kind| match kind {
         Kind::PickAndBan(game) => change(game, now),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn start_buzzer_quiz(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(new): Json<buzzer::New>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "a quiz", |people, _| {
+        let here = people.into_keys().collect();
+        Ok(Kind::BuzzerQuiz(BuzzerQuiz::start(caller.user_id, new, &here)?))
+    })
+    .await
+}
+
+/// The question that the person had in front of them, counted from 1.
+#[derive(Deserialize)]
+pub struct AtQuestion {
+    question: usize,
+}
+
+#[derive(Deserialize)]
+pub struct QuestionText {
+    question: usize,
+    text: String,
+}
+
+#[derive(Deserialize)]
+pub struct Correction {
+    user_id: Uuid,
+    by: i32,
+}
+
+/// The rounds are locked for each press, so there is always one that is first.
+pub async fn press(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(at): Json<AtQuestion>,
+) -> Result<StatusCode> {
+    buzzer_quiz(&app, &caller, place, |quiz, now| quiz.press(caller.user_id, at.question, now))
+        .await
+}
+
+pub async fn open_buzzers(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(at): Json<AtQuestion>,
+) -> Result<StatusCode> {
+    buzzer_quiz(&app, &caller, place, |quiz, now| quiz.open(caller.user_id, at.question, now)).await
+}
+
+pub async fn judge_answer(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(verdict): Json<buzzer::Verdict>,
+) -> Result<StatusCode> {
+    buzzer_quiz(&app, &caller, place, |quiz, now| quiz.judge(caller.user_id, &verdict, now)).await
+}
+
+pub async fn go_on(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(at): Json<AtQuestion>,
+) -> Result<StatusCode> {
+    buzzer_quiz(&app, &caller, place, |quiz, now| quiz.next(caller.user_id, at.question, now)).await
+}
+
+pub async fn show_question(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(QuestionText { question, text }): Json<QuestionText>,
+) -> Result<StatusCode> {
+    buzzer_quiz(&app, &caller, place, |quiz, now| quiz.show(caller.user_id, question, &text, now))
+        .await
+}
+
+pub async fn correct_points(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Correction { user_id, by }): Json<Correction>,
+) -> Result<StatusCode> {
+    let here = app.keys.accounts_in(place.0.0);
+    buzzer_quiz(&app, &caller, place, |quiz, now| {
+        quiz.correct(caller.user_id, user_id, by, &here, now)
+    })
+    .await
+}
+
+async fn buzzer_quiz(
+    app: &App,
+    caller: &Caller,
+    Path(place): Place,
+    change: impl FnOnce(&mut BuzzerQuiz, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::BuzzerQuiz(quiz) => change(quiz, now),
         _ => Err(OVER),
     })?;
     Ok(StatusCode::NO_CONTENT)

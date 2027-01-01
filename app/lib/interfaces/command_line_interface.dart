@@ -131,6 +131,10 @@ class _CommandLineViewState extends State<CommandLineView> {
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),
         people: opens(InterfacePage.people),
+        decisions: switch ((_host.showDecisions, _host.textChannel)) {
+          (final show?, final channel?) => () => show(channel),
+          _ => null,
+        },
         soundboard: _host.toggleSoundboard,
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
@@ -231,7 +235,7 @@ class _CommandLineViewState extends State<CommandLineView> {
       child: SingleChildScrollView(reverse: true, child: _host.callBar()),
     );
     final list = SizedBox(
-      width: palette.listWidth,
+      width: ReadingScope.listWidth(context),
       child: ColoredBox(
         color: palette.list,
         child: Column(

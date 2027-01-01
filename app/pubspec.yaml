@@ -13,6 +13,7 @@ workspace:
   - packages/soundboard
   - packages/speech
   - packages/voice_cleaner
+  - packages/voice_effects
   - packages/voice_messages
 
 dependencies:

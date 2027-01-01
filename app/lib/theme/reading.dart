@@ -1,21 +1,30 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'palette.dart';
 
-/// How much more space there is in text, in parts of the size of its letters. Lines get
-/// [Reading.lines] in every step, which messages always have.
+/// How much more space there is in text, in parts of the size of its letters. [lines] is from
+/// one line to the next, and messages always have that of the widest.
 ///
 /// The widest is what the web's accessibility rules ask a page to bear.
 enum TextSpace {
-  normal(letters: 0, words: 0),
-  wide(letters: 0.04, words: 0.06),
-  wider(letters: 0.08, words: 0.11),
-  widest(letters: 0.12, words: 0.16);
+  normal(letters: 0, words: 0, lines: 1.4),
+  wide(letters: 0.04, words: 0.05, lines: 1.4),
+  wider(letters: 0.08, words: 0.11, lines: 1.45),
+  widest(letters: 0.12, words: 0.16, lines: Reading.messageLines);
 
-  const TextSpace({required this.letters, required this.words});
+  const TextSpace({
+    required this.letters,
+    required this.words,
+    required this.lines,
+  });
 
   final double letters, words;
+
+  /// Without more space, only the font of the whole app needs it.
+  final double lines;
 }
 
 /// What a person chose to read more easily. It is theirs and not a part of a theme, so
@@ -33,8 +42,8 @@ class Reading {
   /// Its licence reserves this name for the unchanged files.
   static const font = 'OpenDyslexic';
 
-  /// From one line to the next, in sizes of a letter.
-  static const lines = 1.5;
+  /// From one line of a message to the next, in sizes of a letter.
+  static const messageLines = 1.5;
 
   final TextSpace space;
 
@@ -100,7 +109,7 @@ class ReadingScope extends StatelessWidget {
     return TextStyle(
       fontFamily: hasFont ? Reading.font : null,
       fontFamilyFallback: hasFont ? const [Palette.textFont] : null,
-      height: Reading.lines,
+      height: Reading.messageLines,
       letterSpacing: size * space.letters,
       wordSpacing: size * space.words,
     );
@@ -124,9 +133,32 @@ class ReadingScope extends StatelessWidget {
   /// the scaled size, and more where the whole app has more space in text.
   static double room(BuildContext context, [double size = 1]) {
     final scaled = MediaQuery.textScalerOf(context).scale(size);
-    // Most lines have 1.2 times the size without it.
-    return isRoomy(context) ? scaled * Reading.lines / 1.2 : scaled;
+    if (!isRoomy(context)) return scaled;
+    final Reading(:appFont, :space) = of(context);
+    // Most lines have 1.2 times the size without it. The font is wide in any case.
+    final lines = appFont == null ? space.lines : Reading.messageLines;
+    return scaled * lines / 1.2;
   }
+
+  /// How wide the list of channels is. With the widest space, most names would be cut.
+  static double listWidth(BuildContext context) {
+    final Reading(:space, :isWholeApp) = of(context);
+    final usual = context.palette.listWidth;
+    return isWholeApp && space == TextSpace.widest ? max(320, usual) : usual;
+  }
+
+  /// For a part that gives each of its words the style it needs, such as [messageStyle].
+  static Widget styledInside({required Widget child}) => Builder(
+    builder: (context) => !isRoomy(context)
+        ? child
+        : MediaQuery.applyTextStyleOverrides(
+            lineHeightScaleFactorOverride: null,
+            letterSpacingOverride: null,
+            wordSpacingOverride: null,
+            paragraphSpacingOverride: null,
+            child: child,
+          ),
+  );
 
   /// Keeps a button beside other words from taking more than half of a phone, where the
   /// whole app has more space in text.
@@ -166,7 +198,7 @@ class ReadingScope extends StatelessWidget {
     return _Scope(
       reading: reading,
       child: MediaQuery.applyTextStyleOverrides(
-        lineHeightScaleFactorOverride: isUsual ? null : Reading.lines,
+        lineHeightScaleFactorOverride: isUsual ? null : space.lines,
         letterSpacingOverride: hasSpace ? size * space.letters : null,
         wordSpacingOverride: hasSpace ? size * space.words : null,
         paragraphSpacingOverride: null,

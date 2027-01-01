@@ -234,6 +234,27 @@ A press on a heading closes the channels below it, and another one opens them. "
   which stays closed. Adding a spacer opens the group, so that it can be seen.
 - **Screen readers** read a heading as a button that is expanded or collapsed, with what is new.
 
+### Groups in groups
+
+![Two groups, Discord and TeamSpeak, each with a channel and two groups in it](desktop-inner-groups.png)
+
+A group can hold other groups, for example one for each place that people moved in from. They stand
+below its channels, a little to the right. Nothing changes on a server until someone makes one.
+
+- **One level deep.** More levels would leave no room for names in the list, above all on a phone.
+- **Making one:** "Make a group in Discord" in the menu of the outer group. It follows the
+  permissions of that group until someone changes that.
+- **Moving one:** drag it by its heading to right below another heading or between the groups there.
+  For an empty group, that is the middle of its heading. The line starts further right when the group
+  would go inside. Below all groups is a place to make it the last one.
+  "Move to a group" in its menu does the same without a mouse. Moving asks about permissions the way
+  it does for a channel.
+- **Closing** the outer group closes everything in it, and its heading counts all that is new
+  there. The inner ones keep their own choice for when it opens again.
+- **Deleting** a group keeps its channels. They go to the group around it, or out of every group.
+  Nobody gains or loses access.
+- An older server has no groups in groups, and the app then leaves these entries out.
+
 ### Spacers
 
 ![Lines and headings between the channels](desktop-spacers.png)
@@ -802,8 +823,8 @@ People start from a ready-made theme and change it with a live preview. The
 
 ### Easier reading
 
-More space in text, in three steps, and the font OpenDyslexic. The setting has no drawing yet
-([issue 828](https://github.com/Sinoffate/null9/issues/828)), so nobody can choose it so far.
+More space in text, in three steps, and the font OpenDyslexic. It is the first part of
+the page "Look" ([drawings](easier-reading-screens.md)), and behind the switch for what comes after 0.5.0.
 
 - It is the person's own and not a part of a theme. No theme, theme file, server or time of day
   changes it, and a shared theme does not carry it. The small picture of a shared theme shows
@@ -811,10 +832,12 @@ More space in text, in three steps, and the font OpenDyslexic. The setting has n
 - "Messages only" is chosen at first. That is what people wrote, in every interface, and the field
   for a new message. "The whole app" is everything, also the lettering of other interfaces.
 - The widest step puts 0.12 times the size of the letters between them and 0.16 times between
-  words. Messages always have lines of 1.5 times the size, and the whole app gets those too.
+  words. Messages always have lines of 1.5 times the size. The whole app gets 1.4 to 1.5.
+- With the widest step in the whole app, the list of channels is 320 pixels wide. Words that no
+  longer fit beside each other in a choice go below each other.
 - With "the whole app", letters larger than those of messages, such as headings, get the same
   space as messages and so a smaller share of their size. Flutter takes one number for all sizes.
-- Code keeps its own font.
+- Code keeps its own font and the space between its letters, so that columns line up.
 - Mute, deafen, leave and the call sign stay whole and in view with all of it, on a phone too.
 - What no longer fits in the panel of the call scrolls, and its buttons do not. Another interface
   that would have too little room gives way to the normal view, and a line above says so.

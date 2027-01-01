@@ -17,6 +17,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     bingo::{self, Bingo},
+    buzzer::{self, BuzzerQuiz},
     error::{Error, Result},
     extract::{Json, Path},
     four::{self, Four},
@@ -32,8 +33,16 @@ pub mod games;
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] =
-    &["ready_check", "wheel", "four_in_a_row", "quiz", "bingo", "pick_and_ban", "secret_roles"];
+pub const KINDS: &[&str] = &[
+    "ready_check",
+    "wheel",
+    "four_in_a_row",
+    "quiz",
+    "bingo",
+    "pick_and_ban",
+    "secret_roles",
+    "buzzer_quiz",
+];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
 /// Everything else goes away after this long without a move.
@@ -73,6 +82,7 @@ enum Kind {
     Bingo(Bingo),
     PickAndBan(PickBan),
     SecretRoles(SecretRoles),
+    BuzzerQuiz(BuzzerQuiz),
 }
 
 impl Kind {
@@ -123,6 +133,7 @@ enum ShownKind {
     Bingo(bingo::Shown),
     PickAndBan(pick_ban::Shown),
     SecretRoles(secret_roles::Shown),
+    BuzzerQuiz(buzzer::Shown),
 }
 
 #[derive(Debug, Serialize)]
@@ -205,11 +216,14 @@ impl Round {
             Kind::SecretRoles(game) => {
                 ShownKind::SecretRoles(game.show(user_id, now, self.ended.is_some()))
             }
+            Kind::BuzzerQuiz(quiz) => ShownKind::BuzzerQuiz(quiz.seen(now)),
         };
         let seconds_left = match &self.kind {
             // Each step has a time of its own, which the game keeps.
             Kind::PickAndBan(game) => game.seconds_left(now),
             Kind::SecretRoles(game) => game.ends_at(now).saturating_duration_since(now).as_secs(),
+            // It has no end while whoever asks is there.
+            Kind::BuzzerQuiz(quiz) => quiz.kept_seconds(now).unwrap_or(WITHOUT_A_MOVE.as_secs()),
             _ => self.ends_at.saturating_duration_since(now).as_secs(),
         };
         Shown {
@@ -233,6 +247,7 @@ impl Round {
             Kind::Bingo(bingo) => return bingo.follow(here, now),
             Kind::PickAndBan(game) => return game.follow(here, now),
             Kind::SecretRoles(game) => return game.follow(here, now),
+            Kind::BuzzerQuiz(quiz) => return quiz.follow(here, now),
         };
         let before = people.len();
         people.retain(|person, _| here.contains(person));
@@ -288,6 +303,8 @@ impl Round {
                 secret_roles::End::LeaderGone => Ended::LeaderGone,
                 secret_roles::End::Empty => Ended::Stopped,
             }),
+            Kind::BuzzerQuiz(quiz) if quiz.is_finished() => Some(Ended::Finished),
+            Kind::BuzzerQuiz(quiz) => quiz.is_left(now).then_some(Ended::LeaderGone),
             _ => (now >= self.ends_at).then_some(Ended::TimeUp),
         }
     }
@@ -1128,5 +1145,39 @@ mod tests {
         assert!(s.rounds.start(Uuid::new_v4(), new()).is_ok());
         // An answer to an earlier one does not count for this one.
         assert!(s.rounds.answer((s.channel, Uuid::new_v4()), s.people[1], true).is_err());
+    }
+
+    /// A quiz with a buzzer that Ann asks, and Bob plays.
+    fn buzzer_scene() -> Scene {
+        let s = scene();
+        let here = s.people[..2].iter().copied().collect();
+        let new = serde_json::from_value(json!({})).unwrap();
+        let quiz = BuzzerQuiz::start(s.people[0], new, &here).unwrap();
+        let round = Round::game(s.people[0], String::new(), Kind::BuzzerQuiz(quiz), s.start);
+        let id = round.id;
+        s.rounds.lock().insert(s.channel, round);
+        Scene { news: s.rounds.subscribe(), id, ..s }
+    }
+
+    #[test]
+    fn a_quiz_with_a_buzzer_lasts_as_long_as_whoever_asks_is_there() {
+        let mut s = buzzer_scene();
+        let [ann, bob, _] = s.people;
+        let hours = 5 * 60 * 60;
+        s.follow(&[ann, bob], hours);
+        assert!(s.news.try_recv().is_err());
+        let shown = |s: &Scene, second| {
+            let now = s.start + Duration::from_secs(second);
+            s.rounds.lock().get(&s.channel).map(|round| round.seen_by(bob, now).seconds_left)
+        };
+        assert_eq!(shown(&s, hours), Some(600));
+        s.follow(&[bob], hours);
+        assert_eq!(s.news.try_recv().unwrap().round.ended, None);
+        assert_eq!(shown(&s, hours + 18), Some(42));
+        s.follow(&[bob], hours + 59);
+        assert!(s.news.try_recv().is_err());
+        s.follow(&[bob], hours + 60);
+        assert_eq!(s.news.try_recv().unwrap().round.ended, Some(Ended::LeaderGone));
+        assert_eq!(shown(&s, hours + 60), None);
     }
 }

@@ -533,6 +533,9 @@ review.
   copy".
 - **One that can't be read** says "This message can't be opened on this device". It never shows
   letters without meaning.
+- **"Files" in the details** lists the files of the conversation that this device knows of, the
+  newest first. Who sent one, and when, leads to its message. Voice messages are not in it, nor are
+  files of someone this person blocked. A request has no list before it is accepted.
 - **Search** in the top bar has a part "On this device" for conversations. The words are not
   sent to the server, and the page says so.
 
@@ -619,8 +622,9 @@ messages, and it is always in the settings, under "Direct messages".
 - **A new code** is asked for when a device was ended, in a line above the conversations and in the
   settings, until there is one. It goes through the same steps, and the old backup is deleted
   only when the new one is complete.
-- The questions about starting over and about signing out of the last device say whether there is a
-  backup, and from when.
+- The question about signing out of the last device says whether there is a backup, and from when.
+  The one about starting over only says that a code brings messages back: before that, the server
+  tells this device nothing about a backup.
 
 ### When something is missing
 

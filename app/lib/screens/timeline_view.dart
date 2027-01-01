@@ -34,6 +34,9 @@ import 'parts.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
 import 'pins_view.dart';
+import '../decisions/decision_window.dart';
+import '../decisions/decision_words.dart';
+import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
@@ -129,6 +132,7 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      DecisionsScope.of(context) == null,
       _session.showsPolls,
     );
   }
@@ -394,6 +398,14 @@ class _TimelineViewState extends State<TimelineView>
       onPin: PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
+            )
+          : null,
+      onDecide:
+          DecisionsScope.of(context) != null &&
+              mayDecide(widget.channel) &&
+              !message.isStream
+          ? () => unawaited(
+              askWhatWasDecided(context, _session, widget.channel, message),
             )
           : null,
       onDelete: isMine || widget.channel.may('manage_messages')

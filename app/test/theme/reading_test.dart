@@ -179,6 +179,23 @@ void main() {
       }
     });
 
+    testWidgets('keep the letters of code in columns', (tester) async {
+      for (final reading in [_messages, _all]) {
+        await tester.pumpWidget(_page(reading));
+        final code = _drawn(tester, 'some_code');
+        expect((code.letterSpacing, code.wordSpacing), (0, 0));
+        expect(code.height, 1.5);
+        expect(_drawn(tester, 'Plain').letterSpacing, moreOrLessEquals(0.12));
+      }
+    });
+
+    test('have the space that is drawn', () {
+      expect(
+        [for (final one in TextSpace.values) (one.letters, one.words)],
+        [(0, 0), (0.04, 0.05), (0.08, 0.11), (0.12, 0.16)],
+      );
+    });
+
     test('get more space with each step', () {
       for (var n = 1; n < TextSpace.values.length; n++) {
         final TextSpace(:letters, :words) = TextSpace.values[n];
@@ -197,6 +214,46 @@ void main() {
         expect(style.wordSpacing, greaterThanOrEqualTo(0.16 - 1e-9));
         expect(style.height, 1.5);
         expect(style.fontFamily, Reading.font);
+      }
+    });
+
+    testWidgets('gets higher lines with each step', (tester) async {
+      for (final (space, lines) in const [
+        (TextSpace.wide, 1.4),
+        (TextSpace.wider, 1.45),
+        (TextSpace.widest, 1.5),
+      ]) {
+        await tester.pumpWidget(_page(Reading(space: space, isWholeApp: true)));
+        expect(_drawn(tester, 'Label').height, lines);
+        expect(_drawn(tester, 'Plain').height, 1.5);
+      }
+    });
+
+    testWidgets('makes the list of channels wider at the widest step only', (
+      tester,
+    ) async {
+      final palette = Palette.of(Look.standard);
+      for (final (reading, width) in [
+        (Reading.normal, palette.listWidth),
+        (_messages, palette.listWidth),
+        (
+          const Reading(space: TextSpace.wider, isWholeApp: true),
+          palette.listWidth,
+        ),
+        (_all, 320.0),
+      ]) {
+        await tester.pumpWidget(
+          _page(
+            reading,
+            child: Builder(
+              builder: (context) => SizedBox(
+                key: const ValueKey('list'),
+                width: ReadingScope.listWidth(context),
+              ),
+            ),
+          ),
+        );
+        expect(tester.getSize(find.byKey(const ValueKey('list'))).width, width);
       }
     });
 

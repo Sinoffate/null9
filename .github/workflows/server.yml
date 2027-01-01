@@ -16,10 +16,15 @@ defaults:
   run:
     working-directory: server
 
+# A new push to a pull request ends the jobs of the run before it. That is set for each job,
+# because the last one always runs: the new run would otherwise wait until it has.
 jobs:
   # A required check has to report on every pull request, so this workflow always
   # starts and skips the work when nothing it covers has changed.
   changes:
+    concurrency:
+      group: server-changes-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -46,6 +51,9 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -78,6 +86,9 @@ jobs:
   dependencies:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-dependencies-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -107,6 +118,9 @@ jobs:
   image:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-image-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

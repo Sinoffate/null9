@@ -92,7 +92,7 @@ pub async fn start(
         let app = app.0.clone();
         async move { spare.take_over(&app, body.main_is_off, Some(user_id)).await }
     });
-    let record = task.await.map_err(|e| Error::Internal(e.to_string()))??;
+    let record = task.await??;
     Ok(Json(Started { record }))
 }
 

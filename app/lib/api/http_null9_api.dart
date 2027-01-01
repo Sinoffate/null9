@@ -954,6 +954,34 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/channels/$channelId/decisions',
+      query: {'limit': '100', 'before': ?before?.toString()},
+    ),
+    DecisionPage.fromJson,
+  );
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/decision',
+      body: {'line': line, 'replaces': replaces},
+    ),
+    Decision.fromJson,
+  );
+
+  @override
+  Future<void> removeDecision(String decisionId) =>
+      _ask('DELETE', '/decisions/$decisionId');
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 
@@ -980,8 +1008,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   static const _lastPart = Duration(minutes: 2);
 
   @override
-  Future<void> uploadFile(
-    String fileId,
+  Future<void> uploadFile(String fileId, int size, Stream<List<int>> content) =>
+      _uploadTo('/files/$fileId/content', size, content);
+
+  @override
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  ) => _uploadTo('/me/direct/backup/parts/$partId/content', size, content);
+
+  Future<void> _uploadTo(
+    String path,
     int size,
     Stream<List<int>> content,
   ) async {
@@ -991,7 +1029,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     final (status, text) = await _guard((request) async {
       final response = request(
         'PUT',
-        '/files/$fileId/content',
+        path,
         content: (
           size: size,
           parts: content.transform(
@@ -1082,7 +1120,27 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     File target, {
     required int size,
     void Function(int received)? onProgress,
-  }) => _receive('/files/$fileId', (parts) async {
+  }) => _download('/files/$fileId', target, size, onProgress);
+
+  @override
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) => _download(
+    '/me/direct/backup/parts/$partId/content',
+    target,
+    size,
+    onProgress,
+  );
+
+  Future<void> _download(
+    String path,
+    File target,
+    int size,
+    void Function(int received)? onProgress,
+  ) => _receive(path, (parts) async {
     var received = 0;
     final file = await target.open(mode: FileMode.write);
     try {
