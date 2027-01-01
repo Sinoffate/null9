@@ -121,10 +121,20 @@ void main() {
   });
 
   testWidgets('shows a small table without more to open', (tester) async {
-    await show(tester, 'a,b\nc,=1+\u202E1', name: 'a.csv');
+    await show(tester, 'a,b\nc,=1+1', name: 'a.csv');
     expect(find.text('c'), findsOneWidget);
-    expect(find.text('=1+[U+202E, turns text]1'), findsOneWidget);
+    expect(find.text('=1+1'), findsOneWidget);
     expect(find.textContaining('Show'), findsNothing);
+  });
+
+  testWidgets('names the hidden signs in a cell', (tester) async {
+    await show(tester, 'a,b\nc,=1+\u202E1', name: 'a.csv');
+    expect(find.text('=1+[U+202E, turns text]1'), findsOneWidget);
+  });
+
+  testWidgets('offers the rest of a long cell', (tester) async {
+    await show(tester, 'a,b\nc,${'long ' * 90}', name: 'a.csv');
+    expect(find.text('Show whole lines'), findsOneWidget);
   });
 
   testWidgets('shows lines where a file holds no table', (tester) async {

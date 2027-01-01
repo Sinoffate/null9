@@ -78,6 +78,18 @@ void main() {
     expect(find.byType(TableView), findsOneWidget);
   });
 
+  testDesktop('shows before it is sent what the others will see', (
+    tester,
+  ) async {
+    await it.open(tester);
+    await paste(tester, 'Place\tNote\n\\\\server\\share\t*new*\n');
+    expect(find.text(r'\\server\share'), findsOneWidget);
+    expect(find.text('new'), findsOneWidget);
+    await send(tester);
+    expect(find.text(r'\\server\share', findRichText: true), findsOneWidget);
+    expect(find.text('new', findRichText: true), findsOneWidget);
+  });
+
   testDesktop('a table can go alone, and two together', (tester) async {
     await it.open(tester);
     await paste(tester, _pasted);
@@ -227,6 +239,19 @@ void main() {
     expect(find.text('A table with 2 columns and 2 rows'), findsOneWidget);
     await send(tester);
     expect(it.api.posted.single.body, _lines);
+  });
+
+  testWidgets('a finger held on a heading selects its words', (tester) async {
+    await it.open(tester, size: phone);
+    await tapOn(tester, find.text('netcode').first);
+    await tester.enterText(find.byType(TextField), _lines);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.send_outlined).last);
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Points', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Select all'), findsOneWidget);
+    expect(find.textContaining('Sort by', findRichText: true), findsNothing);
   });
 
   testWidgets('has room on a phone with large text', (tester) async {

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/message_body/markup.dart';
+import 'package:null9/message_body/message_body.dart';
 import 'package:null9/message_body/table_text.dart';
 
 /// What the cells of the tables in [text] say.
@@ -10,6 +11,12 @@ List<List<List<String>>> _tables(String text) => [
         [for (final cell in row) cell.map((run) => run.text).join()],
     ],
 ];
+
+/// What the cells say once [lines] are a message.
+List<List<String>> _shown(String lines) => wordsIn(
+  parseMessage(lines, hasTables: true).single as TableBlock,
+  (id) => id,
+);
 
 void main() {
   group('lines with bars', () {
@@ -181,13 +188,16 @@ void main() {
       ];
       final lines = withBars(rows);
       expect(_tables(lines).single.length, 3);
-      final read = [for (final line in lines.split('\n')) cellsOf(line)];
-      expect(read, [
-        rows[0],
-        ['---', '---', '---', '---'],
-        rows[1],
-        rows[2],
-      ]);
+      final read = _shown(lines);
+      expect(read, [rows[0], rows[1], rows[2]]);
+    });
+
+    test('keeps its backslashes', () {
+      const rows = [
+        [r'\\server\share', r'C:\Users'],
+        [r'\*', r'a\\'],
+      ];
+      expect(_shown(withBars(rows)), rows);
     });
 
     test('goes into a file that spreadsheets read', () {

@@ -81,10 +81,9 @@ class _TableViewState extends State<TableView> {
   @override
   void didUpdateWidget(TableView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!listEquals(
-      oldWidget.words.expand((row) => row).toList(),
-      _words.expand((row) => row).toList(),
-    )) {
+    final old = oldWidget.words;
+    if (old.length != _words.length ||
+        _words.indexed.any((row) => !listEquals(row.$2, old[row.$1]))) {
       if ((_sorted?.column ?? 0) >= _words.first.length) _sorted = null;
       _read();
     }
@@ -225,6 +224,8 @@ class _TableViewState extends State<TableView> {
               ? 'As it was sent'
               : 'Sort by ${_nameOf(column)}, ${_way(next)}',
           excludeFromSemantics: true,
+          // Holding a finger on it selects words, as in the rest of the message.
+          triggerMode: TooltipTriggerMode.manual,
           child: Semantics(
             button: true,
             value: sorted == null ? null : 'sorted, ${_way(sorted)}',

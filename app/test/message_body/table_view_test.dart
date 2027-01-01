@@ -258,6 +258,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('an edit can change the shape alone', (tester) async {
+    await show(tester, '|a|b|\n|c|d|\n|e|f|');
+    await show(tester, '|a|b|c|\n|d|e|f|');
+    expect(tester.takeException(), isNull);
+    expect(find.text('f'), findsOneWidget);
+    await show(tester, '|a|b|\n|c|d|\n|e|f|');
+    expect(tester.takeException(), isNull);
+    expect(find.text('f'), findsOneWidget);
+  });
+
   testWidgets('a long first column wraps on a phone', (tester) async {
     await show(
       tester,

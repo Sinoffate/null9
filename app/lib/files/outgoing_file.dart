@@ -7,13 +7,20 @@ import 'photo_details.dart';
 
 /// A table that someone pasted into a message.
 class OutgoingTable {
-  const OutgoingTable(this.rows, {required this.inMessage});
+  const OutgoingTable(
+    this.rows, {
+    required this.inMessage,
+    required this.shown,
+  });
 
   /// The first one is the heading. All have as many cells.
   final List<List<String>> rows;
 
   /// The lines that it goes with in the text of the message. Null if it goes as a file.
   final String? inMessage;
+
+  /// What the cells say in the message. Signs that mean formatting are gone there.
+  final List<List<String>> shown;
 }
 
 /// A file that someone added to a message, before the server has it.

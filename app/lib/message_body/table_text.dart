@@ -47,8 +47,14 @@ String withBars(List<List<String>> rows) => [
   ],
 ].join('\n');
 
-String _line(List<String> cells) =>
-    ['|', for (final cell in cells) ' ${cell.replaceAll('|', r'\|')} |'].join();
+/// Backslashes that a message takes for a sign before the next character, and leaves out.
+final _lostBackslash = RegExp(r'\\(?=[!-/:-@\[-`{-~])');
+
+String _line(List<String> cells) => [
+  '|',
+  for (final cell in cells)
+    ' ${cell.replaceAll(_lostBackslash, r'\\').replaceAll('|', r'\|')} |',
+].join();
 
 final _breaks = RegExp('[\\s\u0085]+');
 

@@ -418,11 +418,11 @@ What is in it can be anything.
 A table is text with bars in a message, and the app draws it. Nothing about it is new to the server. Its cells can
 hold anything, and one may end up in the spreadsheet of someone who trusts the sender less than the app does.
 
-- **A copied cell never starts a formula.** One that begins with `=`, `+`, `-` or `@`, or with their wide forms, and
+- **Cells copied as rows never start a formula.** One that begins with `=`, `+`, `-` or `@`, or with their wide forms, and
   isn't a number gets a `'` in front, and the app says how many did. Tabs and line breaks in a cell become
   spaces, or one cell could become two, and nothing would look at the second. That goes for "Copy as a table",
-  for selected cells and for what the app copies of a whole table. A whole message that is selected and copied comes out
-  as it was typed, with its bars.
+  for several selected cells. Words selected in a single cell are copied as they are, like the words of any message. A
+  whole message that is selected and copied comes out as it was typed, with its bars.
 - **A table made to be slow shows as text.** More than 12 columns or 50 rows are no table, and neither is a message
   with too many cells in all. A test draws such messages and measures the time.
 - **A pasted table that becomes a file** holds the cells as they were copied, without marks, because it is the sender's own

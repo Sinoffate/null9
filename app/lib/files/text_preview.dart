@@ -52,6 +52,9 @@ class _TextPreviewState extends State<TextPreview> {
   /// Shorter ones fit beside the numbers.
   static const _shortLine = 60;
 
+  /// What surely fits into a cell, even in the narrow first column on a phone.
+  static const _shortCell = 20;
+
   /// More than fits beside each other in any window.
   static const _mostLetters = 400;
 
@@ -154,11 +157,18 @@ class _TextPreviewState extends State<TextPreview> {
       rows == null ? _mostLines : _mostLines + 1,
       text.lines.length,
     );
+    final scaler = MediaQuery.textScalerOf(context);
     final isAll =
         !text.isCut &&
         text.lines.length == count &&
-        (rows != null || text.lines.every((line) => line.length <= _shortLine));
-    final numbers = MediaQuery.textScalerOf(context).scale(count > 9 ? 22 : 12);
+        (rows == null
+            ? text.lines.every((line) => line.length <= _shortLine)
+            : rows.every(
+                (row) => row.every(
+                  (cell) => scaler.scale(cell.length * 1) <= _shortCell,
+                ),
+              ));
+    final numbers = scaler.scale(count > 9 ? 22 : 12);
     // The button does the same, and says so.
     final start = ExcludeFocus(
       child: InkWell(

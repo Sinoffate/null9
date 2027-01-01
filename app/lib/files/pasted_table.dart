@@ -18,13 +18,13 @@ import 'outgoing_file.dart';
 const tableIcon = Icons.table_chart_outlined;
 
 /// The lines that [rows] travel as. Null if a message can't show them as a table.
-String? _asMessage(List<List<String>> rows) {
+({String text, TableBlock table})? _asMessage(List<List<String>> rows) {
   if (rows.length > mostRows + 1 || rows.first.length > mostColumns) {
     return null;
   }
   final text = withBars(rows);
   return switch (parseMessage(text, hasTables: true)) {
-    [TableBlock()] => text,
+    [final TableBlock table] => (text: text, table: table),
     _ => null,
   };
 }
@@ -36,7 +36,7 @@ OutgoingFile tableToSend(
   List<List<String>> rows, {
   required bool Function(String text) fits,
 }) {
-  final lines = _asMessage(rows);
+  final message = _asMessage(rows);
   final bytes = utf8.encode(asCsv(rows));
   return OutgoingFile(
     name: 'table.csv',
@@ -45,7 +45,8 @@ OutgoingFile tableToSend(
     pastedText: pasted,
     table: OutgoingTable(
       rows,
-      inMessage: lines != null && fits(lines) ? lines : null,
+      inMessage: message != null && fits(message.text) ? message.text : null,
+      shown: message == null ? rows : wordsIn(message.table, (id) => id),
     ),
   );
 }
@@ -125,7 +126,7 @@ class TableBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final rows = table.rows;
+    final rows = table.shown;
     return Semantics(
       container: true,
       explicitChildNodes: true,

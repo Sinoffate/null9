@@ -73,6 +73,16 @@ void main() {
     isA<ApiException>().having((it) => it.message, 'message', contains(words)),
   );
 
+  /// Waits until [app] is in each conversation of Ann. It shows one before that.
+  Future<void> letIn(DirectApp app) => until(
+    () => server.lines.values.every(
+      (line) =>
+          !line.people.contains(ann.id) ||
+          line.members.contains(app.device.sessionId),
+    ),
+    'it is let in everywhere',
+  );
+
   /// As if the last time was long ago.
   Future<DirectApp> anHourLater(DirectApp app) async {
     await app.direct.store.setNote(name: 'backup_last', text: '1');
@@ -200,7 +210,7 @@ void main() {
     await approve(pc, laptop);
     await isNow(laptop, DirectBackupState.on);
     expect((await laptop.direct.restoreBackup()).messages, 2);
-    await until(() => laptop.direct.chats.isNotEmpty, 'it is let in');
+    await letIn(laptop);
     pc.goOffline();
     t.chatWith(ann).send('Only there');
     await until(() => laptop.arrived.contains('Only there'), 'it is there');
@@ -242,14 +252,7 @@ void main() {
     final phone = signIn(ann, name: 'Phone');
     await approve(pc, phone);
     await isNow(phone, DirectBackupState.on);
-    await until(
-      () => server.lines.values.every(
-        (line) =>
-            !line.people.contains(ann.id) ||
-            line.members.contains(phone.device.sessionId),
-      ),
-      'it is let in everywhere',
-    );
+    await letIn(phone);
     await pc.direct.endDevice(pc.own(phone));
     await isNow(pc, DirectBackupState.needsNewCode);
     expect(pc.direct.backup.wasOpened, isFalse);
