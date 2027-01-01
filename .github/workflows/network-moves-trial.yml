@@ -60,6 +60,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         device: [computer, phone]
         how:
@@ -83,7 +84,8 @@ jobs:
       - name: Get ready
         run: |
           sudo apt-get update > /dev/null
-          sudo apt-get install -y pulseaudio pulseaudio-utils xvfb libgtk-3-0t64 libsecret-1-0 libgl1-mesa-dri "linux-modules-extra-$(uname -r)" > /dev/null
+          sudo apt-get install -y pulseaudio pulseaudio-utils xvfb libgtk-3-0t64 libsecret-1-0 libgl1-mesa-dri > /dev/null
+          sudo modprobe sch_netem || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe sch_netem; } || echo "NO_DELAY=--no-delay" >> "$GITHUB_ENV"
           (cd tests/media && python3 -m venv .venv && .venv/bin/pip install -q --require-hashes -r requirements.txt)
           docker run -d --name db -e POSTGRES_PASSWORD=trial -v /tmp/db:/var/run/postgresql postgres:17 > /dev/null
           sudo mkdir -p -m 700 /run/null9-sound
@@ -113,7 +115,8 @@ jobs:
           HOW: ${{ matrix.how }}
         run: |
           [ ${{ matrix.device }} = computer ] || HOW="$HOW --phone $(hostname -I | cut -d' ' -f1)"
-          sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" XDG_RUNTIME_DIR=/run/null9-sound PYTHONPATH=../media RAW=1 \
+          HOW="$HOW ${NO_DELAY:-}"
+          sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" XDG_RUNTIME_DIR=/run/null9-sound PYTHONPATH=../media \
             DATABASE_URL='postgres://postgres:trial@%2Ftmp%2Fdb/postgres' \
             timeout 1700 ../media/.venv/bin/python moves.py $HOW --save /tmp/said.json ../../built/app/null9 ../../built/null9-server
       - if: always()

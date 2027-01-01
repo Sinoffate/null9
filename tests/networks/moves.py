@@ -43,7 +43,6 @@ class App:
         for line in self.process.stdout:
             _, mark, text = line.partition(MARK)
             if not mark:
-                if os.environ.get('RAW'): open(f'/tmp/raw-{self.name}','a').write(f'{time.time():.3f} {line}')
                 self.other = [*self.other[-30:], line.rstrip()]
                 continue
             try:
@@ -243,7 +242,7 @@ def main():
     parser.add_argument("--save", type=Path, help="keep everything that was said in this file")
     options = parser.parse_args()
     results = []
-    with tempfile.TemporaryDirectory(prefix="null9-networks-", delete=not os.environ.get("KEEP")) as name:
+    with tempfile.TemporaryDirectory(prefix="null9-networks-") as name:
         folder = Path(name)
         system = (Phone(options.phone) if options.phone
                   else Computer(folder, options.program, not options.untold,
