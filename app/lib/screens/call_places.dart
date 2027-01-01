@@ -94,7 +94,8 @@ class CallPlaces extends InheritedWidget {
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }
 
-/// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
+/// Opens a window that can use [CallPlaces], in place of the open one if [replaces]. Answers with
+/// what it closes with.
 ///
 /// With [keepsCall], the buttons of the call can still be pressed beside it, and only the
 /// window itself closes it.
@@ -189,7 +190,8 @@ class CallWindow extends StatelessWidget {
   const CallWindow({
     super.key,
     required this.title,
-    required this.children,
+    this.children = const [],
+    this.list,
     this.close,
     this.before,
     this.actions = const [],
@@ -198,6 +200,9 @@ class CallWindow extends StatelessWidget {
 
   final String title;
   final List<Widget> children;
+
+  /// Something long that scrolls by itself, in place of [children].
+  final Widget? list;
 
   /// What the button that only closes this is called. A phone has the arrow for it.
   final String? close;
@@ -258,18 +263,24 @@ class CallWindow extends StatelessWidget {
                         ),
                       ),
                       Expanded(
-                        child: ListView(
-                          padding: const EdgeInsets.all(20),
-                          children: [
-                            body,
-                            if (scrolls && buttons.isNotEmpty) ...[
-                              const SizedBox(height: 24),
-                              all,
+                        child: switch (list) {
+                          final list? => Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            child: list,
+                          ),
+                          null => ListView(
+                            padding: const EdgeInsets.all(20),
+                            children: [
+                              body,
+                              if (scrolls && buttons.isNotEmpty) ...[
+                                const SizedBox(height: 24),
+                                all,
+                              ],
                             ],
-                          ],
-                        ),
+                          ),
+                        },
                       ),
-                      if (!scrolls && buttons.isNotEmpty)
+                      if ((!scrolls || list != null) && buttons.isNotEmpty)
                         Padding(padding: const EdgeInsets.all(20), child: all),
                     ],
                   ),
@@ -293,7 +304,7 @@ class CallWindow extends StatelessWidget {
     return Visibility.maintain(
       visible: ModalRoute.isCurrentOf(context) ?? true,
       child: AlertDialog(
-        scrollable: true,
+        scrollable: list == null,
         title: Row(
           spacing: 12,
           children: [
@@ -305,7 +316,11 @@ class CallWindow extends StatelessWidget {
             ),
           ],
         ),
-        content: SizedBox(width: width, child: body),
+        content: SizedBox(
+          width: width,
+          height: list == null ? null : 760,
+          child: list ?? body,
+        ),
         actions: before == null && right.isEmpty
             ? null
             : [

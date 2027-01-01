@@ -7,6 +7,7 @@ import 'package:null9/debug_log/debug_log.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/games_in_common/steam_link.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/activity/installed_games.dart';
 import 'package:null9/call/call_key_link.dart';
@@ -30,6 +31,7 @@ import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
+import '../games_in_common/fake_steam.dart';
 
 class _Log extends DebugLog {
   int cleared = 0;
@@ -47,6 +49,8 @@ void main() {
   late GameSwitcher games;
   late Settings settings;
   late FakeSecretStore deviceKey;
+  late FakeSecretStore steam;
+  late FakeSteam steamApi;
   late FakeSecretStore list;
   late FakeSecretStore plexStore;
   final address = ServerAddress.parse('voice.example.org');
@@ -57,6 +61,7 @@ void main() {
     live = FakeLive();
     settings = Settings(FakeSettingsStore());
     deviceKey = FakeSecretStore();
+    steam = FakeSecretStore();
     list = FakeSecretStore();
     plexStore = FakeSecretStore();
     final voice = voiceFor(FakeCallService());
@@ -70,6 +75,8 @@ void main() {
     app = AppModel(
       store: store,
       deviceKey: deviceKey,
+      steamKey: steam,
+      steam: steamApi = FakeSteam(),
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
       voice: voice,
       gameSwitcher: games,
@@ -241,6 +248,54 @@ void main() {
     store.isBroken = true;
     await app.signOut();
     expect(app.notice, isNull);
+  });
+
+  group('the key for Steam', () {
+    Future<void> connect() async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await app.session!.steam!.connect(key: steamKey, profile: steamId);
+      expect(steam.saved, contains(steamKey));
+    }
+
+    test('goes when the person signs out', () async {
+      await connect();
+      await app.signOut();
+      expect(steam.saved, isNull);
+      expect(settings.choice<String>('my_games.steam.ann'), isNull);
+      expect(app.notice, isNull);
+    });
+
+    test('is not kept if the person signs out while Steam is asked', () async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      final hold = steamApi.hold = Completer();
+      final asking = expectLater(
+        app.session!.steam!.connect(key: steamKey, profile: steamId),
+        throwsA(isA<SteamCancelled>()),
+      );
+      await pumpEventQueue();
+      await app.signOut();
+      hold.complete();
+      await asking;
+      expect(steam.saved, isNull);
+      expect(settings.choice<String>('my_games.steam.ann'), isNull);
+    });
+
+    test('is named when it could not be erased', () async {
+      await connect();
+      steam.isBroken = true;
+      await app.signOut();
+      expect(app.notice, contains('Your Steam key could not be erased'));
+    });
+
+    test('asks nothing of the key store without Steam', () async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      steam.isBroken = true;
+      await app.signOut();
+      expect(app.notice, isNull);
+    });
   });
 
   group("this device's key", () {

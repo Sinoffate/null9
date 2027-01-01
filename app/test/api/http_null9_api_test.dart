@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/games_in_common/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/free_times/free_times.dart';
@@ -2411,6 +2412,108 @@ void main() {
         'error': {'code': 'not_found', 'message': 'Not found.'},
       });
       expect(await api.serverThemes('s1'), isNull);
+    });
+  });
+
+  test('shares games and compares them', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'games': [
+        {'name': 'Hollow Hills', 'steam_app': 7},
+        {'name': 'Kart', 'steam_app': null},
+      ],
+    });
+    const mine = [SharedGame('Hollow Hills', steamApp: 7), SharedGame('Kart')];
+    expect(await api.myGames(), mine);
+
+    answer = (request, _) => reply(request, 204);
+    await api.changeMyGames(add: mine, remove: ['Old']);
+    expect((requests.last.$1, requests.last.$2), ('PATCH', '/api/v1/me/games'));
+    expect(requests.last.$3, {
+      'add': [
+        {'name': 'Hollow Hills', 'steam_app': 7},
+        {'name': 'Kart'},
+      ],
+      'remove': ['Old'],
+    });
+    await api.stopSharingGames();
+    expect(requests.last.$1, 'DELETE');
+
+    answer = (request, _) => reply(request, 200, {
+      'games': [
+        {
+          'name': 'Kart',
+          'user_ids': ['ann', 'ben'],
+        },
+      ],
+      'not_sharing': ['cy'],
+    });
+    final found = await api.compareGames('s1', {'ben', 'cy'});
+    expect(requests.last.$2, '/api/v1/servers/s1/games/compare');
+    expect(requests.last.$3, {
+      'user_ids': ['ben', 'cy'],
+    });
+    expect(found.games.single.userIds, {'ann', 'ben'});
+    expect(found.notSharing, {'cy'});
+  });
+
+  group('previews of links', () {
+    test('are added, read and removed', () async {
+      answer = (request, _) => reply(request, 201, _message);
+      await api.addLinkPreview(
+        'm1',
+        'https://a.example',
+        FoundPreview(
+          title: 'Peaks',
+          description: 'A map',
+          picture: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, '/api/v1/messages/m1/previews');
+      expect(requests.last.$3, {
+        'url': 'https://a.example',
+        'title': 'Peaks',
+        'description': 'A map',
+        'picture': 'AQID',
+      });
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readLinkPicture('p1'), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/link-previews/p1');
+
+      answer = (request, _) => reply(request, 204, null);
+      await api.removeLinkPreview('m1', 'p1');
+      expect(requests.last.$1, 'DELETE');
+      expect(requests.last.$2, '/api/v1/messages/m1/previews/p1');
+    });
+
+    test('are named in a message, in the order of the links', () async {
+      Map<String, Object?> preview(String id, Object? picture) => {
+        'id': id,
+        'url': 'https://$id.example',
+        'title': 'Peaks',
+        'description': '',
+        'picture': picture,
+      };
+      answer = (request, _) => reply(request, 200, {
+        ..._message,
+        'previews': [
+          preview('a', {'width': 420, 'height': 200}),
+          preview('b', null),
+          preview('c', {'width': 0, 'height': 0}),
+        ],
+      });
+      final message = await api.message('m1');
+      expect(
+        [for (final one in message.previews) (one.id, one.picture)],
+        [('a', (width: 420, height: 200)), ('b', null), ('c', null)],
+      );
+      answer = (request, _) => reply(request, 200, _message);
+      expect((await api.message('m1')).previews, isEmpty);
     });
   });
 

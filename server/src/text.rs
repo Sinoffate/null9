@@ -9,6 +9,7 @@ use crate::error::{Error, Result, invalid};
 pub const MESSAGE_CHARS: usize = 8_000;
 /// More than twice the fullest real screenshot in the trial.
 const PICTURE_CHARS: usize = 8_000;
+pub const PAGE_CHARS: usize = 10_000;
 
 /// A one-line name: trimmed, not empty, and free of invisible control characters
 /// that could make it look like another name.
@@ -72,6 +73,15 @@ pub fn words_in_picture(value: &str) -> Result<String> {
     let value = value.trim();
     at_most("The text in the picture", value.chars().count(), PICTURE_CHARS)?;
     Ok(value.to_owned())
+}
+
+/// A longer text that people write together. May be empty.
+pub fn page(value: &str) -> Result<&str> {
+    if value.contains('\0') {
+        return invalid("The text contains characters that are not allowed.");
+    }
+    at_most("The text", value.chars().count(), PAGE_CHARS)?;
+    Ok(value)
 }
 
 pub fn username(value: &str) -> Result<String> {

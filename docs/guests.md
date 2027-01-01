@@ -64,6 +64,7 @@ out. Otherwise a link that got around would give strangers free calls on someone
 | Looking at a pass, and using it | What step 2 above lists |
 | The call of that channel | A token for the media server with the rights of the pass |
 | A share in that channel | The [watch group](watch-keys.md) of that share, as anyone in the call |
+| A [terminal](shared-terminal.md) in that channel | The same, and a connection that only brings its sealed messages. Anything that the guest sends there ends it |
 | A live connection of their own kind | The messages for keys, the people in this call, their mute signs, who is talking, that [someone records](call-keys.md#the-sign), and when the pass ends |
 | Saying that the recording sign was shown | As for everyone. A guest gets the sign before any keys, and arrives muted |
 | The pictures of people in this call | Only while both are in it |

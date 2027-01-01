@@ -34,6 +34,7 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.sharesGames = false,
     this.knowsMovingIn = true,
     this.movesInTogether = true,
   });
@@ -49,6 +50,7 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
+      sharesGames = json['shares_games'] as bool?,
       knowsMovingIn = json['moves_in'] == true,
       movesInTogether = json['moves_in_inner_groups'] == true;
 
@@ -77,6 +79,10 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// Whether the person lets others compare their games. Null from a server that is too old
+  /// for that.
+  final bool? sharesGames;
+
   /// Whether the server takes what comes from an old one. False for one that is too old.
   final bool knowsMovingIn;
 
@@ -94,6 +100,7 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    sharesGames: sharesGames,
     knowsMovingIn: knowsMovingIn,
     movesInTogether: movesInTogether,
   );
@@ -210,6 +217,7 @@ class ServerDetails extends ServerSummary {
     this.seerrAddress,
     this.knowsSeerr = false,
     this.hasDice = false,
+    this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
     this.temporaryRoleId,
@@ -258,6 +266,7 @@ class ServerDetails extends ServerSummary {
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       hasDice = json['has_dice'] as bool? ?? false,
+      hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
@@ -329,6 +338,10 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to pin messages.
   final bool hasPins;
+
+  /// Whether messages here can have previews of their links. Null if this server is too old
+  /// for them.
+  final bool? hasLinkPreviews;
 
   /// Whether the server is new enough for polls.
   final bool hasPolls;
@@ -459,6 +472,7 @@ class ServerDetails extends ServerSummary {
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    hasLinkPreviews: hasLinkPreviews,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
     hasTasks: hasTasks,
@@ -1192,6 +1206,7 @@ class Message {
     this.form,
     this.emoji = const {},
     this.roll,
+    this.previews = const [],
   });
 
   Message.fromJson(Json json)
@@ -1231,6 +1246,7 @@ class Message {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
+      previews = listOf(json['previews'] ?? const [], LinkPreview.fromJson),
       // An older server has no pins.
       isPinned = json['pinned'] as bool? ?? false,
       decision = switch (json['decision']) {
@@ -1307,6 +1323,10 @@ class Message {
   /// The dice that the server rolled for it. [body] says the same in words.
   final DiceRoll? roll;
 
+  /// What the author's app found behind links in [body]. Show them through
+  /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
+  final List<LinkPreview> previews;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1339,8 +1359,59 @@ class Message {
       form: form,
       emoji: emoji,
       roll: roll,
+      previews: previews,
     );
   }
+}
+
+/// What a page behind a link says about itself. All of it is what a stranger wrote.
+@immutable
+class LinkPreview {
+  const LinkPreview({
+    required this.id,
+    required this.url,
+    required this.title,
+    this.description = '',
+    this.picture,
+  });
+
+  LinkPreview.fromJson(Json json)
+    : id = json['id'] as String,
+      url = json['url'] as String,
+      title = json['title'] as String,
+      description = json['description'] as String,
+      picture = switch (json['picture']) {
+        {'width': final int width, 'height': final int height}
+            when width > 0 && height > 0 =>
+          (width: width, height: height),
+        _ => null,
+      };
+
+  final String id;
+  final String url;
+  final String title;
+
+  /// Can be empty.
+  final String description;
+
+  /// The size of its picture in pixels, if it has one.
+  final ({int width, int height})? picture;
+}
+
+/// A preview that this app made, for the server.
+@immutable
+class FoundPreview {
+  const FoundPreview({
+    required this.title,
+    this.description = '',
+    this.picture,
+  });
+
+  final String title;
+  final String description;
+
+  /// A small PNG.
+  final Uint8List? picture;
 }
 
 /// A question with answers to choose from. Everyone who can read it sees who chose what.

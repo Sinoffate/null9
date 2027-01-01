@@ -27,6 +27,7 @@ before opening a server to the public.
 | That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
 | Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted |
+| The title, a few words and a small picture of pages that they sent a link to, unless they turn that off | The message or the preview is deleted, the link is edited out, or their account is deleted |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
 | Private calls that someone missed: who called, in which conversation, and when | Each of their devices has stored it, after 30 days, or the account of either is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |
@@ -38,8 +39,10 @@ before opening a server to the public.
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | GIFs they added to a server, which can show anything they chose | Someone with permission removes them, or their account is deleted. That also takes them out of messages, where their name then becomes "GIF". Leaving the server does not remove them |
+| What they wrote on the game shelf of a server, with files and pictures | Someone with permission deletes or replaces it, and 30 more days pass, or their account is deleted. Leaving the server does not remove it |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
+| The games they share, to find one to play together. It is optional. People who share a server with them, and share their own games, see which ones they have in common | They take the game out or stop sharing, or the account is deleted |
 | Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
 | Messages in which they asked when people are free, and at which hours they said that they are free, which everyone who can read the channel sees | The message or their account is deleted. What they said also goes when they take it back, when they leave the server, and a week after the last day it was about |
 | Events and streams they planned, and to which events they come: they said yes, or had marked its time as free. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server, and a planned stream when they leave |
@@ -48,6 +51,8 @@ before opening a server to the public.
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
 | Which messages they marked as decisions, when, and the line they wrote about each | They or a moderator take the mark off, or the channel or their account is deleted. After their account is deleted, the decision stays without their name and line. A line with words from a message goes with that message |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
+| When [something broke](server-api.md#something-broke): that they opened it, were in charge, took over, ended it or opened it again, with the time. Lines they typed into its timeline, and which messages they added. Whoever can see the channel can see it | The channel is deleted. Their account is deleted: the entries stay without them, and their lines are emptied. They or a moderator take out what they added. The line that says what is wrong becomes the name and topic of the channel, and stays with it |
+| That they were told that something broke and have not seen it | They see it, it is over, they leave the server, or the channel or their account is deleted |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
 | That they put themselves on the list of [who picks next](server-api.md#who-picks-next) in a voice channel, their place on it, the day of their last turn and what they chose then. Only the last turn is kept, and whoever can see the channel can see it | They take themselves off or leave the server, a moderator takes them off, or the channel or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
@@ -62,6 +67,7 @@ before opening a server to the public.
 | That they started a lockdown | It ends, or the account is deleted |
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
+| What they drew and wrote on a [whiteboard](security-model.md#whiteboards), the picture they put under it, and which boards they opened | They or a moderator take it away, or the board is deleted: 10 minutes after the call is empty, or by hand if someone kept it. Deleting their account removes it from every board |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
 | Reports that they sent, with what they wrote | The report is erased: 90 days after it was closed, or after a year if nobody closed it. If their account is deleted sooner, their name goes at once, and so do their words, except in a report to whoever runs the server |
 | Reports about them, with a copy of what was reported and a moderator's note | The same. If their account is deleted sooner, everything about them goes at once |

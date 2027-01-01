@@ -9,6 +9,7 @@ import '../cameras/camera_choices.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../invites/invite_links.dart';
 import '../headset/headset_buttons.dart';
+import '../quick_switcher/call_spots.dart';
 import '../recording/recordings.dart';
 import '../screens/call_bar.dart';
 import '../screens/parts.dart' show phoneWidth;
@@ -258,13 +259,18 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
     GuestVisit visit, {
     required VoidCallback? onOpen,
     required bool isTyping,
-  }) => GuestBar(
-    app: _app,
-    visit: visit,
-    call: visit == _app.visit ? _call : null,
-    settings: widget.settings,
-    onOpen: onOpen,
-    isTyping: isTyping,
+  }) => CallSpotScope(
+    spots: _home.spots,
+    child: CallSpot(
+      child: GuestBar(
+        app: _app,
+        visit: visit,
+        call: visit == _app.visit ? _call : null,
+        settings: widget.settings,
+        onOpen: onOpen,
+        isTyping: isTyping,
+      ),
+    ),
   );
 
   /// The call of the guest, for a window that covers the line at the bottom.

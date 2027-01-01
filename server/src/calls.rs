@@ -21,6 +21,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    boards,
     cameras::{Holder, Room},
     channels::Kind,
     config::CallConfig,
@@ -28,12 +29,13 @@ use crate::{
     error::{Error, Result},
     extract::{Json, Path, Query},
     guests::{self, GuestCaller},
+    incidents,
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
     rounds,
     servers::ScreenLimits,
     stand_ins,
-    temporary::{self, EMPTY_FOR, Guest},
+    temporary::{self, Guest},
 };
 
 type State = axum::extract::State<App>;
@@ -108,6 +110,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     };
     temporary::require_seat(&app, &mut db, &access, channel_id).await?;
     temporary::note_joining(&mut db, channel_id).await?;
+    incidents::note_joining(&mut db, channel_id).await?;
 
     drop(db);
     stand_ins::owner_is_here(&app.db, caller.user_id).await?;
@@ -187,6 +190,7 @@ pub async fn join_as_guest(app: State, guest: GuestCaller) -> Result<Json<Call>>
     let permissions = guest.permissions;
     temporary::require_seat_for(&app, &mut db, guest.id, permissions, channel_id).await?;
     temporary::note_joining(&mut db, channel_id).await?;
+    incidents::note_joining(&mut db, channel_id).await?;
     // The media server doesn't have to know what they typed. Apps don't look there.
     let_in(config, channel_id, (guest.id, guest.session_id), String::new(), permissions).map(Json)
 }
@@ -421,10 +425,10 @@ impl OldWhispers {
 
 /// A call that has been empty for this long is over. Shorter than that, and people may
 /// only have lost their connection.
-const OVER_AFTER: Duration = Duration::from_secs(30);
+pub const OVER_AFTER: Duration = Duration::from_secs(30);
 
 /// Longer than anyone asks about in `Seen::is_over`.
-const REMEMBER: Duration = EMPTY_FOR;
+const REMEMBER: Duration = boards::EMPTY_FOR;
 
 /// Remembers which calls had people in them, to know when one is over.
 #[derive(Default)]

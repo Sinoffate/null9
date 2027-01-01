@@ -17,6 +17,7 @@ import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../tasks/task_news.dart';
+import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
@@ -59,10 +60,7 @@ class AppNotifications {
         openHealth: () => _healthOpened.add(null),
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
-        textOf: (arrival) => readMentions(
-          arrival.message.words,
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
         namesNobody: () => _app.streamerMode.isOn,
@@ -151,6 +149,14 @@ class AppNotifications {
 
   final _opened = _Clicks<Message>();
   final _healthOpened = _Clicks<void>();
+
+  String _textOf(ArrivedMessage arrival) => readMoments(
+    readMentions(
+      arrival.message.words,
+      (id) => _session?.nameOf(id, serverId: arrival.serverId),
+    ),
+    isLocal: _device.triesLater,
+  );
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;

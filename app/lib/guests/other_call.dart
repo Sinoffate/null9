@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../quick_switcher/call_spots.dart';
 import '../ui/phone_sheet.dart';
 
 /// A call in a line at the bottom. [isTyping] is whether there is little room, as above the
@@ -37,4 +38,7 @@ class HomeCall {
 
   /// What [bar] opens above itself on a phone.
   final sheet = PhoneSheet();
+
+  /// Where the call is on screen, whoever's it is.
+  final spots = CallSpots();
 }

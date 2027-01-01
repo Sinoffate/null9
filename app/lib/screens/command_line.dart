@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../guests/guest_mark.dart';
 import '../guests/models.dart';
+import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
@@ -67,7 +68,7 @@ class _CommandLineState extends State<CommandLine> {
   Said? _said;
 
   Session get _session => widget.session;
-  TextEditingController get _text => widget.writer.text;
+  MessageController get _text => widget.writer.text;
   FocusNode get _focus => widget.writer.focus;
 
   @override
@@ -359,6 +360,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hasTasks = mayWrite && _session.hasTasks(channel);
+    final mayAddTime = mayWrite && _session.triesLater;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -451,7 +453,8 @@ class _CommandLineState extends State<CommandLine> {
                     (maxBytes != null ||
                         mayMakePolls ||
                         mayFindTimes ||
-                        hasTasks))
+                        hasTasks ||
+                        mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
@@ -466,6 +469,9 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTask: hasTasks
                         ? () =>
                               unawaited(makeTaskIn(context, _session, channel))
+                        : null,
+                    onAddTime: mayAddTime
+                        ? () => unawaited(addMoment(context, _text, _focus))
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
@@ -535,7 +541,7 @@ class _CommandLineState extends State<CommandLine> {
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
-            inputFormatters: formatters,
+            inputFormatters: [..._text.formatters, ...formatters],
             style: const TextStyle(fontSize: 18),
             decoration: InputDecoration(
               filled: false,

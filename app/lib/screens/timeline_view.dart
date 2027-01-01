@@ -10,6 +10,7 @@ import '../api/null9_api.dart';
 import '../events/event_post.dart';
 import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
+import '../message_body/message_controller.dart';
 import '../message_body/message_copying.dart';
 import '../gifs/gif_chooser.dart';
 import '../gifs/gif_picture.dart';
@@ -33,6 +34,7 @@ import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
+import 'call_places.dart';
 import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
@@ -48,6 +50,7 @@ import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
 import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
+import 'steady_list.dart';
 import 'slow_mode.dart';
 import 'typing_sign.dart';
 
@@ -105,7 +108,11 @@ class _TimelineViewState extends State<TimelineView>
     with WidgetsBindingObserver {
   final _scroll = ScrollController();
   late final _text =
-      widget.writer?.text ?? TextEditingController(text: widget.timeline.draft);
+      widget.writer?.text ??
+      MessageController(
+        text: widget.timeline.draft,
+        hasMoments: () => _session.triesLater,
+      );
   late final _writing = widget.writer?.focus ?? FocusNode();
 
   /// How many messages were on their way at the last change.
@@ -146,6 +153,8 @@ class _TimelineViewState extends State<TimelineView>
       PinsScope.of(context) == null,
       DecisionsScope.of(context) == null,
       _session.showsPolls,
+      _session.showsLinkPreviews,
+      server?.hasLinkPreviews,
       _session.showsFreeTimes,
       _session.showsForms,
       _session.hasTasks(widget.channel),
@@ -202,10 +211,13 @@ class _TimelineViewState extends State<TimelineView>
     _onChange();
   }
 
+  /// How far from the newest message somebody can be and still be looking at it.
+  static const _low = 80.0;
+
   /// Whether the end of the list is on screen.
   bool get _isLow =>
       !_scroll.hasClients ||
-      _scroll.position.pixels - _scroll.position.minScrollExtent <= 80;
+      _scroll.position.pixels - _scroll.position.minScrollExtent <= _low;
 
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
@@ -299,7 +311,7 @@ class _TimelineViewState extends State<TimelineView>
       setState(() {});
       return _markRead();
     }
-    final isReadingBack = position.pixels > 80;
+    final isReadingBack = position.pixels > _low;
     if (isReadingBack == (_heldAt != null)) return;
     setState(() {
       _heldAt = isReadingBack ? _newestSeq : null;
@@ -316,6 +328,7 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _send() {
+    if (takeTimeCommand(context, _text)) return _writing.requestFocus();
     if (!sendWritten(_session, _timeline, _text)) return;
     _toNewest();
     _writing.requestFocus();
@@ -368,9 +381,9 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   Future<void> _edit(Message message) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => EditDialog(
+    await showCallWindow<void>(
+      context,
+      EditDialog(
         session: _session,
         channelId: widget.channel.id,
         text: readMentions(message.body, _session.usernameOf),
@@ -691,7 +704,9 @@ class _TimelineViewState extends State<TimelineView>
             inset,
             target == null ? 16 : 0,
           ),
-          sliver: SliverList.builder(
+          sliver: SteadyList.builder(
+            // Below the padding, which [_isLow] counts.
+            from: _low - 16,
             itemCount: count - newer + (hasTop ? 1 : 0),
             findChildIndexCallback: (key) => switch (placeOf(key)) {
               final at? when at >= newer => at - newer,
@@ -1137,7 +1152,7 @@ class Composer extends StatelessWidget {
 
   /// Whose people can be mentioned. Null where nobody is.
   final String? channelId;
-  final TextEditingController controller;
+  final MessageController controller;
   final FocusNode focusNode;
   final String hint;
   final ValueNotifier<List<OutgoingFile>> files;
@@ -1182,16 +1197,7 @@ class Composer extends StatelessWidget {
       },
     );
     if (chosen == null || !context.mounted) return;
-    final TextEditingValue(:text, :selection) = controller.value;
-    // Without a cursor, at the end.
-    final (from, to) = selection.isValid
-        ? (selection.start, selection.end)
-        : (text.length, text.length);
-    final before = '${text.substring(0, from)}${chosen.emoji} ';
-    controller.value = TextEditingValue(
-      text: before + text.substring(to),
-      selection: TextSelection.collapsed(offset: before.length),
-    );
+    controller.write(chosen.emoji);
     focusNode.requestFocus();
   }
 
@@ -1274,15 +1280,21 @@ class Composer extends StatelessWidget {
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
-                    inputFormatters: pastes.formatters,
+                    inputFormatters: [
+                      ...controller.formatters,
+                      ...pastes.formatters,
+                    ],
                     decoration: InputDecoration(
                       hintText: hint,
+                      // Beside the buttons, large words would take the room of the messages.
+                      hintMaxLines: hasLargeText(context) ? 1 : null,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
                       prefixIcon:
                           maxFileBytes == null &&
                               onMakePoll == null &&
                               onFindTime == null &&
-                              onAddTask == null
+                              onAddTask == null &&
+                              !session.triesLater
                           ? null
                           : AttachButton(
                               files: files,
@@ -1290,6 +1302,11 @@ class Composer extends StatelessWidget {
                               onMakePoll: onMakePoll,
                               onFindTime: onFindTime,
                               onAddTask: onAddTask,
+                              onAddTime: session.triesLater
+                                  ? () => unawaited(
+                                      addMoment(context, controller, focusNode),
+                                    )
+                                  : null,
                             ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -1360,7 +1377,10 @@ class EditDialog extends StatefulWidget {
 }
 
 class _EditDialogState extends State<EditDialog> {
-  late final _text = TextEditingController(text: widget.text);
+  late final _text = MessageController(
+    text: widget.text,
+    hasMoments: () => widget.session.triesLater,
+  );
   bool _isSaving = false;
   String? _problem;
 
@@ -1404,6 +1424,7 @@ class _EditDialogState extends State<EditDialog> {
               controller: _text,
               child: TextField(
                 controller: _text,
+                inputFormatters: _text.formatters,
                 style: ReadingScope.messageStyle(context),
                 autofocus: true,
                 minLines: 2,

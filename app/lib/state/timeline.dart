@@ -60,6 +60,9 @@ class Timeline extends ChangeNotifier {
       wait = wait ?? SlowWait(() => 0);
 
   final Null9Api _api;
+
+  /// Hears of each message that this device sent here.
+  void Function(Message sent)? onSent;
   final String channelId;
 
   /// The slow mode of the channel. Whoever made it puts it away.
@@ -507,6 +510,7 @@ class Timeline extends ChangeNotifier {
         wait.start(seq: sent.seq);
         apply(sent);
         if (root != null) noteReply(sent);
+        if (!_isDisposed) onSent?.call(sent);
       } on ApiException catch (error) {
         if (error.isPassing) {
           message.progress = null;

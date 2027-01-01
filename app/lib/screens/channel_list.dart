@@ -101,6 +101,8 @@ class ChannelList extends StatefulWidget {
     required this.onThreads,
     required this.onEvents,
     required this.onStreams,
+    required this.onGames,
+    required this.onFindGame,
     this.onRequests,
     required this.onSettings,
     required this.onTool,
@@ -112,6 +114,7 @@ class ChannelList extends StatefulWidget {
     this.isInThreads = false,
     this.isInEvents = false,
     this.isInStreams = false,
+    this.isInGames = false,
     this.isInRequests = false,
     this.showSelection = true,
   });
@@ -140,6 +143,12 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the games in common with the people of this person's call.
+  final VoidCallback onGames;
+
+  /// The same with the people in the call of a channel.
+  final void Function(Channel channel) onFindGame;
+
   /// Opens the page to ask for films and series. Null where the server has none.
   final VoidCallback? onRequests;
 
@@ -166,6 +175,7 @@ class ChannelList extends StatefulWidget {
   final bool isInThreads;
   final bool isInEvents;
   final bool isInStreams;
+  final bool isInGames;
   final bool isInRequests;
   final bool showSelection;
 
@@ -605,6 +615,15 @@ class _ChannelListState extends State<ChannelList> {
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (session.comparesGames && channel.kind == ChannelKind.voice)
+        [
+          MenuAction(
+            Icons.videogame_asset_outlined,
+            'Find a game',
+            spoken: 'Find a game for ${channel.name}',
+            () => widget.onFindGame(channel),
+          ),
+        ],
       if (channel.kind == ChannelKind.text)
         muteChannelActions(
           context,
@@ -746,6 +765,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isInThreads &&
         !widget.isInEvents &&
         !widget.isInStreams &&
+        !widget.isInGames &&
         widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
@@ -1123,6 +1143,15 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.comparesGames)
+          ListButton(
+            icon: Icons.videogame_asset_outlined,
+            text: 'Games in common',
+            isBold: widget.isInGames,
+            isSelected: widget.isInGames,
+            colour: widget.isInGames ? palette.listText : palette.listMuted,
+            onTap: widget.onGames,
+          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,

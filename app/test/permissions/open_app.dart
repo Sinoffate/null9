@@ -36,6 +36,7 @@ import '../fake_releases.dart';
 import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
+import '../games_in_common/fake_steam.dart';
 import '../notifications/fake_notices.dart';
 import '../recording/fake_recording_files.dart';
 import '../notifications/fake_phone.dart';
@@ -108,6 +109,7 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool? hasLinkPreviews,
   bool knowsPlaceRoles = false,
   String? temporaryRoleId,
   int? slowMode,
@@ -118,6 +120,7 @@ ServerDetails serverWith({
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasLinkPreviews: hasLinkPreviews,
   hasEvents: hasEvents,
   hasStreamPlans: hasStreamPlans,
   hasFreeTimes: hasFreeTimes,
@@ -231,6 +234,11 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+  final steamKey = FakeSecretStore();
+  final steam = FakeSteam();
+
+  /// Looks at the pages behind links. Null finds none.
+  FindPreview? findPreview;
 
   /// The same.
   Programs? programs;
@@ -294,6 +302,7 @@ class OpenApp {
     addTearDown(tester.view.reset);
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
+      findPreview: findPreview,
       store: FakeSessionStore()
         ..saved = isSignedIn
             ? SavedSession(
@@ -311,6 +320,8 @@ class OpenApp {
       askStillThere: askStillThere,
       sayHandUp: () => handSounds++,
       games: games,
+      steamKey: steamKey,
+      steam: steam,
       programs: programs,
       soundFiles: soundFiles,
       plex: plex,

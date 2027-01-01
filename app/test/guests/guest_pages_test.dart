@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/guests/models.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/invites/invite_links.dart';
 import 'package:null9/headset/headset_buttons.dart';
 import 'package:null9/headset/headset_choice.dart';
@@ -15,7 +18,10 @@ import 'package:null9/state/priority_speakers.dart';
 import 'package:null9/state/settings.dart';
 
 import '../headset/fake_headset.dart';
+import '../hotkeys/fake_held_keys_watcher.dart';
+import '../hotkeys/fake_hotkey_watcher.dart';
 import '../permissions/open_app.dart';
+import '../voice_input/fake_watcher.dart';
 import 'fake_guest_api.dart';
 
 const _code = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -537,6 +543,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Record this call').hitTestable(), findsNothing);
       expect(find.text('Join a call as a guest?').hitTestable(), findsOne);
+    });
+
+    testDesktop('the quick switcher leaves the call of the guest in reach', (
+      tester,
+    ) async {
+      final hotkeys = it.hotkeys = Hotkeys(
+        voice: it.voice,
+        watchers: KeyWatchers(
+          talk: FakeWatcher(),
+          held: FakeHeldKeysWatcher(),
+          hotkeys: FakeHotkeyWatcher(),
+        ),
+        save: (_) {},
+      );
+      addTearDown(hotkeys.dispose);
+      await it.open(tester);
+      await toCall(tester);
+      await tapOn(tester, find.text('nullHybrid').first);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Quick switcher'), findsOne);
+      await tapOn(tester, find.text('Unmute').hitTestable());
+      expect(it.calls.state.value.isMuted, isFalse);
+      expect(find.bySemanticsLabel('Quick switcher'), findsOne);
     });
 
     testDesktop('the button of a headset belongs to the call of the guest', (

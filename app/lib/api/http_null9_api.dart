@@ -9,6 +9,7 @@ import '../guests/http_guest_api.dart';
 import '../guests/models.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
@@ -20,6 +21,7 @@ import 'host_info.dart';
 import '../direct/direct_api.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
+import '../link_previews/link_picture.dart';
 import '../gifs/gif_picture.dart' show maxGifBytes;
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
@@ -687,6 +689,33 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  ) => _send(
+    'POST',
+    '/messages/$messageId/previews',
+    utf8.encode(
+      jsonEncode({
+        'url': url,
+        'title': preview.title,
+        'description': preview.description,
+        if (preview.picture case final picture?)
+          'picture': base64.encode(picture),
+      }),
+    ),
+  );
+
+  @override
+  Future<void> removeLinkPreview(String messageId, String previewId) =>
+      _ask('DELETE', '/messages/$messageId/previews/$previewId');
+
+  @override
+  Future<Uint8List> readLinkPicture(String previewId) =>
+      _readAll('/link-previews/$previewId', maxLinkPictureBytes);
+
+  @override
   Future<void> renameEmoji(String serverId, String emojiId, String name) =>
       _ask('PATCH', '/servers/$serverId/emoji/$emojiId', body: {'name': name});
 
@@ -1306,6 +1335,44 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     _ask('PUT', '/me/status', body: status.toJson()),
     Account.fromJson,
   );
+
+  @override
+  Future<List<SharedGame>> myGames() => readAnswer(
+    _ask('GET', '/me/games'),
+    (json) => [
+      for (final game in json['games'] as List)
+        SharedGame.fromJson(game as Json),
+    ],
+  );
+
+  @override
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  }) => _ask(
+    'PATCH',
+    '/me/games',
+    body: {
+      'add': [for (final game in add) game.toJson()],
+      'remove': remove,
+    },
+  );
+
+  @override
+  Future<void> stopSharingGames() => _ask('DELETE', '/me/games');
+
+  @override
+  Future<GameComparison> compareGames(String serverId, Set<String> userIds) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/servers/$serverId/games/compare',
+          body: {
+            'user_ids': [...userIds],
+          },
+        ),
+        GameComparison.fromJson,
+      );
 
   @override
   Future<Account> setJoinSound(Uint8List sound) =>

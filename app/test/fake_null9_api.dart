@@ -13,6 +13,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
 import 'package:null9/health/machine_health.dart';
@@ -238,6 +239,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<SharedFile> files = const [],
     DiceRoll? roll,
     NewPoll? poll,
+    List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
   }) {
@@ -264,6 +266,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       threadRootId: root,
       files: files,
       roll: roll,
+      previews: previews,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
@@ -631,6 +634,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? picture,
     String? Function()? joinSound,
     PersonStatus? status,
+    bool? sharesGames,
   }) => account = Account(
     id: account.id,
     username: account.username,
@@ -642,6 +646,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     hasJoinSounds: account.hasJoinSounds,
     status: status ?? account.status,
     hasStatuses: account.hasStatuses,
+    sharesGames: sharesGames ?? account.sharesGames,
   );
 
   /// Every status that was sent, in order.
@@ -652,6 +657,69 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     _check('set status');
     statuses.add(status);
     return _changeMe(picture: account.picture, status: status);
+  }
+
+  /// What each person shares, by their id. Someone without any shares nothing.
+  final Map<String, List<SharedGame>> gamesOf = {};
+
+  @override
+  Future<List<SharedGame>> myGames() async {
+    _check('my games');
+    return [...?gamesOf[account.id]];
+  }
+
+  @override
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  }) async {
+    final (names, removed) = (add.map((game) => game.name), remove);
+    _check('share games +${names.join(',')} -${removed.join(',')}');
+    gamesOf[account.id] = [
+      for (final game in gamesOf[account.id] ?? const <SharedGame>[])
+        if (!remove.contains(game.name)) game,
+      ...add,
+    ];
+    _changeMe(
+      picture: account.picture,
+      sharesGames: gamesOf[account.id]!.isNotEmpty,
+    );
+  }
+
+  @override
+  Future<void> stopSharingGames() async {
+    _check('stop sharing games');
+    gamesOf.remove(account.id);
+    _changeMe(picture: account.picture, sharesGames: false);
+  }
+
+  @override
+  Future<GameComparison> compareGames(
+    String serverId,
+    Set<String> userIds,
+  ) async {
+    _check('compare games with ${userIds.join(',')} on $serverId');
+    final people = {account.id, ...userIds};
+    bool shares(String id) => gamesOf[id]?.isNotEmpty ?? false;
+    if (!shares(account.id)) {
+      throw const ApiException(
+        ApiProblem.conflict,
+        'Share your own games first.',
+      );
+    }
+    final owners = <String, Set<String>>{};
+    for (final id in people) {
+      for (final game in gamesOf[id] ?? const <SharedGame>[]) {
+        (owners[game.name] ??= {}).add(id);
+      }
+    }
+    return GameComparison(
+      games: [
+        for (final MapEntry(key: name, value: userIds) in owners.entries)
+          if (userIds.length > 1) (name: name, userIds: userIds),
+      ],
+      notSharing: {...people.where((id) => !shares(id))},
+    );
   }
 
   @override
@@ -1204,6 +1272,32 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> follow(String rootId, {required bool isFollowing}) async {
     _check('follow $rootId $isFollowing');
     isFollowing ? followed.add(rootId) : followed.remove(rootId);
+  }
+
+  /// What the app added, in order.
+  final addedPreviews = <(String, String, FoundPreview)>[];
+
+  @override
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  ) async {
+    _check('preview of $url for $messageId');
+    addedPreviews.add((messageId, url, preview));
+  }
+
+  @override
+  Future<void> removeLinkPreview(String messageId, String previewId) async =>
+      _check('remove preview $previewId of $messageId');
+
+  final linkPictures = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List> readLinkPicture(String previewId) async {
+    _check('link picture $previewId');
+    return linkPictures[previewId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
   }
 
   @override

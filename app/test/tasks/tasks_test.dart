@@ -204,7 +204,8 @@ void main() {
     tester,
   ) async {
     await opened.open(tester);
-    await tapOn(tester, find.byTooltip('Add a task'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a task'));
     expect(find.textContaining('words taken from it'), findsNothing);
     expect(isEnabled(tester, 'Make the task'), isFalse);
     final title = find.descendant(
@@ -586,7 +587,8 @@ void main() {
     await opened.session.joinCall(opened.session.channelHere('room')!);
     await tester.pumpAndSettle();
     await tapOn(tester, find.text('netcode'));
-    await tapOn(tester, find.byTooltip('Add a task'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a task'));
     Finder ofCall(String label) => find.bySemanticsLabel(label).hitTestable();
     expect(find.text('Make a task'), findsOneWidget);
     expect(ofCall('Mute'), findsOneWidget);
@@ -608,7 +610,8 @@ void main() {
   testDesktop('a click beside the window keeps what was typed', (tester) async {
     opened.api.tasks.add('Try the fix');
     await openList(tester);
-    await tapOn(tester, find.byTooltip('Add a task'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a task').last);
     await tester.enterText(find.byType(TextField).last, 'Something else');
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
