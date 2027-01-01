@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use background_effect::effect::{Effect, Instead, Picture, Turn};
-use background_effect::guard::{Change, Guard, State};
+use background_effect::guard::{Change, Guard, State, Time};
 use background_effect::model::Kind;
 use tract_tflite::internal::{TractResult, bail};
 
@@ -21,19 +21,28 @@ fn clear() -> Vec<u8> {
 
 /// A clock that only the tests move.
 #[derive(Clone)]
-struct Clock(Arc<Mutex<Instant>>);
+struct Clock(Arc<Mutex<Time>>);
 
 impl Clock {
     fn new() -> Self {
-        Self(Arc::new(Mutex::new(Instant::now())))
+        Self(Arc::new(Mutex::new(Time { now: Instant::now(), worked: Duration::ZERO })))
     }
 
-    fn now(&self) -> Instant {
+    fn time(&self) -> Time {
         *self.0.lock().unwrap()
     }
 
+    fn now(&self) -> Instant {
+        self.time().now
+    }
+
     fn wait(&self, time: Duration) {
-        *self.0.lock().unwrap() += time;
+        self.0.lock().unwrap().now += time;
+    }
+
+    fn work(&self, time: Duration) {
+        self.wait(time);
+        self.0.lock().unwrap().worked += time;
     }
 }
 
@@ -48,6 +57,7 @@ enum Breaks {
 struct Fake {
     clock: Clock,
     takes: Rc<Cell<Duration>>,
+    waits: Rc<Cell<Duration>>,
     breaks: Rc<Cell<Breaks>>,
     ran: Rc<Cell<u32>>,
 }
@@ -61,7 +71,8 @@ impl Change for Fake {
         changed: &mut [u8],
     ) -> TractResult<()> {
         self.ran.set(self.ran.get() + 1);
-        self.clock.wait(self.takes.get());
+        self.clock.work(self.takes.get());
+        self.clock.wait(self.waits.get());
         changed.fill(picture.planes[0].dots[0]);
         match self.breaks.get() {
             Breaks::Never => changed.fill(1),
@@ -77,6 +88,7 @@ struct Call {
     guard: Guard<Fake>,
     clock: Clock,
     takes: Rc<Cell<Duration>>,
+    waits: Rc<Cell<Duration>>,
     breaks: Rc<Cell<Breaks>>,
     ran: Rc<Cell<u32>>,
 }
@@ -86,9 +98,10 @@ impl Call {
         let clock = Clock::new();
         let now = clock.clone();
         Self {
-            guard: Guard::new(Box::new(move || now.now())),
+            guard: Guard::new(Box::new(move || now.time())),
             clock,
             takes: Rc::new(Cell::new(Duration::from_millis(takes))),
+            waits: Rc::default(),
             breaks: Rc::new(Cell::new(Breaks::Never)),
             ran: Rc::default(),
         }
@@ -104,6 +117,7 @@ impl Call {
         self.guard.start(Ok(Fake {
             clock: self.clock.clone(),
             takes: self.takes.clone(),
+            waits: self.waits.clone(),
             breaks: self.breaks.clone(),
             ran: self.ran.clone(),
         }));
@@ -249,18 +263,26 @@ fn one_slow_picture_changes_nothing() {
 
 #[test]
 fn shows_every_second_picture_while_the_computer_is_busy() {
-    let mut call = Call::started(9);
-    let all = call.watch(10);
-    assert!((295..=305).contains(&all), "{all}");
-    call.takes.set(Duration::from_millis(17));
-    call.watch(3);
-    let half = call.watch(10);
-    assert!((148..=153).contains(&half), "{half}");
-    assert_eq!(call.guard.state(), State::Runs);
-    // And all of them again, some seconds after it has calmed down.
-    call.takes.set(Duration::from_millis(9));
-    call.watch(12);
-    assert!(call.watch(10) >= 295);
+    let busy: [fn(&Call); 2] = [
+        |call| call.takes.set(Duration::from_millis(22)),
+        // Other programs have the processor for some of the time.
+        |call| call.waits.set(Duration::from_millis(3)),
+    ];
+    for busy in busy {
+        let mut call = Call::started(9);
+        let all = call.watch(10);
+        assert!((295..=305).contains(&all), "{all}");
+        busy(&call);
+        call.watch(5);
+        let half = call.watch(10);
+        assert!((148..=153).contains(&half), "{half}");
+        assert_eq!(call.guard.state(), State::Runs);
+        // And all of them again, some seconds after it has calmed down.
+        call.takes.set(Duration::from_millis(9));
+        call.waits.set(Duration::ZERO);
+        call.watch(12);
+        assert!(call.watch(10) >= 295);
+    }
 }
 
 #[test]
@@ -277,7 +299,8 @@ fn leaves_a_camera_with_few_pictures_alone() {
 
 #[test]
 fn gives_nothing_for_a_picture_that_makes_no_sense() {
-    let mut guard = Guard::new(Box::new(Instant::now));
+    let clock = Clock::new();
+    let mut guard = Guard::new(Box::new(move || clock.time()));
     guard.start(Ok(Effect::load(Kind::Wide).unwrap()));
     let clear = clear();
     let mut picture = Picture::packed(SIZE.0, SIZE.1, &clear);

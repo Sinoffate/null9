@@ -6,12 +6,12 @@ use std::slice;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tract_tflite::internal::{TractResult, format_err};
 
 use crate::effect::{Instead, Picture, Plane, Turn, from_rgb};
-use crate::guard::{Change, Guard, State};
+use crate::guard::{Change, Guard, State, Time};
 
 /// What the person wants behind them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ impl<C: Change + Send + 'static> Background<C> {
         let background = Arc::new(Self {
             load: Box::new(load),
             choice: Mutex::new(choice),
-            guard: Mutex::new(Guard::new(Box::new(Instant::now))),
+            guard: Mutex::new(Guard::new(Box::new(time))),
             start: Mutex::new(Start {
                 was_asked: false,
                 is_loading: false,
@@ -227,6 +227,59 @@ impl<C: Change + Send + 'static> Background<C> {
 pub struct Part {
     dots: *const u8,
     stride: i32,
+}
+
+fn time() -> Time {
+    Time { now: Instant::now(), worked: worked() }
+}
+
+/// How long this thread has worked so far.
+#[cfg(unix)]
+fn worked() -> Duration {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Spec {
+        seconds: i64,
+        nanos: i64,
+    }
+    unsafe extern "C" {
+        fn clock_gettime(clock: i32, time: *mut Spec) -> i32;
+    }
+    /// `CLOCK_THREAD_CPUTIME_ID` of Linux.
+    const THIS_THREAD: i32 = 3;
+    let mut time = Spec::default();
+    // SAFETY: it only writes the two numbers.
+    unsafe { clock_gettime(THIS_THREAD, &raw mut time) };
+    Duration::new(time.seconds as u64, time.nanos as u32)
+}
+
+/// How long this thread has worked so far. Windows counts in steps of up to 16 ms, which the
+/// average over many pictures evens out.
+#[cfg(windows)]
+fn worked() -> Duration {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> isize;
+        fn GetThreadTimes(
+            thread: isize,
+            created: *mut u64,
+            ended: *mut u64,
+            system: *mut u64,
+            own: *mut u64,
+        ) -> i32;
+    }
+    let [mut created, mut ended, mut system, mut own] = [0; 4];
+    // SAFETY: it only writes the four numbers, and the thread is always right.
+    unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &raw mut created,
+            &raw mut ended,
+            &raw mut system,
+            &raw mut own,
+        )
+    };
+    Duration::from_nanos((system + own) * 100)
 }
 
 /// Lets everything else on the computer go first, from now on and for this thread only. A game

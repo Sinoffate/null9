@@ -55,13 +55,22 @@ const CHANCES: u32 = 3;
 const GOOD: Duration = Duration::from_secs(5 * 60);
 
 /// From here on, every second picture is enough.
-const BUSY: Duration = Duration::from_millis(20);
-/// Below this, a picture costs so little that it doesn't matter how busy the computer is.
-const CHEAP: Duration = Duration::from_millis(12);
+const LONG: Duration = Duration::from_millis(20);
+/// The same if the effect spends more than one part of this many waiting, because other
+/// programs have all of the processor.
+const WAITS: u32 = 8;
 /// How long it has to be calm before all pictures count again.
 const CALM: Duration = Duration::from_secs(5);
 /// A bit more than a picture of 30 a second takes, and less than two.
 const APART: Duration = Duration::from_millis(50);
+
+/// Tells the time.
+#[derive(Clone, Copy, Debug)]
+pub struct Time {
+    pub now: Instant,
+    /// How long this thread has worked so far, without the time that it waited.
+    pub worked: Duration,
+}
 
 enum Phase {
     Starting,
@@ -72,7 +81,7 @@ enum Phase {
 }
 
 pub struct Guard<C> {
-    now: Box<dyn Fn() -> Instant + Send>,
+    clock: Box<dyn Fn() -> Time + Send>,
     change: Option<C>,
     phase: Phase,
     slow: u32,
@@ -80,26 +89,27 @@ pub struct Guard<C> {
     since: Instant,
     average: Duration,
     seen: u32,
-    /// The shortest average so far: what a picture takes while nothing else needs the computer.
-    best: Duration,
+    /// The average time that it waited for the processor.
+    waited: Duration,
     /// Until when it is enough to change every second picture.
     busy_until: Option<Instant>,
     last: Option<Instant>,
 }
 
 impl<C: Change> Guard<C> {
-    /// Gives nothing until [`start`](Self::start). `now` tells the time.
-    pub fn new(now: Box<dyn Fn() -> Instant + Send>) -> Self {
-        let since = now();
+    /// Gives nothing until [`start`](Self::start). `clock` has to be read on the thread
+    /// of the camera only.
+    pub fn new(clock: Box<dyn Fn() -> Time + Send>) -> Self {
+        let since = Instant::now();
         Self {
-            now,
+            clock,
             change: None,
             phase: Phase::Starting,
             slow: 0,
             since,
             average: Duration::ZERO,
             seen: 0,
-            best: Duration::MAX,
+            waited: Duration::ZERO,
             busy_until: None,
             last: None,
         }
@@ -111,7 +121,7 @@ impl<C: Change> Guard<C> {
         match change {
             Ok(change) => {
                 self.change = Some(change);
-                self.run();
+                self.run((self.clock)().now);
             }
             Err(_) => self.stop(),
         }
@@ -122,7 +132,6 @@ impl<C: Change> Guard<C> {
         self.change = None;
         self.phase = Phase::Starting;
         self.slow = 0;
-        self.best = Duration::MAX;
         self.measure_anew();
     }
 
@@ -144,7 +153,7 @@ impl<C: Change> Guard<C> {
         instead: Instead,
         out: &mut [u8],
     ) -> bool {
-        let start = (self.now)();
+        let Time { now: start, worked } = (self.clock)();
         match self.phase {
             Phase::Starting | Phase::Stopped => return false,
             Phase::Rests { until } if start < until => return false,
@@ -163,8 +172,9 @@ impl<C: Change> Guard<C> {
             self.stop();
             return false;
         }
-        let end = (self.now)();
-        self.measure(end - start, end);
+        let end = (self.clock)();
+        let took = end.now - start;
+        self.measure(took, took.saturating_sub(end.worked - worked), end.now);
         matches!(self.phase, Phase::Runs)
     }
 
@@ -174,11 +184,12 @@ impl<C: Change> Guard<C> {
             && self.last.is_some_and(|last| now - last < APART)
     }
 
-    fn measure(&mut self, took: Duration, now: Instant) {
+    fn measure(&mut self, took: Duration, waited: Duration, now: Instant) {
         self.seen = (self.seen + 1).min(PICTURES);
         // Once in a while a computer stops for a moment. That isn't the effect's fault.
         let took = took.min(LIMIT * 2);
         self.average = (self.average * (self.seen - 1) + took) / self.seen;
+        self.waited = (self.waited * (self.seen - 1) + waited.min(took)) / self.seen;
         if self.seen < PICTURES {
             return;
         }
@@ -192,27 +203,27 @@ impl<C: Change> Guard<C> {
             return;
         }
         if matches!(self.phase, Phase::Tries) {
-            self.run();
+            self.run(now);
         }
         if now - self.since >= GOOD {
             self.slow = 0;
         }
-        self.best = self.best.min(self.average);
-        if self.average > BUSY || self.average > CHEAP.max(self.best * 3 / 2) {
+        if self.average > LONG || self.waited * WAITS > self.average {
             self.busy_until = Some(now + CALM);
         }
     }
 
     fn measure_anew(&mut self) {
         self.average = Duration::ZERO;
+        self.waited = Duration::ZERO;
         self.seen = 0;
         self.busy_until = None;
         self.last = None;
     }
 
-    fn run(&mut self) {
+    fn run(&mut self, now: Instant) {
         self.phase = Phase::Runs;
-        self.since = (self.now)();
+        self.since = now;
     }
 
     fn stop(&mut self) {
