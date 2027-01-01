@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
+import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/menu_parts.dart';
@@ -39,6 +41,7 @@ final campfireInterface = AppInterface(
     page: (_) => CampfireLook.night,
   ),
   pages: CampfireLook.pages.of,
+  trim: campfireTrim,
   fonts: const [SceneFont.grandstander],
 );
 
@@ -97,7 +100,7 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
   /// For a phone: the lanterns, the fire, and the other fires below it, in one scroll.
   Widget _small(BuildContext context, BoxConstraints box) {
     final call = host.session.callChannel;
-    final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+    final text = max(1.0, ReadingScope.room(context));
     final rooms = [
       for (final room in host.session.voiceChannels)
         if (room.id != call?.id) room,
@@ -210,11 +213,9 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
     // A small window needs the height for the people.
     final isLow = box.maxHeight < 560;
     // Then the fires far away stand on the hills behind the big one.
-    final isTall =
-        box.maxHeight > 640 * max(1, MediaQuery.textScalerOf(context).scale(1));
+    final isTall = box.maxHeight > 640 * max(1, ReadingScope.room(context));
     // Many warnings about the call can take the room of the fires far away.
-    final isTiny =
-        box.maxHeight < 420 * max(1, MediaQuery.textScalerOf(context).scale(1));
+    final isTiny = box.maxHeight < 420 * max(1, ReadingScope.room(context));
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -577,8 +578,7 @@ class _FarFires extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
       child: LayoutBuilder(
         builder: (context, box) {
-          final width =
-              196.0 * max(1, MediaQuery.textScalerOf(context).scale(0.85));
+          final width = 196.0 * max(1, ReadingScope.room(context, 0.85));
           final fits = max(1, box.maxWidth ~/ width);
           final hasMore = all.length > min(_most, fits);
           final count = min(_most, hasMore ? max(1, fits - 1) : fits);
@@ -775,7 +775,10 @@ class _FireRow extends StatelessWidget {
                 ),
               ),
             ),
-            _WayIn(host: host, room: room, height: 48),
+            ReadingScope.halfWidth(
+              context,
+              child: _WayIn(host: host, room: room, height: 48),
+            ),
           ],
         ),
       ),
@@ -936,11 +939,11 @@ class _FirePlace extends StatelessWidget {
               constraints: BoxConstraints(
                 maxHeight: box.maxHeight > 200
                     ? box.maxHeight * 0.5
-                    : box.maxHeight - 6,
+                    : max(0, box.maxHeight - 6),
               ),
               child: SingleChildScrollView(child: words),
             ),
-          const SizedBox(height: 6),
+          if (box.maxHeight >= 6) const SizedBox(height: 6),
         ],
       ),
     );
@@ -1063,7 +1066,7 @@ class _Seats extends StatelessWidget {
     builder: (context, box) {
       if (callers.isEmpty) return const SizedBox.shrink();
       // Below the figures: the log they sit on, and their names.
-      final words = 42 * MediaQuery.textScalerOf(context).scale(1);
+      final words = 42 * ReadingScope.room(context);
       final width = min(box.maxWidth / most, max(230.0, box.maxHeight * 0.4));
       final scale = min(
         (width - 6) / Camper.size.width,
@@ -1165,7 +1168,7 @@ class _Sitting extends StatelessWidget {
             ],
           ),
         ),
-        SizedBox(height: 15 * MediaQuery.textScalerOf(context).scale(1)),
+        SizedBox(height: 15 * ReadingScope.room(context)),
         _Plate(
           child: ShrinkingText(
             caller.volume == 1

@@ -149,7 +149,8 @@ impl Change<'_> {
     }
 
     /// Makes a new group for a conversation whose group is lost. Only people from its last
-    /// group come along, so that a server can't bring back someone who left.
+    /// group come along, so that a server can't bring back someone who left. One that was
+    /// restored from a backup may offer them.
     pub fn start_again(
         &self,
         id: Uuid,
@@ -160,17 +161,24 @@ impl Change<'_> {
         match conversation.state {
             State::Open | State::PutBack => {}
             State::NotPrivate => return Err(Error::NotPrivate),
+            // It came with a copy, and this device was never there. So it has no list of people
+            // to compare, like for a conversation that it never heard of.
+            State::Out if self.was_never_in(id)? => {
+                return self.start(conversation.kind, offered, server_key);
+            }
             State::Out => return Err(Error::NotInConversation),
         }
         if matches!(conversation.kind, Kind::Own(_)) && !self.am_approved()? {
             return Err(Error::NotApproved);
         }
+        let mut still_here = Vec::with_capacity(offered.len());
         for one in offered {
-            if !self.was_here(id, one.identity.user)? {
-                return Err(Rule::NotAllowed.into());
+            let user = one.identity.user;
+            if self.was_here(id, user)? && !self.is_back(id, user)? {
+                still_here.push(one.clone());
             }
         }
-        self.start(conversation.kind, offered, server_key)
+        self.start(conversation.kind, &still_here, server_key)
     }
 
     /// The groups that the server has not answered for yet.
@@ -343,6 +351,10 @@ impl Change<'_> {
             "UPDATE conversation SET owes_keys = ?2, owes_devices = ?3 WHERE id = ?1",
             params![id, last_resort, !matches!(kind, Kind::Own(_))],
         )?;
+        if kind == Kind::Group {
+            // It may have been made by the very person who was taken out.
+            self.note_returned(id, &group)?;
+        }
         self.note_members(id, &group)?;
         Ok(maker)
     }

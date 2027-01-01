@@ -12,6 +12,7 @@ class OutgoingFile {
     required this.size,
     required this.open,
     this.isCleaned = false,
+    this.pastedText,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
 
@@ -29,6 +30,9 @@ class OutgoingFile {
 
   /// Whether place, time and camera were taken out of it.
   final bool isCleaned;
+
+  /// What it was made from, if someone pasted a long text. Null for any other file.
+  final String? pastedText;
 
   /// What the server calls it, once it was announced.
   String? id;

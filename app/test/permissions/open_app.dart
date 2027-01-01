@@ -10,6 +10,7 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -17,9 +18,11 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/ui/window_frame.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
+import '../direct/fake_direct.dart';
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -68,7 +71,7 @@ const roles = [
     position: 2,
     permissions: {'kick_members', 'from_a_newer_server'},
   ),
-  Role(id: 'builder', name: 'Builder', position: 1),
+  Role(id: 'builder', name: 'Builder', position: 1, isHiddenInList: false),
   Role(id: 'all', name: 'everyone', position: 0, permissions: _member),
 ];
 
@@ -90,12 +93,20 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  bool hasTournaments = false,
+  bool hasEvents = false,
+  Map<String, int>? limits,
+  CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
 }) => ServerDetails(
+  cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasEvents: hasEvents,
   hasPermissionParts: hasParts,
+  limits: limits,
+  hasTournaments: hasTournaments,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -183,6 +194,9 @@ class OpenApp {
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
+  /// The clock of the sleep timer. Null for the real one.
+  DateTime Function()? now;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -193,6 +207,10 @@ class OpenApp {
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
+
+  /// Private conversations. Null as in an app that has none, unless a test sets it before it
+  /// opens the app.
+  FakeDirect? direct;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -204,6 +222,9 @@ class OpenApp {
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
+
+  /// Null leaves the frame of the window to the system.
+  WindowFrame? frame;
 
   final store = FakeSettingsStore();
   late final settings = Settings(store);
@@ -242,9 +263,11 @@ class OpenApp {
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      now: now ?? DateTime.now,
       games: games,
       plex: plex,
       seerr: seerr,
+      makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
@@ -268,6 +291,7 @@ class OpenApp {
         settings: settings,
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
+        frame: frame,
       ),
     );
     await app.start();
@@ -285,10 +309,13 @@ class OpenApp {
   }) async {
     await open(tester, size: size);
     await tapOn(tester, find.text('Server settings'));
-    await tapOn(tester, find.text(part).first);
+    await tapOn(tester, settingsPage(part));
     api.log.clear();
   }
 }
+
+/// The entry of a page in the list of settings. A heading can have the same name.
+Finder settingsPage(String title) => find.widgetWithText(ListButton, title);
 
 Finder field(String label) => find.descendant(
   of: find.byWidgetPredicate((w) => w is LabelledField && w.label == label),

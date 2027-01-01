@@ -466,6 +466,8 @@ fn emptying_takes_the_messages_and_leaves_the_conversation() {
     tess.messages.forget(id).unwrap();
     assert!(!file_holds(&tess, "next"));
     assert_eq!(tess.messages.number(id).unwrap(), None);
+    // Declining and joining at the same time both do it.
+    tess.messages.forget(id).unwrap();
 }
 
 #[test]

@@ -13,6 +13,7 @@
 #include "stream_windows.h"
 #include "tray.h"
 #include "win32_window.h"
+#include "window_frame.h"
 #include "window_memory.h"
 
 // A window that does nothing but host a Flutter view.
@@ -46,6 +47,7 @@ class FlutterWindow : public Win32Window {
   WindowMemory memory_;
   EdgeWindow edge_{memory_};
   Tray tray_;
+  WindowFrame frame_;
   Links links_;
 };
 

@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::{
+    backup_code::BackupKey,
+    error::{Error, Result},
+};
 
 const VERSION: u64 = 1;
 /// Largest readable message, in bytes.
@@ -21,7 +24,7 @@ pub fn base64(bytes: &[u8]) -> String {
     Base64::encode_string(bytes)
 }
 
-mod key {
+pub(crate) mod key {
     use super::*;
 
     pub fn serialize<S: serde::Serializer>(
@@ -106,6 +109,16 @@ pub enum Content {
     DeviceRevoked {
         device_keys: Vec<DeviceKey>,
     },
+    /// A copy of the history for one device. Made by [`crate::Messages::send_history`] only.
+    History {
+        session_id: Uuid,
+        file: File,
+    },
+    /// The key of the locked backup, or nothing once there is none to add to. Made by
+    /// [`crate::Messages::turn_on_backup`] and its like only.
+    Backup {
+        key: Option<BackupKey>,
+    },
 }
 
 impl Content {
@@ -119,12 +132,21 @@ impl Content {
     }
 
     /// Whether it says whose a device is. That goes out even while everything else waits,
-    /// because it is what others wait for.
+    /// because it is what others wait for. That a key is given up is as urgent, and tells
+    /// nobody anything.
     pub fn is_about_devices(&self) -> bool {
         matches!(
             self,
-            Self::DeviceApproved { .. } | Self::MyDevices { .. } | Self::DeviceRevoked { .. }
+            Self::DeviceApproved { .. }
+                | Self::MyDevices { .. }
+                | Self::DeviceRevoked { .. }
+                | Self::Backup { key: None }
         )
+    }
+
+    /// Whether only a call of its own may write it, because that one checks more.
+    pub(crate) fn has_own_call(&self) -> bool {
+        self.is_about_devices() || matches!(self, Self::History { .. } | Self::Backup { .. })
     }
 
     /// How the history sorts it, and the message that it is about.
@@ -135,6 +157,8 @@ impl Content {
             Self::Delete { of } => ("delete", Some(*of)),
             Self::React { of, .. } => ("react", Some(*of)),
             Self::Name { .. } => ("name", None),
+            Self::History { .. } => ("history", None),
+            Self::Backup { .. } => ("backup", None),
             _ => ("other", None),
         }
     }
@@ -142,6 +166,7 @@ impl Content {
     pub(crate) fn file_ids(&self) -> Vec<Uuid> {
         match self {
             Self::Text(text) => text.files.iter().map(|file| file.id).collect(),
+            Self::History { file, .. } => vec![file.id],
             _ => vec![],
         }
     }

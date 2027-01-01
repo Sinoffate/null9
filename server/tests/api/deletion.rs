@@ -13,8 +13,13 @@ use crate::{
     direct::Device,
     emoji,
     files::wait_until_empty,
+    free_times,
+    looks::banner,
+    picks,
+    planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
+    sound_packs,
     themes::{share, theme},
     two_factor::turn_on,
 };
@@ -27,16 +32,22 @@ const NAME: &str = "zanzibar";
 /// it. **A new column has to be added here or to `OTHERS`,** or the test fails. When it
 /// goes here, also give the person something in it in `fill`.
 const ABOUT_PEOPLE: &[(&str, &str)] = &[
+    ("banners.user_id", "goes with the row, and the banner with it"),
     ("bans.banned_by", "emptied"),
     ("bans.reason", "goes with the ban on them. A reason they gave for someone else stays"),
     ("bans.user_id", "goes with the row"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("event_notices.user_id", "goes with the row"),
+    ("event_people.user_id", "goes with the row"),
+    ("counters.changed_by", "emptied"),
     ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
     ("conversation_people.user_id", "goes with the row"),
     ("conversations.pair_high", "goes with the row"),
     ("conversations.pair_low", "goes with the row"),
+    ("decisions.line", "emptied if they wrote it, or if it came from their message"),
+    ("decisions.marked_by", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
@@ -47,35 +58,78 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("given_badges.given_by", "emptied"),
     ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
     ("given_badges.user_id", "goes with the row"),
+    ("free_time_answers.user_id", "goes with the row"),
     ("friend_requests.from_id", "goes with the row"),
     ("friend_requests.to_id", "goes with the row"),
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("hidden_messages.body", "goes with the row"),
+    ("hidden_messages.files", "goes with the row"),
+    ("hidden_messages.form", "goes with the row"),
+    ("hidden_messages.poll", "goes with the row"),
+    ("hidden_messages.roll", "goes with the row"),
+    ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
     ("member_roles.user_id", "goes with the row"),
+    ("place_roles.user_id", "goes with the row"),
     ("members.user_id", "goes with the row"),
     ("mentions.user_id", "goes with the row"),
     ("messages.author_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
+    ("messages.form", "emptied"),
+    ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
+    ("picks.choice", "goes with the row"),
+    ("picks.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("poll_answers.text", "goes with their poll"),
+    ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
+    ("planned_events.called_off_by", "emptied"),
+    ("planned_events.made_by", "goes with the row, and the event for everyone"),
+    ("planned_events.streamer_id", "goes with the row, and the planned stream for everyone"),
+    ("planned_events.title", "goes with the row"),
+    ("planned_events.words", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
+    ("report_files.name", "goes with the row, and the file with it"),
+    ("report_senders.user_id", "emptied"),
+    ("report_senders.words", "emptied, also when someone else wrote it about them"),
+    ("reports.body", "emptied"),
+    ("reports.closed_by", "emptied"),
+    ("reports.excerpt", "emptied"),
+    ("reports.note", "emptied"),
+    ("reports.passed_on_by", "emptied"),
+    ("reports.taken_by", "emptied"),
+    ("reports.user_id", "emptied"),
     ("security_keys.name", "goes with the row"),
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("slow_mode_writes.user_id", "goes with the row"),
+    ("sound_packs.file", "goes with the row"),
+    ("sound_packs.name", "goes with the row"),
+    ("sound_packs.shared_by", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
+    ("stream_follows.followed_id", "goes with the row"),
+    ("stream_follows.follower_id", "goes with the row"),
+    ("takeovers.user_id", "emptied"),
+    ("task_changes.changed_by", "emptied"),
+    ("task_changes.person_id", "emptied"),
+    ("tasks.assigned_to", "emptied"),
+    ("tasks.given_by", "emptied"),
+    ("tasks.made_by", "emptied"),
+    ("tasks.title", "emptied if they wrote it, or if it came from their message"),
+    ("tasks.title_by", "emptied"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -84,6 +138,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
+    ("tournament_entrants.name", "goes with the tournament"),
+    ("tournament_players.user_id", "goes with the row"),
+    ("tournaments.made_by", "goes with the row, and all of the tournament with it"),
+    ("tournaments.title", "goes with the row"),
     ("two_factor.user_id", "goes with the row"),
     ("users.about", "goes with the row"),
     ("users.display_name", "goes with the row"),
@@ -97,8 +155,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// the same row. `call_groups.state` names the people in a call, in a form that this test
 /// cannot search. It has a test of its own in `keys.rs`. So do the groups, entries and key
 /// packages of private messages, in `direct.rs`. `servers.owner_id` is never
-/// theirs, because someone who owns a server cannot go.
+/// theirs, because someone who owns a server cannot go. `reports.username` is only there in a
+/// report to the host, which stays whole until its end date. That has a test in `reports.rs`.
 const OTHERS: &str = "
+    banners: id image
     badges: id server_id emoji custom_id name created_at
     given_badges: server_id badge_id state given_at
     bans: server_id created_at until
@@ -108,12 +168,16 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps
+        emoji color sound_mode sound_kbps slow_mode_seconds form_only
+    event_notices: event_id id kind old_starts_at told
+    event_people: event_id server_id said_at wants_reminder reminded_for
+    counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
+    decisions: id channel_id seq message_id is_copied marked_at replaced_by
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
-        file_ids
+        file_ids sha256 size message_before
     direct_groups: conversation_id group_id epoch has_proposals state
     direct_handouts: id session_id conversation_id packages made_at
     direct_key_packages: reference session_id package is_last_resort expires_at
@@ -123,43 +187,78 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+    hidden_messages: message_id report_id emoji free_times
+    forms: id channel_id name fields version
+    file_waits: file_id session_id
+    free_time_answers: message_id server_id marks version answered_at
+    free_times: message_id starts_at half_hours ends_at event_id
     friend_requests: created_at declined withdrawn
     friends: since
+    guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
+        alone_since
+    guests: id session_id pass_id token_hash name muted joined_at
+    health: at files_free database_free memory_free processor_used sent received people streams
+    health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
-        role_name place_name
+        report_id role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify notify_muted join_sound_off
+    members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
     overrides: server_id channel_id group_id role_id allow deny
+    picks: channel_id server_id place last_turn
     pictures: id image
+    planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
+        stream_id
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    place_roles: server_id channel_id group_id role_id
+    poll_answers: message_id position
+    poll_votes: message_id position created_at
+    polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
-    roles: id server_id name position permissions color limit_timeout_minutes
+    report_files: report_id file_id position size kept
+    report_openings: report_id opened_at what
+    report_senders: report_id reason created_at
+    reports: id code server_id for_host kind username rank_role_id channel_id was_open
+        message_id file_id sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
+    roles: id server_id name position permissions always never color hidden_in_list
+        limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address
+        max_cameras camera_max_height seerr_address temporary_role_id
     sessions: id token_hash created_at last_used_at expires_at
+    slow_mode_writes: channel_id at
+    sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
+    stream_counters: message_id counter_id corner
+    stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    takeovers: term machine at planned copied_until place
+    task_changes: id task_id what changed_at
+    tasks: id server_id channel_id version message_id message_deleted is_copied made_at
+        given_at due done_at done_seq
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
+    tournament_entrants: tournament_id number
+    tournament_players: tournament_id server_id number
+    tournament_results: tournament_id number version is_decided winner score_first score_second
+    tournaments: id channel_id kind players_report created_at
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes who_may_write
+        accepts_pokes event_reminders who_may_write connect_directly name_effect frame
 ";
 
 fn others() -> Vec<String> {
@@ -232,15 +331,20 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
+    zan.set_banner(banner()).await.ok(200);
     zan.set_join_sound(vec![1; 100]).await.ok(200);
     let (_, codes) = turn_on(zan).await;
     add_with_code(zan, "Zanzibar's key", &codes[0]).await;
     add_certificate(zan, "Zanzibar's card", &codes[1]).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
+    sound_packs::share(zan, id, sound_packs::pack("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
-    ann.give_role(id, zan, everything).await;
+    let role = ann.give_role(id, zan, everything).await;
+    let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
+    ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
+    zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);
     let theirs = text(&ann.say(channel, "a thread").await["id"]);
@@ -254,9 +358,49 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
     }
+    for (maker, voter) in [(zan, ann), (ann, zan)] {
+        let answers = json!([format!("yes, {}", maker.id), "no"]);
+        let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
+        let poll = json!({ "body": "a poll", "poll": poll });
+        let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let answer = json!({ "answers": [0] });
+        voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
+        let question = free_times::ask(maker, channel).await;
+        let marks = json!(["2222", "0000"]);
+        free_times::answer(voter, &question, marks, &Value::Null).await.ok(200);
+    }
+    let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "What" }] });
+    let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
+    let answer = json!({ "field_id": form["fields"][0]["id"], "value": "zanzibar" });
+    let form = json!({ "id": form["id"], "version": 1, "answers": [answer] });
+    let filled =
+        text(&zan.post_message(channel, json!({ "form": form.clone() })).await.ok(201)["id"]);
+    zan.post_message(channel, json!({ "form": form })).await.ok(201);
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    // One that they marked, and one from their message.
+    for (who, message, line) in [(zan, &theirs, "as zanzibar said"), (ann, &root, "zanzibar was")] {
+        let body = json!({ "line": line });
+        who.put(&format!("/messages/{message}/decision"), body).await.ok(200);
+    }
+    // One that they wrote, one from their message, one that they have, and one that they did.
+    let tasks = format!("/channels/{channel}/tasks");
+    let given = json!({ "title": "greet zanzibar", "assigned_to": ann.id });
+    zan.post(&tasks, given).await.ok(201);
+    let copied = json!({ "title": "zanzibar was here", "message_id": root });
+    ann.post(&tasks, copied).await.ok(201);
+    for title in ["paint", "sweep"] {
+        let body = json!({ "title": title, "assigned_to": zan.id });
+        ann.post(&tasks, body).await.ok(201);
+    }
+    let list = zan.get(&tasks).await.ok(200);
+    let sweep = list["tasks"].as_array().unwrap().iter().find(|t| t["title"] == "sweep").unwrap();
+    let done = json!({ "version": sweep["version"], "done": true });
+    zan.patch(&format!("/tasks/{}", text(&sweep["id"])), done).await.ok(200);
+    zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
+    zan.put(&format!("/channels/{voice}/picks/me"), Value::Null).await.ok(200);
+    picks::choose(zan, &voice, "Zanzibar's film").await.ok(200);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -268,8 +412,20 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
         files.push(file);
     }
-    zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);
+    let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
+    let shared = text(&zan.post_message(channel, shared).await.ok(201)["id"]);
+    zan.post_message(channel, json!({ "roll": "d6 zanzibar" })).await.ok(201);
 
+    let mut theirs = plan(&voice, "Zanzibar's night", 2);
+    theirs["words"] = json!("Zanzibar brings food");
+    make(zan, id, theirs).await.ok(201);
+    let mut stream = plan(&voice, "Zanzibar streams", 2);
+    stream["is_stream"] = json!(true);
+    make(zan, id, stream).await.ok(201);
+    let event = text(&make(ann, id, plan(&voice, "Raid", 2)).await.ok(201)["id"]);
+    zan.put(&format!("/events/{event}/answer"), json!({ "coming": true })).await.ok(200);
+    ann.put(&format!("/events/{event}"), plan(&voice, "Raid", 3)).await.ok(200);
+    zan.delete(&format!("/events/{event}")).await.ok(204);
     // Two pairs: the older account of the two has the lower id.
     let mut zans = Device::first(zan.clone()).await;
     Device::first(ann.clone()).await;
@@ -281,6 +437,39 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
+
+    // A report about them, about a message that is hidden now, one from private messages, and
+    // one that they sent and one that they dealt with.
+    let reports = format!("/servers/{id}/reports");
+    let words = "zanzibar again";
+    let body = json!({ "message_id": shared, "reason": "spam", "words": words });
+    let code = text(&bob.post(&reports, body).await.ok(201)["code"]);
+    let close = json!({ "outcome": "acted", "note": "zanzibar did it" });
+    ann.post(&format!("{reports}/{code}/close"), close.clone()).await.ok(204);
+    ann.post(&format!("{reports}/{code}/reopen"), json!({})).await.ok(204);
+    ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
+    let poll = json!({ "answers": ["zanzibar", "home"], "several": false, "minutes": 60 });
+    let mut messages = vec![filled];
+    for body in [json!({ "roll": "d6 zanzibar" }), json!({ "body": "Where to?", "poll": poll })] {
+        messages.push(text(&zan.post_message(channel, body).await.ok(201)["id"]));
+    }
+    for message in messages {
+        let body = json!({ "message_id": message, "reason": "spam" });
+        let code = text(&bob.post(&reports, body).await.ok(201)["code"]);
+        ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
+    }
+    let body = json!({ "user_id": zan.id, "reason": "threats", "from_private_messages": true,
+        "excerpt": ["zanzibar is coming"] });
+    bob.post(&reports, body).await.ok(201);
+    let body = json!({ "user_id": bob.id, "reason": "other", "words": "zanzibar saw it" });
+    let code = text(&zan.post(&reports, body).await.ok(201)["code"]);
+    zan.put(&format!("{reports}/{code}/taken"), json!({})).await.ok(204);
+    let close = json!({ "outcome": "acted" });
+    zan.post(&format!("{reports}/{code}/close"), close).await.ok(204);
+    let body = json!({ "user_id": bob.id, "reason": "other", "words": "something else" });
+    let code = text(&ann.post(&reports, body).await.ok(201)["code"]);
+    let why = json!({ "reason": "harm_to_child" });
+    zan.post(&format!("{reports}/{code}/pass-on"), why).await.ok(204);
     let why = json!({ "minutes": 5, "reason": "spam" });
     zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
     let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);
@@ -309,6 +498,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let fay = server.join(ann, id, "fay").await;
     zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
     fay.put(&format!("/me/friends/{}", zan.id), Value::Null).await.ok(204);
+    zan.put(&format!("/me/stream-follows/{}", eve.id), Value::Null).await.ok(204);
+    fay.put(&format!("/me/stream-follows/{}", zan.id), Value::Null).await.ok(204);
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);
@@ -318,10 +509,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let cat = server.join(ann, id, "cat").await;
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
 
+    // One tournament of their own, and one of someone else that they play in.
+    for (maker, title) in [(zan, "Zanzibar's cup"), (ann, "Cup")] {
+        let team = if maker.id == zan.id { "Zanzibar's team" } else { "Team" };
+        let entrants = json!([{ "user_ids": [zan.id] }, { "name": team }]);
+        let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
+        maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
+    }
+
     // What was done to them, in a server that they are not in any more.
-    let (other, _) = ann.create_server().await;
+    let (other, slow) = ann.create_server().await;
     let code = ann.invite(&other).await;
     zan.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    let slow_mode = json!({ "slow_mode_seconds": 60 });
+    ann.patch(&format!("/channels/{slow}"), slow_mode).await.ok(204);
+    zan.say(&slow, "zanzibar").await;
     let voice = ann.voice_channel(&other).await;
     let mute = format!("/channels/{voice}/call/members/{}/mute", zan.id);
     ann.put(&mute, Value::Null).await.ok(204);
@@ -331,6 +533,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for _ in 0..2 {
         ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
     }
+    sqlx::query(
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
+         VALUES (1, 2, now(), true, now(), '0/1', $1)",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
@@ -360,8 +570,31 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon"]);
+    // Their poll went with its votes, and their vote went from the other one.
+    let left: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
+         FROM polls",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(2, 0)]);
+    // The same for the two questions about free times.
+    let left: Vec<i64> =
+        sqlx::query_scalar("SELECT (SELECT count(*) FROM free_time_answers) FROM free_times")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(left, [0]);
     wait_until_empty(&server.files).await;
+
+    // Theirs is gone, and the one that they called off stays that way.
+    let events = ann.get(&format!("/servers/{id}/events")).await.ok(200);
+    assert_eq!(events.as_array().unwrap().len(), 1, "{events}");
+    assert_eq!((&events[0]["people"], &events[0]["called_off"]), (&json!([]), &json!(true)));
+    assert_eq!(events[0]["called_off_by"], Value::Null);
 
     // What they did to others still holds, and the log keeps both.
     let limits: i64 =
@@ -376,6 +609,26 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
     assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
     assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
+    // The decisions stay too, without what they wrote.
+    let list = ann.get(&format!("/channels/{channel}/decisions")).await.ok(200);
+    let list = &list["decisions"];
+    assert_eq!((&list[0]["line"], &list[0]["message"]), (&json!(""), &Value::Null));
+    assert_eq!(list[0]["marked_by"], json!(ann.id));
+    assert_eq!((&list[1]["line"], &list[1]["message"]["body"]), (&json!(""), &json!("a thread")));
+    assert_eq!(list[1]["marked_by"], json!(Uuid::nil()));
+    assert_eq!(list[1]["marked_by_name"], "Deleted account");
+    assert_eq!(list[1]["message"]["decision"]["marked_by_name"], "Deleted account");
+    // The tasks stay, without them and without what they wrote.
+    let open = ann.get(&format!("/channels/{channel}/tasks")).await.ok(200);
+    let open: Vec<_> = open["tasks"].as_array().unwrap().iter().collect();
+    let titles: Vec<_> = open.iter().map(|task| &task["title"]).collect();
+    assert_eq!(titles, ["", "", "paint"]);
+    assert_eq!(open[0]["made_by_name"], "Deleted account");
+    assert_eq!(open[0]["assigned_to"], json!(ann.id));
+    assert_eq!((&open[1]["message_id"], &open[1]["message_deleted"]), (&Value::Null, &json!(true)));
+    assert_eq!(open[2]["assigned_to"], Value::Null);
+    let done = ann.get(&format!("/channels/{channel}/tasks/done")).await.ok(200);
+    assert_eq!(done["tasks"][0]["assigned_to"], Value::Null);
     let log = ann.get(&format!("/servers/{id}/log?action=member_banned")).await.ok(200);
     let entry = &log["entries"][0];
     assert_eq!((&entry["actor_id"], &entry["by_server"]), (&Value::Null, &json!(false)));

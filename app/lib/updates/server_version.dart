@@ -61,6 +61,7 @@ class ServerUpdate {
     this.detail = '',
     this.version,
     this.at = 0,
+    this.changeSeconds = 0,
   });
 
   factory ServerUpdate.fromJson(Json json) => ServerUpdate(
@@ -69,6 +70,7 @@ class ServerUpdate {
     detail: json['detail'] as String,
     version: AppVersion.tryParse(json['version'] as String),
     at: json['at'] as int,
+    changeSeconds: json['change_seconds'] as int? ?? 0,
   );
 
   /// Whether the host chose test versions. Nobody can change that in the app.
@@ -82,6 +84,9 @@ class ServerUpdate {
   /// In seconds since 1970, by the server's clock.
   final int at;
 
+  /// How long the change of the database took, when the version was tried on a copy.
+  final int changeSeconds;
+
   bool isSameAs(ServerUpdate other) =>
       state == other.state && detail == other.detail && at == other.at;
 
@@ -90,10 +95,13 @@ class ServerUpdate {
     ServerUpdateState.working => switch (detail) {
       'looking' => 'Looking for the newest version…',
       'downloading' => 'Downloading $_name…',
-      'stopping' => 'Stopping the server…',
-      'backing-up' => 'Backing up the database…',
-      'installing' => 'Installing $_name…',
-      'starting' => 'Starting $_name…',
+      'checking' =>
+        'Trying $_name on a copy of the database. The server goes on '
+            'meanwhile…',
+      'stopping' => 'Stopping the server…$_howLong',
+      'backing-up' => 'Backing up the database…$_howLong',
+      'installing' => 'Installing $_name…$_howLong',
+      'starting' => 'Starting $_name…$_howLong',
       'going-back' => 'That did not work. Going back to the old version…',
       _ => 'Updating…',
     },
@@ -101,7 +109,7 @@ class ServerUpdate {
     ServerUpdateState.failed => switch (detail) {
       'nothing-newer' => 'The server already has the newest version.',
       'too-soon' =>
-        'The server was updated a moment ago. Wait 10 minutes, then try again.',
+        'An update was tried a moment ago. Wait 10 minutes, then try again.',
       'download' =>
         'The server could not download the update. Nothing was changed. Try '
             'again later.',
@@ -114,6 +122,13 @@ class ServerUpdate {
       'space' =>
         'The server has too little free disk space for the update. Nothing was '
             'changed.',
+      'check-failed' =>
+        '$_name does not start with the data of this server, so it was not '
+            'installed. The server never went away.',
+      'check-space' =>
+        'There is too little free disk space to try $_name on a copy of the '
+            'database first. Nothing was changed. Make space, or press Update '
+            'server again to go on without trying it.',
       'machine' =>
         'There is no ready-made update for the processor of this server. '
             'Update it by hand.',
@@ -136,6 +151,16 @@ class ServerUpdate {
         'The update did not work, and the old version is still there. The '
             'helper’s log on the machine says more.',
     },
+  };
+
+  /// Said only where someone would wonder why it takes a while.
+  String get _howLong => switch (changeSeconds) {
+    < 10 => '',
+    < 120 =>
+      ' The change of the database took $changeSeconds seconds on a copy.',
+    _ =>
+      ' The change of the database took about ${(changeSeconds / 60).round()} '
+          'minutes on a copy.',
   };
 
   String get _name => version == null ? 'the new version' : 'Null9 $version';

@@ -2,15 +2,14 @@
 
 **Status:** Proposals for [#757](https://github.com/Sinoffate/null9/issues/757). The project owner agreed to [the
 feature](../plans/host-and-tools.md#sign-in-with-your-own-login-system) on 2026-12-30 and has not seen the screens yet. What is
-allowed is set in [the security design](../own-login.md), which counts over this page. They follow its version in [pull request
-773](https://github.com/Sinoffate/null9/pull/773), written after a trial with three login services. The server's half is
+allowed is set in [the security design](../own-login.md), which counts over this page. The server's half is
 [#759](https://github.com/Sinoffate/null9/issues/759), the app's [#760](https://github.com/Sinoffate/null9/issues/760).
 
 The rules from [main screens](main-screens.md) hold here too. Names, addresses and codes in the pictures are examples.
 
 ## Where to find them
 
-The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/675). Nothing is added to the main window.
+The places follow [the map of the app](where-things-go.md). Nothing is added to the main window.
 
 | What | Where |
 | --- | --- |

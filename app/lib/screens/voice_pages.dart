@@ -2,8 +2,11 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../cameras/camera_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
+import '../sound_packs/app_sounds.dart';
+import '../sound_packs/sound_packs.dart';
 import '../soundboard/soundboard_page.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../sounds/tone_player.dart';
@@ -93,8 +96,17 @@ class _SoundPageState extends State<SoundPage> {
             callLevel: _level,
             isForMusic: _isForMusic,
             sounds: TonePlayer.forThisSystem(),
+            appSounds: switch (SoundPackScope.of(context)) {
+              final packs? when packs.player != null => AppSounds(packs),
+              _ => null,
+            },
             usesButton: voice.usesButton,
           ),
+          if (widget.settings.triesNext)
+            CameraSettings(
+              cameras: voice.calls.cameras,
+              settings: widget.settings,
+            ),
           PrioritySettings(settings: widget.settings),
           SoundboardHearing(settings: widget.settings),
         ],
@@ -104,7 +116,9 @@ class _SoundPageState extends State<SoundPage> {
 }
 
 class HotkeysPage extends StatelessWidget {
-  const HotkeysPage({super.key});
+  const HotkeysPage({super.key, required this.settings});
+
+  final Settings settings;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -112,8 +126,10 @@ class HotkeysPage extends StatelessWidget {
     child: HotkeySettings(
       hotkeys: VoiceScope.hotkeysOf(context)!,
       system: KeySystem.current,
+      hasCameras: settings.triesNext,
       sounds: hotkeysOn(SoundboardScope.of(context)),
       whispers: WhisperScope.of(context)?.keys ?? const [],
+      showsLater: settings.triesLater,
     ),
   );
 }

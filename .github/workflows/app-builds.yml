@@ -108,7 +108,8 @@ jobs:
             command: flutter build apk --release
             output: app/build/app/outputs/flutter-apk/app-release.apk
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Windows takes about 45 minutes with all its tests.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,6 +179,13 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/soundboard
         run: flutter test
+      # The build checks its hash too.
+      - name: Keep the source of the voice
+        if: matrix.name == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/speech/rust/flite
+          key: flite-${{ hashFiles('app/packages/speech/rust/build.rs') }}
       - name: Test the voices of the computer
         if: matrix.name != 'Android'
         working-directory: app/packages/speech
@@ -195,10 +203,20 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
+      # Windows also refuses to delete a file that is open.
+      - name: Test stored private messages on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
       - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+      # Windows gives names, links and open files other meanings.
+      - name: Test unpacking a shared save on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/shared_saves
       # It encrypts the calls, and flutter_webrtc would download another one without checking it.
       # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.

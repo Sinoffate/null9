@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../title_trims.dart';
 import '../app_interface.dart';
 import '../scene_fonts.dart';
 import 'game_colours.dart';
@@ -21,6 +22,7 @@ final gameInterface = AppInterface(
     page: (_) => GameColours.palette,
   ),
   pages: GameColours.pages.of,
+  trim: gameTrim,
   fonts: const [SceneFont.pixelifySans],
 );
 

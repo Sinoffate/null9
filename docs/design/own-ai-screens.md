@@ -9,7 +9,7 @@ The rules from [main screens](main-screens.md) hold here too. Names, addresses a
 
 ## Where to find them
 
-The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/675).
+The places follow [the map of the app](where-things-go.md).
 
 | What | Where |
 | --- | --- |

@@ -4,6 +4,7 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
+import '../scene_fonts.dart';
 
 /// The street by day or by night.
 class StreetLook {
@@ -118,15 +119,15 @@ abstract final class PowerLook {
   static const tubeEmpty = Color(0xFF123A35), tubeFull = Color(0xFF37A894);
   static const whisper = Color(0xFFCFC4CF);
 
-  static const label = TextStyle(
-    fontFamily: 'DotGothic16',
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get label => TextStyle(
+    fontFamily: SceneFont.dotGothic16.family,
+    fontFamilyFallback: const [Palette.textFont],
     height: 1.2,
     color: paper,
   );
-  static const eerie = TextStyle(
-    fontFamily: 'Zen Old Mincho',
-    fontFamilyFallback: [Palette.textFont],
+  static TextStyle get eerie => TextStyle(
+    fontFamily: SceneFont.zenOldMincho.family,
+    fontFamilyFallback: const [Palette.textFont],
     height: 1.35,
     color: whisper,
   );
@@ -143,7 +144,8 @@ abstract final class PowerLook {
     ),
   );
 
-  static final _boldLabel = label.copyWith(fontWeight: FontWeight.bold);
+  static TextStyle get _boldLabel =>
+      label.copyWith(fontWeight: FontWeight.bold);
 
   /// The app's own pages.
   static final pages = PageLook(
@@ -158,7 +160,7 @@ abstract final class PowerLook {
       sceneColour: glow,
     ),
     // Its thin strokes are hard to read here, also over lit windows.
-    lettering: Lettering(title: _boldLabel, label: _boldLabel),
+    lettering: () => Lettering(title: _boldLabel, label: _boldLabel),
     sceneStrength: 0.5,
   );
 }

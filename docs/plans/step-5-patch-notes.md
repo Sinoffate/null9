@@ -21,8 +21,35 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Pin what others should find again, from the menu of a message. "Kept here", the pin at
+  the top of a channel, lists everything that is pinned there and leads to each message.
+- Make a poll with the plus in the message box. It has 2 to 10 answers and runs for an hour to
+  14 days. Everyone who can read the channel can vote, and see who chose what. You can end
+  your own poll early.
+- Private messages with one person or a group of up to 10. Start one from someone's profile,
+  their menu, or the plus beside "Direct messages".
+- You choose who may write to you, under "Direct messages" in the settings. At first, messages
+  of someone new wait as a request until you accept them.
+- "Block" in the menu of a person stops their private messages, whispers and pokes. They are
+  not told.
+- Notifications about private messages say who wrote, and never what.
+- Only the devices of the people in a private message can read it. Whoever runs the server can
+  see who writes to whom and when, but not what. Your messages are kept sealed on your device,
+  and signing out deletes them there.
+- A new device of yours can read private messages once you compare a code on it and on one that
+  you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
+- Turn on your camera in a call. You see your own picture first, and nobody else does until you say
+  so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
+  in the menu of its tray icon.
+- Make a camera large with a click, hide one or all of them, and choose in the settings how good
+  your own picture is. On a phone, cameras wait on mobile data until you ask for them.
+- Cameras are encrypted like voices: the server passes them on and can't see them. Roles decide who
+  may use one, moderators can stop a camera, and a server can set how many may be on at once.
 - Ask for films and series for the group's Plex server. If whoever runs your server connected Seerr,
   open Requests on Plex above the channels, sign in with Plex, and search. You see what is there already and
   how far your requests are. Null9 asks you first whether you trust that Seerr, because it gets access
   to your Plex account.
 - If you run a server, enter the address of your Seerr in the server's settings.
+- Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
+  their menu, their profile, or with "Add a friend". The list shows who is online and what they
+  play, and friends can write to each other without asking first.

@@ -7,6 +7,9 @@ import 'package:voice_messages/voice_messages.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/parts.dart' show Problem;
+import '../sound_packs/pack_card.dart';
+import '../sound_packs/sound_pack.dart';
+import '../sound_packs/sound_packs.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/theme_attachment.dart';
@@ -17,9 +20,13 @@ import '../voice_messages/voice_file.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'file_saver.dart';
+import 'file_source.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
+import 'line_link.dart';
 import 'shared_picture.dart';
+import 'text_files.dart';
+import 'text_preview.dart';
 
 /// The size of a file, as people say it.
 String sizeText(int bytes) {
@@ -46,21 +53,25 @@ bool mayBePicture(SharedFile file) =>
       'webp',
     }.contains(file.name.split('.').last.toLowerCase());
 
-/// The files that came with a message. Pictures, themes and voice messages show as what
-/// they are.
+/// The files that came with a message. Pictures, themes, sound packs, text and voice
+/// messages show as what they are.
 class FileList extends StatelessWidget {
   const FileList({
     super.key,
     required this.api,
     required this.files,
     this.author,
+    this.linkTo,
     this.saver = const SystemFileSaver(),
   });
 
-  final Null9Api api;
+  final FileSource api;
   final List<SharedFile> files;
 
-  /// The name of whoever shared them, for a screen reader.
+  /// Makes a link to a line of a text file. Null if there are none here.
+  final LineLink Function(SharedFile file, int line)? linkTo;
+
+  /// The name of whoever shared them.
   final String? author;
 
   final FileSaver saver;
@@ -75,6 +86,24 @@ class FileList extends StatelessWidget {
           _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
+        else if ((
+              mayBeSoundPack(name: file.name, size: file.size),
+              SoundPackScope.of(context),
+            )
+            case (true, final packs?))
+          PackCard(
+            key: ValueKey(file.id),
+            packs: packs,
+            api: api,
+            id: file.id,
+            read: () => api.readFile(file.id, limit: largestSoundPack),
+            name: file.name.substring(
+              0,
+              file.name.length - soundPackEnding.length - 1,
+            ),
+            from: author,
+            save: SaveFileButton(api, file, saver: saver),
+          )
         else if ((claimedLength(file), VoiceMessageScope.of(context)) case (
           final length?,
           final voice?,
@@ -88,14 +117,29 @@ class FileList extends StatelessWidget {
             author: author,
             player: voice.player,
           )
+        else if (mayBeText(api, file) && FileSettings.showsText(context))
+          TextPreview(
+            key: ValueKey(file.id),
+            api: api,
+            file: file,
+            linkTo: linkTo,
+            save: SaveFileButton(api, file, saver: saver),
+          )
         else
-          _FileRow(file, save: _SaveButton(api, file, saver)),
+          FileRow(file, save: SaveFileButton(api, file, saver: saver)),
     ],
   );
 }
 
-class _FileRow extends StatelessWidget {
-  const _FileRow(this.file, {required this.save, this.note, this.action});
+/// A file as its name and size.
+class FileRow extends StatelessWidget {
+  const FileRow(
+    this.file, {
+    super.key,
+    required this.save,
+    this.note,
+    this.action,
+  });
 
   final SharedFile file;
   final Widget save;
@@ -139,18 +183,23 @@ class _FileRow extends StatelessWidget {
 }
 
 /// Saves a file, and shows how far it is.
-class _SaveButton extends StatefulWidget {
-  const _SaveButton(this.api, this.file, this.saver);
+class SaveFileButton extends StatefulWidget {
+  const SaveFileButton(
+    this.api,
+    this.file, {
+    super.key,
+    this.saver = const SystemFileSaver(),
+  });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
   @override
-  State<_SaveButton> createState() => _SaveButtonState();
+  State<SaveFileButton> createState() => _SaveFileButtonState();
 }
 
-class _SaveButtonState extends State<_SaveButton> {
+class _SaveFileButtonState extends State<SaveFileButton> {
   bool _isBusy = false;
   double _progress = 0;
 
@@ -215,7 +264,7 @@ class _Picture extends StatefulWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -234,9 +283,9 @@ class _PictureState extends State<_Picture> {
   @override
   Widget build(BuildContext context) {
     final file = widget.file;
-    final save = _SaveButton(widget.api, file, widget.saver);
+    final save = SaveFileButton(widget.api, file, saver: widget.saver);
     if (!FileSettings.loadsPictures(context) && _asked == 0) {
-      return _FileRow(
+      return FileRow(
         file,
         save: save,
         action: TextButton(onPressed: _ask, child: const Text('Show')),
@@ -255,7 +304,7 @@ class _PictureState extends State<_Picture> {
       image: picture,
       excludeFromSemantics: true,
       errorBuilder: (context, error, _) => error is ApiException
-          ? _FileRow(
+          ? FileRow(
               file,
               save: save,
               note: error.message,
@@ -264,7 +313,7 @@ class _PictureState extends State<_Picture> {
                 child: const Text('Try again'),
               ),
             )
-          : _FileRow(file, save: save, note: 'This picture can’t be shown.'),
+          : FileRow(file, save: save, note: 'This picture can’t be shown.'),
       frameBuilder: (context, image, frame, _) {
         if (frame == null) {
           return Semantics(
@@ -322,20 +371,20 @@ class _Theme extends StatelessWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
   @override
   Widget build(BuildContext context) {
-    final save = _SaveButton(api, file, saver);
+    final save = SaveFileButton(api, file, saver: saver);
     return ThemeLoader(
       api: api,
       id: file.id,
       read: () => api.readFile(file.id, limit: largestThemeFile),
       builder: (theme, wait) => theme != null
           ? ThemeCard(theme: theme, note: 'Theme', actions: [save])
-          : _FileRow(file, save: save, note: wait.note, action: wait.action),
+          : FileRow(file, save: save, note: wait.note, action: wait.action),
     );
   }
 }
@@ -352,7 +401,7 @@ class _Voice extends StatefulWidget {
     required this.player,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
   final Duration claimed;
@@ -391,9 +440,9 @@ class _VoiceState extends State<_Voice> {
     final file = widget.file;
     final palette = context.palette;
     if (_isOther) {
-      return _FileRow(
+      return FileRow(
         file,
-        save: _SaveButton(widget.api, file, widget.saver),
+        save: SaveFileButton(widget.api, file, saver: widget.saver),
         note: 'This voice message can\'t be played.',
       );
     }
@@ -443,7 +492,7 @@ class _LargePicture extends StatelessWidget {
     required this.save,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final Widget save;
 
