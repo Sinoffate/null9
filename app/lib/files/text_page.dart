@@ -11,6 +11,7 @@ import '../screens/call_places.dart';
 import '../screens/parts.dart' show phoneWidth;
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../ui/phone_sheet.dart';
 import 'file_list.dart' show sizeText;
 import 'file_source.dart';
 import 'line_link.dart';
@@ -57,22 +58,23 @@ class _TextWindow extends StatelessWidget {
     final isPhone =
         size.width < phoneWidth ||
         defaultTargetPlatform == TargetPlatform.android;
-    final hasCall = isPhone && CallPlaces.maybeOf(context) != null;
+    final sheet = isPhone ? CallPlaces.maybeOf(context)?.sheet : null;
+    // So that messages from below show in front of it, and not over the call.
+    final body = ScaffoldMessenger(
+      child: Scaffold(backgroundColor: context.palette.main, body: page),
+    );
     return Dialog.fullscreen(
       backgroundColor: context.palette.main,
       child: SafeArea(
         child: Column(
           children: [
             Expanded(
-              // So that messages from below show in front of it, and not over the call.
-              child: ScaffoldMessenger(
-                child: Scaffold(
-                  backgroundColor: context.palette.main,
-                  body: page,
-                ),
-              ),
+              child: sheet == null
+                  ? body
+                  : PhoneSheetPlace(sheet: sheet, child: body),
             ),
-            if (hasCall) CallBarBelow(isTyping: keyboard > 0, isLow: isLow),
+            if (sheet != null)
+              CallBarBelow(isTyping: keyboard > 0, isLow: isLow),
           ],
         ),
       ),

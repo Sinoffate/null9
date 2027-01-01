@@ -68,6 +68,37 @@ class VoiceCleaner {
       _isConnected ? Duration(microseconds: rust.slowest()) : Duration.zero;
 }
 
+/// What was heard of the open microphone since the app started, in pieces of 20 ms. The
+/// numbers only go up. See `Heard` in rust/src/listener.rs.
+typedef Heard = ({int loud, int flat, int voiced});
+
+/// Listens for trouble with the microphone before any noise is taken out. It gives numbers
+/// and never a sound, and nothing of them leaves this device.
+class TroubleListener {
+  TroubleListener({String? system, this._connect = _connectToWebRtc})
+    : _system = system ?? Platform.operatingSystem;
+
+  final String _system;
+  final bool Function(Pointer<NativeFunction<rust.ProcessFunction>>) _connect;
+
+  bool _isConnected = false;
+
+  /// Call this with true only while the person has the microphone open, and on the main
+  /// thread.
+  void listen(bool listens) {
+    if (!VoiceCleaner._runsOn(_system)) return;
+    if (listens) {
+      _isConnected = _isConnected || _connect(Native.addressOf(rust.process));
+    }
+    if (_isConnected) rust.listen(listens);
+  }
+
+  /// Null where it can't listen.
+  Heard? get heard => _isConnected
+      ? (loud: rust.loud(), flat: rust.flat(), voiced: rust.voiced())
+      : null;
+}
+
 bool _connectToWebRtc(Pointer<NativeFunction<rust.ProcessFunction>> process) {
   try {
     final glue = DynamicLibrary.open(

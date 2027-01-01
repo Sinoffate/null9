@@ -36,7 +36,9 @@ Findings _found({
   bool isMuted = false,
   bool isMutedByModerator = false,
   bool isDeafened = false,
+  bool maySpeak = true,
 }) => Findings(
+  maySpeak: maySpeak,
   isPrivate: isPrivate,
   isReached: isReached,
   way: hasWay ? way ?? _way() : null,
@@ -104,6 +106,13 @@ void main() {
         _found(isMuted: true, isMutedByModerator: true),
         'A moderator muted you',
         'Your microphone works. Ask a moderator to let you talk again.',
+        null,
+      ),
+      (
+        'a channel where they may not speak',
+        _found(isMuted: true, maySpeak: false),
+        'You may not speak in this channel',
+        'Your microphone works. Ask whoever runs this server to let you.',
         null,
       ),
       (
@@ -399,6 +408,46 @@ void main() {
     });
     test('is not known from almost nothing', () {
       expect(loudestOf([0.5, 0.5]), isNull);
+    });
+  });
+
+  group('says in a few words what came out of', () {
+    PartResult of(CheckPart part, Findings findings) => findings.of(part);
+
+    test('the microphone', () {
+      const part = CheckPart.microphone;
+      expect(of(part, _found()), (words: 'Fine', isBad: false));
+      expect(of(part, _found(loudest: 0.03)), (
+        words: 'Very quiet',
+        isBad: true,
+      ));
+      expect(of(part, _found(loudest: null)), (
+        words: 'Not checked',
+        isBad: null,
+      ));
+    });
+
+    test('the way to the server', () {
+      const part = CheckPart.way;
+      expect(of(part, _found()), (words: 'Fine', isBad: false));
+      expect(of(part, _found(isReached: false)), (
+        words: 'No answer',
+        isBad: true,
+      ));
+      expect(of(part, _found(hasWay: false)), (
+        words: 'Partly checked',
+        isBad: null,
+      ));
+    });
+
+    test('the speaker', () {
+      const part = CheckPart.hearing;
+      expect(of(part, _found()), (words: 'Fine', isBad: false));
+      expect(of(part, _found(heard: Heard.notAtAll)), (
+        words: 'Not heard',
+        isBad: true,
+      ));
+      expect(of(part, _found(heard: null)).isBad, isNull);
     });
   });
 }

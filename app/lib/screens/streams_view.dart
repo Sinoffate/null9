@@ -11,6 +11,7 @@ import '../share_check/share_picks.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
+import '../stream_log/summary_parts.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -341,6 +342,7 @@ class _StreamsViewState extends State<StreamsView> {
   Widget _ended(Message stream, double width) {
     final palette = context.palette;
     final isNarrow = width < ReadingScope.room(context, 480);
+    final log = _session.streamLog;
     final chat = OutlinedButton.icon(
       onPressed: () => widget.onOpen(stream),
       icon: const Icon(Icons.chat_bubble_outline, size: 16),
@@ -349,6 +351,19 @@ class _StreamsViewState extends State<StreamsView> {
         semanticsLabel:
             'Chat of ${streamTitle(stream)}, ${stream.replyCount} messages',
       ),
+    );
+    final buttons = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (log?.find(stream.id) != null)
+          HowItWentButton(
+            log: log,
+            streamId: stream.id,
+            title: streamTitle(stream),
+          ),
+        chat,
+      ],
     );
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -380,11 +395,11 @@ class _StreamsViewState extends State<StreamsView> {
                   'in ${_placeOf(stream)}. Ended ${endedAt(context, stream)}.',
                   style: TextStyle(fontSize: 14, color: palette.muted),
                 ),
-                if (isNarrow) chat,
+                if (isNarrow) buttons,
               ],
             ),
           ),
-          if (!isNarrow) chat,
+          if (!isNarrow) buttons,
         ],
       ),
     );

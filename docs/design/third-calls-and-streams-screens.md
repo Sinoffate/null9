@@ -1,7 +1,7 @@
 # Screens for bad sound, car mode and planned streams
 
-**Status:** Proposals for [#821](https://github.com/Sinoffate/null9/issues/821). Nothing here is built, and the project
-owner has not seen the drawings yet. What each part does comes from the plan in
+**Status:** Proposals for [#821](https://github.com/Sinoffate/null9/issues/821). Only [finding out why it sounds
+bad](#find-out-why-it-sounds-bad) is built. The project owner has not seen the drawings yet. What each part does comes from the plan in
 [pull request 837](https://github.com/Sinoffate/null9/pull/837), which the project owner agreed to. What the screens
 added is listed under [beyond the plan](#beyond-the-plan).
 
@@ -32,6 +32,13 @@ There is no new button in the main window. "More" on Android is full, so "Step a
 "Talk to a few". It is the same on a computer. Someone who may use only one of the two finds that one in "More" itself.
 
 ## Find out why it sounds bad
+
+Built in [#822](https://github.com/Sinoffate/null9/issues/822). [Main screens](main-screens.md#finding-out-why-it-sounds-bad)
+says how it works in the app. Three things differ from what is below:
+
+- "Your voice is distorted" never shows yet. It waits for the [microphone alerts](https://github.com/Sinoffate/null9/issues/630).
+- "You may not speak in this channel" is new, for someone whose roles don't let them talk there.
+- "Nothing wrong so far" is new, for when Null9 could not check everything. It says what is missing.
 
 ![The button in the panel behind the ping](desktop-check-find.png)
 
@@ -195,8 +202,10 @@ It needs nothing from the server. The choice stays on this device, like the [pla
 
 - **On the locked phone** the notification of the call says "Your microphone is open" or "You are muted", so that a press in a pocket can be seen. It has no names.
 - **While the phone rings,** the button belongs to the phone.
-- **If the [trial](https://github.com/Sinoffate/null9/issues/824) finds that the system ends the call by itself** when the button is pressed, "Nothing in Null9" can't be promised on that system. It is
-  left out there, and "Leave the call" is chosen at first.
+- **On Android, the switch says "Use the play button instead".** Android passes on the call button and the play button in two ways that don't
+  work together, as the [trial](../../tests/headset/README.md) found. The picture still says "too", which is right only on Windows.
+- **"Try the button" on Android** waits for the call button first and then for the play button, and says which one it waits for and how long.
+- **"Nothing in Null9" holds on both systems.** Neither ends the call by itself when the button is pressed.
 - **On Linux** the part is not there.
 
 It needs nothing from the server.

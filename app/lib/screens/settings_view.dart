@@ -93,7 +93,7 @@ final updatesPage = SettingsPage(
 final soundPage = SettingsPage(
   'Voice and sound',
   Icons.mic_none,
-  (settings, _, _) => SoundPage(settings: settings),
+  (settings, session, _) => SoundPage(settings: settings, session: session),
 );
 
 /// Only for who sees what comes in the next release, on a server that knows a status.
@@ -143,6 +143,7 @@ final notificationsPage = SettingsPage(
     store: notifications.store,
     working: notifications.working,
     phone: notifications.phone,
+    homeScreen: notifications.phone == null ? null : settings,
     showsEvents: session.triesLater,
     findFollowed: settings.triesLater ? session.findPerson : null,
     servers: {for (final server in session.servers) server.id: server.name},

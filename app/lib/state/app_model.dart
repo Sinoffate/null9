@@ -8,6 +8,7 @@ import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
+import '../stream_log/stream_log.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -16,6 +17,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
+import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
@@ -44,6 +46,7 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.headset,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.voiceOutput,
@@ -84,6 +87,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// Null where Null9 can't ask for the buttons of headsets.
+  final HeadsetButtons? headset;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;
@@ -148,6 +154,14 @@ class AppModel extends ChangeNotifier {
 
   /// The person's own run timer.
   late final openRun = OpenRun(settings, presses: hotkeys?.presses);
+
+  /// How this device's last streams went.
+  late final streamLog = StreamLog(
+    settings,
+    voice.calls,
+    now: now,
+    streamerMode: streamerMode,
+  );
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -276,6 +290,7 @@ class AppModel extends ChangeNotifier {
       triesLater: () => settings.triesLater,
       games: games,
       makeDirect: makeDirect,
+      streamLog: streamLog,
       idleness: switch (idleTime) {
         final read? => (
           changes: settings,
@@ -286,6 +301,13 @@ class AppModel extends ChangeNotifier {
       },
     );
     opened.start();
+    streamLog.open(
+      '$address ${account.id}',
+      titleOf: (id) => switch (opened.streams.find(id)?.body) {
+        '' => null,
+        final title => title,
+      },
+    );
     unawaited(plex?.open('$address ${account.id}'));
     gameSwitcher?.open();
     if (seerr case final seerr?) {
@@ -355,6 +377,8 @@ class AppModel extends ChangeNotifier {
     session = null;
     notice = reason;
     notifyListeners();
+    // Before the end of the session ends a stream, which would be counted.
+    streamLog.close();
     final directEnd = _closeDirect(closing, erases: isByPerson);
     try {
       closing.dispose();
@@ -449,6 +473,7 @@ class AppModel extends ChangeNotifier {
     gameSwitcher?.dispose();
     programs?.dispose();
     openRun.dispose();
+    streamLog.dispose();
     streamerMode.dispose();
     super.dispose();
   }

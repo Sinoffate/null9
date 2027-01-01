@@ -149,7 +149,8 @@ class CommandRunner {
 
   Future<CommandResult> _mute() async {
     if (!_hasCall) return _noCall;
-    final isNews = !_state.isMuted;
+    // A check of the sound mutes too, and would open the microphone again after it.
+    final isNews = !_state.isMuted || _state.opensAfterCheck;
     if (isNews) await _calls.setMuted(true);
     return CommandDone('muted you', isNews: isNews);
   }

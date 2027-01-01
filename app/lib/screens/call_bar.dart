@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../call/call_service.dart';
 import '../live_alerts/live_follows.dart';
+import '../call/encryption_status.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
@@ -26,30 +28,38 @@ import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
+import 'hold_to_talk.dart';
 import 'more_below.dart';
+import 'one_hand.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'streaming_panel.dart';
+import 'trouble_note.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
-bool canShare(CallService calls) =>
-    calls.shareSupport.screens ||
-    calls.shareSupport.windows ||
-    calls.shareSupport.streams;
+/// Phones share only for those who try what comes in 0.5.0.
+bool canShare(CallService calls, Settings settings) =>
+    (calls.shareSupport.screens ||
+        calls.shareSupport.windows ||
+        calls.shareSupport.streams) &&
+    (!calls.shareSupport.isPhone || settings.triesNext);
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -212,6 +222,9 @@ class CallActions {
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
 
+  /// Whether this device can share at all, and may.
+  bool get canShareHere => canShare(_calls, _settings);
+
   bool get isSharing => _state.shares.any((share) => share.isMine);
 
   Future<void> Function()? get stopSharing =>
@@ -222,7 +235,7 @@ class CallActions {
       _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls)
+          canShare(_calls, _settings)
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -383,7 +396,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && canShare(calls))
+    if (hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (
@@ -467,7 +480,9 @@ List<Widget> _shares(
       if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
         StreamingPanel(session: session),
     ] else if (calls.watching.state.value.own != null)
-      OwnSharePanel(session: session, onStop: stopSharing),
+      OwnSharePanel(session: session, onStop: stopSharing)
+    else if (session.streamLog case final log? when log.news != null)
+      StreamEndedLine(log: log),
   ];
 }
 
@@ -594,6 +609,61 @@ class CallBar extends StatelessWidget {
   /// False where the screen has [CallShares] at another place.
   final bool hasShares;
 
+  /// Everything else to do in the call now. What this person can't use is left out.
+  List<MoreEntry> _moreEntries(
+    BuildContext context, {
+    required bool hasCamera,
+  }) {
+    // Then [context] can be gone too.
+    if (session.callChannel == null || !context.mounted) return const [];
+    final calls = session.calls;
+    final isIn = calls.state.value.phase == CallPhase.inCall;
+    final actions = CallActions(context, session, settings, priority);
+    final sleepTimer = CallPlaces.of(context).sleepTimer;
+    final record = actions.recordWith(recordings);
+    return [
+      if (hasCamera)
+        if (actions.camera case final open?)
+          MoreEntry(icon: Icons.videocam_outlined, text: 'Camera', onTap: open),
+      // Whatever is set can be changed, also without the switch for new things.
+      if (isIn && (settings.triesLater || sleepTimer.plan != null))
+        MoreEntry(
+          icon: sleepIcon,
+          text: 'Sleep timer…',
+          onTap: () => showSleepWindow(context, sleepTimer),
+        ),
+      if (onSoundboard case final open? when isIn)
+        MoreEntry(
+          icon: Icons.play_circle_outline,
+          text: 'Soundboard',
+          trailing: soundboardKey,
+          onTap: open,
+        ),
+      if (actions.priority case final toggle?)
+        MoreEntry(
+          icon: Icons.star_outline,
+          text: 'Priority speaker',
+          trailing: priority.isOn ? 'On' : 'Off',
+          isOn: priority.isOn,
+          onTap: toggle,
+        ),
+      if (isIn && (whispers?.inCall.isNotEmpty ?? false))
+        MoreEntry(
+          icon: whisperIcon,
+          text: 'Who hears your whispers',
+          onTap: () => showWhoHears(context),
+        ),
+      if (isIn && calls.canRecord && recordings.own == null)
+        MoreEntry(
+          icon: Icons.radio_button_checked,
+          text: record != null
+              ? 'Record this call'
+              : 'Recording is off.\nThis server asks people not to record.',
+          onTap: record,
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
@@ -613,6 +683,11 @@ class CallBar extends StatelessWidget {
             ),
             // Nobody should have to look for the way to turn it off.
             if (!isStreamOpen || voice.isOn) StreamingPanel(session: session),
+            if (session.streamLog case final log? when log.news != null)
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: StreamEndedLine(log: log),
+              ),
             if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
           ],
         ),
@@ -663,7 +738,9 @@ class CallBar extends StatelessWidget {
         final buttons = [
           for (final control in controls)
             if (sends.isEmpty || !_sendsPicture(control))
-              CallButton(control, isIconOnly: isTyping || isLow),
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -673,36 +750,9 @@ class CallBar extends StatelessWidget {
           onTap: onOpen,
           child: child,
         );
-        final togglePriority = actions.priority;
-        final openSoundboard = isIn ? onSoundboard : null;
-        final mayAskToRecord =
-            isIn && calls.canRecord && recordings.own == null;
-        final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
-        final openCamera = isPhone && !isCallOpen ? actions.camera : null;
-        // Whatever is set can be changed, also without the switch for new things.
-        final mayTimeSleep =
-            isIn && (settings.triesLater || sleepTimer.plan != null);
-        final more =
-            openCamera == null &&
-                !mayTimeSleep &&
-                togglePriority == null &&
-                openSoundboard == null &&
-                !mayAskToRecord &&
-                !hasWhispers
-            ? null
-            : _MoreButton(
-                openSleepTimer: mayTimeSleep
-                    ? () => showSleepWindow(context, sleepTimer)
-                    : null,
-                isPriority: priority.isOn,
-                togglePriority: togglePriority,
-                openSoundboard: openSoundboard,
-                soundboardKey: soundboardKey,
-                openWhispers: hasWhispers ? () => showWhoHears(context) : null,
-                offersRecording: mayAskToRecord,
-                record: actions.recordWith(recordings),
-                openCamera: openCamera,
-              );
+        List<MoreEntry> entries() =>
+            _moreEntries(context, hasCamera: isPhone && !isCallOpen);
+        final more = entries().isEmpty ? null : _MoreButton(entries());
         final isShort = isIn && !isPhone;
         final name = InkWell(
           onTap: onOpen,
@@ -830,6 +880,7 @@ class CallBar extends StatelessWidget {
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
@@ -867,6 +918,169 @@ class CallBar extends StatelessWidget {
                 isStreamOpen: isStreamOpen,
               )
             : const <Widget>[];
+        final trouble = TroubleNote.of(calls);
+        final thumb = isPhone && hasButtons ? thumbIn(context, settings) : null;
+        if (thumb != null) {
+          final sheet = CallPlaces.of(context).sheet;
+          // While typing, only what is not as it should be gets a line, and large text has no
+          // room for that.
+          final hasWords =
+              !isTyping ||
+              !isLarge &&
+                  EncryptionStatus.of(state).step != EncryptionStep.encrypted;
+          final isJoining =
+              state.phase == CallPhase.joining || state.phase == CallPhase.idle;
+          final controls = callControls(
+            actions,
+            session,
+            channel,
+            hasShare: false,
+            hasCamera: false,
+          );
+          return ListenableBuilder(
+            listenable: Listenable.merge([session.voice, sheet]),
+            builder: (context, _) {
+              final voice = session.voice;
+              final hasTalk =
+                  voice.usesButton &&
+                  voice.settings.mode == VoiceMode.pushToTalk;
+              final isOpen = sheet.isShowing(_moreSheet);
+              final needsMicrophone =
+                  isIn &&
+                  (state.isChecking ||
+                      MicrophoneSign.isSilent(state) ||
+                      !hasTalk &&
+                          (!isTyping ||
+                              !maySpeak ||
+                              state.microphoneProblem != null));
+              final more = CallButton(
+                (
+                  icon: Icons.more_horiz,
+                  text: 'More',
+                  command: 'more',
+                  label: 'More for this call',
+                  isOn: false,
+                  isLeave: false,
+                  isTaken: false,
+                  onTap: entries().isEmpty
+                      ? null
+                      : () => isOpen
+                            ? sheet.close()
+                            : unawaited(
+                                sheet.show(
+                                  MoreSheet(
+                                    changes: Listenable.merge([
+                                      session,
+                                      calls.state,
+                                      priority,
+                                      recordings,
+                                      sleepTimer,
+                                      settings,
+                                    ]),
+                                    entries: entries,
+                                    onClose: sheet.close,
+                                  ),
+                                  name: _moreSheet,
+                                  side: thumb,
+                                ),
+                              ),
+                ),
+                isIconOnly: isTyping && !isLarge,
+                isBeside: isLarge,
+                isOpen: isOpen,
+              );
+              Widget button(CallControl control) => CallButton(
+                control,
+                isIconOnly: isTyping && !isLarge,
+                isBeside: isLarge,
+              );
+              return _CallPanel(
+                padding: EdgeInsets.zero,
+                child: OneHandPanel(
+                  thumb: thumb,
+                  isTyping: isTyping,
+                  fixed: [?recorded],
+                  news: [
+                    if (isLastMinute) sleepNews,
+                    if (!isTyping)
+                      for (final share in shares)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: share,
+                        )
+                    else if (calls.streaming.state.value.isOn)
+                      StreamingPanel(session: session),
+                    if (isSeen)
+                      SeenLine(session: session, onStop: actions.stopCamera),
+                    cameraProblems,
+                    WhoSign(checks: session.codeChecks),
+                    ArrivalNews(checks: session.codeChecks),
+                    if (isIn) opens(HeardByViewers(session: session)),
+                    if (!isTyping) ...[
+                      ?sleeps,
+                      ?trouble,
+                      ?music,
+                      ?prioritySign,
+                    ],
+                  ],
+                  name: isTyping
+                      ? null
+                      : InkWell(
+                          onTap: onOpen,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: 1,
+                              heightFactor: 1,
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: palette.listText,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                  signs: [if (hasWords) sign, if (needsMicrophone) microphone],
+                  gapSign: isTyping && !hasWords
+                      ? EncryptionSign(
+                          state: state,
+                          onTap: () => showWhoIsHere(context),
+                          isSmall: true,
+                        )
+                      : null,
+                  talk: hasTalk
+                      ? TalkButton(
+                          voice: voice,
+                          state: state,
+                          refusal: isJoining
+                              ? 'You can talk once this is done'
+                              : maySpeak
+                              ? null
+                              : session.muteReason(channel),
+                          height: isTyping || !isCallOpen
+                              ? 48
+                              : isLarge
+                              ? 64
+                              : 80,
+                        )
+                      : null,
+                  buttons: [
+                    button(controls[0]),
+                    button(controls[1]),
+                    more,
+                    button(controls[2]),
+                  ],
+                ),
+              );
+            },
+          );
+        }
         if (isTyping || isLow) {
           final isLong =
               isIn &&
@@ -972,6 +1186,8 @@ class CallBar extends StatelessWidget {
           // Never out of sight.
           if (!isRoomy) ?recorded,
           ...shares,
+          // On a phone, large text leaves no room outside of what scrolls.
+          if (!isPhone) ?trouble,
         ];
         final roomyPart = switch ((isPhone, recorded == null)) {
           (true, true) => 0.22,
@@ -1001,6 +1217,7 @@ class CallBar extends StatelessWidget {
                     ...shares,
                     ?seenLine,
                     ?sleeps,
+                    ?trouble,
                     Column(
                       children: [
                         Row(
@@ -1045,6 +1262,7 @@ class CallBar extends StatelessWidget {
                               spacing: 12,
                               children: [
                                 if (isLastMinute) sleepNews,
+                                if (isPhone) ?trouble,
                                 about,
                                 ...panels,
                               ],
@@ -1059,7 +1277,13 @@ class CallBar extends StatelessWidget {
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.sizeOf(context).height * 0.22,
                         ),
-                        child: SingleChildScrollView(child: about),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 12,
+                            children: [?trouble, about],
+                          ),
+                        ),
                       ),
                       ...panels,
                     ] else ...[
@@ -1098,6 +1322,9 @@ class CallBar extends StatelessWidget {
   }
 }
 
+/// The name of the [PhoneSheet] that "More" opens.
+const _moreSheet = 'more for this call';
+
 /// Whether [control] begins or ends sending a picture.
 bool _sendsPicture(CallControl control) =>
     !control.isLeave &&
@@ -1121,31 +1348,11 @@ class _CallPanel extends StatelessWidget {
   );
 }
 
-/// Everything else to do in a call. What this person can't use is left out.
+/// Opens the menu with everything else to do in a call.
 class _MoreButton extends StatelessWidget {
-  const _MoreButton({
-    required this.openSleepTimer,
-    required this.isPriority,
-    required this.togglePriority,
-    required this.openSoundboard,
-    required this.soundboardKey,
-    required this.openWhispers,
-    required this.offersRecording,
-    required this.record,
-    required this.openCamera,
-  });
+  const _MoreButton(this.entries);
 
-  final VoidCallback? openSleepTimer;
-  final bool isPriority;
-  final VoidCallback? togglePriority;
-  final VoidCallback? openSoundboard;
-  final String? soundboardKey;
-  final VoidCallback? openWhispers;
-  final bool offersRecording;
-
-  /// Null where the server asks people not to.
-  final VoidCallback? record;
-  final VoidCallback? openCamera;
+  final List<MoreEntry> entries;
 
   @override
   Widget build(BuildContext context) {
@@ -1154,54 +1361,18 @@ class _MoreButton extends StatelessWidget {
       // Beside the button, so that it does not cover the one to leave.
       style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
-        if (openCamera case final open?)
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.videocam_outlined),
-            onPressed: open,
-            child: const Text('Camera'),
-          ),
-        if (openSleepTimer case final open?)
-          MenuItemButton(
-            leadingIcon: const Icon(sleepIcon),
-            onPressed: open,
-            child: const Text('Sleep timer…'),
-          ),
-        if (openSoundboard case final open?)
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.play_circle_outline),
-            trailingIcon: switch (soundboardKey) {
-              final key? => Text(key),
-              null => null,
-            },
-            onPressed: open,
-            child: const Text('Soundboard'),
-          ),
-        if (togglePriority case final toggle?)
+        for (final entry in entries)
           Semantics(
-            toggled: isPriority,
+            toggled: entry.isOn,
             child: MenuItemButton(
-              leadingIcon: const Icon(Icons.star_outline),
-              trailingIcon: Text(isPriority ? 'On' : 'Off'),
-              onPressed: toggle,
-              child: const Text('Priority speaker'),
+              leadingIcon: Icon(entry.icon),
+              trailingIcon: switch (entry.trailing) {
+                final text? => Text(text),
+                null => null,
+              },
+              onPressed: entry.onTap,
+              child: Text(entry.text),
             ),
-          ),
-        if (openWhispers case final open?)
-          MenuItemButton(
-            leadingIcon: const Icon(whisperIcon),
-            onPressed: open,
-            child: const Text('Who hears your whispers'),
-          ),
-        if (offersRecording)
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.radio_button_checked),
-            onPressed: record,
-            child: record != null
-                ? const Text('Record this call')
-                : const Text(
-                    'Recording is off.\n'
-                    'This server asks people not to record.',
-                  ),
           ),
       ],
       builder: (context, menu, _) => FilledButton.icon(
@@ -1236,6 +1407,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
@@ -1315,9 +1487,17 @@ class CallButton extends StatelessWidget {
     super.key,
     this.isIconOnly = false,
     this.isLine = false,
+    this.isBeside = false,
+    this.isOpen = false,
   });
 
   final CallControl control;
+
+  /// Whether the words stand beside the icon with large text too, in a wide button.
+  final bool isBeside;
+
+  /// Whether what the button opens is open. Then it has a ring.
+  final bool isOpen;
 
   /// The words then show on hover.
   final bool isIconOnly;
@@ -1343,7 +1523,11 @@ class CallButton extends StatelessWidget {
         disabledForegroundColor: isTaken
             ? palette.listDanger
             : palette.listMuted,
-        side: onTap == null ? BorderSide(color: palette.selection) : null,
+        side: isOpen
+            ? BorderSide(color: palette.listAccent, width: 2)
+            : onTap == null
+            ? BorderSide(color: palette.selection)
+            : null,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
         minimumSize: isIconOnly
             ? const Size(44, 44)
@@ -1353,12 +1537,12 @@ class CallButton extends StatelessWidget {
       child: isIconOnly
           ? Icon(icon, size: 24, semanticLabel: label ?? text)
           : Flex(
-              direction: isLine && !hasLargeText(context)
+              direction: isBeside || isLine && !hasLargeText(context)
                   ? Axis.horizontal
                   : Axis.vertical,
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
-              spacing: isLine ? 4 : 0,
+              spacing: isBeside || isLine ? 4 : 0,
               children: [
                 if (!palette.hasLines) Icon(icon, size: 20),
                 Flexible(

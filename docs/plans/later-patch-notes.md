@@ -12,10 +12,38 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Use calls with one hand.** On an Android phone, "Look" in the settings has "Arrange the app". Pick
+  "Left thumb" or "Right thumb", and the buttons of a call gather in the lower corner on that side.
+  Mute, deafen and leave stay in view on every page you open from the call, also while you type. It is
+  off at first, and holds for this phone only. Tablets, a phone held sideways and the other interfaces
+  keep the usual buttons.
+- Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
+  Null9 settings, under Voice and sound, what it does. There you can also try what your headset
+  sends. It does nothing until you choose.
+- On Android, a call keeps going while the screen is off or another app is in front, and shows a
+  notification meanwhile.
+- **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
+  voice channels. You see who is there without opening the app, and a press joins the call. It is right
+  within a minute while you use your phone, and says how old it is without a connection. It can show
+  numbers in place of names, and needs "Notifications on this phone".
+
+## Streams
+
+- **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
+  watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
+  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
+  encoder have no numbers about the picture yet.
 
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
   in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
   each one may do. It does not protect you from a bad program.
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- This needs an update of the server.
 
 ## Chat
 
@@ -58,16 +86,6 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
-
-## Streams
-
-- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
-  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
-  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
-- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
-  when you share your screen in a call. Null9 never says whether anyone follows you.
-- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
-- This needs an update of the server.
 
 ## Make it yours
 

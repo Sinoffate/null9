@@ -144,6 +144,19 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   });
 
+  testDesktop('mutes for good while the sound is checked', (tester) async {
+    await it.open(tester);
+    await it.session.joinCall(it.session.server!.channels.first);
+    await tester.pumpAndSettle();
+    final pause = it.calls.check.pause(onUnmute: () {})!;
+    expect(call().opensAfterCheck, isTrue);
+    expect(await ask(tester, 'mute'), 'done');
+    expect(call().opensAfterCheck, isFalse);
+    await pause.end(opensAgain: true);
+    expect(call().isMuted, isTrue);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testDesktop('undeafens without opening the microphone', (tester) async {
     await it.open(tester);
     await it.session.joinCall(it.session.server!.channels.first);

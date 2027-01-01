@@ -20,6 +20,7 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.check,
     this.isForMusic = false,
     this.sounds,
     this.appSounds,
@@ -38,6 +39,9 @@ class SoundSettings extends StatefulWidget {
 
   /// Whether the channel of the current call is for music, so that no noise is taken out.
   final bool isForMusic;
+
+  /// Finds out why a call sounds bad: what the server is called, and what starts it.
+  final (String, VoidCallback)? check;
 
   /// Plays the sounds for muting, deafening, joining and leaving. Null where the system can't.
   final TonePlayer? sounds;
@@ -228,9 +232,25 @@ class _SoundSettingsState extends State<SoundSettings> {
           style: text.bodySmall,
         ),
         if (widget.callLevel == null) ...[
-          FilledButton.tonal(
-            onPressed: _isTesting ? _stopTest : _startTest,
-            child: Text(_isTesting ? 'Stop the test' : 'Test my microphone'),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              FilledButton.tonal(
+                onPressed: _isTesting ? _stopTest : _startTest,
+                child: Text(
+                  _isTesting ? 'Stop the test' : 'Test my microphone',
+                ),
+              ),
+              if (widget.check case (_, final check))
+                OutlinedButton(
+                  onPressed: () {
+                    if (_isTesting) _stopTest();
+                    check();
+                  },
+                  child: const Text('Find out why it sounds bad'),
+                ),
+            ],
           ),
           Text(
             _isTesting
@@ -239,6 +259,11 @@ class _SoundSettingsState extends State<SoundSettings> {
                       'Headphones work best.',
             style: text.bodySmall,
           ),
+          if (widget.check case (final server, _))
+            Text(
+              '"Find out why it sounds bad" checks the way to $server too.',
+              style: text.bodySmall,
+            ),
         ],
         if (_problem case final problem?)
           Semantics(
@@ -318,6 +343,31 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         ],
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Tell me about trouble with my microphone'),
+          subtitle: Text(
+            // A phone hands over the sound only after its own changes to it.
+            'Once in a call, if you are too quiet'
+            '${widget.usesButton ? '' : ' or distorted'}. It is checked on this '
+            'device, and never while you are muted.',
+          ),
+          value: settings.microphoneAlerts,
+          onChanged: (alerts) => _change(settings.withMicrophoneAlerts(alerts)),
+        ),
+        Text('What you hear', style: text.titleSmall),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Even out voices'),
+          subtitle: const Text(
+            'Brings quiet and loud people closer to the same volume, while they '
+            'talk. Only you hear the difference, and nobody is told. The volume '
+            'you set for a person still counts. Whispers, soundboards and music '
+            'channels stay as they are.',
+          ),
+          value: settings.evenVoices,
+          onChanged: (even) => _change(settings.withEvenVoices(even)),
+        ),
         if (widget.appSounds case final sounds?)
           sounds
         else if (widget.sounds case final player?) ...[
