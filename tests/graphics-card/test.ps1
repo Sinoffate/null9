@@ -13,6 +13,12 @@ function Assert([string] $what, $is) {
     if ($is) { Write-Host "ok: $what" } else { Write-Host "::error::$what"; $script:failed++ }
 }
 
+# The owner and who may do what. Left out is the mark that Windows sets on any list that it passed
+# on to the files below (AI), because that changes nobody's rights.
+function Get-Rights([string[]] $paths) {
+    foreach ($path in $paths) { (Get-Acl $path).Sddl -replace 'D:(P?)(AR)?(AI)?\(', 'D:$1(' }
+}
+
 # In a PowerShell of its own, as a person would start it.
 function Invoke-Run([hashtable] $change = @{}) {
     $options = @{ Zip = "$temp\probe.zip"; Sha256 = $hash; Commit = $commit; Program = 'probe.exe' } + @{}
@@ -44,7 +50,7 @@ $client.Connect($address, 443)
 Assert 'this account reaches the network' $client.Connected
 $client.Dispose()
 
-$before = Get-Acl $others[0].Name | Select-Object -ExpandProperty Sddl
+$before = Get-Rights $others[0].Name, $old
 & "$PSScriptRoot\setup.ps1"
 
 # What is open on this machine, which has no person at it.
@@ -98,6 +104,8 @@ Assert 'an administrator is refused' ($code -ne 0 -and $said -match 'is an admin
 Assert 'the account is gone' (-not (Get-LocalUser | Where-Object Name -EQ null9test))
 Assert 'the rules are gone' (-not (Get-NetFirewallRule -DisplayName 'Null9 graphics*' -ErrorAction SilentlyContinue))
 Assert 'its profile is gone' (-not (Test-Path "$env:SystemDrive\Users\null9test"))
-Assert 'the other drive is as before' ((Get-Acl $others[0].Name | Select-Object -ExpandProperty Sddl) -eq $before)
+$after = Get-Rights $others[0].Name, $old
+Write-Host "Before: $before`nAfter:  $after"
+Assert 'the other drive is as before' ("$after" -eq "$before")
 Assert 'results stay' (Get-ChildItem "$folder\results")
 if ($script:failed) { exit 1 }
