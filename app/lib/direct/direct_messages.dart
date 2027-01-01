@@ -67,6 +67,17 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   /// whoever had it may have let in one of their own. Mostly there are none.
   Future<List<OwnDevice>> endDevice(OwnDevice device);
 
+  /// Copies of older messages between this device and the person's others, also those that
+  /// they can be asked about.
+  List<DirectCopy> get copies;
+
+  /// Copies every message on this device to [device], which has to be approved. It is done
+  /// once that device can load them.
+  Future<void> copyTo(OwnDevice device);
+
+  /// The person said no, or has seen how it went. Does nothing while [copy] is on its way.
+  Future<void> closeCopy(DirectCopy copy);
+
   /// Goes on with this device alone, without the ones before.
   Future<void> startOver({required String password, Proof? proof});
 
@@ -416,6 +427,45 @@ class OwnDevice {
 
   /// Whether it went on alone, without being let in by this one.
   final bool startedOver;
+}
+
+enum DirectCopyState {
+  /// The person can say whether that device gets the messages.
+  offered,
+  sending,
+
+  /// That device can load them now.
+  sent,
+  receiving,
+  received,
+
+  /// Nothing of it came in. [DirectCopy.problem] says why.
+  failed,
+}
+
+/// The messages of the person on their way between this device and another one of theirs.
+@immutable
+class DirectCopy {
+  const DirectCopy({
+    required this.sessionId,
+    required this.name,
+    required this.state,
+    this.part,
+    this.messages = 0,
+    this.problem = '',
+  });
+
+  /// The other device.
+  final String sessionId;
+  final String name;
+  final DirectCopyState state;
+
+  /// How much is there, from 0 to 1. Null while that is not known.
+  final double? part;
+
+  /// How many this device didn't have.
+  final int messages;
+  final String problem;
 }
 
 /// One thing in a conversation.
