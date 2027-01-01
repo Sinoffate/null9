@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_parts.dart';
 import '../notifications/notification_settings.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -185,7 +186,9 @@ class TaskNews extends ChangeNotifier {
       final given = found.history
           .where((change) => change.step == TaskStep.given)
           .lastOrNull;
-      if (!_isWanted(task) || _session.hasBlocked(given?.by)) continue;
+      final by = given?.by;
+      final isBlocked = by != null && _session.hasBlocked(by);
+      if (isBlocked || !_isWanted(task)) continue;
       final news = GivenTask(
         id: id,
         channelId: channel.id,

@@ -15,6 +15,7 @@ import '../call/watching.dart';
 import '../direct/chat_view.dart';
 import '../direct/direct_list.dart';
 import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
 import '../events/event_page.dart';

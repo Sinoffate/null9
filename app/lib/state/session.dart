@@ -1203,9 +1203,8 @@ class Session extends ChangeNotifier {
       case LiveTyping():
         typing.onNews(update);
       case LivePoke(:final serverId, :final userId):
-        if (_cursors.containsKey(serverId) && !hasBlocked(userId)) {
-          _pokes.add(update);
-        }
+        final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
+        if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
       case LiveStreamStarted():
         if (triesLater) unawaited(_onStreamStarted(update));
       case LiveMatchReady(:final channelId, :final tournamentId, :final number):
@@ -2303,10 +2302,6 @@ class Session extends ChangeNotifier {
       (_details[serverId]?.channels ?? const <Channel>[]).where(
         (channel) => channel.kind == ChannelKind.text,
       );
-
-  /// Whether this person blocked someone, so that they can't get their attention.
-  bool hasBlocked(String? userId) =>
-      _whisperChoices?.blocked.contains(userId) ?? false;
 
   /// A channel of any server that is loaded.
   Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);
