@@ -21,7 +21,7 @@ set_target_properties(second_device PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(second_device PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  add_executable(second-device-test second_device_test.cc)
+  add_executable(second-device-test second_device_test.cc windows_macros_test.cc)
   target_link_libraries(second-device-test PRIVATE second_device)
   if(WIN32)
     target_compile_definitions(second-device-test PRIVATE NOMINMAX)

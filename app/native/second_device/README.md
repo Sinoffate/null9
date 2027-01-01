@@ -23,6 +23,7 @@ track is set to 0. Two things then need care:
 | `second_player.h` | Follows the second device's clock |
 | `windows.cc`, `linux.cc` | The speaker itself |
 | `second_device_test.cc` | The test |
+| `windows_macros_test.cc` | Compiles the headers as the app does on Windows |
 
 [The trial](https://github.com/Sinoffate/null9/issues/649) measured how much echo is left.
 

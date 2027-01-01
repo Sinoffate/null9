@@ -31,7 +31,7 @@ class TrackSound {
     for (size_t i = 0; i < kPiece; ++i) {
       const float volume = now_ + step * static_cast<float>(i);
       for (size_t side = 0; side < 2; ++side) {
-        const float value = volume * in[i * channels + std::min(side, channels - 1)];
+        const float value = volume * in[i * channels + (std::min)(side, channels - 1)];
         out[2 * i + side] =
             static_cast<int16_t>(std::clamp(value, -32768.f, 32767.f));
       }

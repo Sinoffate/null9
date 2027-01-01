@@ -500,7 +500,9 @@ class MovedTrack : public AudioTrackSink {
                      number_of_channels, number_of_frames, piece))
       return;
     other_speaker.Add(source_, piece);
+#ifdef NULL9_HAS_SECOND_DEVICE
     echo_removal_->AddSoundOfOtherDevice(piece);
+#endif
   }
 
   second_device::TrackSound sound_;
@@ -578,7 +580,14 @@ replace_code([[
   } else if (method_call.method_name().compare("null9UseSecondDevice") == 0) {
     const EncodableMap params =
         GetValue<EncodableMap>(*method_call.arguments());
-    other_speaker.Use(findString(params, "deviceId"));
+    const std::string id = findString(params, "deviceId");
+#ifndef NULL9_HAS_SECOND_DEVICE
+    if (!id.empty()) {
+      result->Error("This WebRTC can't keep a second device out of the microphone");
+      return;
+    }
+#endif
+    other_speaker.Use(id);
     result->Success();
   } else if (method_call.method_name().compare("null9SecondDevice") == 0) {
     const second_device::State state = other_speaker.state();
@@ -634,6 +643,11 @@ replace_code([[
 compile_instead(flutter_webrtc.cc)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/second_device" second_device)
 target_link_libraries(flutter_webrtc_plugin PRIVATE second_device)
+# Only our own build of WebRTC can take what the second device plays out of the microphone. With
+# flutter_webrtc's own, as in some tests, nothing plays there.
+if(NOT "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}" STREQUAL "")
+  target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_HAS_SECOND_DEVICE)
+endif()
 
 # How long to wait for lost voice that is sent again. For each percent of the packets that
 # waiting saves, WebRTC delays the sound by up to this many milliseconds. Its own choice is

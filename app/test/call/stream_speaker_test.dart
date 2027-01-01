@@ -6,14 +6,19 @@ void main() {
   const desk = AudioDevice(id: 'desk', name: 'Desk speakers');
   late List<String> done;
   late Set<String> gone;
+  late bool isRefused;
   late StreamSpeaker<String> speaker;
 
   setUp(() {
     done = [];
     gone = {};
+    isRefused = false;
     speaker = StreamSpeaker(
       tell: (method, arguments) async {
         if (gone.contains(arguments['trackId'])) throw StateError('gone');
+        if (isRefused && method == 'null9UseSecondDevice') {
+          throw StateError('refused');
+        }
         done.add([method, ...arguments.values].join(' '));
         return method == 'null9SecondDevice'
             ? {'status': 2, 'lateMs': 61.5}
@@ -62,6 +67,15 @@ void main() {
       'null9MoveTrackBack a',
       'null9UseSecondDevice ',
     ]);
+  });
+
+  test('everything stays where it is if the speaker is refused', () async {
+    await speaker.play('a', 0.5);
+    isRefused = true;
+    await expectLater(speaker.use(desk), throwsStateError);
+    since();
+    await speaker.play('a', 0.7);
+    expect(since(), contains('a at 0.7'));
   });
 
   test('a track that is gone keeps nothing else from moving', () async {
