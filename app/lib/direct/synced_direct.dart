@@ -20,6 +20,7 @@ import 'direct_links.dart';
 import 'direct_messages.dart';
 import 'history_copies.dart';
 import 'line_sync.dart';
+import 'locked_backup.dart';
 import 'message_file.dart';
 import 'sealed_files.dart';
 import 'synced_chat.dart';
@@ -76,6 +77,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   final Listenable _blocks;
   final SealedFiles files;
   late final _copies = HistoryCopies(this);
+  late final _backup = LockedBackup(this, _null9);
   late final List<StreamSubscription<void>> _listening;
 
   @override
@@ -211,14 +213,16 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   Timer? _retry;
   int _failures = 0;
 
-  void _after(Duration wait, void Function() work) {
-    if (_isClosed) return;
+  Timer? after(Duration wait, void Function() work) {
+    if (_isClosed) return null;
+    _timers.removeWhere((timer) => !timer.isActive);
     late final Timer timer;
     timer = Timer(wait, () {
       _timers.remove(timer);
       work();
     });
     _timers.add(timer);
+    return timer;
   }
 
   /// Whether the server could be asked when that was last tried.
@@ -354,6 +358,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _people.addAll(_readPeople(await store.note(name: _peopleNote)));
     _store = store;
     await _copies.open();
+    await _backup.open();
     for (final one in await store.conversations()) {
       if (one.kind == ConversationKind.own) continue;
       final note = await store.note(name: _conversationNote(one.id));
@@ -589,8 +594,11 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _isTidied = true;
     // After every line, because a welcome that came before the copy may still wait.
     run(_copies.take);
+    run(_backup.update);
   }
 
+  /// Whether every line was read since the app started.
+  bool get isCaughtUp => _isTidied;
   bool _isTidied = false;
 
   // News from the server.
@@ -866,6 +874,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (events.isNotEmpty) await _refreshOwn();
     // This takes in a copy of the history, once every line was read.
     if (_isTidied && (await store.copies(own: line.id)).isNotEmpty) refresh();
+    // Another device may have turned the backup on or off, or made a new code.
+    if (events.isNotEmpty) _backup.hasChanged();
     for (final chat in _chats.values) {
       run(chat.refresh);
     }
@@ -882,7 +892,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   @override
   void later(LineSync line, Duration wait, {bool tidy = false}) =>
-      _after(wait, () => run(() => line.sync(tidy: tidy)));
+      after(wait, () => run(() => line.sync(tidy: tidy)));
 
   Future<void> _wasRead(String id, int number) async {
     if (await store.number(conversation: id) == null) return;
@@ -1219,6 +1229,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
     _settings = await api.settings();
     await _refreshOwn();
+    _backup.hasChanged();
     final keys = {for (final key in letIn) base64Encode(key)};
     final sessions = {
       for (final MapEntry(:key, :value) in _ownMembers.entries)
@@ -1238,6 +1249,26 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   @override
   Future<void> closeCopy(DirectCopy copy) => act(() => _copies.close(copy));
+
+  @override
+  DirectBackup get backup => _backup.now;
+
+  @override
+  NewBackupCode makeBackupCode() => ShownBackupCode();
+
+  @override
+  Future<void> turnOnBackup(NewBackupCode code) =>
+      act(() => _backup.turnOn(code as ShownBackupCode));
+
+  @override
+  Future<DirectRestored> restoreBackup({String? typed}) =>
+      act(() => _backup.restore(typed));
+
+  @override
+  Future<void> deleteBackup() => act(_backup.delete);
+
+  @override
+  Future<void> putOffBackup() => act(_backup.putOff);
 
   /// Shows what came with a copy. The server has nothing about a conversation that ended
   /// before this device was there, so what is known about it comes from the copy too.
@@ -1287,6 +1318,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   Future<void> startOver({required String password, Proof? proof}) =>
       act(() async {
         await _startOwn(password: password, proof: proof);
+        await _backup.startOver();
         _letInBy = null;
         await store.setNote(name: _letInByNote);
         refresh();

@@ -28,7 +28,7 @@ const LONGEST: Duration = Duration::from_secs(5);
 
 /// Everything that takes something away from someone, as `docs/spare-server.md` lists it. Some
 /// of these can also give something, which does no harm.
-const REMOVALS: [(Method, &str); 33] = [
+const REMOVALS: [(Method, &str); 35] = [
     (Method::DELETE, "/servers/{server}/members/{user}"),
     (Method::PUT, "/servers/{server}/bans/{user}"),
     (Method::PUT, "/servers/{server}/timeouts/{user}"),
@@ -63,6 +63,8 @@ const REMOVALS: [(Method, &str); 33] = [
     (Method::PUT, "/servers/{server}/groups/{group}/overrides/{role}"),
     (Method::PUT, "/servers/{server}/groups/{group}/overrides/members/{user}"),
     (Method::DELETE, "/servers/{server}/invites/{invite}"),
+    (Method::POST, "/servers/{server}/lockdown"),
+    (Method::PATCH, "/servers/{server}/lockdown"),
     (Method::DELETE, "/channels/{channel}/guest-passes/{pass}"),
 ];
 

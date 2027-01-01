@@ -55,6 +55,15 @@ class Line {
 
 /// Plays the parts of the Null9 server that `docs/direct-message-interface.md` describes, for
 /// several devices. It can't look into the groups, so it believes what an app says about them.
+class FakeBackup {
+  int version = 0;
+
+  /// As it came, in base64. Null without a backup.
+  String? index;
+  Set<String> parts = {};
+  DateTime updatedAt = DateTime.now().toUtc();
+}
+
 class FakeDirectServer {
   final devices = <String, ServerDevice>{};
   final lines = <String, Line>{};
@@ -70,6 +79,9 @@ class FakeDirectServer {
 
   /// What was uploaded, by the id of the file.
   final files = <String, List<int>>{};
+
+  /// The locked backup of each person, by their id.
+  final backups = <String, FakeBackup>{};
 
   /// The address of every request, with the session that made it.
   final log = <String>[];
@@ -113,6 +125,50 @@ class FakeDirectServer {
     return jsonDecode(jsonEncode(answer));
   }
 
+  /// Runs once, just before an index is put in place.
+  void Function()? beforeBackup;
+
+  Object? _backup(ServerDevice me, String what, Json body) {
+    final now = backups[me.userId] ??= FakeBackup();
+    switch (what) {
+      case 'GET':
+        if (now.index == null) _refuse(ApiProblem.notFound);
+        return {
+          'version': now.version,
+          'index': now.index,
+          'updated_at': now.updatedAt.toIso8601String(),
+          'size': [for (final id in now.parts) files[id]!.length]
+              .fold(now.index!.length, (sum, one) => sum + one),
+        };
+      case 'POST parts':
+        return {'id': randomId()};
+      case 'PUT':
+        beforeBackup?.call();
+        beforeBackup = null;
+        if (body['replaces'] != (now.index == null ? 0 : now.version)) {
+          _refuse(ApiProblem.stale);
+        }
+        final parts = {...(body['parts'] as List).cast<String>()};
+        if (!parts.every(files.containsKey)) _refuse(ApiProblem.refused);
+        now.parts.difference(parts).forEach(files.remove);
+        now
+          ..version += 1
+          ..index = body['index'] as String
+          ..parts = parts
+          ..updatedAt = DateTime.now().toUtc();
+        return {'version': now.version};
+      case 'DELETE':
+        now.parts.forEach(files.remove);
+        now
+          ..version += 1
+          ..index = null
+          ..parts = {};
+        return null;
+      default:
+        throw StateError('No such request: $what');
+    }
+  }
+
   Object? _answer(
     ServerDevice me,
     String method,
@@ -148,6 +204,9 @@ class FakeDirectServer {
           }
         }
         return null;
+      case (_, ['me', 'direct', 'backup', ...final rest]):
+        if (me.state != 'approved') _refuse(ApiProblem.notApproved);
+        return _backup(me, '$method ${rest.join(' ')}'.trim(), body);
       case ('PUT', ['me', 'key-packages']):
         me.packages.addAll((body['packages'] as List? ?? []).cast());
         me.lastResort = body['last_resort'] as String? ?? me.lastResort;

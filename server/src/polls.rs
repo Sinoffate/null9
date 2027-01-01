@@ -172,6 +172,9 @@ pub async fn vote(
     if access.timed_out_until.is_some() && !body.answers.is_empty() {
         return Err(Error::Forbidden("You can't vote during a timeout."));
     }
+    if !body.answers.is_empty() {
+        access.require_not_read_only(message.channel_id)?;
+    }
     if poll.ended {
         return Err(Error::Conflict("This poll has ended."));
     }

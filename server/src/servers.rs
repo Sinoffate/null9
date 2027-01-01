@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, present},
+    lockdown::{self, Lockdown},
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
@@ -145,6 +146,8 @@ pub struct Details {
     has_picks: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
+    /// The one that is on, or null.
+    lockdown: Option<Lockdown>,
 }
 
 #[derive(Deserialize)]
@@ -273,6 +276,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
+    let lockdown = lockdown::seen_by(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -299,6 +303,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_counters: true,
         has_picks: true,
         away,
+        lockdown,
     })
 }
 

@@ -1,191 +1,83 @@
 //! Changes how a voice sounds, 10 ms at a time, on the speaker's own device.
 //!
-//! This is the trial of <https://github.com/Sinoffate/null9/issues/592>. The app does not
-//! use it yet. It hides nobody: a changed voice can be changed back.
+//! WebRTC calls [`voice_effects_process`] on its sound thread. Everything else is called by
+//! the app. It hides nobody: a changed voice can be changed back.
 
+mod engine;
 mod filter;
 mod pitch;
 mod radio;
 mod robot;
+mod voice;
 
-use pitch::Pitch;
-use radio::Radio;
-use robot::{Buzz, Hum};
+use std::slice;
 
-/// The only sample rate, as for the strong noise removal.
-pub const RATE: usize = 48000;
-/// 10 ms, as WebRTC hands it out.
-pub const PIECE: usize = RATE / 100;
-const FULL_SCALE: f32 = 32768.0;
+use engine::Engine;
+pub use voice::{Effect, Voice};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Effect {
-    /// Higher (above 0) or lower (below 0), by up to 12 half steps.
-    Pitch(f32),
-    Radio,
-    /// A robot that keeps the melody of the voice.
-    HumRobot,
-    /// A robot that talks at one pitch.
-    BuzzRobot,
+static ENGINE: Engine = Engine::new();
+
+/// Changes the voice from now on, without a click. See `VoiceEffect` in Dart for `kind`, where 0
+/// is the person's own voice. `half_steps` only counts for a higher or lower one. Also the way
+/// to try again after a failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_effects_use(kind: i32, half_steps: i32) {
+    ENGINE.choose(engine::effect_from(kind, half_steps));
 }
 
-pub struct Voice(Kind);
-
-enum Kind {
-    Pitch(Pitch),
-    Radio(Radio),
-    Hum(Hum),
-    Buzz(Box<Buzz>),
+/// See `EffectStatus` in Dart.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_effects_status() -> i32 {
+    ENGINE.status() as i32
 }
 
-impl Voice {
-    pub fn new(effect: Effect) -> Self {
-        Self(match effect {
-            Effect::Pitch(half_steps) => {
-                Kind::Pitch(Pitch::new((half_steps.clamp(-12.0, 12.0) / 12.0).exp2()))
-            }
-            Effect::Radio => Kind::Radio(Radio::new()),
-            Effect::HumRobot => Kind::Hum(Hum::new()),
-            Effect::BuzzRobot => Kind::Buzz(Box::new(Buzz::new())),
-        })
-    }
-
-    /// Changes mono sound in place, in WebRTC's scale of -32768 to 32767.
-    pub fn change(&mut self, sound: &mut [f32]) {
-        for sample in sound {
-            // One broken number would stay in the filters for good.
-            let x = if sample.is_finite() { *sample / FULL_SCALE } else { 0.0 };
-            let y = match &mut self.0 {
-                Kind::Pitch(pitch) => pitch.next(x),
-                Kind::Radio(radio) => radio.next(x),
-                Kind::Hum(hum) => hum.next(x),
-                Kind::Buzz(buzz) => buzz.next(x),
-            };
-            *sample = (y * FULL_SCALE).clamp(-FULL_SCALE, FULL_SCALE - 1.0);
-        }
-    }
-
-    /// How many samples ago the voice said what comes out now, for effects that wait on
-    /// purpose. The filters of the others add a little that this does not count.
-    pub fn behind(&self) -> f32 {
-        match &self.0 {
-            Kind::Pitch(pitch) => pitch.behind(),
-            _ => 0.0,
-        }
-    }
+/// Keeps the next few seconds in memory, as others would hear them, and gives out silence
+/// until the test ends.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_effects_start_test() {
+    ENGINE.start_test();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ALL: [Effect; 8] = [
-        Effect::Pitch(4.0),
-        Effect::Pitch(7.0),
-        Effect::Pitch(12.0),
-        Effect::Pitch(-4.0),
-        Effect::Pitch(-12.0),
-        Effect::Radio,
-        Effect::HumRobot,
-        Effect::BuzzRobot,
-    ];
-
-    /// Sharp pulses with a ring to them, roughly as a throat makes them.
-    fn voice(hz: f32, seconds: f32) -> Vec<f32> {
-        let mut throat = [filter::Filter::band_pass(600.0, 2.0); 1];
-        let mut turn = 0.0;
-        (0..(seconds * RATE as f32) as usize)
-            .map(|_| {
-                turn += hz / RATE as f32;
-                let pulse = if turn >= 1.0 { 20.0 } else { 0.0 };
-                turn = turn.fract();
-                throat[0].next(pulse) * 8000.0
-            })
-            .collect()
+/// How many samples the test has kept so far, and how many there are in each second.
+///
+/// # Safety
+///
+/// `rate` must point to a number that nothing else uses during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn voice_effects_tested(rate: *mut i32) -> usize {
+    let (length, hz) = ENGINE.tested();
+    if !rate.is_null() {
+        // SAFETY: the caller promises that this number is ours for now.
+        unsafe { *rate = hz as i32 };
     }
+    length
+}
 
-    fn changed(effect: Effect, mut sound: Vec<f32>) -> Vec<f32> {
-        let mut voice = Voice::new(effect);
-        sound.chunks_mut(PIECE).for_each(|piece| voice.change(piece));
-        sound
+/// Ends the test and forgets what it kept, after copying up to `length` samples of it. Returns
+/// how many it copied.
+///
+/// # Safety
+///
+/// `sound` must point to `length` samples that nothing else uses during the call, or be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn voice_effects_end_test(sound: *mut i16, length: usize) -> usize {
+    if sound.is_null() {
+        ENGINE.end_test(&mut []);
+        return 0;
     }
+    // SAFETY: the caller promises that these samples are ours for now.
+    ENGINE.end_test(unsafe { slice::from_raw_parts_mut(sound, length) })
+}
 
-    fn level(sound: &[f32]) -> f32 {
-        (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).sqrt()
-    }
-
-    /// The pitch between 60 and 700 Hz at which the sound repeats best.
-    fn pitch_of(sound: &[f32]) -> f32 {
-        let compared = 9600;
-        let alike = |lag: usize| -> f32 {
-            let (a, b) = (&sound[..compared], &sound[lag..lag + compared]);
-            let both: f32 = a.iter().zip(b).map(|(a, b)| a * b).sum();
-            both / (level(a) * level(b) * compared as f32)
-        };
-        let values: Vec<f32> = (RATE / 700..RATE / 60).map(alike).collect();
-        let best = values.iter().copied().fold(0.0, f32::max);
-        let mut i = values.iter().position(|value| *value > best * 0.95).unwrap();
-        while values[i + 1] > values[i] {
-            i += 1;
-        }
-        RATE as f32 / (RATE / 700 + i) as f32
-    }
-
-    #[test]
-    fn moves_the_pitch_by_as_much_as_asked() {
-        for hz in [90.0, 130.0, 220.0, 300.0] {
-            for half_steps in [-5.0, -4.0, 4.0, 7.0] {
-                let out = changed(Effect::Pitch(half_steps), voice(hz, 1.0));
-                let wanted = hz * (half_steps / 12.0_f32).exp2();
-                let found = pitch_of(&out[RATE / 2..]);
-                assert!((found / wanted - 1.0).abs() < 0.03, "{hz} {half_steps}: {found}");
-            }
-        }
-    }
-
-    #[test]
-    fn is_never_far_behind_nor_ahead() {
-        // The pitch moves, and there is noise and silence, so nothing fits for long.
-        let mut seed = 1_u32;
-        let mut sound: Vec<f32> = (8..40).flat_map(|i| voice(i as f32 * 10.0, 0.1)).collect();
-        sound.extend((0..RATE).map(|_| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (seed >> 16) as f32 / 10.0 - 3276.0
-        }));
-        sound.extend([0.0; RATE / 2]);
-        for tenths in -120..=120 {
-            let mut voice = Voice::new(Effect::Pitch(tenths as f32 / 10.0));
-            for sample in &sound {
-                voice.change(&mut [*sample]);
-                let behind = voice.behind();
-                assert!((2.0..=20.0 * 48.0).contains(&behind), "{tenths}: {behind}");
-            }
-        }
-    }
-
-    #[test]
-    fn silence_stays_silence() {
-        for effect in ALL {
-            assert!(changed(effect, vec![0.0; RATE]).iter().all(|x| *x == 0.0), "{effect:?}");
-            // Also soon after a word, or the app would go on sending.
-            let mut sound = voice(150.0, 1.0);
-            sound.extend(vec![0.0; RATE]);
-            let out = changed(effect, sound);
-            assert!(level(&out[RATE + RATE / 5..]) < 1.0, "{effect:?}");
-        }
-    }
-
-    #[test]
-    fn stays_within_the_scale_whatever_comes_in() {
-        for effect in ALL {
-            let mut sound: Vec<f32> =
-                (0..RATE).map(|i| if i / 100 % 2 == 0 { 32767.0 } else { -32768.0 }).collect();
-            sound[1000] = f32::NAN;
-            sound[2000] = f32::INFINITY;
-            sound[3000] = f32::MAX;
-            let out = changed(effect, sound);
-            assert!(out.iter().all(|x| (-32768.0..=32767.0).contains(x)), "{effect:?}");
-            assert!(level(&out[RATE / 2..]) > 100.0, "{effect:?} goes on afterwards");
-        }
+/// Changes 10 ms of mono sound in place, in WebRTC's scale of -32768 to 32767.
+///
+/// # Safety
+///
+/// `sound` must point to `length` samples that nothing else uses during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn voice_effects_process(sound: *mut f32, length: usize) {
+    if !sound.is_null() {
+        // SAFETY: the caller promises that these samples are ours for now.
+        ENGINE.process(unsafe { slice::from_raw_parts_mut(sound, length) });
     }
 }

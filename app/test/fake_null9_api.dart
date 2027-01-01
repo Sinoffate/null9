@@ -1585,6 +1585,21 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  ) => uploadFile(partId, size, content);
+
+  @override
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) => downloadFile(partId, target, size: size, onProgress: onProgress);
+
+  @override
   Future<void> cancelFile(String fileId) async {
     _check('cancel $fileId');
     announced.remove(fileId);

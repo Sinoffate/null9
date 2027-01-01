@@ -5,6 +5,7 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'ask_to_connect.dart';
+import 'backup_parts.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'own_devices.dart';
@@ -103,6 +104,12 @@ class DirectPage extends StatelessWidget {
                 const PageHeading('Your devices'),
                 const SizedBox(height: 8),
                 OwnDevices(session: session),
+                if (direct.access == DirectAccess.ready) ...[
+                  const SizedBox(height: 24),
+                  const PageHeading('Locked backup'),
+                  const SizedBox(height: 8),
+                  BackupSettings(session: session, direct: direct),
+                ],
               ],
             ),
           ),

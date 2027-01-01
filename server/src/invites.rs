@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    lockdown,
     log::Entry,
     permissions::Permissions,
     role_limits::Limit,
@@ -96,6 +97,7 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
     if banned {
         return Err(INVALID);
     }
+    lockdown::require_open(db, server_id).await?;
     let used: Option<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "UPDATE invites SET uses = uses + 1
          WHERE code = $1 AND expires_at > now() AND uses < max_uses

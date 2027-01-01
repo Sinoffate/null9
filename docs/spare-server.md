@@ -131,6 +131,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
+- starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
 
 For all of them:

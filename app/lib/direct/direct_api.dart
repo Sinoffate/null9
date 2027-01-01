@@ -138,6 +138,20 @@ typedef SendBytes = Future<Object?> Function(
   Uint8List bytes,
 );
 
+/// The locked backup as the server has it.
+class ServerBackup {
+  ServerBackup.fromJson(Json json)
+    : version = json['version'] as int,
+      index = base64Decode(json['index'] as String),
+      updatedAt = DateTime.parse(json['updated_at'] as String).toLocal(),
+      size = json['size'] as int;
+
+  final int version;
+  final Uint8List index;
+  final DateTime updatedAt;
+  final int size;
+}
+
 typedef Placed = ({int number, DateTime sentAt});
 
 /// Everything that `docs/direct-message-interface.md` describes, apart from the contents of
@@ -160,6 +174,39 @@ class DirectApi {
       rethrow;
     }
   }
+
+  /// Null without one.
+  Future<ServerBackup?> backup() async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/me/direct/backup'),
+        ServerBackup.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  /// Answers the id under which the part can be uploaded.
+  Future<String> announceBackupPart(int size) => readAnswer(
+    _ask('POST', '/me/direct/backup/parts', body: {'size': size}),
+    (json) => json['id'] as String,
+  );
+
+  /// Puts [backup] in place of the version [replaces], or of none if that is 0.
+  Future<void> replaceBackup(SealedIndex backup, {required int replaces}) =>
+      _ask(
+        'PUT',
+        '/me/direct/backup',
+        body: {
+          'replaces': replaces,
+          'index': base64Encode(backup.index),
+          'parts': backup.parts,
+        },
+      );
+
+  Future<void> deleteBackup() => _ask('DELETE', '/me/direct/backup');
 
   Future<void> setWhoMayWrite(String choice) =>
       _ask('PUT', '/me/direct', body: {'who_may_write': choice});
