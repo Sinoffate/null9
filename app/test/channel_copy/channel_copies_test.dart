@@ -276,6 +276,36 @@ void main() {
     },
   );
 
+  test('takes all pages of what was decided before it began', () async {
+    final day = DateTime(2026, 12, 30);
+    FakeDecision decision(int seq, String line, {String messageId = 'gone'}) =>
+        FakeDecision(
+          seq: seq,
+          channelId: 'netcode',
+          messageId: messageId,
+          by: benId,
+          byName: 'Ben',
+          at: day,
+        )..line = line;
+    api
+      ..pageSize = 1
+      ..decided.addAll([
+        decision(900, 'After it began', messageId: 'm10'),
+        decision(50, 'Of a message', messageId: 'm10'),
+        decision(40, 'Without its message'),
+        decision(3, 'From before that time'),
+      ]);
+    final copy = await begin(open());
+    await copy.whenDone;
+    final list = page(copy, 'decisions.html');
+    expect(list, contains('Of a message'));
+    expect(list, contains('Without its message'));
+    expect(list, isNot(contains('After it began')));
+    expect(list, isNot(contains('From before that time')));
+    await copy.throwAway();
+    expect(Directory(copy.folder).existsSync(), isFalse);
+  });
+
   test('leaves out large files, and says so', () async {
     api.posted.add(
       messageAt(

@@ -21,9 +21,9 @@ String _asIs(String id) => id;
 /// them. A long one ends with "…" after a whole word. It adds nothing, not even for a
 /// message that has only a file: that one is quoted by the name of the file.
 String headlineOf(Message message, String Function(String id) nameOf) {
-  final words = message.body.trim().isEmpty
+  final words = message.words.trim().isEmpty
       ? message.files.map((file) => file.name).join(', ')
-      : _wordsOf(parseMessage(message.body), nameOf);
+      : _wordsOf(parseMessage(message.words), nameOf);
   final line = words.replaceAll(RegExp(r'\s+'), ' ').trim();
   final letters = line.runes.toList();
   if (letters.length <= longestHeadline) return line;

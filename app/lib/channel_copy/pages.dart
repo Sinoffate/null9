@@ -2,6 +2,7 @@ import '../api/models.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/image_check.dart';
 import '../message_body/markup.dart';
+import '../screens/mentions.dart' show readMentions;
 import '../screens/parts.dart' show dayInWords;
 import '../state/streams.dart' show streamTitle;
 import 'copied_files.dart';
@@ -20,6 +21,7 @@ class CopyContent {
     required this.messages,
     required this.replies,
     required this.pins,
+    this.decisions = const [],
     required this.files,
     required this.nameOf,
     required this.isWhole,
@@ -43,6 +45,9 @@ class CopyContent {
   /// The threads, by the message that started each.
   final Map<String, List<Message>> replies;
   final List<Pin> pins;
+
+  /// The newest first.
+  final List<Decision> decisions;
 
   /// What became of each file, by its id.
   final Map<String, CopiedFile> files;
@@ -104,17 +109,37 @@ class _Pages {
 
   late final _byId = {for (final message in _shown) message.id: message};
 
+  /// The ids of all messages that are here, answers too.
+  late final _here = {
+    for (final root in _shown)
+      for (final message in [root, ..._repliesTo(root)]) message.id,
+  };
+
   /// Only those of messages that are here. Others can be older, or newer answers.
-  late final _pinned = () {
-    final here = {
-      for (final root in _shown)
-        for (final message in [root, ..._repliesTo(root)]) message.id,
-    };
-    return [
-      for (final pin in content.pins)
-        if (here.contains(pin.message.id)) pin,
-    ];
-  }();
+  late final _pinned = [
+    for (final pin in content.pins)
+      if (_here.contains(pin.message.id)) pin,
+  ];
+
+  /// The same for decisions, but one can say something without its message.
+  late final _decided = [
+    for (final one in content.decisions)
+      if (one.message == null || _here.contains(one.message!.id))
+        if (_titleOf(one) case final title?) (decision: one, title: title),
+  ];
+
+  /// What was decided, on one line. Null if its words went with its message.
+  String? _titleOf(Decision decision) {
+    if (decision.mark.line.isNotEmpty) return decision.mark.line;
+    final message = decision.message;
+    if (message == null) return null;
+    final words = readMentions(
+      message.words,
+      content.nameOf,
+    ).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (words.isNotEmpty) return words;
+    return message.files.firstOrNull?.name ?? 'A message without words';
+  }
 
   List<Message> _repliesTo(Message root) => [
     for (final reply in content.replies[root.id] ?? const <Message>[])
@@ -166,6 +191,7 @@ class _Pages {
     ];
     final lists = <(String, String, int, List<Html> Function())>[
       ('pins.html', 'Pins', _pinned.length, _pins),
+      ('decisions.html', 'Decisions', _decided.length, _decisions),
       (
         'threads.html',
         'Threads',
@@ -302,7 +328,7 @@ class _Pages {
           ),
           note(
             'Not in here:',
-            "profile pictures, a server's own emoji, and who reacted.",
+            "profile pictures, a server's own emoji, and who reacted or voted.",
           ),
         ], className: 'box'),
       ],
@@ -376,7 +402,12 @@ class _Pages {
     Html.tag(Tag.strong, [_text(message.authorName)], isTyped: true),
     _quiet(
       '  $when${message.isEdited && !message.isDeleted ? '  edited' : ''}'
-      '${message.isPinned ? '  pinned' : ''}',
+      '${message.isPinned ? '  pinned' : ''}'
+      '${switch (message.decision) {
+        null => '',
+        DecisionMark(replacedBy: null) => '  decided',
+        _ => '  decided, but replaced later',
+      }}',
     ),
   ]);
 
@@ -387,8 +418,10 @@ class _Pages {
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
     else if (message.isStream)
       Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
-    else
-      for (final block in parseMessage(message.body)) _block(block),
+    else ...[
+      for (final block in parseMessage(message.words)) _block(block),
+      if (message.poll case final poll?) _poll(poll),
+    ],
     for (final file in message.files) _file(file),
     if (message.reactions.isNotEmpty)
       Html.tag(Tag.p, [
@@ -398,6 +431,25 @@ class _Pages {
         ),
       ]),
   ];
+
+  /// The answers as they were then.
+  Html _poll(Poll poll) {
+    final isOver = poll.isEnded || !content.savedAt.isBefore(poll.endsAt);
+    return Html.tag(Tag.div, [
+      for (final answer in poll.answers)
+        Html.tag(Tag.div, [
+          Html.tag(Tag.span, [_text(answer.text)], isTyped: true),
+          _quiet(countText(answer.votes, 'vote')),
+        ], className: 'row'),
+      Html.tag(Tag.p, [
+        _quiet(
+          'A poll. ${countText(poll.voters, 'person', 'people')} voted. '
+          '${isOver ? 'It ended' : 'It was still open, until'} '
+          '${_when(poll.endsAt)}.',
+        ),
+      ]),
+    ], className: 'box');
+  }
 
   Html _block(MessageBlock block) => switch (block) {
     ParagraphBlock(:final runs) => Html.tag(Tag.p, _runs(runs), isTyped: true),
@@ -517,7 +569,7 @@ class _Pages {
   static String _firstLine(Message message) {
     if (message.isDeleted) return 'A deleted message';
     if (message.isStream) return 'Stream: ${streamTitle(message)}';
-    final line = message.body
+    final line = message.words
         .split('\n')
         .firstWhere((one) => one.trim().isNotEmpty, orElse: () => 'A file');
     return line.runes.length <= 120
@@ -536,4 +588,39 @@ class _Pages {
         ]),
       ], className: 'message'),
   ];
+
+  List<Html> _decisions() {
+    final titles = {
+      for (final (:decision, :title) in _decided) decision.id: title,
+    };
+    return [
+      for (final (:decision, :title) in _decided)
+        Html.tag(Tag.div, [
+          Html.tag(Tag.p, [
+            Html.tag(Tag.strong, [_text(title)]),
+          ], isTyped: true),
+          if (decision.mark.replacedBy case final newer?)
+            Html.tag(Tag.p, [
+              _text(
+                'This was replaced later'
+                '${switch (titles[newer]) {
+                  null => '.',
+                  final now => ' by: $now',
+                }}',
+              ),
+            ], isTyped: true),
+          Html.tag(Tag.p, [
+            _quiet(
+              '${decision.mark.markedByName} marked it on '
+              '${dayInWords(decision.markedAt, withYear: true)}. ',
+            ),
+            if (decision.message case final message?) ...[
+              _quiet('${message.authorName}, '),
+              _place(message),
+            ] else
+              _quiet('The message was deleted.'),
+          ]),
+        ], className: 'message'),
+    ];
+  }
 }

@@ -2,8 +2,8 @@
 
 How a second machine follows a Null9 server all the time and can take its place, without two servers ever running side by side for long, and without
 bringing back someone who was removed. This is the security design for "A spare server" in the
-[plan for chat and hosting](plans/chat-and-hosting.md). **Adding a spare, copying and removing it are built,** in [`deploy/spare.sh`](../deploy/spare.sh). [Taking over](#taking-over) is
-not, so what this page says about it, the button and the app is still a plan. The [guide](self-hosting.md#keep-a-copy-on-a-second-machine) is for hosts. A [trial](https://github.com/Sinoffate/null9/issues/619#issuecomment-8221687780) on one computer tried the copying, the tunnel and
+[plan for chat and hosting](plans/chat-and-hosting.md). **Adding a spare, copying and removing it are built,** in [`deploy/spare.sh`](../deploy/spare.sh). So is [taking over](#taking-over). The part in the app is
+still a plan, and so is taking over by itself. The [guide](self-hosting.md#keep-a-copy-on-a-second-machine) is for hosts. A [trial](https://github.com/Sinoffate/null9/issues/619#issuecomment-8221687780) on one computer tried the copying, the tunnel and
 taking over, and this design follows what it found.
 [Decision 0022](decisions/0022-spare-server-with-one-in-charge.md) has the choice behind it. Read
 [run your own server](self-hosting.md) first.
@@ -37,7 +37,8 @@ members know that there are copies.
   or the Null9 server itself, can't make it copy everything to them this way.
 - `add` prints a code for one use within 15 minutes. It holds the main's private address, the fingerprint of its certificate and a secret. The secret is a key for the tunnel, made for this one time, so it is never sent, and nobody without it gets past the tunnel. It can't be guessed, so wrong tries are not counted: otherwise any device in the private network could end a code. `join` makes the spare's own key, which never leaves it. Both machines then
   show the fingerprint of the spare's certificate, and the main notes it **only after a yes there**. So a code that leaked is not enough. From then on both sides accept only the certificate they noted.
-- `spare.sh remove` on the main ends it: the certificate is refused, connections that are open are cut, and the database drops the spare's place. It then makes a new `spare-key` and a new `two-factor-key`, and seals the stored keys of authenticator apps with that. With a [login service](own-login.md), it does the same for the key of the renewal tokens, and tells the host
+- The spare also says where the others and apps find it: its private address and a public name of its own. The main shows both before the yes, and the database names them to all machines. So only the host can add an address.
+- `spare.sh remove` on the main ends it: the certificate is refused, connections that are open are cut, and the database drops the spare's place. It then makes a new `spare-key`, signs the record of who is in charge with that, and makes a new `two-factor-key`, and seals the stored keys of authenticator apps with that. With a [login service](own-login.md), it does the same for the key of the renewal tokens, and tells the host
   what is left to do at that service: replace the client secret, end all sign-ins of Null9 there, and take out the spare's address. It asks before it replaces `link-key`, because that ends all links.
 - **The old copy is still on that machine.** The guide says how to erase it. If the machine was stolen or sold with it, people have to change passwords and set up their authenticator apps again.
 - **New keys don't end stolen ones everywhere.** Other groups trust the old `link-key` until their owner [ends the link](linked-servers.md#the-statement), so the command lists those links and says whom to ask. Apps keep
@@ -52,9 +53,12 @@ members know that there are copies.
   It has no key and sees only what is encrypted. It checks the address each time it starts.
 - **TLS 1.3, and nothing older, with certificates on both sides,** also inside Tailscale or WireGuard. So another device in the same private network gets nothing.
 - We use a tunnel that is looked after and don't write one. [Ghostunnel](https://github.com/ghostunnel/ghostunnel) did all of this in the trial. It accepts one exact key (`--allow-spki-pin`), so no certificate authority is needed. It is under the Apache 2.0 licence and had a release in
-  December 2026. A dependency check comes before we take it.
+  December 2026. Its [dependency check](https://github.com/Sinoffate/null9/pull/755) is done.
 - **What goes through it:** the database's own [streaming](https://www.postgresql.org/docs/17/warm-standby.html), with the role from above, and reading shared files. Nothing in it can change what the main holds. The role can still make and drop the places that the main keeps for spares. So `max_replication_slots` limits how many
   there are, and with several spares, one can force another to copy everything again. It can't do more to it.
+- **The Null9 servers reach each other through it too,** in both directions, to ask who is in charge. A spare could always ask the main's server like anyone on the internet, and gets nothing more this way.
+  It can only say that a request comes from another address than it does, which gets around the limits for tries. But whoever has a spare has the password hashes already.
+- **All machines run the same parts.** Each part looks at the [record](#one-in-charge) to see whether this machine is in charge: only then does its tunnel let the others copy, and only otherwise does it copy itself. So a takeover needs nothing but the server that waits.
 - **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. It never sees the folder with the secrets. While `spare.sh join` runs, `spare.sh` on the main hands over the ones that the table
   below names, once and against the code. The code is marked as used on the disk before anything goes out. `spare.sh` sends a new one the same way after a removal, with a new code for each spare that stays.
 - **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. The database holds no hash of a file.
@@ -68,6 +72,7 @@ members know that there are copies.
 | `link-key` of [linked servers](linked-servers.md) | Yes | Otherwise a takeover ends all links |
 | `spare-key`, new, signs [takeovers](#one-in-charge) | Yes | Each spare must be able to take over |
 | The client secret of the [login service](own-login.md) and the key for its renewal tokens | Yes, if there are any | Otherwise nobody with a tied account could sign in after a takeover |
+| The key for the host's [own AI](own-ai.md) | Yes, if there is one | Otherwise it stops answering after a takeover |
 | `call-signing-key` | **No** | Groups start again after a takeover, and apps get the key when they join. So each machine has its own. That alone keeps nobody out of an old group: [deleting the groups](#before-the-door-opens) does |
 | Keys of the media server | **No** | Each machine has its own media server |
 | `setup-code` | **No** | It is for a server without accounts |
@@ -85,7 +90,7 @@ members know that there are copies.
 The main keeps what a missing spare still needs, but not without end, because that would fill its disk: `max_slot_wal_keep_size` gets a limit, 5 GB at first. PostgreSQL has no limit by time, so the main also drops the place itself after 7 days. Time that the main itself was off doesn't count. After either, the spare has to copy
 everything again. Until then, what people delete stays on the spare, as in a backup. The host is told after one hour, and again after a day. For now that is only in the log and in `spare.sh status`, not in the app.
 
-The list of spares and the time of the last sign of life are in a database of their own, `spares`, so that backups and restoring leave them alone. The role `null9` can read that time and call one function, which writes it and drops old places. It can't choose what the function does.
+The list of spares and the time of the last sign of life are in a database of their own, `spares`, so that backups and restoring leave them alone. The role `null9` can read that time and call a few functions. They write it and drop old places, name the machines, say who follows, and end the waiting of a copy. It can't choose what the functions do.
 
 ## Taking over
 
@@ -124,7 +129,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 
 - kicks, bans, timeouts, and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
-- taking away a role or permission
+- taking away a role or permission, also a role that someone holds in one channel only
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
 - shutting out a [visitor](linked-servers.md), and ending a link
 
@@ -132,9 +137,10 @@ For all of them:
 
 - The change counts on the main right away, as today. The main then waits up to 5 seconds until a spare has it on its disk, without holding up anyone else. The role `null9` can't see that by itself, so it gets one small
   function for it that shows nothing more.
-- **If that takes longer,** the person who did it sees "Not on the spare yet". Their app remembers the change for up to 7 days, until the main says that a spare has it.
+- **If that takes longer,** the person who did it sees "Not on the spare yet". The note goes once a spare has it.
+- **Their app remembers the change** for up to 7 days, or until the main says that every spare has it.
 - **After a takeover,** the app shows those changes and offers to do them again. Permissions are checked anew, and nothing happens by itself.
-- With several spares, the change has to be on the one that takes over. So the app compares with that one, and doesn't rely on "some spare has it".
+- With several spares, the change has to be on the one that takes over. So the app compares with that one, and never forgets a change because "some spare has it".
 
 We looked at PostgreSQL's own way of waiting for a copy (`synchronous_standby_names`). There a missing spare stops every change that waits, also a ban. In the trial that held up all chat in the group. That would make a second machine a new way to fail.
 
@@ -151,15 +157,17 @@ with Ed25519, `typ` `null9-takeover+jwt`, signed with `spare-key`.
 - **Every machine and every app keeps the highest record.** On a machine it lies in a file next to the database, so that no backup or copy sets it back.
 - **The main asks all other machines** every 10 seconds, and before it opens the door after a start. If one has a higher record, it stops at once: no answers, no calls.
 - **The check is in the Null9 server itself,** before it opens the door. Docker starts the containers again after a power cut without asking any script. In the trial the old main came back that way, and both took messages.
+- **A record that it can't read keeps the door shut.** Every server gets the folder for the record, also one that never had a spare. If a record lies there and the number, the key or the list of the machine is missing, the Null9 server doesn't start and says which one. So a lost
+  setting never opens a door. That is also why `spare.sh remove` leaves the settings in place, and the tunnel with nobody in it, if there ever was a takeover.
 - **Apps carry it too.** An app that comes back to the old main shows it the record. The old main checks the signature and stops. A bare claim "there is a higher record" does nothing, or anyone could switch a server off with it.
 - An app that has a higher record never talks to a server with a lower one.
 - When a main starts and reaches no spare within 30 seconds, it serves. Otherwise a broken spare would keep the group out. So for a short time, two can serve people who can't reach the same machines. It ends with the first app or machine that
   has the record.
 
-**The old main comes back** as a spare, after the host says yes on that machine. After a planned change it follows at once. **After any other takeover it copies everything anew,** which took 21 seconds for 2.2 GB on a fast line. Only told to follow, it would stay up with its own later changes
+**The old main comes back** as a spare, after the host says yes on that machine. **It copies everything anew,** also after a planned change, because one way that always works is easier to trust. That took 21 seconds for 2.2 GB on a fast line. Only told to follow, it would stay up with its own later changes
 and look fine, so `spare.sh` goes on only when the database says that it follows. PostgreSQL's `pg_rewind` would be faster, but it needs [a sign-in that can read any file of the
-database](https://www.postgresql.org/docs/17/app-pgrewind.html), and that would break the one rule of the tunnel. If the old main took changes after the two parted, they are not mixed in. Its old database is set aside on that machine, readable by root only, and deleted
-after 30 days. The host is told how many messages and removals came after the parting. The same goes for a spare that took over and lost to another.
+database](https://www.postgresql.org/docs/17/app-pgrewind.html), and that would break the one rule of the tunnel. If the old main took changes after the two parted, they are not mixed in. Its old database is set aside on that machine as a backup, without private messages like all of them, readable by root only, and deleted
+after 30 days. The host is told how many messages and entries of the server's log came after the parting. The same goes for a spare that took over and lost to another.
 
 ## How apps find the one in charge
 

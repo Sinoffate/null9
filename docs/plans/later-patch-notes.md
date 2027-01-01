@@ -6,12 +6,49 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Calls
+
+- **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
+  at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
+  Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
+  computer or phone stays on.
+
 ## Chat
 
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
-  and on are under Hotkeys. They work during a call.
+  and on are under Hotkeys. They work during a call. Private messages are read only if you turn that
+  on too, and never in streamer mode.
+
+- **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. Type over
+  the name to give the file another one.
+- **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
+  copy it. Press a line number to copy a link that leads others to that line. Long lines go on to the
+  side, or below each other with "Break long lines". Ctrl+G goes to a line by its number.
+- **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
+  one line what was decided. The channel lists its decisions behind the pin at its top, and each one
+  leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+
+## Game nights
+
+- **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
+  in your own time zone. Say "I'm coming" with one press, and take it back with another.
+- Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
+  time or is called off. You can turn the reminder off for one event, or for all of them in the
+  settings under "Notifications".
+- "Tell people in" shows an event in a text channel too, between the messages. Only people who can
+  see its voice channel see it there.
+- While an event runs, "Join voice" takes you to where people meet.
+- A role can have the new permission "Plan events". At first only the owner, administrators and
+  the ready-made role Moderator have it.
+- Only people who can see the voice channel of an event see the event.
+- **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
+  teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
+- Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
+  planned it enters the results, and can let the players enter their own.
+- Null9 tells you when you can play, and against whom.
 
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
@@ -26,14 +63,32 @@ without the switch "Try what comes after 0.5.0", which
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
 
+## Streams
+
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- This needs an update of the server.
+
 ## Make it yours
 
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
+- **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
+  join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
+  choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
+  A notification, a link or an update joins nothing.
 
 ## For hosts
 
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
   warning comes once, on your computer or your phone.
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
+- The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
+  when there was no good backup for 3 days.
+- An update from the app first tries the new version on a copy of your database. If it does not
+  start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.

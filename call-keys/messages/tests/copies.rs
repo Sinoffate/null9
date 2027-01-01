@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use common::{ANN, App, BO, FILE_KEY, NOW, PAIR, Server, TESS, approve, person, talk};
 use null9_call_keys::{Identity, direct::Kind};
 use null9_messages::{
-    Content, Error, File, Messages, NewsKind, Next, Opener, Sealer, Shown, State, Wait,
+    Content, Error, File, Messages, NewsKind, Next, Opener, Sealer, Shown, Standing, State, Wait,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -696,4 +696,155 @@ fn a_large_history() {
     let start = std::time::Instant::now();
     let packed = laptop.messages.pack_history(own, phone.identity, &place()).unwrap();
     println!("packing {} bytes: {:?}", packed.size, start.elapsed());
+}
+
+/// A group of Tess, Ann and Bo, from which Tess took Bo out. The laptop never was in it.
+fn without_bo() -> (Setting, Uuid, App) {
+    let mut all = setting();
+    let Setting { server, phone, ann, .. } = &mut all;
+    let mut bo = person(server, BO, 1).1.remove(0);
+    let group = talk(server, Kind::Group, phone, &[ann, &bo]);
+    bo.run(server, group);
+    phone.messages.take_out(group, BO).unwrap();
+    phone.run(server, group);
+    (all, group, bo)
+}
+
+/// The server lost the group, and Bo's app makes the next one.
+fn bo_brings_himself_back(server: &mut Server, group: Uuid, bo: &mut App, others: &[&App]) {
+    let offered: Vec<_> = others.iter().map(|app| server.offer(app.identity)).collect();
+    let new = bo.messages.start(Kind::Group, &offered, server.key()).unwrap();
+    let last = server.last(group) + 1_000_000;
+    server.put_group(group, bo.identity, Kind::Group, &new, last);
+    bo.messages.started(new.nonce, group, new.group_id, last, NOW).unwrap();
+    bo.run(server, group);
+}
+
+fn standing_of_bo(app: &App, group: Uuid) -> Option<Standing> {
+    let there = app.messages.members(group).unwrap();
+    there.iter().find(|(one, _)| one.identity.user == BO).map(|(_, standing)| *standing)
+}
+
+#[test]
+fn a_copy_says_who_left() {
+    let (Setting { mut server, own, ann, mut phone, mut laptop, .. }, group, bo) = without_bo();
+    copy(&mut server, own, &mut phone, &mut laptop);
+    assert!(laptop.messages.has_left(group, BO).unwrap());
+    assert!(!laptop.messages.has_left(group, ANN).unwrap());
+    assert_eq!(news(&laptop, group), news(&phone, group));
+    // A second copy doesn't say it twice.
+    copy(&mut server, own, &mut phone, &mut laptop);
+    assert_eq!(news(&laptop, group), news(&phone, group));
+
+    // A server that still has Bo in its list doesn't get him in again.
+    let offered = [server.offer(ann.identity), server.offer(bo.identity)];
+    let new = laptop.messages.start_again(group, &offered, server.key()).unwrap();
+    let last = server.last(group);
+    server.put_group(group, laptop.identity, Kind::Group, &new, last);
+    assert!(server.members(group).iter().all(|one| one.user != BO));
+    assert!(server.members(group).iter().any(|one| one.user == ANN));
+}
+
+#[test]
+fn a_copy_says_who_was_added_again() {
+    let (Setting { mut server, own, mut phone, mut laptop, .. }, group, bo) = without_bo();
+    phone.add(&mut server, group, &[bo.identity]).unwrap();
+    phone.run(&mut server, group);
+    copy(&mut server, own, &mut phone, &mut laptop);
+    assert!(!laptop.messages.has_left(group, BO).unwrap());
+    let_in(&mut server, group, &mut phone, &mut laptop);
+    assert_eq!(laptop.say(&mut server, group, "hello"), Next::Nothing);
+}
+
+#[test]
+fn someone_who_left_and_is_back_hears_nothing_from_a_device_with_a_copy() {
+    for copies_first in [true, false] {
+        let (all, group, mut bo) = without_bo();
+        let Setting { mut server, own, ann, mut phone, mut laptop, .. } = all;
+        if copies_first {
+            copy(&mut server, own, &mut phone, &mut laptop);
+        }
+        bo_brings_himself_back(&mut server, group, &mut bo, &[&ann, &laptop]);
+        laptop.run(&mut server, group);
+        if !copies_first {
+            copy(&mut server, own, &mut phone, &mut laptop);
+        }
+        assert_eq!(standing_of_bo(&laptop, group), Some(Standing::Returned));
+        assert_eq!(laptop.say(&mut server, group, "secret"), Next::Wait(Wait::Held));
+        laptop.messages.send_anyway(group, bo.identity, &bo.device_key).unwrap();
+        assert_eq!(laptop.run(&mut server, group), Next::Nothing);
+    }
+}
+
+#[test]
+fn who_left_after_this_device_was_let_in_is_said_once() {
+    let mut all = setting();
+    let Setting { server, own, ann, phone, laptop, .. } = &mut all;
+    let mut bo = person(server, BO, 1).1.remove(0);
+    let group = talk(server, Kind::Group, phone, &[ann, &bo]);
+    bo.run(server, group);
+    // The laptop has a welcome that it has not used, and the copy knows what came after it.
+    phone.add(server, group, &[laptop.identity]).unwrap();
+    phone.run(server, group);
+    phone.messages.take_out(group, BO).unwrap();
+    phone.run(server, group);
+    copy(server, *own, phone, laptop);
+    assert!(laptop.messages.has_left(group, BO).unwrap());
+    laptop.run(server, group);
+    assert!(laptop.messages.has_left(group, BO).unwrap());
+    assert_eq!(news(laptop, group), news(phone, group));
+    assert_eq!(laptop.say(server, group, "without Bo"), Next::Nothing);
+}
+
+#[test]
+fn a_copy_changes_nothing_that_this_device_saw_itself() {
+    let (Setting { mut server, own, id, mut phone, mut laptop, .. }, group, bo) = without_bo();
+    phone.add(&mut server, group, &[bo.identity]).unwrap();
+    phone.run(&mut server, group);
+    let_in(&mut server, group, &mut phone, &mut laptop);
+    phone.messages.take_out(group, BO).unwrap();
+    phone.run(&mut server, group);
+    laptop.run(&mut server, group);
+    let before = news(&laptop, group);
+    let number = server.last(group);
+    let head = json!({ "v": 1 });
+    let about = |id: Uuid, kind: &str, people: &[Uuid]| {
+        json!({ "conversation_id": id, "kind": kind, "people": people, "number": number,
+            "seen_at": NOW, "read": 0, "missing": [] })
+    };
+    let line = |id: Uuid, number: u64, news: &str| {
+        json!({ "conversation_id": id, "number": number, "sent_at": NOW, "news": news,
+            "by": TESS, "about": [BO] })
+    };
+    let there = about(group, "group", &[]);
+    let mut take = |lines: &[Value]| {
+        let path = forge(&mut server, own, &mut phone, &mut laptop, lines);
+        let copy = laptop.messages.copies(own).unwrap().pop().unwrap().number;
+        let taken = laptop.messages.take_copy(own, copy, &path);
+        laptop.messages.drop_copy(own, copy).unwrap();
+        taken
+    };
+    let damaged = Err(Error::Damaged);
+    assert_eq!(take(&[head.clone(), line(group, 1, "added")]), damaged);
+    assert_eq!(take(&[head.clone(), there.clone(), line(group, number + 1, "added")]), damaged);
+    assert_eq!(take(&[head.clone(), there.clone(), line(group, 0, "added")]), damaged);
+    assert_eq!(take(&[head.clone(), there.clone(), json!({ "news": "added" })]), damaged);
+    // Only what a copy may say, and nobody leaves a pair.
+    let pair = about(id, "pair", &[ANN, TESS]);
+    let lines = [
+        head,
+        there,
+        line(group, number, "added"),
+        line(group, 1, "device_confirmed"),
+        line(group, 1, "sparkle"),
+        pair,
+        line(id, 1, "left"),
+    ];
+    assert_eq!(take(&lines), Ok(0));
+    assert!(laptop.messages.has_left(group, BO).unwrap());
+    // The start of the group isn't missing any more, and nothing else has changed.
+    let is_news = |(kind, _): &(NewsKind, u64)| !matches!(kind, NewsKind::NoOlder);
+    let expected: Vec<_> = before.into_iter().filter(is_news).collect();
+    assert_eq!(news(&laptop, group), expected);
+    assert!(news(&laptop, id).is_empty());
 }

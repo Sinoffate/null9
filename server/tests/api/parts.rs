@@ -223,6 +223,7 @@ impl Scene {
                 ann.delete(&path).await;
                 given
             }
+            "handle_reports" => who.get(&format!("{server}/reports")).await,
             "give_badges" => {
                 let badges = format!("{server}/badges");
                 let body = json!({ "emoji": "🧭", "name": format!("b{number}") });
@@ -396,7 +397,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 54);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 55);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

@@ -308,6 +308,7 @@ class ChannelCopy {
   final _messages = <Message>[];
   final _replies = <String, List<Message>>{};
   List<Pin>? _pins;
+  List<Decision> _decisions = const [];
 
   /// Whether all messages are here. Then only files are missing.
   bool _hasMessages = false;
@@ -602,6 +603,7 @@ class ChannelCopy {
       after = fresh.last.seq;
     }
     _pins = await _readPins();
+    _decisions = await _readDecisions();
     _hasMessages = true;
   }
 
@@ -639,6 +641,31 @@ class ChannelCopy {
       if (_isRefusal(error)) return const [];
       rethrow;
     }
+  }
+
+  /// Those from before this began. What is left of one without its message counts if it was
+  /// marked in the time that is saved. None from a server that is too old for them.
+  Future<List<Decision>> _readDecisions() async {
+    final found = <Decision>[];
+    final first = size.firstSeq ?? _begun.before;
+    final last = _begun.lastRoot ?? _begun.before;
+    for (int? before = _begun.before; before != null;) {
+      final DecisionPage page;
+      try {
+        final older = before;
+        page = await _ask(() => _all._api.decisions(channelId, before: older));
+      } on ApiException catch (error) {
+        if (_isRefusal(error)) return found;
+        rethrow;
+      }
+      for (final one in page.decisions) {
+        if (one.message != null || one.seq >= first && one.seq <= last) {
+          found.add(one);
+        }
+      }
+      before = page.hasMore ? page.decisions.lastOrNull?.seq : null;
+    }
+    return found;
   }
 
   /// Those of all messages that are here, each once.
@@ -741,7 +768,7 @@ class ChannelCopy {
   }
 
   static final _page = RegExp(
-    r'^(index|pins|threads|pictures|files|left-out|\d{4}-\d\d)\.html$',
+    r'^(index|pins|decisions|threads|pictures|files|left-out|\d{4}-\d\d)\.html$',
   );
 
   static Future<void> _dropPages(String folder) async {
@@ -763,6 +790,7 @@ class ChannelCopy {
     messages: _messages,
     replies: _replies,
     pins: _pins ?? const [],
+    decisions: _decisions,
     files: _files,
     names: {
       for (final root in _messages)
@@ -781,6 +809,7 @@ class ChannelCopy {
       List<Message> messages,
       Map<String, List<Message>> replies,
       List<Pin> pins,
+      List<Decision> decisions,
       Map<String, CopiedFile> files,
       Map<String, String> names,
       bool isWhole,
@@ -800,6 +829,7 @@ class ChannelCopy {
         messages: it.messages,
         replies: it.replies,
         pins: it.pins,
+        decisions: it.decisions,
         files: it.files,
         nameOf: (id) => it.names[id] ?? 'Someone',
         isWhole: it.isWhole,

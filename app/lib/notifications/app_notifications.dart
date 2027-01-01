@@ -1,19 +1,25 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
-import '../api/server_address.dart';
 import '../channel_copy/channel_copies.dart';
 import '../channel_copy/save_copy_dialog.dart' show copyInWords;
 import '../direct/direct_messages.dart';
+import '../events/event_notices.dart';
+import '../events/planned_event.dart';
+import '../live_alerts/live_card.dart';
+import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../tournaments/match_notices.dart';
+import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import 'direct_notice.dart';
 import 'host_warnings.dart';
@@ -23,6 +29,11 @@ import 'phone.dart';
 import 'phone_notifications.dart';
 import 'server_settings.dart';
 import 'system_notices.dart';
+
+/// A button of the notification of the sleep timer.
+enum SleepAnswer { stay, leave }
+
+enum _SleepNotice { leaving, left }
 
 /// Notifications for whoever is signed in to the app.
 class AppNotifications {
@@ -34,12 +45,11 @@ class AppNotifications {
     required this._device,
     SystemNotices? system,
     this._phone,
-    Future<LiveSocket> Function(ServerAddress address, String token)
-        connectQuiet =
-        connectQuiet,
+    QuietConnect connectQuiet = connectQuiet,
     this._isInFront = _isAppInFront,
     this.readAloud,
   }) : _store = ServerNotificationSettings(_device) {
+    follows = LiveFollows(_store, _device);
     if (system != null) {
       _notifier = Notifier(
         system: system,
@@ -52,10 +62,27 @@ class AppNotifications {
         },
         openDirect: _onDirectOpened,
         textOf: (arrival) => readMentions(
-          arrival.message.body,
+          arrival.message.words,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
         isHeldBack: () => _app.streamerMode.holdsBack,
+        isLiveHeldBack: () => _app.streamerMode.holdsLive,
+        namesNobody: () => _app.streamerMode.isOn,
+        onSleepAnswer: ({required stays}) =>
+            _sleepAnswers.add(stays ? SleepAnswer.stay : SleepAnswer.leave),
+      );
+      _events = EventNotices(
+        notifier: _notifier!,
+        settings: _store.settings,
+        device: _device,
+        session: () => _session,
+        open: _openedEvents.add,
+        isHeldBack: () => _app.streamerMode.holdsBack,
+      );
+      _matches = MatchNotices(
+        notifier: _notifier!,
+        settings: _store.settings,
+        open: _openedMatches.add,
       );
       unawaited(_notifier!.start());
       if (_phone case final phone?) {
@@ -70,6 +97,7 @@ class AppNotifications {
               direct: notices.direct.where(_wantsDirect).toList(),
             ),
           ),
+          onEvents: _onQuietEvents,
           onTurnedOff: _onTurnedOff,
         );
       }
@@ -115,6 +143,8 @@ class AppNotifications {
   bool _isAsked = false;
   final ServerNotificationSettings _store;
   Notifier? _notifier;
+  EventNotices? _events;
+  MatchNotices? _matches;
 
   /// Null on a computer.
   PhoneNotifications? phone;
@@ -145,6 +175,8 @@ class AppNotifications {
   void _onWarnings() => _warnings?.hear(_session!.healthWarnings.value);
 
   final _openedChats = _Clicks<DirectChat>();
+  final _openedEvents = _Clicks<EventNotice>();
+  final _openedMatches = _Clicks<ReadyMatch>();
 
   /// Private conversations, as long as the app shows them.
   DirectMessages? _direct;
@@ -158,11 +190,30 @@ class AppNotifications {
 
   NotificationSettingsStore get store => _store;
 
+  /// Whose streams the person hears about.
+  late final LiveFollows follows;
+
+  /// Who went live just now, for a card in Null9. The newest is last.
+  ValueListenable<List<LiveNews>> get liveNews => _liveNews;
+  final _liveNews = ValueNotifier(const <LiveNews>[]);
+  static const _mostCards = 3;
+
+  /// False beside a game, where the edge bar is all that shows of Null9.
+  bool hasRoomForCards = true;
+
+  void closeLive(LiveNews news) => _liveNews.value = [
+    for (final other in _liveNews.value)
+      if (other != news) other,
+  ];
+
   /// Whether the system shows notifications. Null where the app has none yet.
   ValueListenable<bool>? get working => _notifier?.working;
 
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
+
+  /// Events whose notification was clicked.
+  Stream<EventNotice> get openedEvents => _openedEvents.stream;
 
   /// Warnings about the machine whose notification was clicked.
   Stream<void> get healthOpened => _healthOpened.stream;
@@ -182,6 +233,9 @@ class AppNotifications {
     await _notifier?.copyEnded(copyInWords(copy), copy.channelName);
   }
 
+  /// Matches whose notification was clicked.
+  Stream<ReadyMatch> get openedMatches => _openedMatches.stream;
+
   void _onApp() {
     final session = _app.session;
     if (!_app.isStarting) phone?.use(session);
@@ -197,13 +251,21 @@ class AppNotifications {
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
+    _sleep = null;
     _waiting.clear();
+    _liveNews.value = const [];
     _opened.forget();
     _healthOpened.forget();
     _copiesOpened.forget();
     _copyShown = null;
     _openedChats.forget();
-    if (_session != null) unawaited(_notifier?.clearAll());
+    _openedEvents.forget();
+    _openedMatches.forget();
+    if (_session != null) {
+      _events?.clearAll();
+      _matches?.clearAll();
+      unawaited(_notifier?.clearAll());
+    }
     _session = session;
     _store.use(session?.api);
     _useDirect();
@@ -216,8 +278,11 @@ class AppNotifications {
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
+      session.liveStarts.listen(_onLive),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
+        session.eventNotices.listen(_onEvent),
+        session.readyMatches.listen(_onMatch),
         session.reads.listen((mark) => notifier.read(mark.id, mark.seq)),
         session.deletions.listen((id) {
           _waiting.removeWhere((arrival) => arrival.message.id == id);
@@ -226,6 +291,8 @@ class AppNotifications {
         session.lostChannels.listen((id) {
           _waiting.removeWhere((arrival) => arrival.channel.id == id);
           notifier.lostChannel(id);
+          _events!.lostChannel(id);
+          _matches!.lostChannel(id);
         }),
       ],
     ];
@@ -303,9 +370,20 @@ class AppNotifications {
   }
 
   void _onStreamerMode() {
-    if (!_app.streamerMode.holdsBack) return;
+    final mode = _app.streamerMode;
+    if (mode.holdsBack) {
+      _events?.hold();
+      _matches?.clearAll();
+      unawaited(_notifier?.clearPoke());
+    } else {
+      _events?.showHeld();
+    }
+    if (!mode.isOn) return;
+    _liveNews.value = [
+      for (final news in _liveNews.value)
+        if (!news.isNamed && !mode.holdsLive) news,
+    ];
     unawaited(_notifier?.hold());
-    unawaited(_notifier?.clearPoke());
   }
 
   /// Tells someone who is looking at another app that nobody hears them any more.
@@ -344,6 +422,41 @@ class AppNotifications {
     );
   }
 
+  /// What the notification of the sleep timer says now.
+  _SleepNotice? _sleep;
+  final _sleepAnswers = StreamController<SleepAnswer>.broadcast();
+
+  /// What the person pressed in the notification of the sleep timer.
+  Stream<SleepAnswer> get sleepAnswers => _sleepAnswers.stream;
+
+  /// Keeps a phone from sleeping, at most this long. Null on a computer.
+  void Function(Duration time)? get keepAwake => switch (_phone) {
+    final phone? => (time) => unawaited(phone.stayAwake(time)),
+    null => null,
+  };
+
+  /// Follows the sleep timer, for someone who is not looking at Null9. [secondsLeft] is set
+  /// in its last minute, and [leftAt] once it left the call. A computer says the second only
+  /// in its window.
+  void sleepTimer({int? secondsLeft, String? leftAt}) {
+    final wanted = _isInFront() || phone?.isOn == false
+        ? null
+        : secondsLeft != null
+        ? _SleepNotice.leaving
+        : leftAt != null && phone != null
+        ? _SleepNotice.left
+        : null;
+    if (wanted == _sleep) return;
+    _sleep = wanted;
+    unawaited(switch (wanted) {
+      null => _notifier?.clearSleep(),
+      _SleepNotice.leaving => _notifier?.leavingToSleep(
+        isWholeMinute: secondsLeft! > 50,
+      ),
+      _SleepNotice.left => _notifier?.leftToSleep(leftAt!),
+    });
+  }
+
   /// Tells someone who is looking at another app that a viewer waits for an answer.
   void _onWatching() {
     final asks =
@@ -372,13 +485,41 @@ class AppNotifications {
     unawaited(_notifier?.poked(poke.name, poke.message));
   }
 
+  /// Says that someone went live, in Null9 while the person looks at it.
+  Future<void> _onLive(ArrivedMessage stream) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session) return;
+    if (!_isInFront() || !hasRoomForCards) {
+      if (phone?.isOn == false) return;
+      return _notifier?.arrived(stream);
+    }
+    final settings = _store.settings.value;
+    final level = settings.levelFor(
+      serverId: stream.serverId,
+      channelId: stream.channel.id,
+    );
+    if (settings.doNotDisturb ||
+        level == NotifyLevel.nothing ||
+        _app.streamerMode.holdsLive) {
+      return;
+    }
+    final all = [
+      ..._liveNews.value,
+      LiveNews(stream, isNamed: !_app.streamerMode.isOn),
+    ];
+    _liveNews.value = all.sublist(max(0, all.length - _mostCards));
+  }
+
   /// The person closed the window about their pokes.
   void pokesSeen() => unawaited(_notifier?.clearPoke());
 
   /// Once nothing runs in the background, nothing would hide them on a locked phone.
   void _onTurnedOff() {
     _waiting.clear();
+    _events!.clearAll();
     _waitingDirect.clear();
+    _matches!.clearAll();
     unawaited(_notifier!.clearAll());
   }
 
@@ -388,6 +529,30 @@ class AppNotifications {
     await _store.current;
     if (_waiting.remove(arrival)) await _notifier!.arrived(arrival);
   }
+
+  Future<void> _onEvent(EventNotice notice) async {
+    if (phone?.isOn == false) return;
+    final session = _session;
+    await _store.current;
+    if (session == _session) _events!.arrived(notice);
+  }
+
+  /// Tells someone who is looking at another app. In Null9 it shows by itself.
+  Future<void> _onMatch(ReadyMatch match) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    _matches!.show(match);
+  }
+
+  void _onQuietEvents(List<EventNotice> notices) =>
+      _events!.replace((_session?.triesLater ?? false) ? notices : const []);
 
   void dispose() {
     _app.removeListener(_onApp);
@@ -405,11 +570,16 @@ class AppNotifications {
       unawaited(subscription.cancel());
     }
     phone?.dispose();
+    follows.dispose();
+    _liveNews.dispose();
     _store.use(null);
     _opened.close();
+    _openedEvents.close();
+    _openedMatches.close();
     _healthOpened.close();
     _copiesOpened.close();
     _openedChats.close();
+    unawaited(_sleepAnswers.close());
   }
 }
 

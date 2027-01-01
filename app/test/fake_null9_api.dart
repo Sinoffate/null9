@@ -3,13 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/files/file_source.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/events/planned_event.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/direct/direct_api.dart';
+import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -20,12 +25,59 @@ import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
+import 'tournaments/fake_tournament_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
 
+/// A poll as [FakeNull9Api] keeps it.
+class FakePoll {
+  FakePoll(this.question, this.asked)
+    : endsAt = DateTime.now().add(Duration(minutes: asked.minutes)),
+      votes = [for (final _ in asked.answers) []];
+
+  final String question;
+  final NewPoll asked;
+  DateTime endsAt;
+  bool isEnded = false;
+
+  /// Who chose each answer.
+  final List<List<String>> votes;
+}
+
+class FakeDecision {
+  FakeDecision({
+    required this.seq,
+    required this.channelId,
+    required this.messageId,
+    required this.by,
+    required this.byName,
+    required this.at,
+  });
+
+  final int seq;
+  final String channelId;
+  final String by;
+  final String byName;
+  final DateTime at;
+
+  /// Null once it is deleted.
+  String? messageId;
+  String line = '';
+  String? replacedBy;
+
+  String get id => 'd$seq';
+  DecisionMark get mark => DecisionMark(
+    id: id,
+    line: line,
+    markedBy: by,
+    markedByName: byName,
+    replacedBy: replacedBy,
+  );
+}
+
 /// A Null9 server in memory, as one person sees it.
-class FakeNull9Api implements Null9Api {
+class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   String? token;
   @override
@@ -33,6 +85,18 @@ class FakeNull9Api implements Null9Api {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+
+  /// A server that is older than private messages, unless a test says otherwise.
+  Ask askDirect = (method, path, {body, query}) async =>
+      throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
+  @override
+  late final DirectApi direct = DirectApi(
+    (method, path, {body, query}) =>
+        askDirect(method, path, body: body, query: query),
+  );
+
+  @override
+  late final FakeTournamentApi tournaments = FakeTournamentApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -108,6 +172,9 @@ class FakeNull9Api implements Null9Api {
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),
   ];
+
+  /// Of a server that has others than [memberList].
+  final membersOn = <String, List<Member>>{};
   final List<Message> posted = [];
   final List<String> log = [];
 
@@ -147,7 +214,12 @@ class FakeNull9Api implements Null9Api {
     String? nonce,
     String? root,
     List<SharedFile> files = const [],
+    NewPoll? poll,
   }) {
+    if (poll != null) {
+      _polls['m${seq + 1}'] = FakePoll(body, poll);
+      body = '$body\n\nUpdate Null9 to vote.';
+    }
     final names = {
       ...?emojiList?.byName.map((name, one) => MapEntry(name, one.id)),
     };
@@ -162,6 +234,7 @@ class FakeNull9Api implements Null9Api {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      poll: _pollOf('m$seq'),
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -758,7 +831,7 @@ class FakeNull9Api implements Null9Api {
   Future<List<Member>> members(String serverId) async {
     _check('members $serverId');
     await holdMembers?.future;
-    return memberList;
+    return membersOn[serverId] ?? memberList;
   }
 
   /// Who can see a channel. Everyone, if a channel is not in it.
@@ -980,8 +1053,11 @@ class FakeNull9Api implements Null9Api {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) async {
-    _check('stream $title in $channelId');
+    _check(
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+    );
     final message = Message(
       id: 'stream-$nonce',
       channelId: channelId,
@@ -1114,19 +1190,100 @@ class FakeNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) async {
     _check('send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
-    return post(
+    final sent = post(
       channelId,
       body,
       by: account.id,
       nonce: nonce,
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
+      poll: poll,
     );
+    if (losesNextAnswer) {
+      losesNextAnswer = false;
+      throw const ApiException(ApiProblem.offline, 'No answer.');
+    }
+    return sent;
+  }
+
+  final Map<String, FakePoll> _polls = {};
+
+  /// Takes the next message, but fails as if the answer never came.
+  bool losesNextAnswer = false;
+
+  /// Holds back the answers to votes until it completes.
+  Completer<void>? holdVotes;
+
+  Poll? _pollOf(String messageId) {
+    final poll = _polls[messageId];
+    if (poll == null) return null;
+    return Poll(
+      question: poll.question,
+      several: poll.asked.several,
+      endsAt: poll.endsAt,
+      isEnded: poll.isEnded,
+      voters: {...poll.votes.expand((people) => people)}.length,
+      answers: [
+        for (final (at, text) in poll.asked.answers.indexed)
+          PollAnswer(
+            text: text,
+            votes: poll.votes[at].length,
+            mine: poll.votes[at].contains(account.id),
+            people: [
+              for (final id in poll.votes[at])
+                (
+                  id: id,
+                  name: memberList.firstWhere((m) => m.id == id).displayName,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// As if [userId] chose this in the poll of a message.
+  Message castVote(String messageId, String userId, Set<int> answers) {
+    for (final (at, people) in _polls[messageId]!.votes.indexed) {
+      if (!answers.contains(at)) {
+        people.remove(userId);
+      } else if (!people.contains(userId)) {
+        people.add(userId);
+      }
+    }
+    return _change(messageId, null);
+  }
+
+  Message closePoll(String messageId, {DateTime? at}) {
+    _polls[messageId]!
+      ..isEnded = true
+      ..endsAt = at ?? DateTime.now();
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) async {
+    _check('vote $messageId ${(answers.toList()..sort()).join(' ')}'.trim());
+    await holdVotes?.future;
+    if (failure case final failure?) throw failure;
+    return castVote(messageId, account.id, answers);
+  }
+
+  @override
+  Future<Poll> votes(String messageId) async {
+    _check('votes $messageId');
+    return _pollOf(messageId)!;
+  }
+
+  @override
+  Future<Message> endPoll(String messageId) async {
+    _check('end poll $messageId');
+    return closePoll(messageId);
   }
 
   /// Who reacted with what to each message.
@@ -1295,9 +1452,104 @@ class FakeNull9Api implements Null9Api {
     return now;
   }
 
-  /// Without a [body], only the reactions and the pin are different.
+  /// What was decided, the newest first.
+  final List<FakeDecision> decided = [];
+
+  /// Marks a message as if [userId] had done it.
+  FakeDecision setDecided(
+    String messageId,
+    String userId, {
+    String line = '',
+    String? replaces,
+    DateTime? at,
+  }) {
+    var made = decided.where((one) => one.messageId == messageId).firstOrNull;
+    if (made == null) {
+      made = FakeDecision(
+        seq: decided.length + 1,
+        channelId: posted.firstWhere((m) => m.id == messageId).channelId,
+        messageId: messageId,
+        by: userId,
+        byName: memberList.firstWhere((m) => m.id == userId).displayName,
+        at: at ?? DateTime.now(),
+      );
+      decided.insert(0, made);
+    }
+    made.line = line;
+    for (final one in decided) {
+      if (one.replacedBy == made.id) one.replacedBy = null;
+      if (one.id == replaces) one.replacedBy = made.id;
+    }
+    _markAgain();
+    return made;
+  }
+
+  void _markAgain() {
+    for (final message in [...posted]) {
+      if (!message.isDeleted) _change(message.id, null);
+    }
+  }
+
+  Decision _decision(FakeDecision one) => Decision(
+    one.mark,
+    seq: one.seq,
+    markedAt: one.at,
+    replaces: decided.where((o) => o.replacedBy == one.id).firstOrNull?.id,
+    message: posted.where((m) => m.id == one.messageId).firstOrNull,
+  );
+
+  @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) async {
+    _check('decisions $channelId${before == null ? '' : ' before $before'}');
+    final all = [
+      for (final one in decided)
+        if (one.channelId == channelId && one.seq < (before ?? 1 << 40))
+          _decision(one),
+    ];
+    return DecisionPage(
+      all.take(pageSize).toList(),
+      hasMore: all.length > pageSize,
+    );
+  }
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) async {
+    _check('decide $messageId "$line" replaces $replaces');
+    final old = decided.where((one) => one.messageId == messageId).firstOrNull;
+    if (old != null && old.by != account.id) {
+      throw const ApiException(
+        ApiProblem.conflict,
+        'Someone else already marked this as decided.',
+      );
+    }
+    return _decision(
+      setDecided(messageId, account.id, line: line, replaces: replaces),
+    );
+  }
+
+  @override
+  Future<void> removeDecision(String decisionId) async {
+    _check('remove decision $decisionId');
+    final gone = decided.firstWhere((one) => one.id == decisionId);
+    decided.remove(gone);
+    for (final one in decided) {
+      if (one.replacedBy == gone.id) one.replacedBy = gone.replacedBy;
+    }
+    _markAgain();
+  }
+
+  /// Without a [body], only the reactions, the pin and the decision are different.
   Message _change(String messageId, String? body, {bool isDeleted = false}) {
-    if (isDeleted) pinned.removeWhere((pin) => pin.messageId == messageId);
+    if (isDeleted) {
+      pinned.removeWhere((pin) => pin.messageId == messageId);
+      for (final one in decided) {
+        if (one.messageId == messageId) one.messageId = null;
+      }
+    }
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -1319,6 +1571,13 @@ class FakeNull9Api implements Null9Api {
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
+      decision: isDeleted
+          ? null
+          : decided
+                .where((one) => one.messageId == messageId)
+                .firstOrNull
+                ?.mark,
+      poll: isDeleted ? null : _pollOf(messageId),
     );
   }
 
@@ -1417,12 +1676,34 @@ class FakeNull9Api implements Null9Api {
   }
 
   /// Answers at once, like a very fast connection.
+  /// Null as on an old server.
+  CheckPlace? checkPlace = const CheckPlace(
+    server: 'wss://calls.example.org',
+    sendToken: 'send',
+    hearToken: 'hear',
+  );
+
+  @override
+  Future<CheckPlace?> startSoundCheck() async {
+    _check('start a sound check');
+    return checkPlace;
+  }
+
+  @override
+  Future<void> endSoundCheck() async => _check('end the sound check');
+
   @override
   Future<void> testUpload(
     int size,
     Stream<List<int>> content, {
     required Future<void> stopped,
   }) async {}
+
+  @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final all = await readFile(fileId, limit: 1 << 40);
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
 
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
@@ -1464,6 +1745,132 @@ class FakeNull9Api implements Null9Api {
   Future<void> setAcceptsPokes(bool on) async {
     _check('accepts pokes $on');
     notifications = notifications.copyWith(acceptsPokes: on);
+  }
+
+  /// What people plan on every server.
+  List<PlannedEvent> planned = [];
+
+  PlannedEvent _replaced(PlannedEvent changed) {
+    planned = [
+      for (final event in planned)
+        if (event.id != changed.id) event,
+      changed,
+    ];
+    return changed;
+  }
+
+  PlannedEvent _copy(
+    PlannedEvent old, {
+    List<String>? people,
+    bool? reminder,
+  }) => _replaced(
+    PlannedEvent(
+      id: old.id,
+      channelId: old.channelId,
+      title: old.title,
+      words: old.words,
+      startsAt: old.startsAt,
+      endsAt: old.endsAt,
+      madeBy: old.madeBy,
+      mayChange: old.mayChange,
+      people: people ?? old.people,
+      reminder: reminder,
+      post: old.post,
+    ),
+  );
+
+  @override
+  Future<void> removeEventPost(String eventId) async =>
+      _check('remove post $eventId');
+
+  PlannedEvent _planned(String id, EventPlan plan) => _replaced(
+    PlannedEvent(
+      id: id,
+      channelId: plan.channelId,
+      title: plan.title,
+      words: plan.words,
+      startsAt: plan.startsAt,
+      endsAt: plan.endsAt,
+      madeBy: account.id,
+      mayChange: true,
+    ),
+  );
+
+  static String _told(EventPlan plan) =>
+      plan.setsPost ? ', told in ${plan.postIn}' : '';
+
+  PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
+
+  @override
+  Future<List<PlannedEvent>> plannedEvents(String serverId) async {
+    _check('events $serverId');
+    return planned;
+  }
+
+  @override
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  }) async {
+    _check('plan $serverId ${plan.title} in ${plan.channelId}${_told(plan)}');
+    return _planned(nonce, plan);
+  }
+
+  @override
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) async {
+    _check('change $eventId ${plan.title}${_told(plan)}');
+    return _planned(eventId, plan);
+  }
+
+  @override
+  Future<void> callOffEvent(String eventId) async {
+    _check('call off $eventId');
+    final old = _event(eventId);
+    _replaced(
+      PlannedEvent(
+        id: old.id,
+        channelId: old.channelId,
+        title: old.title,
+        startsAt: old.startsAt,
+        people: old.people,
+        reminder: old.reminder,
+        isCalledOff: true,
+        calledOffBy: account.id,
+      ),
+    );
+  }
+
+  @override
+  Future<PlannedEvent> answerEvent(
+    String eventId, {
+    required bool isComing,
+  }) async {
+    _check('coming $eventId $isComing');
+    final old = _event(eventId);
+    return _copy(
+      old,
+      reminder: isComing ? true : null,
+      people: [
+        ...old.people.where((id) => id != account.id),
+        if (isComing) account.id,
+      ],
+    );
+  }
+
+  @override
+  Future<PlannedEvent> setEventReminder(
+    String eventId, {
+    required bool on,
+  }) async {
+    _check('reminder $eventId $on');
+    return _copy(_event(eventId), reminder: on);
+  }
+
+  @override
+  Future<void> setEventReminders(bool on) async {
+    _check('event reminders $on');
+    notifications = notifications.copyWith(eventReminders: on);
   }
 
   WhisperChoices whispers = const WhisperChoices();
@@ -1581,6 +1988,12 @@ class FakeNull9Api implements Null9Api {
   Future<void> muteChannel(String channelId, bool on) async {
     _check('mute $channelId $on');
     notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
+  Future<void> followStreams(String userId, bool on) async {
+    _check('follow streams of $userId $on');
+    notifications = notifications.withStreamFollow(userId, on);
   }
 
   @override

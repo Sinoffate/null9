@@ -32,6 +32,7 @@ class FakeLive {
     Message? message,
     String server = 's1',
     String? user,
+    String? channel,
   }) => push({
     'type': 'event',
     'server_id': server,
@@ -39,6 +40,7 @@ class FakeLive {
     'kind': kind,
     if (message != null) 'message': messageJson(message),
     'user_id': ?user,
+    'channel_id': ?channel,
   });
 
   void drop([int? code]) {
@@ -97,6 +99,34 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.decision case final mark?)
+    'decision': {
+      'id': mark.id,
+      'line': mark.line,
+      'marked_by': mark.markedBy,
+      'marked_by_name': mark.markedByName,
+      'replaced_by': mark.replacedBy,
+    },
+  if (message.poll case final poll?)
+    'poll': {
+      'question': poll.question,
+      'several': poll.several,
+      'ends_at': poll.endsAt.toUtc().toIso8601String(),
+      'ended': poll.isEnded,
+      'voters': poll.voters,
+      'answers': [
+        for (final answer in poll.answers)
+          {
+            'text': answer.text,
+            'votes': answer.votes,
+            'mine': answer.mine,
+            'people': [
+              for (final person in answer.people)
+                {'user_id': person.id, 'name': person.name},
+            ],
+          },
+      ],
+    },
   if (message.isStream) ...{
     'is_stream': true,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),

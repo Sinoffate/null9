@@ -21,6 +21,8 @@ Message messageAt(
   bool isEdited = false,
   bool isStream = false,
   bool isSavedCopy = false,
+  DecisionMark? decision,
+  Poll? poll,
 }) => Message(
   id: 'm$seq',
   channelId: channelId,
@@ -39,4 +41,6 @@ Message messageAt(
   isEdited: isEdited,
   isStream: isStream,
   isSavedCopy: isSavedCopy,
+  decision: decision,
+  poll: poll,
 );

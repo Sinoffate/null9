@@ -95,6 +95,8 @@ void main() {
       entry('channel_copied', channel: 'netcode'): 'saved a copy of netcode',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
+      entry('decision_removed', user: 'tess', channel: 'netcode'):
+          'took off a decision that Tess marked in netcode',
       entry(
         'role_given',
         user: 'tess',
@@ -131,6 +133,16 @@ void main() {
         role: 'mod',
         details: change('color', '#00ff7f', null),
       ): 'changed the role Moderator: took its color away',
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: change('hidden_in_list', false, true),
+      ): 'changed the role Moderator: hid it in the people list',
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: change('hidden_in_list', true, false),
+      ): 'changed the role Moderator: showed it in the people list',
       entry(
         'channel_updated',
         channel: 'room',
@@ -174,6 +186,8 @@ void main() {
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
+      entry('tournament_deleted', user: 'tess', channel: 'netcode'):
+          'deleted a tournament by Tess in netcode',
       entry('sound_pack_removed', user: 'tess'):
           'took out a sound pack that Tess shared',
       entry('member_joined', by: 'mako', user: 'tess'):

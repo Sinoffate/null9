@@ -3,16 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../files/file_source.dart';
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
+import '../direct/direct_api.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
@@ -31,7 +36,7 @@ typedef _Send = Future<HttpClientResponse> Function(
 /// What an upload sends.
 typedef _Content = ({int size, Stream<List<int>> parts});
 
-class HttpNull9Api implements Null9Api {
+class HttpNull9Api implements Null9Api, PartialFileSource {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
     : _client = HttpClient()..connectionTimeout = timeout;
 
@@ -44,6 +49,11 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
+  @override
+  late final DirectApi direct = DirectApi(_ask);
+
+  @override
+  late final TournamentApi tournaments = HttpTournamentApi(_ask);
 
   @override
   void Function()? onSignedOut;
@@ -168,6 +178,11 @@ class HttpNull9Api implements Null9Api {
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
+          'not_approved' => ApiProblem.notApproved,
+          'not_reachable' => ApiProblem.notReachable,
+          'not_accepted' => ApiProblem.notAccepted,
+          'stale' => ApiProblem.stale,
+          'needs_group' => ApiProblem.needsGroup,
           'unavailable' => ApiProblem.notReady,
           _ => ApiProblem.refused,
         },
@@ -828,11 +843,16 @@ class HttpNull9Api implements Null9Api {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/streams',
-      body: {'title': title, 'nonce': nonce},
+      body: {
+        'title': title,
+        'nonce': nonce,
+        if (tellFollowers) 'tell_followers': true,
+      },
     ),
     StartedStream.fromJson,
   );
@@ -852,6 +872,7 @@ class HttpNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) => readAnswer(
     _ask(
       'POST',
@@ -861,8 +882,30 @@ class HttpNull9Api implements Null9Api {
         'nonce': nonce,
         'thread_root_id': ?threadRootId,
         if (fileIds.isNotEmpty) 'file_ids': fileIds,
+        if (poll case (:final answers, :final several, :final minutes))
+          'poll': {'answers': answers, 'several': several, 'minutes': minutes},
       },
     ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/vote',
+      body: {'answers': answers.toList()},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Poll> votes(String messageId) =>
+      readAnswer(_ask('GET', '/messages/$messageId/votes'), Poll.fromJson);
+
+  @override
+  Future<Message> endPoll(String messageId) => readAnswer(
+    _ask('POST', '/messages/$messageId/poll/end'),
     Message.fromJson,
   );
 
@@ -942,6 +985,34 @@ class HttpNull9Api implements Null9Api {
       );
 
   @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/channels/$channelId/decisions',
+      query: {'limit': '100', 'before': ?before?.toString()},
+    ),
+    DecisionPage.fromJson,
+  );
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/decision',
+      body: {'line': line, 'replaces': replaces},
+    ),
+    Decision.fromJson,
+  );
+
+  @override
+  Future<void> removeDecision(String decisionId) =>
+      _ask('DELETE', '/decisions/$decisionId');
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 
@@ -1012,6 +1083,19 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) =>
       _readAll('/files/$fileId', limit);
+
+  @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final start = BytesBuilder(copy: false);
+    await _receive('/files/$fileId', (parts) async {
+      await for (final part in parts) {
+        start.add(part);
+        if (start.length >= bytes) break;
+      }
+    });
+    final all = start.takeBytes();
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
 
   @override
   Future<Uint8List> readPicture(String pictureId) =>
@@ -1114,6 +1198,59 @@ class HttpNull9Api implements Null9Api {
       _ask('PUT', '/me/pokes', body: {'on': on});
 
   @override
+  Future<List<PlannedEvent>> plannedEvents(String serverId) => readAnswers(
+    _ask('GET', '/servers/$serverId/events'),
+    PlannedEvent.fromJson,
+  );
+
+  @override
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/events',
+      body: {...plan.toJson(), 'nonce': nonce},
+    ),
+    PlannedEvent.fromJson,
+  );
+
+  @override
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) =>
+      readAnswer(
+        _ask('PUT', '/events/$eventId', body: plan.toJson()),
+        PlannedEvent.fromJson,
+      );
+
+  @override
+  Future<void> callOffEvent(String eventId) =>
+      _ask('DELETE', '/events/$eventId');
+
+  @override
+  Future<void> removeEventPost(String eventId) =>
+      _ask('DELETE', '/events/$eventId/post');
+
+  @override
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing}) =>
+      readAnswer(
+        _ask('PUT', '/events/$eventId/answer', body: {'coming': isComing}),
+        PlannedEvent.fromJson,
+      );
+
+  @override
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on}) =>
+      readAnswer(
+        _ask('PUT', '/events/$eventId/reminder', body: {'on': on}),
+        PlannedEvent.fromJson,
+      );
+
+  @override
+  Future<void> setEventReminders(bool on) =>
+      _ask('PUT', '/me/event-reminders', body: {'on': on});
+
+  @override
   Future<WhisperChoices> whisperChoices() =>
       readAnswer(_ask('GET', '/me/whispers'), WhisperChoices.fromJson);
 
@@ -1199,6 +1336,28 @@ class HttpNull9Api implements Null9Api {
   }
 
   @override
+  Future<CheckPlace?> startSoundCheck() async {
+    try {
+      return await readAnswer(
+        _ask('POST', '/me/sound-check'),
+        CheckPlace.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (const {
+        ApiProblem.offline,
+        ApiProblem.notNull9,
+        ApiProblem.signedOut,
+      }.contains(error.problem)) {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
+  @override
+  Future<void> endSoundCheck() => _ask('DELETE', '/me/sound-check');
+
+  @override
   Future<NotificationSettings> notificationSettings() => readAnswer(
     _ask('GET', '/me/notifications'),
     NotificationSettings.fromJson,
@@ -1231,6 +1390,10 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> muteChannel(String channelId, bool on) =>
       _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> followStreams(String userId, bool on) =>
+      _ask(on ? 'PUT' : 'DELETE', '/me/stream-follows/$userId');
 
   @override
   void close() => _client.close(force: true);

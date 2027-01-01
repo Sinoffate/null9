@@ -63,7 +63,8 @@ For [#580](https://github.com/Sinoffate/null9/issues/580) and the app part, [#70
 - **The server** is one from [the tab "Servers"](https://github.com/Sinoffate/null9/pull/666), with the same
   words for its state.
 - **Text** can have what a message can have. A file is saved, never opened, by a press.
-- **Patch day** will add a line about updates here once it is agreed.
+- **Updates of the game** can be posted in a channel. "Post updates in a channel…" in the menu of the game opens
+  [that window](patch-day-screens.md#choosing-games).
 
 ![The same game for someone without the roles](desktop-shelf-game-member.png)
 

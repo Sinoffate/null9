@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/models.dart';
 import '../call/voice_sound.dart';
 import '../theme/theme_file.dart';
+import 'role_says.dart';
 
 /// How much someone may do, by the server's name for it. Those that this version of the app
 /// does not know stay in it.
@@ -26,7 +27,10 @@ class Role {
     required this.name,
     required this.position,
     this.permissions = const {},
+    this.always = const {},
+    this.never,
     this.color,
+    this.isHiddenInList,
     this.limits = const {},
   });
 
@@ -35,10 +39,16 @@ class Role {
       name = json['name'] as String,
       position = json['position'] as int,
       permissions = permissionsIn(json['permissions']),
+      always = permissionsIn(json['always'] ?? const []),
+      never = switch (json['never']) {
+        null => null,
+        final names => permissionsIn(names),
+      },
       color = switch (json['color']) {
         final String code => readColour(code),
         _ => null,
       },
+      isHiddenInList = json['hidden_in_list'] as bool?,
       limits = limitsIn(json['limits']);
 
   final String id;
@@ -46,15 +56,35 @@ class Role {
 
   /// A higher one outranks a lower one. 0 is the role that everyone has.
   final int position;
+
+  /// Everything it allows, also what it always allows.
   final Set<String> permissions;
+
+  /// What no channel can deny.
+  final Set<String> always;
+
+  /// What its people may not do, whatever else allows it. Null on an older server, where a
+  /// role can say neither always nor never.
+  final Set<String>? never;
 
   /// The colour that names have, as it was picked. `Palette` makes it readable.
   final Color? color;
+
+  /// Whether the people list puts nobody under it. Null on a server that is too old for that.
+  final bool? isHiddenInList;
 
   /// The most that it lets its people do. Only those that are set.
   final Map<String, int> limits;
 
   bool get isEveryone => position == 0;
+
+  RoleSays says(String permission) => always.contains(permission)
+      ? RoleSays.always
+      : permissions.contains(permission)
+      ? RoleSays.allow
+      : never?.contains(permission) ?? false
+      ? RoleSays.never
+      : RoleSays.notSet;
 }
 
 /// A role to offer as a starting point.
@@ -122,6 +152,34 @@ class Place implements Movable {
 
   @override
   int get hashCode => Object.hash(id, isGroup);
+}
+
+/// A role that someone holds in one channel or group only.
+@immutable
+class PlaceRole {
+  const PlaceRole(this.place, {required this.userId, required this.roleId});
+
+  PlaceRole.fromJson(Json json)
+    : place = switch (json['group_id']) {
+        final String groupId => Place.group(groupId),
+        _ => Place.channel(json['channel_id'] as String),
+      },
+      userId = json['user_id'] as String,
+      roleId = json['role_id'] as String;
+
+  final Place place;
+  final String userId;
+  final String roleId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaceRole &&
+      other.place == place &&
+      other.userId == userId &&
+      other.roleId == roleId;
+
+  @override
+  int get hashCode => Object.hash(place, userId, roleId);
 }
 
 /// What a role or person is allowed or denied in one place. Anything in neither
@@ -224,6 +282,35 @@ class AffectedPerson {
   final Set<String> gained;
   final Set<String> lost;
 }
+
+/// What a change to a role would do, from a trial run on the server, in the server as a whole
+/// and in the channels that the person asking can see.
+class RoleEffect {
+  const RoleEffect({
+    this.openedChannels = const [],
+    this.people = const [],
+    this.hasMorePeople = false,
+  });
+
+  RoleEffect.fromJson(Json json)
+    : openedChannels = [
+        for (final id in json['opened_channels'] as List) id as String,
+      ],
+      people = listOf(json['people'], AffectedPerson.fromJson),
+      hasMorePeople = json['more_people'] as bool;
+
+  /// Those that someone could not see before.
+  final List<String> openedChannels;
+  final List<AffectedPerson> people;
+  final bool hasMorePeople;
+}
+
+/// What a role says about all permissions together.
+typedef RoleRules = ({
+  Set<String> permissions,
+  Set<String> always,
+  Set<String> never,
+});
 
 /// Why someone can or cannot do one thing in a channel.
 class Reason {

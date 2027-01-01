@@ -141,6 +141,15 @@ class VoiceInput extends ChangeNotifier {
     }
   }
 
+  /// The microphone that the person chose. Null stands for the system's choice, which also
+  /// takes the place of one that is gone, as in a call.
+  Future<AudioDevice?> chosenMicrophone() async {
+    final id = _settings.microphoneId;
+    if (id == null) return null;
+    final all = await calls.microphones();
+    return all.where((device) => device.id == id).firstOrNull;
+  }
+
   /// Whether nothing else needs the microphone, so that a voice message can have it.
   bool get canRecord =>
       _joining == 0 &&
@@ -157,12 +166,7 @@ class VoiceInput extends ChangeNotifier {
     required bool Function() isCancelled,
   }) async {
     await test.stop();
-    AudioDevice? microphone;
-    if (_settings.microphoneId case final id?) {
-      final all = await calls.microphones();
-      // Without it, the system's choice takes its place, as in a call.
-      microphone = all.where((device) => device.id == id).firstOrNull;
-    }
+    final microphone = await chosenMicrophone();
     if (isCancelled()) return;
     if (!canRecord) {
       throw const CallException('A call is using the microphone.');
@@ -276,7 +280,9 @@ class VoiceInput extends ChangeNotifier {
       switch (_use) {
         _Use.none => false,
         _Use.viewers => calls.viewerVoice.state.value.isOn,
-        _Use.call => !calls.state.value.isMuted,
+        // A check for bad sound only borrows the microphone, and gives it back open.
+        _Use.call =>
+          !calls.state.value.isMuted || calls.state.value.opensAfterCheck,
       };
 
   /// Not at once, because the gate can be in the middle of a change.

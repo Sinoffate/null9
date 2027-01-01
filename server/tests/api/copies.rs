@@ -120,11 +120,15 @@ async fn it_takes_the_permission_and_seeing_the_channel(db: PgPool) {
 async fn nobody_changes_or_removes_the_line(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
-    let (_, channel) = ann.create_server().await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
     let line = announce(&ann, &channel, Uuid::new_v4()).await.ok(201);
     let path = format!("/messages/{}", text(&line["id"]));
     ann.patch(&path, json!({ "body": "Nothing happened" })).await.ok(403);
     ann.delete(&path).await.ok(403);
+    // Whoever handles a report could hide the line.
+    let report = json!({ "message_id": line["id"], "reason": "spam" });
+    bob.post(&format!("/servers/{id}/reports"), report).await.ok(403);
     let now = ann.get(&path).await.ok(200);
     assert_eq!((&now["saved_copy"], &now["deleted"]), (&json!(true), &json!(false)));
 }

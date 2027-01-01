@@ -110,11 +110,14 @@ New, [#461](https://github.com/Sinoffate/null9/issues/461).
 - Before the role is given, the window says what the person will also be able to do here, and
   whom they will rank above. It names only what can be set for a channel. If the role allows
   more than that, it adds "The rest of this role does not count here".
-- The person's page under "People" has two lists: "Roles in the whole server" and "Roles in
-  one place", each of those with its channel or group. The usual sentence about channels the
-  viewer can't see comes with it.
-- In the menu of a person, the line under the name adds the role held in that channel. The
-  color of a name comes only from roles in the whole server, so nobody seems to change from
+- "Roles" in the menu of a person opens two lists: "Roles in the whole server" and "Roles in
+  one place", each of those with its channel or group and a button to take it away. The usual
+  sentence about channels the viewer can't see comes with it. The list under "People" names
+  both kinds.
+- In the menu of a person in a call, a line under the name shows the role held in that channel,
+  and "Give a role in Lounge" gives one there. So someone with a role only in that channel can
+  hand out roles without opening the settings.
+- The color of a name comes only from roles in the whole server, so nobody seems to change from
   one channel to the next.
 - "Make a role" also offers Channel Admin, Operator and Voice as a start. The "Server" page
   gets "Role for whoever makes a temporary channel", which starts at "None".
@@ -124,6 +127,11 @@ New, [#461](https://github.com/Sinoffate/null9/issues/461).
 | Who holds which role here | Roles held in this place, or in the group it follows |
 | What the role will give, and the rank | A trial run on the server |
 | Roles that can be given here | The viewer's rank here, and what they may give |
+
+- Taking a role away also tries it first, and says what the person can no longer do.
+- What the app offers in a channel goes by the ranks there, such as muting someone or moving
+  them. Moving someone takes the higher rank in both channels.
+- An older server shows none of this.
 
 ## Making a channel
 
@@ -195,8 +203,8 @@ move with buttons, so ordering works by keyboard.
 ### The page of one role
 
 The parts, the search and copying are in the app since
-[#458](https://github.com/Sinoffate/null9/issues/458). What this says about never, always and
-"Set all to…" comes with [#460](https://github.com/Sinoffate/null9/issues/460).
+[#458](https://github.com/Sinoffate/null9/issues/458), and never, always and "Set all to…" since
+[#460](https://github.com/Sinoffate/null9/issues/460).
 
 ![A role with some of its permissions opened](desktop-role-open.png)
 
@@ -251,7 +259,7 @@ can act on or give the role are never copied.
 
 ### Allow, not set, never and always
 
-New, [#460](https://github.com/Sinoffate/null9/issues/460).
+Built in [#460](https://github.com/Sinoffate/null9/issues/460).
 
 - The box stays the quick way for "Allow" and "Not set". When a role says never or always, the
   word and an icon take the place of the box, so a press can't undo it by accident. The choice
@@ -267,6 +275,11 @@ New, [#460](https://github.com/Sinoffate/null9/issues/460).
 - Saving "Never" asks first when someone loses something by it, and names them. If the viewer
   has the role too, as with Everyone, it says "You will lose this too". It always adds "The
   owner and administrators are not affected".
+- Someone who is not an administrator can't change what a role always allows. Its row says so.
+- "Extras in calls" has no "Set all to…", for the same reason that it has no box. The box and
+  "Set all to…" of a row with parts change only what the viewer may give.
+- The preview of a role lists both, and in the permissions of a channel the row says when a role
+  overrules the setting there.
 
 ### Limits
 
@@ -355,6 +368,13 @@ A role can have a colour, which names of the people who have it are written in. 
 may change the role picks a ready-made colour, one of their own, or none. None of the
 ready-made ones is close to the yellow of talking or the coral of warnings. An example
 shows a name on a dark and on a light theme. The role that everyone has cannot have one.
+
+![Hiding a role in the people list](desktop-role-hidden.png)
+
+"Hide in the people list" stands below the color and is off at first. The [people
+list](main-screens.md#people-list) then puts people under their next highest role. It is only
+about looks: the color still counts, and profiles still show the role. The role that everyone
+has is never a group, so it has no switch. Nor has any role on a server that is too old for it.
 
 ## Acting on one person
 

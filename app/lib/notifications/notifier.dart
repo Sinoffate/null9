@@ -10,9 +10,11 @@ import 'notice_text.dart';
 import 'notification_settings.dart';
 import 'system_notices.dart';
 
-/// The thread or channel. Each has one notification at a time, and is read as a whole.
+/// The thread, channel or stream. Each has one notification at a time, and is read as a
+/// whole.
 extension on ArrivedMessage {
-  String get conversationId => message.threadRootId ?? message.channelId;
+  String get conversationId =>
+      isStream ? message.id : message.threadRootId ?? message.channelId;
 }
 
 class _Shown {
@@ -34,6 +36,9 @@ class Notifier {
     this._openHealth,
     this._openCopy,
     this._isHeldBack = _never,
+    this._isLiveHeldBack = _never,
+    this._namesNobody = _never,
+    this._onSleepAnswer,
     this._now = DateTime.now,
   });
 
@@ -60,9 +65,21 @@ class Notifier {
 
   /// Whether messages may not show now, because others can see the screen.
   final bool Function() _isHeldBack;
+
+  /// The same for what says that someone went live.
+  final bool Function() _isLiveHeldBack;
+
+  /// Whether what says that someone went live leaves out who, for the same reason.
+  final bool Function() _namesNobody;
   final DateTime Function() _now;
 
+  /// Gets whether the person stays in the call that the sleep timer is about to leave.
+  final void Function({required bool stays})? _onSleepAnswer;
+
   static bool _never() => false;
+
+  bool _holds(ArrivedMessage arrival) =>
+      arrival.isStream ? _isLiveHeldBack() : _isHeldBack();
 
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
@@ -71,6 +88,10 @@ class Notifier {
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
+
+  /// What a press does on the notices that are not about messages. It gets the key of the
+  /// button.
+  final _others = <int, void Function(String action)>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -79,12 +100,13 @@ class Notifier {
   /// without a notification service.
   ValueListenable<bool> get working => _working;
 
-  Future<void> start() => _inOrder(() => _system.start(onOpened: _opened));
+  Future<void> start() =>
+      _inOrder(() => _system.start(onOpened: _opened, onAction: _onAction));
 
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
     if (!_wanted(arrival) || !_isNews(arrival)) return Future.value();
-    if (_isHeldBack()) return _skip(arrival);
+    if (_holds(arrival)) return _skip(arrival);
     return _show(arrival);
   }
 
@@ -100,18 +122,20 @@ class Notifier {
     Map<String, int> known, {
     List<DirectNotice> direct = const [],
   }) {
+    wanted.where(_holds).forEach(_skip);
+    final shown = [
+      for (final arrival in wanted)
+        if (!_holds(arrival)) arrival,
+    ];
+    final conversations = {for (final arrival in shown) arrival.conversationId};
     if (_isHeldBack()) {
-      wanted.forEach(_skip);
       direct.forEach(_skipDirect);
-      return hold();
+      direct = const [];
     }
-    final conversations = {
-      for (final arrival in wanted) arrival.conversationId,
-    };
     return Future.wait([
       _clearWhere((old) => !conversations.contains(old.conversationId)),
       // The newest is first, and should also be the last to appear.
-      for (final arrival in wanted.reversed)
+      for (final arrival in shown.reversed)
         if (_isChange(arrival, known[arrival.serverId] ?? 0)) _show(arrival),
       _clearDirect(
         (old) => !direct.any((notice) => notice.chatId == old.chatId),
@@ -200,8 +224,13 @@ class Notifier {
     return Future.value();
   }
 
-  /// Takes every message off the screen. The other notices name nobody, and stay.
-  Future<void> hold() => Future.wait([_clearWhere((_) => true), clearDirect()]);
+  /// Takes off the screen what others may not see. The other notices name nobody, and stay.
+  Future<void> hold() => Future.wait([
+    _clearWhere(
+      (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
+    ),
+    if (_isHeldBack()) clearDirect(),
+  ]);
 
   Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
@@ -209,26 +238,49 @@ class Notifier {
     if (isNews) _alerted[conversation] = arrival.message.seq;
     final id = _ids.putIfAbsent(conversation, () => _ids.length + 1);
     _shown[conversation] = _Shown(id, arrival);
-    final notice = Notice(
-      id: id,
-      title: noticeTitle(arrival),
-      body: switch (arrival.message.body) {
-        _ when _settings.value.hideText => 'Sent a message',
-        '' => 'Sent a file',
-        _ => noticeText(_textOf(arrival)),
-      },
-      alerts: isNews,
-    );
+    final notice = arrival.isStream
+        ? _liveNotice(id, arrival, alerts: isNews)
+        : Notice(
+            id: id,
+            title: noticeTitle(arrival),
+            body: switch (arrival.message.body) {
+              _ when _settings.value.hideText => 'Sent a message',
+              '' => 'Sent a file',
+              _ => noticeText(_textOf(arrival)),
+            },
+            alerts: isNews,
+          );
     return _inOrder(() => _system.show(notice));
   }
 
-  /// The person read a channel or thread up to [seq], on this device or another.
+  Notice _liveNotice(int id, ArrivedMessage stream, {required bool alerts}) =>
+      _namesNobody()
+      ? Notice(
+          id: id,
+          title: someoneIsLive,
+          body: 'Open Null9 to see who.',
+          alerts: alerts,
+          isPrivate: false,
+        )
+      : Notice(
+          id: id,
+          title: liveTitle(stream),
+          body: _settings.value.hideText ? livePlace(stream) : liveText(stream),
+          alerts: alerts,
+          lockedTitle: someoneIsLive,
+          lockedBody: livePlace(stream),
+        );
+
+  /// The person read a channel or thread up to [seq], on this device or another. Whoever
+  /// read a channel knows of the streams in it.
   Future<void> read(String conversationId, int seq) {
     if (seq > (_read[conversationId] ?? 0)) _read[conversationId] = seq;
-    final shown = _shown[conversationId];
-    if (shown == null || shown.arrival.message.seq > seq) return Future.value();
-    _shown.remove(conversationId);
-    return _inOrder(() => _system.clear(shown.id));
+    return _clearWhere(
+      (arrival) =>
+          arrival.message.seq <= seq &&
+          (arrival.conversationId == conversationId ||
+              (arrival.isStream && arrival.channel.id == conversationId)),
+    );
   }
 
   Future<void> deleted(String messageId) =>
@@ -307,6 +359,84 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
+  /// Shows a notice that is not about a message, in place of the last one for [key].
+  Future<void> showOther(
+    String key, {
+    required String title,
+    required String body,
+    required String lockedTitle,
+    required List<NoticeAction> actions,
+    required void Function(String action) onAction,
+  }) {
+    final id = _ids.putIfAbsent(key, () => _ids.length + 1);
+    _others[id] = onAction;
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: title,
+          body: body,
+          lockedTitle: lockedTitle,
+          actions: actions,
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearOther(String key) async {
+    final id = _ids[key];
+    if (id == null || _others.remove(id) == null) return;
+    await _inOrder(() => _system.clear(id));
+  }
+
+  static const _sleepId = -4;
+  static const _stay = 'stay';
+  static const _leave = 'leave';
+
+  /// Says that the sleep timer is about to leave the call. This and [leftToSleep] name no
+  /// channel and nobody in it, and ignore do not disturb: they make no sound.
+  Future<void> leavingToSleep({required bool isWholeMinute}) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: isWholeMinute
+            ? 'Leaving in 1 minute'
+            : 'Leaving in less than a minute',
+        body: 'Your sleep timer ends.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+        actions: const [
+          NoticeAction(_stay, 'Stay'),
+          NoticeAction(_leave, 'Leave now'),
+        ],
+      ),
+    ),
+  );
+
+  /// [time] is in words.
+  Future<void> leftToSleep(String time) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: 'You left the call at $time',
+        body: 'Your sleep timer ended.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+      ),
+    ),
+  );
+
+  Future<void> clearSleep() => _inOrder(() => _system.clear(_sleepId));
+
+  void _onAction(int id, String action) {
+    if (id == _sleepId && const [_stay, _leave].contains(action)) {
+      _onSleepAnswer?.call(stays: action == _stay);
+    }
+    _others[id]?.call(action);
+  }
+
   static const _pokeId = -3;
 
   /// Says that [name] poked this person. The newest poke replaces the one before.
@@ -324,7 +454,8 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
-  static int _healthId(HealthPart about) => -4 - about.index;
+  /// These go on downwards, far from the others, so that both can grow.
+  static int _healthId(HealthPart about) => -100 - about.index;
 
   /// Warns the person who runs the server. A newer warning about the same thing replaces
   /// the one before.
@@ -359,6 +490,7 @@ class Notifier {
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
     _shown.clear();
+    _others.clear();
     _shownDirect.clear();
     _ids.clear();
     _read.clear();
@@ -383,6 +515,7 @@ class Notifier {
       serverId: arrival.serverId,
       channelId: arrival.channel.id,
     );
+    if (arrival.isStream) return level != NotifyLevel.nothing;
     final personal = arrival.isMention || arrival.isFollowedThread;
     return switch (level) {
       NotifyLevel.nothing => false,
@@ -394,6 +527,7 @@ class Notifier {
 
   void _opened(int id) {
     if (id == _copyId) return _openCopy?.call();
+    if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();
     }

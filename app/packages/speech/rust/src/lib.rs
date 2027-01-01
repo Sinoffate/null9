@@ -5,6 +5,7 @@
 //! The app calls everything here. [`speech_speak`] takes a while, so not on the thread that
 //! draws the app.
 
+mod patience;
 #[cfg_attr(not(windows), path = "flite.rs")]
 mod voices;
 mod wav;

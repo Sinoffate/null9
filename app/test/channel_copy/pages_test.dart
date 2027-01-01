@@ -4,6 +4,7 @@ import 'package:null9/channel_copy/copied_files.dart';
 import 'package:null9/channel_copy/pages.dart';
 import 'package:null9/files/image_check.dart';
 
+import '../fake_null9_api.dart' show benId;
 import 'page_check.dart';
 import 'samples.dart';
 
@@ -19,6 +20,7 @@ CopyContent content({
   List<Message> messages = const [],
   Map<String, List<Message>> replies = const {},
   List<Pin> pins = const [],
+  List<Decision> decisions = const [],
   Map<String, CopiedFile> files = const {},
   String channel = 'netcode',
   String server = 'nullHybrid',
@@ -36,6 +38,7 @@ CopyContent content({
   messages: messages,
   replies: replies,
   pins: pins,
+  decisions: decisions,
   files: files,
   nameOf: nameOf ?? (_) => 'Mako',
   isWhole: isWhole,
@@ -103,6 +106,101 @@ void main() {
     expect(pages['pins.html'], contains('<a href="2026-11.html#m1">'));
     expect(pages['pins.html'], contains('<a href="2026-12.html#m3">'));
     expect(pages['pins.html'], isNot(contains('#m9')));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('lists what was decided, as plain text', () {
+    DecisionMark mark(String id, String line, {String? by}) => DecisionMark(
+      id: id,
+      line: line,
+      markedBy: 'ben',
+      markedByName: 'Ben <b>',
+      replacedBy: by,
+    );
+    final newer = mark('d3', '<script>alert(1)</script> **Fridays**');
+    final older = mark('d1', '', by: 'd3');
+    final first = messageAt(
+      1,
+      day,
+      body: 'Thursdays,\n<@$benId>',
+      decision: older,
+    );
+    final answer = messageAt(3, day, root: 'm2', decision: newer);
+    Decision decision(DecisionMark mark, int seq, [Message? message]) =>
+        Decision(mark, seq: seq, markedAt: day, message: message);
+    final pages = pagesOf(
+      content(
+        messages: [first, messageAt(2, day, replies: 1)],
+        replies: {
+          'm2': [answer],
+        },
+        decisions: [
+          // An answer from after the copy began.
+          decision(mark('d5', 'Too new'), 9, messageAt(8, day, root: 'm2')),
+          decision(newer, 7, answer),
+          decision(mark('d2', 'Said without its message'), 6),
+          // Its words went with its message.
+          decision(mark('d0', ''), 5),
+          decision(older, 4, first),
+        ],
+      ),
+    );
+    final list = pages['decisions.html']!;
+    expect('class="message"'.allMatches(list), hasLength(3));
+    expect(list, contains('&lt;script&gt;alert(1)&lt;/script&gt; **Fridays**'));
+    expect(list, contains('Ben &lt;b&gt; marked it on 30 December 2026'));
+    expect(list, contains('Thursdays, @Mako'));
+    expect(list, contains('This was replaced later by: &lt;script&gt;'));
+    expect(list, contains('The message was deleted.'));
+    expect(list, contains('<a href="2026-12.html#m3">'));
+    expect(list, isNot(contains('Too new')));
+    final month = pages['2026-12.html']!;
+    expect(month, contains('  decided<'));
+    expect(month, contains('  decided, but replaced later<'));
+    expect(pages['index.html'], contains('<a href="decisions.html">'));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('shows a poll with its votes, but not who voted', () {
+    Poll poll(DateTime endsAt) => Poll(
+      question: 'When? <img src=x>',
+      several: false,
+      endsAt: endsAt,
+      voters: 1,
+      answers: const [
+        PollAnswer(
+          text: '<b>Friday</b>',
+          votes: 1,
+          people: [(id: 'u2', name: 'Zoe')],
+        ),
+        PollAnswer(text: 'Sunday'),
+      ],
+    );
+    final pages = pagesOf(
+      content(
+        messages: [
+          messageAt(
+            1,
+            day,
+            body: 'When?\n\nUpdate Null9 to vote.',
+            poll: poll(day),
+          ),
+          messageAt(2, day, poll: poll(DateTime(2027, 1, 3, 9))),
+        ],
+      ),
+    );
+    final month = pages['2026-12.html']!;
+    expect(month, contains('When? &lt;img src=x&gt;'));
+    expect(month, isNot(contains('Update Null9')));
+    expect(month, contains('&lt;b&gt;Friday&lt;/b&gt;'));
+    expect(month, contains('1 vote<'));
+    expect(month, contains('0 votes<'));
+    expect(
+      month,
+      contains('1 person voted. It ended 30 December 2026, 14:02.'),
+    );
+    expect(month, contains('still open, until 3 January 2027, 09:00.'));
+    expect(month, isNot(contains('Zoe')));
     pages.values.forEach(expectHarmless);
   });
 

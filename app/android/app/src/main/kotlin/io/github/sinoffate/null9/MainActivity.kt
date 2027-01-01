@@ -31,7 +31,11 @@ class MainActivity : FlutterActivity() {
         AppEngine.screen = this
         // After a rotation or a return from the recent apps, it was opened already.
         val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState == null && !isOld) pass(intent)
+        if (savedInstanceState == null && !isOld) {
+            pass(intent)
+            // Only here, because a screen that is open already was not started.
+            AppEngine.starts?.onIntent(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
