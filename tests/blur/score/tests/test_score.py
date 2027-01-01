@@ -1,4 +1,7 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -79,6 +82,15 @@ class Files(unittest.TestCase):
     def test_another_file_is_refused(self):
         with self.assertRaises(SystemExit):
             files.save("x", b"something else", "0" * 64)
+
+    def test_names_the_photos_that_are_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(files, "SAVED", Path(folder)):
+                with self.assertRaises(SystemExit):
+                    files.get_all()
+            names = (Path(folder) / "photos.txt").read_text().split()
+        self.assertEqual(len(names), len(files.listed()))
+        self.assertRegex(names[0], "^(test|validation)/[0-9a-f]{16}$")
 
 
 if __name__ == "__main__":

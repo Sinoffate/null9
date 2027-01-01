@@ -1,4 +1,4 @@
-"""Downloads the photos and recordings, and checks that they are the ones we measured."""
+"""Downloads the recordings and outlines, and checks that all files are the ones we measured."""
 
 import csv
 import hashlib
@@ -10,7 +10,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 SAVED = HERE / "files"
-PHOTOS = "https://s3.amazonaws.com/open-images-dataset"
 MASKS = "https://storage.googleapis.com/openimages/v5"
 RECORDINGS = (
     "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/"
@@ -58,11 +57,15 @@ def get_all():
     """Makes sure that everything is there, and gives the list of photos."""
     SAVED.mkdir(exist_ok=True)
     rows = listed()
+    photos = [row for row in rows if missing(f"{row['id']}.jpg", row["sha256"])]
+    if photos:
+        names = "".join(f"{row['set']}/{row['id']}\n" for row in photos)
+        (SAVED / "photos.txt").write_text(names)
+        raise SystemExit(
+            f"{len(photos)} photos are missing, or not the ones that we measured. The README says"
+            " how to get them. files/photos.txt has their names."
+        )
     wanted = [(f"{RECORDINGS}/{name}", name, sha256) for name, sha256 in PEOPLE.items()]
-    wanted += [
-        (f"{PHOTOS}/{row['set']}/{row['id']}.jpg", f"{row['id']}.jpg", row["sha256"])
-        for row in rows
-    ]
     # The masks come in archives, by the first letter of the photo.
     archives = {}
     for row in rows:

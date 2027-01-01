@@ -119,7 +119,8 @@ The plain color gives away nothing of this.
   the people under CC BY 4.0. We chose them before we looked at any result: one adult whose body reaches the lower edge.
 - **Recordings:** two people who turn their heads, from Intel's [sample videos](https://github.com/intel-iot-devkit/sample-videos) under CC BY 4.0. They sit in front of a plain wall,
   so a program can cut them out and put them into photos of 12 rooms.
-- **No picture is in this repository,** only the numbers and hashes of the files in `score/pictures.csv`. `blurscore` downloads them.
+- **No picture is in this repository,** only the numbers and hashes of the files in `score/pictures.csv`. `blurscore` downloads
+  the recordings and outlines. The photos come from Open Images' own page, see [below](#repeat-it).
 - **Two people and 40 photos are few.** They can't show whether it works equally well for everyone. A person in front of a real room
   also throws light and shadows that a pasted one does not.
 
@@ -206,6 +207,10 @@ python3 -m venv .venv
 .venv/bin/python -m unittest
 .venv/bin/python -m blurscore rooms    # or photos, empty, letters
 ```
+
+The first run stops and writes the names of the photos to `score/files/photos.txt`. Give that list to the downloader that
+[Open Images](https://storage.googleapis.com/openimages/web/download_v7.html) offers for a list of pictures, with `score/files` as its
+folder. Then run it again. `blurscore` checks the hash of each photo. `letters` needs none of them.
 
 A folder as the last word of `rooms` or `photos` gets pictures of the worst cases. They show real people, so don't publish them.
 
