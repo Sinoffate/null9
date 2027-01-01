@@ -241,6 +241,7 @@ sealed class LiveUpdate {
       by: json['by'] as String,
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
+    'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
     'task_given' => LiveTaskGiven(
@@ -513,6 +514,11 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// A device changed something that all of the person's devices have in common.
+class LiveSettingsChanged extends LiveUpdate {
+  const LiveSettingsChanged();
 }
 
 /// Someone whom this person follows went live.

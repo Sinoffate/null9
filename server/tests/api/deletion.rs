@@ -129,6 +129,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("settings.name", "goes with the row"),
+    ("settings.user_id", "goes with the row"),
+    ("settings.value", "goes with the row"),
     ("slow_mode_writes.user_id", "goes with the row"),
     ("sound_packs.file", "goes with the row"),
     ("sound_packs.name", "goes with the row"),
@@ -271,6 +274,7 @@ const OTHERS: &str = "
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
+    settings: change
     stand_ins: server_id phase days hours ended owner_saw stand_in_saw ask_again is_untold
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
@@ -364,6 +368,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
+    let theme_of_theirs = json!({ "settings": { "theme.zanzibar": "Zanzibar" } });
+    zan.patch("/me/settings", theme_of_theirs).await.ok(204);
     zan.set_banner(banner()).await.ok(200);
     zan.set_join_sound(vec![1; 100]).await.ok(200);
     let (_, codes) = turn_on(zan).await;

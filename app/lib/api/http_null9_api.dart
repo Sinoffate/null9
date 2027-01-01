@@ -1631,6 +1631,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       );
 
   @override
+  Future<Map<String, Object?>> sharedSettings() => readAnswer(
+    _ask('GET', '/me/settings'),
+    (json) => json['settings'] as Json,
+  );
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) =>
+      _ask('PATCH', '/me/settings', body: {'settings': settings});
+
+  @override
   Future<void> muteServer(String serverId, bool on) =>
       _ask('PUT', '/servers/$serverId/notifications/mute', body: {'on': on});
 

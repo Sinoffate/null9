@@ -37,6 +37,7 @@ import 'known_devices.dart';
 import 'session.dart';
 import 'session_store.dart';
 import 'settings.dart';
+import 'settings_sync.dart';
 
 const perhapsDeleted =
     'The server did not answer, so your account may already be deleted. Sign in '
@@ -188,6 +189,7 @@ class AppModel extends ChangeNotifier {
   /// Whether the key store holds a session.
   bool _isSaved = false;
   Session? session;
+  SettingsSync? _settingsSync;
 
   /// Something to tell the person, such as why they were signed out.
   String? notice;
@@ -328,6 +330,7 @@ class AppModel extends ChangeNotifier {
         null => null,
       },
     );
+    _settingsSync = SettingsSync(opened, settings);
     opened.start();
     streamLog.open(
       '$address ${account.id}',
@@ -406,6 +409,7 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    _settingsSync?.dispose();
     starter.use(null);
     notice = reason;
     notifyListeners();
@@ -510,6 +514,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _settingsSync?.dispose();
     starter.dispose();
     session?.dispose();
     gameSwitcher?.dispose();

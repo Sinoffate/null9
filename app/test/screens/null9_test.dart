@@ -3493,6 +3493,25 @@ void main() {
       expect(told(), hasLength(2));
     });
 
+    testWidgets('a device can keep its own settings', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      final same = find.text('Use the same settings on all your devices');
+      await tester.scrollUntilVisible(
+        same,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(settings.sharesSettings, isTrue);
+      await tapOn(tester, same);
+      expect(settings.sharesSettings, isFalse);
+    });
+
     testWidgets('can be kept to oneself', (tester) async {
       await open(tester);
       await tapOn(tester, find.byTooltip('Null9 settings'));
