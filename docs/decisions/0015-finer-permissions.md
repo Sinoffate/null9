@@ -91,7 +91,11 @@ its group also uses the roles held in that group.
 - A role can say who may kick or ban, time out, mute, move or whisper to its people. This
   only makes the rank rule stricter.
 - For each permission of a role, giving it to others is separate from having it.
-- A role can name other roles that may give it.
+- A role can name other roles that may give it. Their people need no `give_roles`. In one channel
+  or group, they also need everything there that the role allows.
+- A role that others may give can't give another one, and giving someone a role that may give
+  others takes being able to give those too. Otherwise two people could do for each other what
+  neither may do alone.
 
 ## What follows
 
@@ -105,7 +109,8 @@ its group also uses the roles held in that group.
   too much, but gives nothing: the server refuses the rest, and saving something else
   changes no part.
 - What a role allows stays one 64-bit number, which has room for 63. Never, always and
-  "may give to others" are each a number of their own, and limits have their own columns.
+  "may not give to others" are each a number of their own. The last one holds what is kept back, so
+  that it starts empty. Limits have their own columns.
   All are read together with the roles, for each check anew.
 - A change to any of them tells every app that access changed, in the same transaction. The
   database check that guards this for `roles.permissions` covers the new columns too.

@@ -23,8 +23,12 @@ before opening a server to the public.
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
+| If the account is tied to [the host's own login service](own-login.md): the service's fixed id for them, and for each device a sealed token to ask whether they may still be here. Never their name or email address there | The tie or the account goes, and a token with its session |
+| That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
 | Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
+| Private calls that someone missed: who called, in which conversation, and when | Each of their devices has stored it, after 30 days, or the account of either is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |
 | Files in private messages, sealed too, and which devices still need them | Every device has them, 30 days pass, or the sender or their account deletes them |
 | A locked backup of their private messages, if they turn it on. It is sealed, and only their backup code opens it | They turn it off, or their account is deleted |
@@ -53,6 +57,7 @@ before opening a server to the public.
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
+| That they started a lockdown | It ends, or the account is deleted |
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |

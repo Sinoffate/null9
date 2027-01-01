@@ -457,11 +457,15 @@ async fn the_answers_about_access_cover_limits(db: PgPool) {
     let expected = json!({
         "people": [{
             "user_id": s.dan.id, "gained": [], "lost": [],
+            "gained_to_give": [], "lost_to_give": [],
             "old_limits": { "timeout_minutes": 30, "ban_minutes": 5 },
             "new_limits": { "timeout_minutes": 40, "ban_minutes": 7 },
         }],
         "opened_channels": [],
         "more_people": false,
+        "handed_out": [],
+        "handed_out_by": [],
+        "protection": {},
     });
     assert_eq!(effect, expected);
     let body = json!({ "limits": { "timeout_minutes": 10 } });

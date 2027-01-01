@@ -363,7 +363,10 @@ void main() {
       await tapOn(tester, find.text('Share Screen 1'));
       expect(it.calls.shared?.name, 'Screen 1');
       await it.calls.joined!.beginStream!();
-      expect(it.api.log, contains('stream  in room, telling followers'));
+      expect(
+        it.api.log,
+        contains('stream  in room, telling followers, not the planned one'),
+      );
 
       await it.calls.stopShare();
       await tester.pumpAndSettle();
@@ -372,7 +375,7 @@ void main() {
       await tapOn(tester, find.text('Screen 1'));
       await tapOn(tester, find.text('Share Screen 1'));
       await it.calls.joined!.beginStream!();
-      expect(it.api.log.last, 'stream  in room');
+      expect(it.api.log.last, 'stream  in room, not the planned one');
     });
 
     testDesktop('is on for a stream', (tester) async {

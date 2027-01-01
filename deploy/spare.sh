@@ -153,6 +153,8 @@ note() {
 is_number() { case $1 in '' | 0* | *[!0-9]* | ????*) return 1 ;; esac; }
 is_name() { printf %s "$1" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+'; }
 is_key() { printf %s "$1" | grep -Eqx '[0-9a-f]{64}'; }
+# The login service chose this one, so it can look like anything on one line.
+is_client_secret() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
 
 # What both machines must have in common.
 facts() {
@@ -247,7 +249,7 @@ let_in() {
         echo "main=$number"
         [ ! -s spare/takeover/record ] || echo "record=$(cat spare/takeover/record)"
         # Whatever else sign-ins come to need goes here, into join() and into remove().
-        for key in two-factor-key spare-key link-key; do
+        for key in two-factor-key spare-key link-key login-client-secret; do
             [ ! -s "secrets/$key" ] || echo "$key=$(cat "secrets/$key")"
         done
     } > spare/joining/bundle
@@ -415,6 +417,11 @@ remove() {
     echo "  authenticator apps again."
     echo "- secrets/two-factor-key changes. The copy that you keep of it now belongs to the"
     echo "  backups you made until today. Save the new one for later ones."
+    if [ -s secrets/login-client-secret ]; then
+        echo "- The spare can still ask your login service as Null9. Once this is done, make a new"
+        echo "  client secret there, end all sign-ins of Null9, and take out the spare's address."
+        echo "  docs/self-hosting.md says how."
+    fi
     is_yes || fail "nothing was changed"
     forget "$1"
     restart_tunnels
@@ -526,10 +533,12 @@ same. Update this machine, or run setup.sh with the main's address. The code sti
     given_number=$(given number) password=$(given password) main=$(given main) record=$(given record)
     if ! is_number "$given_number" || ! is_number "$main"; then fail "the main machine gave no number"; fi
     if [ -n "$record" ] && ! printf %s "$record" | grep -Eqx '[A-Za-z0-9_.-]{1,1024}'; then fail "the main machine gave a record that is not one"; fi
-    for key in two-factor-key spare-key link-key; do
+    for key in two-factor-key spare-key link-key login-client-secret; do
         value=$(given "$key")
         [ -n "$value" ] || continue
-        is_key "$value" || fail "the main machine gave a $key that is not one"
+        check=is_key
+        [ "$key" != login-client-secret ] || check=is_client_secret
+        "$check" "$value" || fail "the main machine gave a $key that is not one"
         printf %s "$value" > secrets/new-key
         give secrets/new-key
         mv secrets/new-key "secrets/$key"

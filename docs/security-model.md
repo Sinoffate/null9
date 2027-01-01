@@ -7,6 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Words in pictures](server-api.md#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
@@ -16,17 +17,22 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
 | Public keys of certificates, for [two-factor sign-in](#certificates-on-smart-cards) | As they are. They can only check a signature | Yes |
+| What the sessions of someone who signs in with [the host's own login service](#the-hosts-own-login-service) are renewed with | Encrypted, with the same secret that is not in the database. Never sent to an app or logged | Yes, to ask that service once an hour |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Reactions to a stream, and who sends them | Encrypted in transit, never stored or logged | Yes. Other people only see how many there were |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
+| [Predictions](server-api.md#predictions): the question, who guessed what, and the points of an evening | Encrypted in transit, never stored or logged. Only people in the call or watching the stream get the question. Each person gets their own guess, and the sums without names once it closed. After the result, those who took part get the names of all who guessed in that channel that evening, with what they won or lost there | Yes, until the next morning at the latest |
 | What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
 | The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
+| Who asks, presses first and has which points in a [quiz with a buzzer](server-api.md#quiz-with-a-buzzer), its teams, and a question that whoever asks shows to everyone | Encrypted in transit, never stored or logged. Only people with an account in the call get them. The other questions, and all answers, stay on the device of whoever asks | Yes, while the quiz goes on |
 | The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
 | Who plays a game with [secret roles](server-api.md#secret-roles), their roles and what they pick at night | Encrypted in transit, never stored or logged. Each person gets their own role and what their group knows. Only whoever leads gets all of it, and at the end everyone who played gets the roles | Yes, during the game. The server deals the roles, and the app has to say so before someone joins |
+| [Bingo](server-api.md#bingo): the list, the cards and what is marked | Encrypted in transit, never stored or logged. Only people with an account in the call or watching the stream get anything. Each person gets their own card, and of the others only how many marked a thing. People who only watch are named once they call bingo | Yes, until 10 minutes after the last mark. The server shuffles the cards |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -96,9 +102,11 @@ Then a stolen password is not enough to sign in.
   right one with a chance of about 1 in 1,000 for each day of trying.
 - That person can use up those tries, and then the owner's codes are refused too. Recovery codes
   still work then, because they are too long to guess and are limited only for each address.
-- Turning it off, or making new recovery codes, takes the password and a code.
-- It does not protect a device that is already signed in. Turning it on offers to sign out the
-  others.
+- Turning it off, or making new recovery codes, takes the password and a code. So does
+  [giving a server away](server-api.md#giving-a-server-away), because that can't be undone. An
+  answer from a key or a card counts for that one server only.
+- For everything else, it does not protect a device that is already signed in. Turning it on offers
+  to sign out the others.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
   logged. After setup, nobody can see the key or the recovery codes again.
 - Someone who controls the server can turn it off for anyone.
@@ -140,6 +148,20 @@ sign-in. [Decision 0014](decisions/0014-certificates-at-sign-in.md) has the choi
   who changes their app could add a key from a file, but only to their own account.
 - The server keeps the public key, a name and two dates. It never gets the certificate, which often
   has the person's real name.
+
+## The host's own login service
+
+A host can let people sign in with the login service that they have for everything. The server has this already. The app gets its part
+[later](https://github.com/Sinoffate/null9/issues/760). [Signing in with your own login service](own-login.md) has the whole design.
+
+- **Whoever runs that service can sign in as anyone who is tied to it.** So can someone who breaks into it. A second step in Null9 is asked all the same.
+- **Only the host can set it up,** on the machine itself. It stays off until a test showed that the service keeps out someone who was disabled.
+- **A link can't open someone else's account.** The sign-in goes back through the person's own browser to the app that started it, and counts only
+  together with a secret that this app kept.
+- **Null9 never sees that password,** and keeps only a fixed id, no name and no email address.
+- **Someone who is removed there** is out within an hour, or at once if the service says so. With Authelia it can take a day. To be sure, remove them in Null9 too.
+- **If the service is down,** people stay in for a day. One account that can host always keeps a password.
+- **For serious steps,** such as deleting the account, the person has to prove at the service anew that it is them.
 
 ## Profile pictures
 
@@ -431,6 +453,10 @@ The server's machine contacts GitHub only if its host turned on
 [updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
+It contacts one more place, and only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
+asks it when someone signs in, and once an hour for each device of someone who signed in there. It follows no redirects to other places. In the app, only the
+person's browser opens a page there, and the service then sees their internet address and that they use Null9.
+
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
@@ -492,6 +518,12 @@ it can send to the Null9 server. The person who runs the server can see that per
 speed and that they opened the window or ran a check. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+On Android, the system asks before every share and shows its own sign while it runs. The
+pictures go through the same keys and the same gate as those of a computer. In a call, or while
+viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
+the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
+passwords being typed can show in the picture, and the window for sharing says so.
 
 ## Hearing oneself back
 
@@ -678,6 +710,14 @@ who share a server with them see it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
 
+## Forms
+
+- Everyone who can see a channel reads the answers, as with any message there. The window says so and asks for no
+  passwords in it.
+- What someone typed and has not sent yet is kept unencrypted in the app's settings file, so that closing the window
+  loses nothing. Whoever can read that person's files can read it. Sending the form or signing out erases it.
+- Files added to a form are not kept there. They stay in memory until the app closes.
+
 ## Notifications
 
 No other company passes notifications on, so none can see them, or that there are any.
@@ -710,7 +750,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
-- [Signing in with your own login service](own-login.md), and losing the way in when removed there
+- [Signing in with your own login service](own-login.md), and losing the way in when removed there. The server part is built, the app is not
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

@@ -435,6 +435,7 @@ class ChannelChange {
     this.followsGroup,
     this.after,
     this.sound,
+    this.isFormOnly,
   }) : isMove = false,
        groupId = null;
 
@@ -446,7 +447,8 @@ class ChannelChange {
       emoji = null,
       color = null,
       topic = null,
-      sound = null;
+      sound = null,
+      isFormOnly = null;
 
   final String? name;
   final String? topic;
@@ -458,6 +460,9 @@ class ChannelChange {
   final ({Color? value})? color;
   final bool? followsGroup;
   final VoiceSound? sound;
+
+  /// Whether new messages need a form of the channel.
+  final bool? isFormOnly;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -481,6 +486,29 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+    'form_only': ?isFormOnly,
+  };
+}
+
+/// Where a group goes, and whether it has permissions of its own. What is left out stays as it
+/// is.
+class GroupChange {
+  const GroupChange({this.parent, this.after, this.followsParent});
+
+  /// The group to put it in, with no id for none. It comes last there, unless [after] says
+  /// otherwise.
+  final ({String? id})? parent;
+
+  /// The group in the same place to put it right after, with no id for the first place.
+  final ({String? id})? after;
+
+  /// Whether it drops its own permissions for those of the group around it.
+  final bool? followsParent;
+
+  Json toJson() => {
+    if (parent case final parent?) 'parent_id': parent.id,
+    if (after case final after?) 'after': after.id,
+    'follows_parent': ?followsParent,
   };
 }
 

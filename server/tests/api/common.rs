@@ -14,6 +14,7 @@ use null9_server::{
     accounts, auth,
     config::{CallConfig, Config, FileConfig},
     health::{Counters, Look, Machine, Space},
+    own_login::service::Settings,
     serve,
     setup::Code,
 };
@@ -69,7 +70,9 @@ const EVENTS_ARE_NEEDED: &str = "
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
             ['place_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never,
+                own_only, givers, protect_remove, protect_time_out, protect_mute, protect_move,
+                protect_whisper, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -130,8 +133,10 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         update_dir: Some(files.join("update")),
         domain: Some(DOMAIN.into()),
         guests: true,
+        own_login: None,
         machine,
         spare: None,
+        time_zone: "UTC".into(),
     }
 }
 
@@ -164,6 +169,11 @@ impl TestServer {
         Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
     }
 
+    pub async fn start_with_login(db: PgPool, settings: Settings) -> Self {
+        let own_login = Some(settings);
+        Self::start_changed(db, |config| Config { own_login, ..config }).await
+    }
+
     async fn start_with(
         db: PgPool,
         max_file_bytes: i64,
@@ -182,14 +192,27 @@ impl TestServer {
         machine: Machine,
         guests: bool,
     ) -> Self {
-        sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
-        let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
-        let config = Config {
+        let change = |config: Config| Config {
             calls: Some(calls_at(url)),
             two_factor_key: two_factor.then_some([8; 32]),
             guests,
-            ..config(files.clone(), max_file_bytes, machine)
+            machine,
+            files: config.files.map(|files| FileConfig {
+                max_file_bytes,
+                max_total_bytes: max_file_bytes * 5 / 2,
+                max_person_bytes: max_file_bytes * 2,
+                ..files
+            }),
+            ..config
         };
+        Self::start_changed(db, change).await
+    }
+
+    async fn start_changed(db: PgPool, change: impl FnOnce(Config) -> Config) -> Self {
+        crate::server_log::listen();
+        sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
+        let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
+        let config = change(config(files.clone(), 200_000, roomy()));
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
@@ -334,6 +357,12 @@ impl Client {
     pub async fn create_server(&self) -> (String, String) {
         let server = self.post("/servers", json!({ "name": "Test" })).await.ok(201);
         (text(&server["id"]), text(&server["channels"][0]["id"]))
+    }
+
+    /// For an account without a second step.
+    pub async fn give_server(&self, server: &str, to: &str) -> Reply {
+        let body = json!({ "user_id": to, "password": PASSWORD });
+        self.put(&format!("/servers/{server}/owner"), body).await
     }
 
     /// The id of the voice channel that a new server starts with.

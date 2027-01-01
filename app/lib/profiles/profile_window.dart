@@ -10,6 +10,7 @@ import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
 import '../permissions/ranks.dart';
 import '../pokes/poke_dialog.dart';
+import '../reports/report_window.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../status/person_status.dart';
@@ -235,6 +236,13 @@ class _ProfileWindowState extends State<ProfileWindow> {
                 ),
               ),
               child: const Text('Poke'),
+            ),
+          if (session.mayReport(userId))
+            TextButton(
+              onPressed: () => unawaited(
+                showReportWindow(context, session, ReportedPerson(userId)),
+              ),
+              child: const Text('Report…'),
             ),
           TextButton(
             onPressed: () => Navigator.pop(context),
