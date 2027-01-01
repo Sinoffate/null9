@@ -292,7 +292,8 @@ impl Rules {
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN | Permissions::SAVE_COPIES;
+            | Permissions::LOCK_DOWN
+            | Permissions::SAVE_COPIES;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -380,7 +381,8 @@ mod tests {
         let nobody = Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN | Permissions::SAVE_COPIES;
+            | Permissions::LOCK_DOWN
+            | Permissions::SAVE_COPIES;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

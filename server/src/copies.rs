@@ -129,7 +129,7 @@ pub async fn announce(
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
     let seq = events::emit(&mut tx, access.server_id, event).await?;
-    // Without `send_messages` and slow mode: the channel has to learn of it anyway.
+    // Without `send_messages`, slow mode and a lockdown: the channel has to learn of it anyway.
     let inserted = sqlx::query(
         "INSERT INTO messages (id, channel_id, seq, author_id, body, nonce, saved_copy)
          VALUES ($1, $2, $3, $4, $5, $6, true)",

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:null9/api/models.dart';
+import 'package:null9/forms/channel_form.dart';
+import 'package:null9/free_times/free_times.dart';
 
 final png = base64.decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -23,6 +25,8 @@ Message messageAt(
   bool isSavedCopy = false,
   DecisionMark? decision,
   Poll? poll,
+  FreeTimes? freeTimes,
+  FilledForm? form,
 }) => Message(
   id: 'm$seq',
   channelId: channelId,
@@ -43,4 +47,6 @@ Message messageAt(
   isSavedCopy: isSavedCopy,
   decision: decision,
   poll: poll,
+  freeTimes: freeTimes,
+  form: form,
 );

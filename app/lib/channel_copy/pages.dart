@@ -1,6 +1,10 @@
 import '../api/models.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/image_check.dart';
+import '../files/line_link.dart';
+import '../forms/channel_form.dart';
+import '../free_times/free_times.dart';
+import '../free_times/free_words.dart' show daysText;
 import '../message_body/markup.dart';
 import '../screens/mentions.dart' show readMentions;
 import '../screens/parts.dart' show dayInWords;
@@ -83,7 +87,15 @@ String _month(DateTime at) =>
 /// The page of the month of a message.
 String _pageOf(DateTime at) => '${at.year}-${_two(at.month)}.html';
 
-Html _text(String text) => Html.text(text);
+final _lineLink = RegExp(LineLink.pattern);
+
+/// A link to a line of a file holds the address of the server, and leads nowhere from here.
+Html _text(String text) => Html.text(
+  text.replaceAllMapped(
+    _lineLink,
+    (link) => '${lineText(LineLink.parse(link[0]!)!.line)} of a file',
+  ),
+);
 Html _quiet(String text) =>
     Html.tag(Tag.span, [_text(text)], className: 'quiet');
 
@@ -328,7 +340,9 @@ class _Pages {
           ),
           note(
             'Not in here:',
-            "profile pictures, a server's own emoji, and who reacted or voted.",
+            "profile pictures, a server's own emoji, who reacted or voted, when "
+                'each person is free, tasks, and events that were posted in the '
+                'channel.',
           ),
         ], className: 'box'),
       ],
@@ -418,9 +432,12 @@ class _Pages {
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
     else if (message.isStream)
       Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
+    else if (message.form case final form?)
+      _form(message, form)
     else ...[
       for (final block in parseMessage(message.words)) _block(block),
       if (message.poll case final poll?) _poll(poll),
+      if (message.freeTimes case final times?) _freeTimes(times),
     ],
     for (final file in message.files) _file(file),
     if (message.reactions.isNotEmpty)
@@ -450,6 +467,37 @@ class _Pages {
       ]),
     ], className: 'box');
   }
+
+  /// Without the times of each person. They are for planning, not for keeping.
+  Html _freeTimes(FreeTimes times) => Html.tag(Tag.p, [
+    _quiet(
+      'A question of when people are free, ${daysText(times.days)}. '
+      '${countText(times.answered, 'person', 'people')} answered.'
+      '${times.event == null ? '' : ' An event was planned from it.'}',
+    ),
+  ]);
+
+  /// Its files stand below it, like those of any message.
+  Html _form(Message message, FilledForm form) => Html.tag(Tag.div, [
+    Html.tag(Tag.p, [_quiet(form.name)], isTyped: true),
+    for (final answer in form.answers) ...[
+      Html.tag(Tag.p, [_quiet(answer.name)], isTyped: true),
+      if (answer.kind?.isWritten ?? false)
+        for (final block in parseMessage(answer.text)) _block(block)
+      else
+        Html.tag(Tag.p, [
+          _text(
+            answer.kind == FieldKind.file
+                ? message.files
+                          .where((file) => file.id == answer.value)
+                          .firstOrNull
+                          ?.name ??
+                      'The file is gone'
+                : answer.text,
+          ),
+        ], isTyped: true),
+    ],
+  ], className: 'box');
 
   Html _block(MessageBlock block) => switch (block) {
     ParagraphBlock(:final runs) => Html.tag(Tag.p, _runs(runs), isTyped: true),

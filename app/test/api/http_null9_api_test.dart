@@ -986,11 +986,9 @@ void main() {
       await expectLater(
         api.readFile('f1', limit: 10),
         throwsA(
-          isA<ApiException>().having(
-            (e) => e.message,
-            'message',
-            'That file was lost.',
-          ),
+          isA<ApiException>()
+              .having((e) => e.message, 'message', 'That file was lost.')
+              .having((e) => e.problem, 'problem', ApiProblem.notFound),
         ),
       );
     });

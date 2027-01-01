@@ -3,6 +3,8 @@ import 'package:null9/api/models.dart';
 import 'package:null9/channel_copy/copied_files.dart';
 import 'package:null9/channel_copy/pages.dart';
 import 'package:null9/files/image_check.dart';
+import 'package:null9/forms/channel_form.dart';
+import 'package:null9/free_times/free_times.dart';
 
 import '../fake_null9_api.dart' show benId;
 import 'page_check.dart';
@@ -201,6 +203,83 @@ void main() {
     );
     expect(month, contains('still open, until 3 January 2027, 09:00.'));
     expect(month, isNot(contains('Zoe')));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('shows filled in forms, and questions of when people are free', () {
+    const file = SharedFile(id: 'f', name: 'log.txt', size: 3);
+    final pages = pagesOf(
+      content(
+        messages: [
+          messageAt(
+            1,
+            day,
+            body: 'Text for older apps',
+            files: [file],
+            form: const FilledForm('Bug <b>', [
+              FormAnswer('What?', FieldKind.line, '**Crash** <script>'),
+              FormAnswer('Again?', FieldKind.yesNo, true),
+              FormAnswer('Log', FieldKind.file, 'f'),
+              FormAnswer('Shot', FieldKind.file, 'gone'),
+            ]),
+          ),
+          messageAt(
+            2,
+            day,
+            body: 'When are you free? Update Null9 to answer.',
+            freeTimes: FreeTimes(
+              title: 'Raid <i>',
+              days: [AskedDay(DateTime(2027, 1, 5, 18).toUtc(), 4)],
+              endsAt: DateTime(2027, 1, 5, 20).toUtc(),
+              answered: 2,
+              people: const [(id: 'u2', name: 'Zoe')],
+            ),
+          ),
+        ],
+      ),
+    );
+    final month = pages['2026-12.html']!;
+    expect(month, isNot(contains('older apps')));
+    expect(month, contains('Bug &lt;b&gt;'));
+    expect(month, contains('<strong>Crash</strong> &lt;script&gt;'));
+    expect(month, contains('>Yes</p>'));
+    expect(month, contains('>log.txt</p>'));
+    expect(month, contains('>The file is gone</p>'));
+    expect(month, isNot(contains('Update Null9')));
+    expect(month, contains('Raid &lt;i&gt;'));
+    expect(month, contains('free, 5 January. 2 people answered.'));
+    expect(month, isNot(contains('Zoe')));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('a link to a line of a file does not give away the server', () {
+    const link = 'null9://voice.example.org/message/m1/f1#L12';
+    final message = messageAt(
+      1,
+      day,
+      body: 'See $link and `$link`',
+      replies: 1,
+    );
+    final pages = pagesOf(
+      content(
+        messages: [message],
+        replies: {
+          'm1': [messageAt(2, day, root: 'm1')],
+        },
+        decisions: [
+          Decision(
+            const DecisionMark(id: 'd', markedBy: 'u', markedByName: 'Ben'),
+            seq: 3,
+            markedAt: day,
+            message: message,
+          ),
+        ],
+      ),
+    );
+    expect(pages['2026-12.html'], contains('Line 12 of a file'));
+    for (final page in pages.values) {
+      expect(page, isNot(contains('voice.example.org')));
+    }
     pages.values.forEach(expectHarmless);
   });
 

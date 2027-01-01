@@ -2118,7 +2118,8 @@ are the first and last message outside of threads, or `null`.
 `POST /channels/{channel}/copy` tells the channel and [the log](#the-log). The app has to do it before
 it saves anything. It answers with a message that has `saved_copy` set to `true`, with a `201`, or with a `200` for a
 `nonce` that it knows already. That message goes to everyone who can read the channel, also when its author may not
-write there or slow mode is on. Nobody can edit, delete or report it. It goes with the channel, or with the author's account.
+write there or slow mode is on. Nobody can edit, delete or report it, and deleting
+many messages at once leaves it. It goes with the channel, or with the author's account.
 
 This is a promise of the app, not a lock. Whoever can read a channel can copy it by hand or with
 a program of their own, and then nobody is told.
@@ -2203,7 +2204,8 @@ does: an empty record stays.
 - The answer has `messages` and `files`: how many were deleted with this `id` so far.
 - `kept`, in the last answer for a person, is how many the caller can see but may not delete.
   Nothing says that there are others in channels that the caller can't see. `kept_ids`, for a
-  selection, are those that were not deleted. The post of a running stream is always kept.
+  selection, are those that were not deleted. The post of a running stream
+  is always kept, and so is the line that tells of [a saved copy](#saving-a-copy).
 - One account can delete 20,000 messages in a day with these, on each server. After that they answer
   `429` with the code `deletion_limit`, and `wait_seconds` in the error.
 - Everyone gets one live event for each request and channel, `messages_deleted`.

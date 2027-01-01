@@ -134,6 +134,31 @@ async fn nobody_changes_or_removes_the_line(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleting_many_at_once_leaves_the_line(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let_save(&ann, &channel, &bob).await;
+    let first = text(&bob.say(&channel, "one").await["id"]);
+    let line = text(&announce(&bob, &channel, Uuid::new_v4()).await.ok(201)["id"]);
+
+    let selected = json!({ "id": Uuid::now_v7(), "message_ids": [first, line] });
+    let path = format!("/channels/{channel}/messages/delete");
+    let done = ann.post(&path, selected).await.ok(200);
+    assert_eq!((&done["messages"], &done["kept_ids"]), (&json!(1), &json!([line])));
+
+    bob.say(&channel, "two").await;
+    let written = format!("/servers/{id}/written/{}", bob.id);
+    assert_eq!(ann.get(&written).await.ok(200)[0]["messages"], 1);
+    let hour = json!({ "id": Uuid::now_v7(), "hours": 1 });
+    let done = ann.post(&format!("{written}/delete"), hour).await.ok(200);
+    assert_eq!((&done["messages"], &done["kept"]), (&json!(1), &json!(1)));
+    let now = ann.get(&format!("/messages/{line}")).await.ok(200);
+    assert_eq!((&now["saved_copy"], &now["deleted"]), (&json!(true), &json!(false)));
+}
+
+#[sqlx::test]
 async fn the_size_counts_what_would_be_saved(db: PgPool) {
     let server = TestServer::start_with_space(db, 10_000).await;
     let ann = server.admin("ann").await;

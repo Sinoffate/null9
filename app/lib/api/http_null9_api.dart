@@ -229,7 +229,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       final problem = switch (code) {
         'unauthorized' => ApiProblem.signedOut,
         'forbidden' => ApiProblem.forbidden,
-        'not_found' || 'no_login_service' => ApiProblem.notFound,
+        'not_found' || 'gone' || 'no_login_service' => ApiProblem.notFound,
         'too_many_requests' => ApiProblem.tooFast,
         'slow_mode' => ApiProblem.slowMode,
         'conflict' => ApiProblem.conflict,

@@ -2,6 +2,8 @@
 //! request deletes only some of them, so that others can write in between, and the app sends it
 //! again until nothing is left. What reports keep is a copy, which nothing here touches.
 //!
+//! It leaves the lines that tell of a saved copy, like every other way to delete.
+//!
 //! Nobody can tell a stolen moderator's account from its owner. So this follows rank, limits
 //! how much one account can delete in a day, and notes in the log which messages they were.
 
@@ -101,6 +103,7 @@ pub async fn count(
              FROM messages m LEFT JOIN streams s ON s.message_id = m.id AND s.ended_at IS NULL
              WHERE m.author_id = $1 AND m.channel_id = ANY($2) AND m.deleted_at IS NULL
                  AND m.created_at >= now() - make_interval(hours => $3) AND s.message_id IS NULL
+                 AND NOT m.saved_copy
          ) m ON m.created_at >= now() - make_interval(hours => h.hours)
          GROUP BY h.hours ORDER BY h.hours",
     )
@@ -135,7 +138,7 @@ pub async fn written(
         "SELECT m.id FROM messages m LEFT JOIN streams s
              ON s.message_id = m.id AND s.ended_at IS NULL
          WHERE m.author_id = $1 AND m.channel_id = ANY($2) AND m.deleted_at IS NULL
-             AND m.created_at >= $3 AND s.message_id IS NULL
+             AND m.created_at >= $3 AND s.message_id IS NULL AND NOT m.saved_copy
          ORDER BY m.created_at DESC LIMIT $4",
     )
     .bind(user_id)
@@ -189,7 +192,8 @@ pub async fn selection(
     let found: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT m.id, m.author_id FROM messages m LEFT JOIN streams s
              ON s.message_id = m.id AND s.ended_at IS NULL
-         WHERE m.id = ANY($1) AND m.channel_id = $2 AND s.message_id IS NULL",
+         WHERE m.id = ANY($1) AND m.channel_id = $2 AND s.message_id IS NULL
+             AND NOT m.saved_copy",
     )
     .bind(&body.message_ids)
     .bind(channel_id)
