@@ -7,6 +7,7 @@ import 'package:livekit_client/livekit_client.dart'
 import 'call_access.dart';
 import 'call_key_library.dart';
 import 'call_key_link.dart';
+import 'kept_streams.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
 import 'share_preview.dart' show wholePicture;
@@ -445,6 +446,17 @@ class WatchingShares implements Watching, WatchHost {
   VideoTrack? trackOf(WatchedShare share) {
     final watch = _find(share)?.watch;
     return watch == null ? null : _receiverOf(watch)?.trackOf(watch);
+  }
+
+  /// Keeps the last seconds of a share in memory from now on, or stops that and lets go
+  /// of them at once. Nothing calls this yet: it waits for the host's switch.
+  void keep(WatchedShare share, {required bool isKept}) =>
+      _find(share)?.watch?.isKept = isKept;
+
+  /// What is kept of a share now.
+  KeptNow? keptOf(WatchedShare share) {
+    final watch = _find(share)?.watch;
+    return watch == null ? null : _receiverOf(watch)?.keptOf(watch);
   }
 
   /// What the shares of a channel come over while we are not in its call.

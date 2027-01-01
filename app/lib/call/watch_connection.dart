@@ -7,6 +7,7 @@ import 'call_encryption.dart';
 import 'call_room.dart';
 import 'call_service.dart';
 import 'incoming_tracks.dart';
+import 'kept_streams.dart';
 import 'received_shares.dart';
 import 'watch_agreement.dart';
 
@@ -51,6 +52,9 @@ class WatchConnection implements ShareConnection {
 
   @override
   void applyVolumes() => _shares?.applyVolumes();
+
+  @override
+  KeptNow? keptOf(Watch watch) => _shares?.keptOf(watch);
 
   @override
   Future<void> close() async {

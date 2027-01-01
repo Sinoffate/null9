@@ -446,6 +446,42 @@ void main() {
       expect(library.keys[('receiver', 3)], isNot(_key(7)));
     });
 
+    testReceiver('tells at once of everything that it closes', (tester) async {
+      final closed = <Track>[];
+      encryption.onClosed = closed.add;
+      Future<_Publication> share() async {
+        encryption.stopReceiving('watch:g');
+        watchAnn();
+        final share = await start(
+          tester,
+          'ann',
+          isPicture: true,
+          name: 'watch:g',
+        );
+        closed.clear();
+        return share;
+      }
+
+      // The app wants it no more, such as when its group is over.
+      var last = await share();
+      encryption.stopReceiving('watch:g');
+      expect(closed, contains(last.track));
+      // The media server takes it away.
+      last = await share();
+      await stop(tester, last, 'ann');
+      expect(closed, contains(last.track));
+      // Its receiver carries something else, before that gets its keys.
+      last = await share();
+      await start(tester, 'ben');
+      expect(closed, [last.track]);
+      // The connection ends.
+      last = await share();
+      encryption.stopAttaching();
+      expect(closed, [last.track]);
+      // Those that waited for their new keys give up.
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testReceiver('gives a whisper its own key, but only as a voice', (
       tester,
     ) async {

@@ -11,7 +11,12 @@ import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/received_shares.dart';
 import 'package:null9/call/watch_agreement.dart';
 
-class _MediaTrack extends Fake implements rtc.MediaStreamTrack {}
+import 'fake_keep_library.dart';
+
+class _MediaTrack extends Fake implements rtc.MediaStreamTrack {
+  @override
+  String get id => 'picture';
+}
 
 class _Picture extends Fake implements RemoteVideoTrack {
   @override
@@ -67,6 +72,13 @@ class _Encryption extends Fake implements CallEncryption {
   final opened = <String>[];
   final working = <Track>{};
 
+  /// The name of the keys that everything is opened with.
+  String owner = 'watch:g';
+  @override
+  String? ownerOf(TrackPublication publication) => owner;
+  @override
+  void Function(Track track)? onClosed;
+
   @override
   MediaKeys receiveWith(
     String name, {
@@ -77,6 +89,8 @@ class _Encryption extends Fake implements CallEncryption {
     return _Keys();
   }
 
+  @override
+  void stopReceiving(String name) => opened.remove(name);
   @override
   bool isReceiving(String name, {String? sender}) => opened.contains(name);
   @override
@@ -107,7 +121,9 @@ class _Watch extends Fake implements Watch {
   @override
   final WatchDevice sharer = _Device();
   @override
-  bool get mayReceive => true;
+  bool mayReceive = true;
+  @override
+  bool isKept = false;
   @override
   bool get isHeardInCall => false;
   @override
@@ -119,11 +135,13 @@ void main() {
   late _Encryption encryption;
   late ReceivedShares shares;
   late _Watch watch;
+  late FakeKeepLibrary library;
 
   setUp(() {
+    library = FakeKeepLibrary();
     room = _Room();
     encryption = _Encryption();
-    shares = ReceivedShares(room, encryption);
+    shares = ReceivedShares(room, encryption, keepLibrary: library);
     watch = _Watch();
   });
 
@@ -168,5 +186,77 @@ void main() {
     // The keys are still those from before, and were given out once.
     expect(encryption.opened, ['watch:g']);
     expect(watch.group.given, 1);
+  });
+
+  group('the last seconds of a share', () {
+    /// A share that is shown.
+    _Picture show() {
+      final share = arrive();
+      shares.update([watch]);
+      final picture = share.track = _Picture();
+      encryption.working.add(picture);
+      shares.show();
+      return picture;
+    }
+
+    test('are kept only when asked', () {
+      show();
+      expect(library.news, isEmpty);
+      watch.isKept = true;
+      shares.show();
+      expect(library.news, ['take 1 picture']);
+      expect(shares.keptOf(watch), isNotNull);
+      shares.update(const []);
+    });
+
+    // Each of these has to empty the buffer before it returns.
+    for (final (why, end) in <(String, void Function(_Picture))>[
+      ('the person stops watching', (_) => shares.update(const [])),
+      (
+        'they may not see it any more',
+        (_) {
+          watch.mayReceive = false;
+          shares.update([watch]);
+        },
+      ),
+      (
+        'its decryption fails',
+        (picture) {
+          encryption.working.remove(picture);
+          shares.show();
+        },
+      ),
+      ('its track is closed', (picture) => encryption.onClosed!(picture)),
+      (
+        'it has the keys of something else',
+        (_) {
+          encryption.owner = 'ben:1';
+          shares.show();
+        },
+      ),
+      (
+        'nobody wants them',
+        (_) {
+          watch.isKept = false;
+          shares.show();
+        },
+      ),
+    ]) {
+      test('are gone when $why', () {
+        watch.isKept = true;
+        final picture = show();
+        expect(library.news, ['take 1 picture']);
+        end(picture);
+        expect(library.news, ['stop 1', 'forget 1']);
+        expect(shares.keptOf(watch), isNull);
+      });
+    }
+
+    test('are never kept of what has other keys', () {
+      watch.isKept = true;
+      encryption.owner = 'ben:1';
+      show();
+      expect(library.news, isEmpty);
+    });
   });
 }

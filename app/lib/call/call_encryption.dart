@@ -284,6 +284,9 @@ class CallEncryption extends E2EEManager {
   /// Runs when a track may start or must stop.
   void Function()? onChanged;
 
+  /// Runs each time something from someone else may not be played any more for good.
+  void Function(Track track)? onClosed;
+
   /// Runs when something this app sends is not encrypted.
   void Function()? onSendingFailed;
 
@@ -423,6 +426,7 @@ class CallEncryption extends E2EEManager {
     _readable.remove(track);
     _received.removeWhere((_, received) => received == track);
     _owners.remove(track);
+    onClosed?.call(track);
   }
 
   /// Waits until [track] has decoded something that arrived after this was called.
