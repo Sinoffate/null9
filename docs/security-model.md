@@ -290,6 +290,25 @@ those who should act on it.
 
 [Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
 
+## Deleting many messages at once
+
+The server can't tell a stolen moderator's account from its owner. So it limits what one can
+destroy, and keeps a record.
+
+- The account must rank above the author and have the permission, both in each channel. It is told how
+  many it can see but not delete, and nothing about channels that it can't see.
+- One account can delete 20,000 messages in a day this way, on each server. The count is in the
+  database, so a restart doesn't reset it. Deleting messages one at a time is not counted. The
+  usual limit for requests holds there.
+- The log gets who, whose, the channel and the numbers, in the same transaction. The server also
+  notes the ids of the messages for as long as the entry, but never what they said. Only whoever
+  runs the machine can read that list.
+- What was copied from a message goes with it, in tasks and decisions. So do its poll and answers.
+- The copies that [reports](#reports) keep stay as they are. A message that a report hid can't be shown
+  again afterwards.
+- What keeps an account from being stolen is the second step at sign-in, and signing out a lost
+  device.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
@@ -338,25 +357,6 @@ made, so the app treats it like any stranger's file:
   has to say so and name who made it.
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
-
-## Deleting many messages at once
-
-The server can't tell a stolen moderator's account from its owner. So it limits what one can
-destroy, and keeps a record.
-
-- The account must rank above the author and have the permission, both in each channel. It is told how
-  many it can see but not delete, and nothing about channels that it can't see.
-- One account can delete 20,000 messages in a day this way, on each server. The count is in the
-  database, so a restart doesn't reset it. Deleting messages one at a time is not counted. The
-  usual limit for requests holds there.
-- The log gets who, whose, the channel and the numbers, in the same transaction. The server also
-  notes the ids of the messages for as long as the entry, but never what they said. Only whoever
-  runs the machine can read that list.
-- What was copied from a message goes with it, in tasks and decisions. So do its poll and answers.
-- The copies that [reports](#reports) keep stay as they are. A message that a report hid can't be shown
-  again afterwards.
-- What keeps an account from being stolen is the second step at sign-in, and signing out a lost
-  device.
 
 ## Deleting an account
 
