@@ -77,6 +77,15 @@ const OLD: &str = "
         SELECT id, user_id, sha256(id::text::bytea) FROM sessions;
     INSERT INTO conversations (id, kind, last_number) VALUES (gen_random_uuid(), 'own', 7);";
 
+/// A stand-in whose last day runs, and a change of owner from almost 30 days ago.
+const STAND_IN: &str = "
+    INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days, hours)
+        SELECT s.id, s.owner_id, u.id, 'stepping', 30, 336 FROM servers s, users u
+        WHERE username = 'bob';
+    INSERT INTO owner_changes (server_id, old_owner_id, new_owner_id, by_host, hours)
+        SELECT s.id, u.id, s.owner_id, true, 719 FROM servers s, users u
+        WHERE username = 'bob';";
+
 type SecondStep = Option<(Authenticator, Vec<String>)>;
 
 async fn sql(options: &PgConnectOptions, database: &str, statements: String) {
@@ -352,6 +361,9 @@ const DEVICES: &str = "SELECT count(*) FROM direct_devices";
 const LAST_EVENT: &str = "SELECT last_event FROM servers";
 const EVENTS: &str = "SELECT count(*) FROM events";
 const LAST_NUMBER: &str = "SELECT last_number FROM conversations";
+/// Nobody gets a server because of days that were counted on another machine.
+const STAND_IN_IS_ANEW: &str = "SELECT (SELECT phase = 'waiting' AND hours = 0 AND ask_again
+        AND ended = 'started_anew' FROM stand_ins) AND (SELECT hours = 0 FROM owner_changes)";
 const TAKEOVERS: &str = "SELECT count(*) FROM takeovers";
 const SESSIONS: &str = "SELECT count(*) FROM sessions";
 
@@ -420,6 +432,7 @@ async fn the_button_needs_a_host_and_a_fresh_copy(db: PgPool) {
 #[sqlx::test]
 async fn a_spare_takes_the_place_of_a_main_that_is_off(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;
+    sql(&machines.options, &machines.on(2).data, STAND_IN.into()).await;
     machines.change(2).start();
     let spare = machines.on(2);
     spare.is("waiting").await;
@@ -443,6 +456,7 @@ async fn a_spare_takes_the_place_of_a_main_that_is_off(db: PgPool) {
     assert_eq!(ask().await, 401);
     assert_eq!(spare.status().await["record"], started["record"]);
 
+    assert!(spare.number::<bool>(STAND_IN_IS_ANEW).await);
     assert_eq!(spare.number::<i64>(CALL_GROUPS).await, 0);
     assert_eq!(spare.number::<i64>(DEVICES).await, 0);
     assert_eq!(spare.number::<i64>(LAST_EVENT).await, before + 1_000_000);
@@ -544,6 +558,7 @@ async fn a_place_can_be_taken_back_at_once(db: PgPool) {
 #[sqlx::test]
 async fn a_planned_change_loses_nothing(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;
+    sql(&machines.options, &machines.on(2).data, STAND_IN.into()).await;
     machines.change(1).start();
     machines.change(2).start();
     let (main, spare) = (machines.on(1), machines.on(2));
@@ -563,6 +578,8 @@ async fn a_planned_change_loses_nothing(db: PgPool) {
     spare.is("in_charge").await;
     main.is("closed").await;
     assert_eq!(main.status().await["record"], spare.status().await["record"]);
+    // But for this, which starts anew on any other machine.
+    assert!(spare.number::<bool>(STAND_IN_IS_ANEW).await);
     assert_eq!(spare.number::<i64>(CALL_GROUPS).await, 0);
     assert_eq!(spare.number::<i64>(LAST_EVENT).await, before);
     assert!(spare.number::<i64>(EVENTS).await > 0);

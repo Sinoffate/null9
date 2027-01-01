@@ -22,7 +22,7 @@ before opening a server to the public.
 | The effect for their name, the frame around their picture and the banner on their profile, which can be a picture they chose. All are optional, and only people who share a server with them can see them | They change or remove them, or the account is deleted |
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
-| Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
+| Signed-in devices, with the name each one gave, and whether its app ever said that someone uses it | Signing out, or 30 days without use |
 | If the account is tied to [the host's own login service](own-login.md): the service's fixed id for them, and for each device a sealed token to ask whether they may still be here. Never their name or email address there | The tie or the account goes, and a token with its session |
 | That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
 | Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
@@ -55,6 +55,8 @@ before opening a server to the public.
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
+| That they are the [stand-in](stepping-in.md) of a server's owner or were asked to be, or that they picked one: who, how long to wait, how far it is, and how many hours the server ran since the owner was last there. Never a date or time. Only the owner can see the count | Either of them ends it or leaves the server, nobody answers for 14 days, the server gets another owner, or either account is deleted |
+| That they owned a server before or after someone else, if a stand-in stepped in or the host gave it away. Everyone on that server can see it | 30 days in which the server ran, the server gets another owner, or either account is deleted. If a stand-in stepped in, it also goes when the old owner leaves |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | That they started a lockdown | It ends, or the account is deleted |
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |

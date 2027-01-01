@@ -16,6 +16,7 @@ use crate::{
     overrides,
     permissions::Permissions,
     role_limits::Limit,
+    stand_ins::{self, Going},
     statuses::Status,
     tasks, text,
 };
@@ -128,8 +129,11 @@ pub async fn remove(
         access.require(Permissions::KICK_MEMBERS)?;
         access.require_above_member(&mut tx, user_id).await?;
     }
-    let had = remove_member(&mut tx, server_id, user_id).await?.ok_or(Error::NotFound)?;
-    let action = if user_id == caller.user_id { "member_left" } else { "member_kicked" };
+    let (action, why) = match user_id == caller.user_id {
+        true => ("member_left", Going::Leaves),
+        false => ("member_kicked", Going::Removed),
+    };
+    let had = remove_member(&mut tx, server_id, user_id, why).await?.ok_or(Error::NotFound)?;
     had.note(Entry::new(action).person(user_id)).add(&mut tx, &access).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -211,7 +215,7 @@ pub async fn ban(
         // Otherwise a ban of a minute would be a way to undo one for good.
         access.require(Permissions::UNDO_BANS)?;
     }
-    let had = remove_member(&mut tx, server_id, user_id).await?;
+    let had = remove_member(&mut tx, server_id, user_id, Going::Removed).await?;
     let mut entry = Entry::new("member_banned")
         .person(user_id)
         .detail("reason", reason)
@@ -298,12 +302,15 @@ impl Had {
 }
 
 /// Returns nothing if they were not a member. Their invites go too, so that they
-/// cannot use one to come straight back.
+/// cannot use one to come straight back. Every way to remove someone ends here, and it refuses
+/// to remove an old owner who can still take the server back.
 pub async fn remove_member(
     db: &mut PgConnection,
     server_id: Uuid,
     user_id: Uuid,
+    why: Going,
 ) -> Result<Option<Had>> {
+    stand_ins::member_goes(db, server_id, user_id, why).await?;
     let roles = sqlx::query_scalar(
         "SELECT r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
          WHERE m.server_id = $1 AND m.user_id = $2 ORDER BY r.position DESC",

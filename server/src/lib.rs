@@ -115,6 +115,7 @@ mod sound_check;
 mod sound_packs;
 mod spacers;
 pub mod spare;
+pub mod stand_ins;
 mod statuses;
 mod stream_follows;
 mod stream_reactions;
@@ -306,6 +307,8 @@ pub async fn serve(
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
+    background.spawn(stand_ins::tell_what_started_anew(app.clone()));
+    background.spawn(stand_ins::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -376,6 +379,8 @@ fn router(app: App) -> Router {
         .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))
+        .route("/me/here", post(stand_ins::here))
+        .route("/me/stand-ins", get(stand_ins::show))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))
@@ -424,6 +429,14 @@ fn router(app: App) -> Router {
             get(servers::get).patch(servers::update).delete(servers::delete),
         )
         .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/stand-in", put(stand_ins::pick).delete(stand_ins::remove))
+        .route("/servers/{server}/stand-in/accept", post(stand_ins::accept))
+        .route(
+            "/servers/{server}/stand-in/step-in",
+            post(stand_ins::step_in).delete(stand_ins::stop_stepping_in),
+        )
+        .route("/servers/{server}/stand-in/seen", post(stand_ins::seen))
+        .route("/servers/{server}/take-back", post(stand_ins::take_back))
         .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
         .route("/servers/{server}/search", post(messages::search))

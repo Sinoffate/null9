@@ -426,6 +426,13 @@ async fn the_page_says_what_the_press_does(db: PgPool) {
             &*format!("give_server:{}", s.id),
             "Give a server of the Null9 account ann to someone else?",
         ),
+        (&*format!("pick_stand_in:{}", s.id), "Ask someone to stand in for the Null9 account ann?"),
+        (&*format!("accept_stand_in:{}", s.id), "Become a stand-in with the Null9 account ann?"),
+        (
+            &*format!("step_in:{}", s.id),
+            "Step in for the owner of a server with the Null9 account ann?",
+        ),
+        (&*format!("take_back:{}", s.id), "Take a server back with the Null9 account ann?"),
     ] {
         assert_eq!(look(&ann, Some(aim)).await, title);
     }
@@ -820,6 +827,65 @@ async fn a_tied_owner_gives_away_only_the_server_they_signed_in_for(db: PgPool) 
     assert_eq!(code(give(&two, proof).await, 403), "sign_in_over");
     assert_eq!(ann.get(&format!("/servers/{one}")).await.ok(200)["owner_id"], json!(bob.id));
     assert_eq!(ann.get(&format!("/servers/{two}")).await.ok(200)["owner_id"], json!(ann.id));
+}
+
+/// The same for the steps about a stand-in. A sign-in for one of them counts for no other.
+#[sqlx::test]
+async fn a_tied_account_can_have_a_stand_in_and_be_one(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let (ann, bob) = (s.tied("ann").await, s.tied("bob").await);
+    s.host.give_server(&s.id, &ann.id).await.ok(204);
+    ann.post("/me/here", Value::Null).await.ok(204);
+    sqlx::query("INSERT INTO two_factor (user_id, sealed_key, is_on) VALUES ($1, 'x', true)")
+        .bind(bob.id.parse::<uuid::Uuid>().unwrap())
+        .execute(&db)
+        .await
+        .unwrap();
+    let hours = async |hours: i32| {
+        let query = "UPDATE stand_ins SET hours = $1";
+        sqlx::query(query).bind(hours - 1).execute(&db).await.unwrap();
+        null9_server::stand_ins::an_hour_passed(&db).await.unwrap();
+    };
+    let path = |rest: &str| format!("/servers/{}{rest}", s.id);
+    let steps = [
+        (&ann, "ann", Method::PUT, "/stand-in", "pick_stand_in"),
+        (&bob, "bob", Method::POST, "/stand-in/accept", "accept_stand_in"),
+        (&bob, "bob", Method::POST, "/stand-in/step-in", "step_in"),
+        (&ann, "ann", Method::POST, "/take-back", "take_back"),
+    ];
+    for (who, name, method, rest, aim) in steps {
+        match aim {
+            "step_in" => hours(30 * 24 + 1).await,
+            "take_back" => hours(14 * 24 + 1).await,
+            _ => {}
+        }
+        let send = async |mut body: Value| {
+            if aim == "pick_stand_in" {
+                body["user_id"] = json!(bob.id);
+                body["days"] = json!(30);
+            }
+            who.send(method.clone(), &path(rest), Some(body)).await
+        };
+        let password = send(json!({ "password": PASSWORD })).await;
+        assert_eq!(code(password, 403), "fresh_sign_in_needed", "{aim}");
+        let for_another = s.fresh(who, &format!("give_server:{}", s.id), name).await;
+        assert_eq!(code(send(for_another).await, 403), "sign_in_over", "{aim}");
+        let elsewhere = format!("{aim}:{}", uuid::Uuid::new_v4());
+        let elsewhere = s.fresh(who, &elsewhere, name).await;
+        assert_eq!(code(send(elsewhere).await, 403), "sign_in_over", "{aim}");
+        let proof = s.fresh(who, &format!("{aim}:{}", s.id), name).await;
+        let sent = send(proof).await;
+        if name == "ann" {
+            sent.ok(204);
+            continue;
+        }
+        // The second step comes after it, as for everything.
+        assert_eq!(code(sent, 403), "two_factor_needed", "{aim}");
+        let phase = if aim == "step_in" { "stepping" } else { "waiting" };
+        let done = "UPDATE stand_ins SET phase = $1, hours = 0";
+        sqlx::query(done).bind(phase).execute(&db).await.unwrap();
+    }
+    assert_eq!(ann.get(&path("")).await.ok(200)["owner_id"], json!(ann.id));
 }
 
 /// The second step in Null9 is asked after the login service, for everything.

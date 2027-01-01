@@ -14,7 +14,7 @@ use null9_server::{
     },
     pool,
     reports::host::{self, Action},
-    serve, spare, text, two_factor, update_tables, version,
+    serve, spare, stand_ins, text, two_factor, update_tables, version,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
@@ -37,6 +37,9 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
+  give-server <server> <username>
+                              Give a server to another member. The server is its name, or its id
+                              if several have that name
   reports                     List the reports that only you can read
   report <code>               Show one of them
   report <code> file <number> Write a copy of a file in it to standard output
@@ -56,7 +59,8 @@ Usage: null9-server [command]
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
-delete-account reads the username from it once more, to confirm.
+delete-account reads the username from it once more, to confirm, and give-server the name of
+the server.
 reseal-two-factor and sign-record-again read the new key from it. deploy/spare.sh uses them.
 Settings come from the environment. docs/server-api.md lists them.";
 
@@ -79,6 +83,7 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["give-server", server, username] => give_server(server, username).await,
         ["reports"] => reports().await,
         ["report", code] => read_report(code).await,
         ["report", code, "file", number] => copy_reported_file(code, number).await,
@@ -371,6 +376,12 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
             Some(heir.id)
         }
     };
+    if !account.returns.is_empty() {
+        println!(
+            "These servers go back to whoever owned them before: {}.",
+            account.returns.join(", ")
+        );
+    }
     println!(
         "This deletes {username}'s account for everyone, with {} messages, {} files and {} \
          reactions. It cannot be undone.\nType the username again to go on:",
@@ -401,6 +412,37 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
     println!(
         "Deleted {username}. A running server removes the files from the disk within minutes."
     );
+    Ok(())
+}
+
+async fn give_server(server: &str, username: &str) -> Result<(), String> {
+    let username = text::username(username).map_err(explain)?;
+    let db = database().await?;
+    let gift = stand_ins::look_up_gift(&db, server, &username).await.map_err(explain)?;
+    let name = &gift.server_name;
+    println!("{username} gets the server {name}. Until now, {} owns it.", gift.owner);
+    if let Some(stand_in) = &gift.stand_in {
+        println!("{stand_in} is no longer the stand-in there, or asked to be.");
+    }
+    if let Some(old) = &gift.way_back {
+        println!("{old} can then no longer take the server back.");
+    }
+    println!(
+        "{} stays a member, and everyone there reads that you did this.\n\
+         Type the name of the server to go on:",
+        gift.owner
+    );
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .take(1000)
+        .read_line(&mut typed)
+        .map_err(|e| format!("Cannot read the name: {e}"))?;
+    if typed.trim() != name {
+        return Err("That is not the name of the server. Nothing was changed.".into());
+    }
+    stand_ins::give(&db, &gift).await.map_err(explain)?;
+    println!("{username} owns {name} now.");
     Ok(())
 }
 

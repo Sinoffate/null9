@@ -1,7 +1,7 @@
 # Stepping in for an owner who is away
 
 How a server goes to a member whom its owner picked, if the owner is away for months. This is the security design for "Someone who can step in" in the
-[plan for newcomers and stepping in](plans/newcomers-and-stepping-in.md#someone-who-can-step-in), which has the rules that the project owner approved. **Nothing of it is built.**
+[plan for newcomers and stepping in](plans/newcomers-and-stepping-in.md#someone-who-can-step-in), which has the rules that the project owner approved. **The server part is built, and the app part is not.** [The interface](server-api.md#a-stand-in-for-the-owner) has the requests.
 [Decision 0030](decisions/0030-step-in-with-a-way-back.md) has the choice behind it.
 
 | Word | Meaning |

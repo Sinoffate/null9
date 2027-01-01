@@ -137,6 +137,10 @@ pub enum Personal {
     EventNotice {
         notice_id: Uuid,
     },
+    /// Something about a stand-in that concerns the person: see `stand_ins::show`.
+    StandInsChanged {
+        server_id: Uuid,
+    },
     /// Someone whom the person follows started to stream.
     StreamStarted {
         server_id: Uuid,

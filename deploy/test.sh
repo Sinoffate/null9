@@ -347,6 +347,17 @@ hello
 EOF
 api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$file\"]}" >/dev/null
 
+# A stand-in whose last day runs when the backup is made.
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO users (id, username, display_name, password_hash)
+    VALUES ('00000000-0000-4000-8000-000000000002', 'standin', 'standin', '');
+INSERT INTO members (server_id, user_id, joined_seq)
+    VALUES ('$server', '00000000-0000-4000-8000-000000000002', 0);
+INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days, hours)
+    SELECT id, owner_id, '00000000-0000-4000-8000-000000000002', 'stepping', 30, 336
+    FROM servers WHERE id = '$server';
+EOF
+
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc \
     --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > "$work/backup"
@@ -372,6 +383,10 @@ expect_name "a backup can be restored" Test
 restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")
 [ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
 echo "ok: shared files are restored too"
+stand_in=$(docker compose exec -T database psql -qAtU null9 -d null9 \
+    -c "SELECT phase, hours, ask_again FROM stand_ins" </dev/null)
+[ "$stand_in" = 'waiting|0|t' ] || { echo "FAIL: a stand-in did not start anew, got '$stand_in'" >&2; exit 1; }
+echo "ok: nobody gets a server because of the days in a backup"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
 kept_leftover=files/kept/00000000-0000-4000-8000-0000000000fe
