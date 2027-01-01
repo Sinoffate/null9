@@ -531,110 +531,125 @@ class _InCallState extends State<_InCall> {
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
-      child: LayoutBuilder(
-        builder: (context, box) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            GuestArrivals(session: session, channel: channel),
-            if (state.isForMusic) const _ForMusic(),
-            if (isJoining)
-              const CallMessage(
-                isError: false,
-                title: 'Checking encryption',
-                text:
-                    'Your microphone is off and you hear nothing until this is '
-                    'done. It usually takes a moment.',
-              ),
-            if (state.phase == CallPhase.reconnecting)
-              const Note(
-                text:
-                    'Reconnecting. Sound and sharing start again by themselves '
-                    'once encryption is checked.',
-              ),
-            if (state.phase == CallPhase.inCall &&
-                !maySpeak &&
-                !session.isGuest)
-              Note(
-                icon: Icons.mic_off_outlined,
-                text:
-                    '${session.muteReason(channel)}. You can still listen'
-                    '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
-                    '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
-              ),
-            if (!isJoining && session.signs.hands.isNotEmpty)
-              HandsUp(session: session, channel: channel),
-            if (widget.table case final table?
-                when table.isOn && table.turns.current != null)
-              TurnSign(table: table, onOpen: widget.onTable),
-            if (cameras.isNotEmpty) ...[
-              Expanded(child: _cameraRoom(context, cameras, above: blocked)),
-              below(box),
-            ] else if (voice.usesButton) ...[
-              for (final share in state.shares)
-                Expanded(flex: 3, child: _picture(share)),
-              Expanded(
-                child: ListView(
-                  children: [
-                    ?blocked,
-                    if (isJoining)
-                      ..._waitingFor(context)
-                    else
-                      for (final person in state.people) _person(person),
-                    CallLimits(session: session, channel: channel),
-                    // The button to talk needs the room below the list.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 12,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Outside the other column, where it would leave a gap while nobody arrives.
+          GuestArrivals(session: session, channel: channel),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  if (state.isForMusic) const _ForMusic(),
+                  if (isJoining)
+                    const CallMessage(
+                      isError: false,
+                      title: 'Checking encryption',
+                      text:
+                          'Your microphone is off and you hear nothing until this is '
+                          'done. It usually takes a moment.',
+                    ),
+                  if (state.phase == CallPhase.reconnecting)
+                    const Note(
+                      text:
+                          'Reconnecting. Sound and sharing start again by themselves '
+                          'once encryption is checked.',
+                    ),
+                  if (state.phase == CallPhase.inCall &&
+                      !maySpeak &&
+                      !session.isGuest)
+                    Note(
+                      icon: Icons.mic_off_outlined,
+                      text:
+                          '${session.muteReason(channel)}. You can still listen'
+                          '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
+                          '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
+                    ),
+                  if (!isJoining && session.signs.hands.isNotEmpty)
+                    HandsUp(session: session, channel: channel),
+                  if (widget.table case final table?
+                      when table.isOn && table.turns.current != null)
+                    TurnSign(table: table, onOpen: widget.onTable),
+                  if (cameras.isNotEmpty) ...[
+                    Expanded(
+                      child: _cameraRoom(context, cameras, above: blocked),
+                    ),
+                    below(box),
+                  ] else if (voice.usesButton) ...[
+                    for (final share in state.shares)
+                      Expanded(flex: 3, child: _picture(share)),
+                    Expanded(
+                      child: ListView(
                         children: [
-                          ...about,
-                          if (!isPhone) ActivitiesButton(session: session),
-                          if (hasLargeText(context) && !isTalkBelow)
-                            TalkModeSwitch(voice: voice),
+                          ?blocked,
+                          if (isJoining)
+                            ..._waitingFor(context)
+                          else
+                            for (final person in state.people) _person(person),
+                          CallLimits(session: session, channel: channel),
+                          // The button to talk needs the room below the list.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 12,
+                              children: [
+                                ...about,
+                                if (!isPhone)
+                                  ActivitiesButton(session: session),
+                                if (hasLargeText(context) && !isTalkBelow)
+                                  TalkModeSwitch(voice: voice),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
+                  ] else ...[
+                    Expanded(
+                      child: isJoining
+                          ? ListView(children: _waitingFor(context))
+                          : _CallRoom(
+                              people: state.people.length,
+                              pictures: [
+                                for (final share in state.shares)
+                                  _picture(share),
+                              ],
+                              above: blocked,
+                              below: CallLimits(
+                                session: session,
+                                channel: channel,
+                              ),
+                              person: (index, {required isTile}) =>
+                                  _person(state.people[index], isTile: isTile),
+                            ),
+                    ),
+                    below(box),
                   ],
-                ),
-              ),
-            ] else ...[
-              Expanded(
-                child: isJoining
-                    ? ListView(children: _waitingFor(context))
-                    : _CallRoom(
-                        people: state.people.length,
-                        pictures: [
-                          for (final share in state.shares) _picture(share),
-                        ],
-                        above: blocked,
-                        below: CallLimits(session: session, channel: channel),
-                        person: (index, {required isTile}) =>
-                            _person(state.people[index], isTile: isTile),
+                  if (voice.usesButton && !isTalkBelow) ...[
+                    TalkButton(
+                      voice: voice,
+                      state: state,
+                      refusal: isJoining
+                          ? 'You can talk once this is done'
+                          : maySpeak
+                          ? null
+                          : session.muteReason(channel),
+                    ),
+                    if (!hasLargeText(context))
+                      Padding(
+                        // So that a thumb does not hit it by accident.
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Center(child: TalkModeSwitch(voice: voice)),
                       ),
+                  ],
+                ],
               ),
-              below(box),
-            ],
-            if (voice.usesButton && !isTalkBelow) ...[
-              TalkButton(
-                voice: voice,
-                state: state,
-                refusal: isJoining
-                    ? 'You can talk once this is done'
-                    : maySpeak
-                    ? null
-                    : session.muteReason(channel),
-              ),
-              if (!hasLargeText(context))
-                Padding(
-                  // So that a thumb does not hit it by accident.
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Center(child: TalkModeSwitch(voice: voice)),
-                ),
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
