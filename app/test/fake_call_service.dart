@@ -123,6 +123,19 @@ class FakeStreaming implements Streaming {
     );
   }
 
+  void hold({required bool isHeld}) {
+    final old = state.value;
+    state.value = StreamState(
+      phase: old.phase,
+      channelId: old.channelId,
+      streamId: old.streamId,
+      isEncrypted: old.isEncrypted,
+      hasSound: old.hasSound,
+      encoder: old.encoder,
+      isHeld: isHeld,
+    );
+  }
+
   /// Set where the person can see what they stream.
   @override
   Widget? preview;
@@ -408,6 +421,7 @@ class FakeCallService implements CallService {
     OwnRecording? Function()? own,
     FinishedRecording? end,
     CallWhispers? whispers,
+    PhoneBreak? phone,
     Set<String>? overdue,
   }) {
     final old = state.value;
@@ -432,7 +446,41 @@ class FakeCallService implements CallService {
       overdue: overdue ?? old.overdue,
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
+      phone: phone ?? old.phone,
     );
+  }
+
+  /// What the real one did, in order.
+  final phoneLog = <String>[];
+
+  /// Says what the phone did to the call.
+  void showPhone(PhoneBreak phone, {bool? isMuted, bool? isDeafened}) =>
+      _change(phone: phone, isMuted: isMuted, isDeafened: isDeafened);
+
+  @override
+  void makeWay() {
+    phoneLog.add('make way');
+    if (streaming.state.value.isOn) streaming.hold(isHeld: true);
+    if (state.value.phase == CallPhase.idle) return viewerVoice.turnOff();
+    showPhone(const PhoneBreak(isBusy: true), isMuted: true, isDeafened: true);
+  }
+
+  @override
+  Future<void> endWay({Future<void> Function()? opensAfter}) async {
+    phoneLog.add('end way');
+    if (state.value.phase == CallPhase.idle) return;
+    showPhone(
+      const PhoneBreak(microphone: PhoneMicrophone.closed),
+      isDeafened: false,
+    );
+    await opensAfter?.call();
+  }
+
+  @override
+  void goOnSharing() {
+    phoneLog.add('go on');
+    streaming.hold(isHeld: false);
+    showPhone(const PhoneBreak());
   }
 
   /// Whether the call is closing, so that muting has no effect.

@@ -197,6 +197,28 @@ says "a file that the server itself lost is told" yes '1 shared file' ./backups.
 mv "$work/lost" "$(kept_file .)"
 says "and is no reason to fail" yes 'it works' ./backups.sh test
 
+# It is on the disk once. A message with it has no file of its own, which must not count as lost.
+gif=00000000-0000-4000-8000-0000000000ab
+mkdir -p files/ab
+echo gif > "files/ab/$gif"
+chown -R --reference=secrets/livekit-keys.yaml files/ab
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "
+    INSERT INTO gifs (id, server_id, name, added_by, size)
+        SELECT '$gif', id, 'Dance', owner_id, 4 FROM servers LIMIT 1;
+    INSERT INTO files (id, channel_id, uploader_id, name, size, uploaded, gif_id)
+        SELECT gen_random_uuid(), c.id, g.added_by, 'Dance.gif', 4, true, g.id
+        FROM gifs g JOIN channels c USING (server_id) LIMIT 1"
+says "a backup with a GIF of a server" yes 'made' ./backups.sh now
+same "nightly/files/ab/$gif" "files/ab/$gif" || backup_fail "the GIF is not in the backup"
+if [ -s "$(newest nightly)/lost" ] || echo "$said" | grep -q 'shared file'; then
+    backup_fail "a message with a GIF counts as a lost file: $said"
+fi
+says "holds it, and works" yes 'it works' ./backups.sh test
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "
+    DELETE FROM files WHERE gif_id IS NOT NULL;
+    DELETE FROM gifs"
+rm -f "files/ab/$gif"
+
 copy=$work/second
 mkdir "$copy"
 if ./backups.sh on --copy-to "$work/nowhere" >/dev/null 2>&1 || ./backups.sh on --copy-to nightly >/dev/null 2>&1 ||

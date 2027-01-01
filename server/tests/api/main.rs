@@ -20,6 +20,7 @@ mod files;
 mod forms;
 mod free_times;
 mod friends;
+mod gifs;
 mod guests;
 mod health;
 mod inner_groups;

@@ -53,8 +53,9 @@ abstract interface class Cameras implements Listenable {
   /// before. Only the person may ask for this. Throws a [CallException] if it can't.
   Future<void> turnOn(CameraPreview preview);
 
-  /// Turns it off for everyone at once.
-  Future<void> turnOff();
+  /// Turns it off for everyone at once. [why] stays in [ended] if it was on, for when the
+  /// person did not ask for it.
+  Future<void> turnOff([CameraEnd? why]);
 
   /// Goes on with the other camera of a phone.
   Future<void> turnAround();
@@ -133,6 +134,9 @@ enum CameraEnd {
 
   /// Null9 left the screen of a phone.
   leftScreen('Your camera went off when you left Null9.'),
+
+  /// It stays off afterwards.
+  phoneRang('Your camera is off since your phone rang.'),
 
   failed('Your camera went off, because it could not be sent safely.');
 

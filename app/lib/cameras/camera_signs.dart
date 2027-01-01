@@ -239,7 +239,11 @@ class _CameraNoteState extends State<CameraNote> {
     final session = widget.session;
     final ended = session.callCameraLimits == null
         ? null
-        : session.calls.cameras.ended;
+        : switch (session.calls.cameras.ended) {
+            // The call panel says that.
+            CameraEnd.phoneRang => null,
+            final ended => ended,
+          };
     if (ended == null) _read = null;
     // Another message says who stopped it.
     final isStopped = session.callChannel?.isCameraStoppedHere ?? false;

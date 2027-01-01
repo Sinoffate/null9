@@ -24,6 +24,11 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Servers can keep GIFs that everyone there can send: press GIFs in the window of the emoji button. Whoever may manage emoji adds, renames and removes them in Server
+  settings, under GIFs. Moderators can now do that too. The person who runs the server has to
+  update it first.
+- Moving pictures in messages have a button that holds them still. They also wait while you are in
+  another app, and stay still if you turned off moving pictures or your system asks for less motion.
 - Pin what others should find again, from the menu of a message. "Kept here", the pin at
   the top of a channel, lists everything that is pinned there and leads to each message.
 - Make a poll with the plus in the message box. It has 2 to 10 answers and runs for an hour to

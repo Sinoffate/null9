@@ -857,6 +857,60 @@ void main() {
     });
   });
 
+  group('the GIFs of a server', () {
+    const dance = {
+      'id': 'g1',
+      'name': 'Happy dance',
+      'size': 3,
+      'added_by': 'u1',
+      'created_at': '2026-12-30T08:00:00Z',
+    };
+
+    test('are listed, and an older server has none', () async {
+      answer = (request, _) => reply(request, 200, {
+        'gifs': [dance],
+        'max_bytes': 50,
+      });
+      final list = (await api.serverGifs('s1'))!;
+      expect((list.all.single.name, list.maxBytes), ('Happy dance', 50));
+      expect(requests.single.$2, '/api/v1/servers/s1/gifs');
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverGifs('s1'), isNull);
+    });
+
+    test('are added, renamed and removed', () async {
+      answer = (request, _) => reply(request, 201, dance);
+      final added = await api.addGif(
+        's1',
+        'Happy dance',
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect(added.id, 'g1');
+      expect(requests.last.$3, {'name': 'Happy dance', 'file': 'AQID'});
+      answer = (request, _) => reply(request, 200, dance);
+      await api.renameGif('s1', 'g1', 'Rave');
+      expect(requests.last.$1, 'PATCH');
+      expect(requests.last.$2, '/api/v1/servers/s1/gifs/g1');
+      expect(requests.last.$3, {'name': 'Rave'});
+      await api.removeGif('s1', 'g1');
+      expect(requests.last.$1, 'DELETE');
+      expect(requests.last.$2, '/api/v1/servers/s1/gifs/g1');
+    });
+
+    test('become a file for a message without an upload', () async {
+      answer = (request, _) => reply(request, 201, {
+        'id': 'f1',
+        'name': 'Happy dance.gif',
+        'size': 3,
+      });
+      expect(await api.shareGif('c1', 'g1'), 'f1');
+      expect(requests.single.$2, '/api/v1/channels/c1/gifs');
+      expect(requests.single.$3, {'gif_id': 'g1'});
+    });
+  });
+
   group('reading a file', () {
     Future<void> send(HttpRequest request, List<int> bytes) async {
       request.response.add(bytes);

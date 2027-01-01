@@ -1127,6 +1127,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,

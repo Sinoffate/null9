@@ -2838,7 +2838,7 @@ class Session extends ChangeNotifier {
     }
     if (_isCallOpen) {
       final before = calls.state.value;
-      final now = (isMuted: before.isMuted, isDeafened: before.isDeafened);
+      final now = _closedByPerson(before);
       // The next call may not have begun yet, and then only this has it.
       final closed = _closed = before.phase == CallPhase.idle
           ? _closed ?? now
@@ -3034,7 +3034,7 @@ class Session extends ChangeNotifier {
     final state = calls.state.value;
     if (state.people.any((one) => one.isMe && one.isTalking)) _idleNews?.used();
     if (state.phase != CallPhase.idle) {
-      _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
+      _lastClosed = _closedByPerson(state);
     }
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
@@ -3059,6 +3059,13 @@ class Session extends ChangeNotifier {
     _endCall();
     if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
   }
+
+  /// What goes along to the next call. A phone call deafens them only for as long as it
+  /// lasts, and the microphone stays closed after it.
+  static _Closed _closedByPerson(CallState state) => (
+    isMuted: state.isMuted,
+    isDeafened: state.phone.isBusy ? state.phone.wasDeafened : state.isDeafened,
+  );
 
   MicrophoneProblem? _microphoneProblem;
 

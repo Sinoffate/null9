@@ -212,6 +212,21 @@ pictures.
 - They hold still for people who turned off moving pictures, or whose system asks for less
   motion.
 
+## GIFs of a server
+
+- The app takes notes, and anything else that is not part of the picture, out of a GIF before it
+  sends it to the server. The server checks what is left against a short list of parts, with
+  limits for its size and frames, and never decodes it.
+- Apps treat one in a message like any file from others: they check the format and the size before
+  decoding, and only show GIFs up to the limits for pictures.
+- Only members of a server can load its GIFs. Sending one makes a file in one channel, and only
+  people who can see that channel can load that.
+- The same permission as for emoji covers adding, renaming and removing them. The log says who did
+  it, without the name of the GIF.
+- Removing one erases it, also from messages. So does deleting the account that added it. Only a
+  report of a message with it keeps a copy, as with other files.
+- Null9 has no search for GIFs on the internet, because each search would go to another company.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.
@@ -601,6 +616,30 @@ person chooses that, and only during a call.
   screen is off. Its notification shows all that time. It has no names, because everyone can read
   it on a locked phone.
 - Trying the button in the settings changes nothing in a call.
+
+## Making way for a phone call
+
+When an Android phone rings during a call, Null9 closes the microphone and plays nothing of the call
+until the phone is free again. It is on at first, and can be turned off.
+
+- **The microphone stays closed afterwards,** until the person presses "Unmute". Somebody may still
+  be talking to people in the room.
+- **One switch is an exception, and it is off at first.** With it on, the app opens the microphone
+  again, after a sound that says so. It opens only one that this phone call closed. It stays closed
+  if the person or a moderator had closed it, or if anything about it changed meanwhile: another
+  microphone, a mute, a lost right to speak, a call that was joined while the phone rang. The text
+  beside the switch says it.
+- **The camera goes off, and a shared screen turns black.** Both stay so until the person turns them
+  on again. The phone says that it rings only once it does, so viewers can see the first moment, such
+  as who calls. The app says so where a share starts.
+- **The app learns only that the phone rings or is in use.** Android tells that to every app without a
+  permission, and not who calls. Nothing of it is kept, logged or sent. Others see the usual signs for
+  muted and deafened.
+- **A phone that rings silently** may count only once the person answers. Until then the call goes on
+  as before, and so does a shared screen.
+- **The notification on a locked phone** can't open the microphone after a phone call. It only opens
+  the app.
+- **Calls in other apps** don't count, because Android doesn't tell them apart from ours.
 
 ## Words in pictures
 

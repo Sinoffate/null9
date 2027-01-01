@@ -30,6 +30,7 @@ Four features that the project owner picked from a list on 1 January 2027, after
 - **Done when:** on two phones from different makers, no sound of the person is sent from half a second after the ringing starts, the call is heard again within two seconds after hanging up,
   and a test shows that the microphone stays closed unless the switch is on.
 - **Left out:** calls in other apps, which Android doesn't tell apart from our own, and a computer that rings.
+- **A phone that rings silently** may count only once the person answers, because Android may not say it before.
 
 ## Keep the call when your network changes
 

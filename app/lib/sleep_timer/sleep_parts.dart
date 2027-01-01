@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/join_call.dart';
 import '../screens/message_tile.dart' show timeOf;
+import '../screens/panel_question.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -103,11 +104,6 @@ class SleepNews extends StatelessWidget {
   final Session session;
   final EdgeInsets padding;
 
-  /// Two fit beside each other in the narrow panel of a computer.
-  static const _tight = ButtonStyle(
-    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
-  );
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([timer, session]),
@@ -122,12 +118,12 @@ class SleepNews extends StatelessWidget {
           label: 'Leaving in one minute. Press Stay to stay in the call.',
           buttons: [
             OutlinedButton(
-              style: _tight,
+              style: PanelQuestion.tight,
               onPressed: timer.leaveNow,
               child: const Text('Leave now'),
             ),
             FilledButton(
-              style: _tight,
+              style: PanelQuestion.tight,
               onPressed: timer.stay,
               child: const Text('Stay'),
             ),
@@ -150,13 +146,13 @@ class SleepNews extends StatelessWidget {
             : 'Your sleep timer ended.',
         buttons: [
           OutlinedButton(
-            style: _tight,
+            style: PanelQuestion.tight,
             onPressed: timer.dismissLeft,
             child: const Text('Close'),
           ),
           if (channel != null && session.canJoin(channel))
             FilledButton(
-              style: _tight,
+              style: PanelQuestion.tight,
               onPressed: () => unawaited(joinCall(context, session, channel)),
               child: const Text('Join again'),
             ),
@@ -171,57 +167,13 @@ class SleepNews extends StatelessWidget {
     required String text,
     required List<Widget> buttons,
     String? label,
-  }) {
-    final palette = context.palette;
-    return Padding(
-      padding: padding,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: palette.main,
-          border: Border.all(color: palette.line),
-          borderRadius: palette.corners,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            Semantics(
-              container: true,
-              liveRegion: true,
-              label: label,
-              excludeSemantics: label != null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: palette.text,
-                    ),
-                  ),
-                  Text(
-                    text,
-                    style: TextStyle(fontSize: 14, color: palette.muted),
-                  ),
-                ],
-              ),
-            ),
-            if (hasLargeText(context))
-              ...buttons
-            else
-              Row(
-                spacing: 8,
-                children: [
-                  for (final button in buttons) Expanded(child: button),
-                ],
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+  }) => Padding(
+    padding: padding,
+    child: PanelQuestion(
+      title: title,
+      text: text,
+      buttons: buttons,
+      label: label,
+    ),
+  );
 }

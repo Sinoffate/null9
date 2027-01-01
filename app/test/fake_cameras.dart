@@ -120,8 +120,9 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   }
 
   @override
-  Future<void> turnOff() async {
+  Future<void> turnOff([CameraEnd? why]) async {
     done.add('off');
+    ended = why;
     all = [..._all.where((camera) => !camera.isMine)];
   }
 
