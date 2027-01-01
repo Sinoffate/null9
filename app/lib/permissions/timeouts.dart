@@ -28,14 +28,23 @@ String momentText(BuildContext context, DateTime time) {
   };
 }
 
+/// Such as "1 hour" or "2 hours".
+String unitText(int number, String unit) =>
+    number == 1 ? '1 $unit' : '$number ${unit}s';
+
 String minutesText(int minutes) {
-  String count(int number, String unit) =>
-      number == 1 ? '1 $unit' : '$number ${unit}s';
   const hour = 60, day = 24 * hour;
-  if (minutes % day == 0) return count(minutes ~/ day, 'day');
-  if (minutes % hour == 0) return count(minutes ~/ hour, 'hour');
-  return count(minutes, 'minute');
+  if (minutes % day == 0) return unitText(minutes ~/ day, 'day');
+  if (minutes % hour == 0) return unitText(minutes ~/ hour, 'hour');
+  return unitText(minutes, 'minute');
 }
+
+/// Such as "1 minute 30 seconds".
+String secondsText(int seconds) => [
+  if (seconds >= 3600) unitText(seconds ~/ 3600, 'hour'),
+  if (seconds % 3600 >= 60) unitText(seconds % 3600 ~/ 60, 'minute'),
+  if (seconds % 60 > 0) unitText(seconds % 60, 'second'),
+].join(' ');
 
 /// Takes the place of what someone who is timed out cannot use.
 class TimeoutNote extends StatelessWidget {

@@ -58,7 +58,7 @@ impl World {
 
     fn enter(&mut self, device: Device) -> Device {
         let line = Some(self.line(device));
-        self.call.insert(device, Place { line, member: true });
+        self.call.insert(device, Place { line, member: true, guest: false });
         self.set_call();
         device
     }
@@ -133,9 +133,9 @@ impl World {
         let info = app.create(id, self.server.call(id).settings().unwrap()).into();
         let line = self.line(sharer);
         let (stream_id, outside) = (stream, stream.is_some());
-        let (group_id, channel_id, taken_out) = (id, self.channel, without.into());
+        let (group_id, room, taken_out) = (id, Room::Channel(self.channel), without.into());
         let info = &info;
-        let new = Start { group_id, channel_id, info, taken_out, stream_id, outside, is_terminal };
+        let new = Start { group_id, room, info, taken_out, stream_id, outside, is_terminal };
         self.watching.start(line, sharer, new, self.now)?;
         self.apps.insert(sharer, app);
         self.deliver();
@@ -152,6 +152,7 @@ impl World {
         let name = reference(&package);
         self.apps.insert(device, app);
         let line = self.line(device);
+        let package = (package, Formats::default());
         self.watching.ask(line, device, group, package, self.limit, self.now)?;
         self.deliver();
         Ok(name)
@@ -525,10 +526,10 @@ fn only_someone_in_the_call_can_share() {
     assert_eq!(world.start(bob, []), Err(Code::NotInCall));
     world.lines.insert(bob, line);
     let info = Bytes::from(vec![]);
-    let (group_id, channel_id, taken_out) = (group, world.channel, HashSet::new());
+    let (group_id, room, taken_out) = (group, Room::Channel(world.channel), HashSet::new());
     let new = Start {
         group_id,
-        channel_id,
+        room,
         info: &info,
         taken_out,
         stream_id: None,
@@ -568,7 +569,7 @@ fn both_sides_can_come_back_after_a_lost_connection() {
     // Someone asks while the sharer is away. Nothing times out before the sharer is back.
     world.drop_line(sharer);
     let line = world.line(sharer);
-    world.call.insert(sharer, Place { line: Some(line), member: true });
+    world.call.insert(sharer, Place { line: Some(line), member: true, guest: false });
     let name = world.ask(dee, group);
     world.wait(15);
     let says = world.resume(sharer, group);

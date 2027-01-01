@@ -39,8 +39,9 @@ Whatever would break one of these, such as summaries across channels, looking th
 
 - **The question,** if it stands in a channel. The answer then starts a thread. The rest of the channel is not sent.
 - **In a thread,** also the messages of that thread, the newest first until 8,000 characters are full. **Only those written after the AI was allowed in that channel.** Whoever wrote earlier did not see the sign.
+  When the host turns the AI off for the machine and on again, counting starts anew in every channel, because the sign was gone in between.
 - **"Person 1" and "Person 2"** instead of names, also where someone is mentioned. No ids, no times, no roles, no statuses, and not who is there. A name that someone wrote into a message stays in it.
-- Files, pictures, polls and reactions become "[a file]" and so on.
+- Files, pictures, polls and reactions become "[a file]" and so on. The [words in a picture](server-api.md#words-in-pictures) are never sent.
 - Messages that were deleted by then are not sent.
 - **Visitors from a [linked server](linked-servers.md) can't ask,** at least at first. They see the sign too, and what they write in such a thread can be given to the AI.
 - **Never** a private message. The server can't read those, and the app doesn't treat `@ai` as anything there. Never calls, and in the first version not the chats of streams.
@@ -76,9 +77,9 @@ fixed text helps the answers. It is no protection, and no test may count on it.
 
 - **The sign in the channel:** "AI allowed here". Pressing it says: "If someone writes @ai, their question and the thread it is in go to a model that the host of this server
   runs. The host decides where that is. Null9 can't check it." It also names the model as the host wrote it, marked as the host's words.
-- **When it is allowed or turned off,** a message in the channel says so and who did it. So people with an older app learn it too, and people who were away see since when.
+- **When it is allowed or turned off,** a message in the channel says so and who did it. The same when the host turns it off or on again for the machine. So people with an older app learn it too, and people who were away see since when.
 - **Before someone's first question,** the app says the same once.
-- **In a thread** with an answer, the sign stands above the field for writing.
+- **In every thread** of such a channel, the sign stands above the field for writing, also before the first answer. Someone can open a thread without seeing the channel.
 - The log of the server has who allowed it where. It never has questions or answers.
 
 An older app can't show the frame. The server gives it the text "An AI answered. Update Null9 to read it." instead of the answer, so that nobody takes it for a person's message.
@@ -104,7 +105,7 @@ The answer is a message and lives as long as one. The Null9 server keeps nothing
 ## How it is tested
 
 1. A made-up model writes down all it gets. While people write in other channels, private messages, streams and calls, it gets only what stands under "What it gets", and no name or id.
-2. Messages from before the AI was allowed, and deleted ones, never reach it. Turning it off and on again counts from the last time.
+2. Messages from before the AI was allowed, and deleted ones, never reach it. Turning it off and on again counts from the last time, in a channel and for the whole machine.
 3. The model answers with calls for tools, mentions, `@ai`, links, formatting, control characters, text that turns direction, 10 MB, nothing, and never. Only cleaned text arrives, and nobody but the asker is notified.
 4. Each address outside the list is refused, also as a name that points there, one that changes between looking up and connecting, an IPv6 way of writing an IPv4 address, and a redirect.
 5. Someone loses the channel, is banned, or deletes the question while it waits. It is not sent, or its answer is dropped.

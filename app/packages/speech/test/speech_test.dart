@@ -48,31 +48,37 @@ void main() {
   group('the voices of this computer', () {
     final maker = SpeechMaker.forThisSystem();
 
-    // GitHub's Windows machines have some.
-    test('speak on Windows', skip: !Platform.isWindows, () async {
-      final voices = await maker.voices();
-      expect(voices, isNotEmpty);
-      for (final voice in voices) {
-        expect(voice.name, isNotEmpty);
-        expect(voice.language, matches(RegExp('^[a-z]{2,3}(-|\$)')));
-      }
-      final usual = await maker.speak(
-        'Watch the door on the left, über 9000 🎉',
-      );
-      expect(usual.length, inInclusiveRange(speechRate, speechRate * 10));
-      expect(_loudest(usual), greaterThan(1000));
+    // GitHub's Windows machines have some. The package waits up to a minute for each answer.
+    const long = Timeout(Duration(minutes: 3));
+    test(
+      'speak on Windows',
+      timeout: long,
+      skip: !Platform.isWindows,
+      () async {
+        final voices = await maker.voices();
+        expect(voices, isNotEmpty);
+        for (final voice in voices) {
+          expect(voice.name, isNotEmpty);
+          expect(voice.language, matches(RegExp('^[a-z]{2,3}(-|\$)')));
+        }
+        final usual = await maker.speak(
+          'Watch the door on the left, über 9000 🎉',
+        );
+        expect(usual.length, inInclusiveRange(speechRate, speechRate * 10));
+        expect(_loudest(usual), greaterThan(1000));
 
-      final chosen = await maker.speak('Left', voiceId: voices.last.id);
-      expect(_loudest(chosen), greaterThan(1000));
-      // One that was removed since.
-      expect(await maker.speak('Left', voiceId: 'gone'), isNotEmpty);
+        final chosen = await maker.speak('Left', voiceId: voices.last.id);
+        expect(_loudest(chosen), greaterThan(1000));
+        // One that was removed since.
+        expect(await maker.speak('Left', voiceId: 'gone'), isNotEmpty);
 
-      final fast = await maker.speak(
-        'Watch the door on the left, über 9000 🎉',
-        speed: 2,
-      );
-      expect(fast.length, lessThan(usual.length * 0.8));
-    });
+        final fast = await maker.speak(
+          'Watch the door on the left, über 9000 🎉',
+          speed: 2,
+        );
+        expect(fast.length, lessThan(usual.length * 0.8));
+      },
+    );
 
     test('speaks on Linux', skip: !Platform.isLinux, () async {
       final voices = await maker.voices();
@@ -144,7 +150,7 @@ void main() {
         time.elapse(const Duration(seconds: 24));
         expect(problems, isEmpty);
         time.elapse(const Duration(seconds: 2));
-        expect(problems, [SpeechProblem.failed, SpeechProblem.failed]);
+        expect(problems, [SpeechProblem.tooSlow, SpeechProblem.tooSlow]);
       });
     });
 

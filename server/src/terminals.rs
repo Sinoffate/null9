@@ -27,7 +27,7 @@ use crate::{
     events::Wake,
     extract::Path,
     keys::{Part, sealed_epoch},
-    live::{self, End, PING_EVERY, RESTARTING, SILENCE_LIMIT, Wire},
+    live::{self, End, LEFT, PING_EVERY, RESTARTING, SILENCE_LIMIT, SILENT, Wire},
 };
 
 /// What a message shows is at most 60 KB. Sealing adds a signature and a few hundred bytes.
@@ -37,7 +37,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// `/live` tells the app why.
 const OVER: (u16, &str) = (1000, "no part in this terminal any more");
-const NOT_ALLOWED: (u16, &str) = (4003, "not a message that this device may send");
+const NOT_ALLOWED: (u16, &str) = (4004, "not a message that this device may send");
 
 pub async fn connect(
     app: axum::extract::State<App>,
@@ -63,6 +63,7 @@ async fn run(
     mut messages: mpsc::Receiver<Bytes>,
     socket: WebSocket,
 ) {
+    let opened = time::Instant::now();
     let mut wakes = app.wakes.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut wire = Wire { db: app.db.clone(), caller, sink };
@@ -93,7 +94,7 @@ async fn run(
                 frame = incoming.next(), if held.is_none() => {
                     heard = time::Instant::now();
                     match frame {
-                        Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                        Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                         Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => {}
                         Some(Ok(Frame::Binary(message))) if part == Part::Sharer => {
                             let epoch = sealed_epoch(group_id, &message, LARGEST_MESSAGE)
@@ -107,7 +108,7 @@ async fn run(
                 () = time::sleep(LOOK_AGAIN), if held.is_some() => {}
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     wire.require_session().await?;
                     wire.send_frame(Frame::Ping(Default::default())).await?;
@@ -116,6 +117,9 @@ async fn run(
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("terminal", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         wire.close(reason).await;
     }

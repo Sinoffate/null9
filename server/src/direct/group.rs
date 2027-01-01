@@ -26,7 +26,7 @@ use crate::keys::{
 type Result<T, E = Refusal> = std::result::Result<T, E>;
 
 /// Largest sealed message, in bytes.
-const MAX_SEALED: usize = 44 * 1024;
+pub const MAX_SEALED: usize = 44 * 1024;
 
 pub struct Group {
     provider: OpenMlsRustCrypto,

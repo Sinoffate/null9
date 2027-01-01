@@ -21,7 +21,7 @@ fn needed_with(permission: &str) -> &'static [&'static str] {
     match permission {
         "manage_invites" => &["create_invites"],
         "share_themes" | "attach_files" => &["send_messages"],
-        "share_screen" | "use_camera" => &["connect"],
+        "share_screen" | "use_camera" | "invite_guests" => &["connect"],
         "start_streams" => &["connect", "share_screen"],
         "share_sound" => &["connect", "speak", "share_screen"],
         _ => &[],
@@ -129,6 +129,15 @@ impl Scene {
                 assert_eq!(listed.to_string().contains(&text(&made["id"])), deleted);
                 return deleted;
             }
+            "invite_guests" => {
+                let path = format!("/channels/{voice}/guest-passes");
+                let made = who.post(&path, json!({})).await;
+                // Those with `manage_invites` see the passes too, and make none.
+                if made.status == 201 {
+                    who.get(&path).await.ok(200);
+                }
+                made
+            }
             "manage_roles" => {
                 let made = who.post(&format!("{server}/roles"), json!({ "name": "x" })).await;
                 if let Some(role) = made.body["id"].as_str() {
@@ -208,6 +217,7 @@ impl Scene {
                 ann.delete(&path).await;
                 given
             }
+            "handle_reports" => who.get(&format!("{server}/reports")).await,
             "give_badges" => {
                 let badges = format!("{server}/badges");
                 let body = json!({ "emoji": "🧭", "name": format!("b{number}") });
@@ -228,6 +238,16 @@ impl Scene {
                 assert_eq!(who.patch(&path, json!({})).await.status == 409, may);
                 assert_eq!(who.delete(&path).await.status == 204, may);
                 made
+            }
+            "lock_down" => {
+                let path = format!("{server}/lockdown");
+                let started = who.post(&path, json!({ "minutes": 5 })).await;
+                assert_eq!(who.delete(&path).await.status == 204, started.status == 201);
+                assert_eq!(
+                    who.get(&format!("{server}/joined-lately")).await.status == 200,
+                    started.status == 201
+                );
+                started
             }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
@@ -381,7 +401,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 52);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 55);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

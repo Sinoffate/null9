@@ -30,9 +30,27 @@ impl<'de> Deserialize<'de> for Bytes {
     }
 }
 
+/// Where a call is. Each place has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Room {
+    #[serde(rename = "channel_id")]
+    Channel(Uuid),
+    /// Between the people of a private conversation.
+    #[serde(rename = "conversation_id")]
+    Conversation(Uuid),
+}
+
+impl Room {
+    pub fn id(self) -> Uuid {
+        let (Self::Channel(id) | Self::Conversation(id)) = self;
+        id
+    }
+}
+
 #[derive(Deserialize)]
 pub struct FromApp {
-    pub channel_id: Uuid,
+    #[serde(flatten)]
+    pub room: Room,
     #[serde(flatten)]
     pub ask: Ask,
 }
@@ -122,6 +140,24 @@ impl Ask {
             Self::CallRecordStop { .. } => 9,
             Self::CallRecordSeen { .. } => 10,
         }]
+    }
+}
+
+impl Ask {
+    /// Whether a guest's app may ask for it. New ones have to be opened for them.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::CallJoin { .. }
+            | Self::CallLeave
+            | Self::CallGroupCreated { .. }
+            | Self::CallCommit { .. }
+            | Self::CallReady { .. }
+            | Self::CallRejected { .. }
+            | Self::CallOutOfStep { .. }
+            | Self::CallResume { .. }
+            | Self::CallRecordSeen { .. } => true,
+            Self::CallRecord { .. } | Self::CallRecordStop { .. } => false,
+        }
     }
 }
 
@@ -281,6 +317,36 @@ pub enum WhisperEnd {
     Removed,
 }
 
+/// A format of a share's picture that not every app can play. All of them play H.264 and VP8.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    H265,
+    Av1,
+}
+
+/// The formats that a viewer's app can play. Names that this server doesn't know are left out,
+/// so that a newer app can still watch.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Formats(Vec<Format>);
+
+impl Formats {
+    /// More names than this, and it is no list from an app.
+    const MOST: usize = 8;
+}
+
+impl<'de> Deserialize<'de> for Formats {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let names = Vec::<String>::deserialize(from)?;
+        if names.len() > Self::MOST {
+            return Err(D::Error::custom("too many formats"));
+        }
+        let all = [("h265", Format::H265), ("av1", Format::Av1)];
+        let known = all.into_iter().filter(|(name, _)| names.iter().any(|one| one == name));
+        Ok(Self(known.map(|(_, format)| format).collect()))
+    }
+}
+
 /// A message about a watch group.
 #[derive(Deserialize)]
 pub struct WatchFromApp {
@@ -294,7 +360,8 @@ pub struct WatchFromApp {
 #[allow(clippy::enum_variant_names)] // The names in the document.
 pub enum WatchAsk {
     WatchStart {
-        channel_id: Uuid,
+        #[serde(flatten)]
+        room: Room,
         group_info: Bytes,
         /// The people that the sharer took out of this share before.
         #[serde(default)]
@@ -314,6 +381,9 @@ pub enum WatchAsk {
     },
     WatchAsk {
         key_package: Bytes,
+        /// Older apps don't say.
+        #[serde(default)]
+        formats: Formats,
     },
     WatchLetIn {
         /// The MLS references of key packages that were on offer.
@@ -370,6 +440,24 @@ impl WatchAsk {
     }
 }
 
+impl WatchAsk {
+    /// Whether a guest's app may ask for it. The others are for whoever shares.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::WatchAsk { .. }
+            | Self::WatchReady { .. }
+            | Self::WatchLeave
+            | Self::WatchResume { .. } => true,
+            Self::WatchStart { .. }
+            | Self::WatchStartTerminal { .. }
+            | Self::WatchLetIn { .. }
+            | Self::WatchTakeOut { .. }
+            | Self::WatchCommit { .. }
+            | Self::WatchSending { .. } => false,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct WatchToApp {
     pub group_id: Uuid,
@@ -386,6 +474,7 @@ pub enum WatchSay {
     WatchOffer {
         device: String,
         key_package: Bytes,
+        formats: Formats,
     },
     WatchOfferEnded {
         device: String,
@@ -428,6 +517,25 @@ pub enum WatchSay {
     },
 }
 
+impl WatchSay {
+    /// Whether a guest hears it. The others are for whoever shares.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::WatchCommit { .. }
+            | Self::WatchWelcome { .. }
+            | Self::WatchEveryoneReady { .. }
+            | Self::WatchSending { .. }
+            | Self::WatchResumed { .. }
+            | Self::WatchEnded { .. }
+            | Self::WatchRefused { .. } => true,
+            Self::WatchStarted
+            | Self::WatchOffer { .. }
+            | Self::WatchOfferEnded { .. }
+            | Self::WatchProposals { .. } => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WatchEnd {
@@ -444,7 +552,8 @@ pub enum WatchEnd {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ToApp {
-    pub channel_id: Uuid,
+    #[serde(flatten)]
+    pub room: Room,
     #[serde(flatten)]
     pub say: Say,
 }
@@ -509,6 +618,27 @@ pub enum Say {
         about: &'static str,
         code: Code,
     },
+}
+
+impl Say {
+    /// Whether a guest hears it. New ones have to be opened for them.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::CallCreateGroup { .. }
+            | Self::CallWait { .. }
+            | Self::CallProposals { .. }
+            | Self::CallCommit { .. }
+            | Self::CallWelcome { .. }
+            | Self::CallEveryoneReady { .. }
+            | Self::CallResumed { .. }
+            | Self::CallRejoin { .. }
+            | Self::CallEnded { .. }
+            | Self::CallRecordings { .. }
+            | Self::CallRefused { .. } => true,
+            // They can't record.
+            Self::CallRecordSeen { .. } => false,
+        }
+    }
 }
 
 /// That someone records.

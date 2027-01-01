@@ -35,7 +35,7 @@ struct Scene {
     viewer: End,
 }
 
-fn path(group: &str) -> String {
+pub fn path(group: &str) -> String {
     format!("/terminals/{group}/live")
 }
 
@@ -82,7 +82,7 @@ impl Scene {
 }
 
 /// The next message, or the code that the server closed with.
-async fn next(socket: &mut Socket) -> Result<Vec<u8>, u16> {
+pub async fn next(socket: &mut Socket) -> Result<Vec<u8>, u16> {
     loop {
         let message = timeout(Duration::from_secs(15), socket.next()).await.expect("nothing came");
         match message {
@@ -94,7 +94,7 @@ async fn next(socket: &mut Socket) -> Result<Vec<u8>, u16> {
     }
 }
 
-async fn send(socket: &mut Socket, message: Vec<u8>) {
+pub async fn send(socket: &mut Socket, message: Vec<u8>) {
     socket.send(Message::binary(message)).await.unwrap();
 }
 
@@ -196,7 +196,7 @@ async fn only_sealed_messages_of_the_sharer_are_taken(db: PgPool) {
     let sealed = s.viewer.seal(b"rm -rf ~");
     for message in [Message::binary(sealed), Message::text("ls"), Message::binary(vec![])] {
         bobs.send(message).await.unwrap();
-        assert_eq!(next(&mut bobs).await, Err(4003));
+        assert_eq!(next(&mut bobs).await, Err(4004));
         bobs = s.bob.connect(&path).await.unwrap();
     }
     let mut other = s.sharer.seal(b"for another group");
@@ -213,7 +213,7 @@ async fn only_sealed_messages_of_the_sharer_are_taken(db: PgPool) {
     ];
     for message in wrong {
         anns.send(message).await.unwrap();
-        assert_eq!(next(&mut anns).await, Err(4003));
+        assert_eq!(next(&mut anns).await, Err(4004));
         anns = s.ann.connect(&path).await.unwrap();
     }
     // Too large to be read at all.
@@ -311,10 +311,10 @@ async fn with_the_most_detailed_log(db: PgPool) {
     let mut broken = s.sharer.seal(b"the password is swordfish");
     broken.pop();
     send(&mut anns, broken.clone()).await;
-    assert_eq!(next(&mut anns).await, Err(4003));
+    assert_eq!(next(&mut anns).await, Err(4004));
     let fake = s.viewer.seal(b"the password is swordfish");
     send(&mut bobs, fake.clone()).await;
-    assert_eq!(next(&mut bobs).await, Err(4003));
+    assert_eq!(next(&mut bobs).await, Err(4004));
 
     let mut marks = vec!["swordfish".to_owned()];
     for message in [&good, &broken, &fake] {

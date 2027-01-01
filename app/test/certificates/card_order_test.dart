@@ -52,6 +52,9 @@ void main() {
       (CardPurpose.change, 2),
       (CardPurpose.add, 3),
       (CardPurpose.updateServer, 4),
+      (CardPurpose.startOver, 5),
+      (CardPurpose.giveServer, 9),
+      (CardPurpose.deleteServer, 10),
     ]) {
       final order = CardOrder(server, challenge(), purpose);
       expect(order.message(Uint8List(1))[27], number);
