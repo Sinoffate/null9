@@ -672,6 +672,18 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     Ok(fixes)
 }
 
+/// The conversation and owner of each of these devices that may be in the call of a private
+/// conversation.
+async fn in_private_calls(
+    db: &mut PgConnection,
+    devices: &[&Device],
+) -> Result<HashSet<(Uuid, (Uuid, Uuid))>> {
+    let asked: Vec<(Uuid, Uuid)> =
+        devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.1))).collect();
+    let found = direct::may_call(db, &asked).await?;
+    Ok(found.into_iter().map(|(id, user, session)| (id, (user, session))).collect())
+}
+
 /// Takes the microphone of a device out of every call at once. [`find_fixes`] keeps it so while
 /// a sound check runs, and gives it back afterwards.
 pub async fn close_microphone(media: &Media, owner: (Uuid, Uuid)) -> Result<()> {
@@ -715,18 +727,6 @@ pub fn check_token(
         },
     };
     media::sign(config, &grant)
-}
-
-/// The conversation and owner of each of these devices that may be in the call of a private
-/// conversation.
-async fn in_private_calls(
-    db: &mut PgConnection,
-    devices: &[&Device],
-) -> Result<HashSet<(Uuid, (Uuid, Uuid))>> {
-    let asked: Vec<(Uuid, Uuid)> =
-        devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.1))).collect();
-    let found = direct::may_call(db, &asked).await?;
-    Ok(found.into_iter().map(|(id, user, session)| (id, (user, session))).collect())
 }
 
 /// How long a stream may go on after a restart of this server before its app has started a
