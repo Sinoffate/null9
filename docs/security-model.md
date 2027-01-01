@@ -422,6 +422,7 @@ decryption, and keeps the places on the device.
 
 - Neither the server nor the others learn who was placed or where. The app asks the media server for two
   channels for all voices of a call or for none, so its question says nothing about anyone.
+  The media server can see from it that someone's app has this feature.
 - The places are erased with the account.
 
 ## A status
