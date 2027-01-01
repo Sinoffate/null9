@@ -71,7 +71,7 @@ enum _Pick {
 
 /// Asks what to share, how large, and at how many frames per second.
 ///
-/// It checks the upload while it is open, and at no other time, and fills in what should
+/// It checks the upload while it is open, and fills in what should
 /// stay smooth. What the person picked or typed is never replaced.
 class ShareDialog extends StatefulWidget {
   const ShareDialog({

@@ -454,16 +454,18 @@ the people in the call have. Nobody who runs a server can see it.
 
 ## Choosing what to share
 
-While the window for sharing a screen is open, and at no other time, the app tests how fast
+While the window for sharing a screen is open, and once in a
+[check for bad sound](#hearing-oneself-back), the app tests how fast
 it can send to the Null9 server. The person who runs the server can see that person's upload
-speed and that they opened the window. The test holds only random filler, which the server
+speed and that they opened the window or ran a check. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as
-[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+[server API](server-api.md#hearing-oneself-back) describes. The app uses it to find
+out why a call sounds bad, once the person presses "Start".
 
 - **The server can't listen.** The app makes a key for each check, gives it only to its own two
   connections, and never sends, saves or logs it. There is no call key in it.
@@ -474,6 +476,13 @@ The server can open a private room in which someone hears their own voice come b
   check starts, so a mistake in the app can't let the test into the call.
 - **It ends by itself.** The server closes the room after a minute at the latest, also if the
   app crashed or the server started anew.
+- **If it breaks off, the person stays muted.** That is so after a crash, a lost connection or when
+  someone else got in. When it ends as it should, the microphone is as before, unless the person or
+  a moderator muted it meanwhile.
+- **No whisper goes out meanwhile.** The server closes only the microphone of the call and the one
+  for viewers, so the app keeps the connections for whispers silent.
+- **Nothing is kept.** The sentence stays in memory until the check ends. The result stays on the
+  device until the window closes. Copied, it has no names, addresses or names of devices.
 - **What the server can see:** who runs a check, when, and how the connection does.
 
 ## Speech
