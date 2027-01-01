@@ -20,6 +20,7 @@ const commandNames = {
   'online',
   'open',
   'people',
+  'roll',
   'search',
   'server',
   'settings',
@@ -35,4 +36,5 @@ const commandNames = {
   'undeafen',
   'unmute',
   'volume',
+  'whoknows',
 };
