@@ -654,7 +654,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -3470,6 +3470,71 @@ that only they see, and whose turn it is. The app does not use this yet.
   server restarts. Deleting an account takes out that person's rolls and turns.
 - Dice in a text channel are a [message](#messages) instead.
 
+### Waiting list for a full team
+
+For a call with more people than can play at once: who plays this round, and who comes in next. It only says so.
+Nobody is moved, muted or put into a game by it. The app does not use this yet.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/waiting-list` | | `view_channel` |
+| `POST /channels/{channel}/waiting-list` | `seats`, `change` | `send_messages`, and this device in the call |
+| `PUT /channels/{channel}/waiting-list/me` | | The same |
+| `POST /channels/{channel}/waiting-list/round-over` | `step` | The same, and being on the list |
+| `PATCH /channels/{channel}/waiting-list` | `step`, `seats`, `change` | The same |
+| `POST /channels/{channel}/waiting-list/take-back` | `step` | The same |
+| `POST /channels/{channel}/waiting-list/people/{user}/replace` | `step` | The same, and playing this round |
+| `PUT /channels/{channel}/waiting-list/me/in` | | Being on the list, and this device in the call |
+| `PUT` or `DELETE /channels/{channel}/waiting-list/me/sit-out` | | The same |
+| `DELETE /channels/{channel}/waiting-list/me` | | Nothing |
+| `DELETE /channels/{channel}/waiting-list` | | `view_channel`, and being on the list or `move_members`. It also works from outside the call |
+
+`GET` answers with the list, or `null` if there is none. `POST` to start one answers `201` with it, and everything else `204`:
+
+```json
+{
+  "revision": 7,
+  "step": "<step id>",
+  "round": 3,
+  "seats": 2,
+  "change": 1,
+  "playing": [
+    { "user_id": "<user id>", "rounds": 1, "answered": true },
+    { "user_id": "<user id>", "rounds": 0, "answered": false }
+  ],
+  "waiting": [{ "user_id": "<user id>", "sits_out": false }],
+  "next": ["<user id>"],
+  "last_step": { "kind": "round_over", "user_id": "<user id>" },
+  "can_take_back": true
+}
+```
+
+- **Starting** puts only the caller on the list. `seats` is how many can play, up to 99. `change` is how many
+  change after each round, from 1 to all of them. A call has one list at most, and another one answers `409`.
+- **Joining.** People put only themselves on the list. The first ones play, and the others wait in that order.
+  Doing it again changes nothing. It has at most 100 people, and another one answers `409`.
+- **`round-over`** sends whoever played longest in a row to the end of the line, and brings in the next. `rounds` is how many
+  someone has finished in a row. If fewer wait than `change`, only that many go out. If nobody waits, it only counts the round.
+- **`next`** is who would come in if the round was over now. A seat that gets free goes to the next one at once.
+- **`step`** is that of the list that the person sees. Each `round-over`, `replace`, `PATCH` and `take-back` makes a new one, so two
+  people who press at the same moment do it once. The other one gets `409`.
+- **`answered`** is false for someone who came in without doing anything for it, until `PUT …/me/in`. Until then, or once they are
+  not in the call any more, anyone who plays can take the next one instead, with `replace`. That person then sits out, with the
+  first place in the line. It answers `409` if nobody else can come in.
+- **Sitting out** lasts until `DELETE …/me/sit-out`. They keep their place, and are passed over. Someone who plays makes
+  way at once, and gets the first place in the line.
+- **`last_step`** says who pressed last: `round_over`, `replaced`, `changed` for a new size, or `taken_back`. It is `null`
+  before the first one. While `can_take_back` is true, `take-back` brings back how it was before. Whoever joined, left or sat out
+  since then still did.
+- **Away.** Someone who left the call keeps their place for 10 minutes, and is passed over until they are back. Then they are
+  taken off. The list ends with the last person on it, so 10 minutes after the call is empty at the latest.
+- **Live.** Everyone who can see the channel gets `waiting_list_changed` with the whole `waiting_list`, or `null` once it is over.
+  Nothing says who was on a list that is over. `your_turn` is there, and `true`, on the devices in the call of someone who just
+  came in and has not answered. The app tells them, as their notification settings, do not disturb and quiet hours allow.
+  It has no number and is not repeated, so load the list again after a lost connection or a `resync`.
+- The server keeps this in memory only. It is never stored or logged, and a restart ends it. Deleting an account takes the
+  person off. [Guests](#guests) take no part, and are not told.
+
 ### Raised hands and breaks
 
 | Request | Needs |
@@ -3701,6 +3766,7 @@ start from now. The server then sends:
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
+| `waiting_list_changed` | The `waiting_list` of the call in `channel_id` as it is now, or `null` | Replace what it showed before. With `your_turn`, tell the person. See [Waiting list for a full team](#waiting-list-for-a-full-team) |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
 | `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
@@ -4038,8 +4104,8 @@ nobody else, not even the person themselves:
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
-| Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |
-| Answers to rounds, spins, moves in games, guesses, and closing or settling predictions by one person, together | 20, then 1 a second |
+| Rounds, predictions and waiting lists started by one person, together | 5, then 1 every 20 seconds |
+| Answers to rounds, spins, moves in games, guesses, closing or settling predictions, and changes to a waiting list by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |

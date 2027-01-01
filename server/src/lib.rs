@@ -143,6 +143,7 @@ mod upload_test;
 pub mod version;
 mod voice;
 mod voice_state;
+mod waiting;
 mod wheel;
 mod whispers;
 
@@ -185,6 +186,7 @@ pub struct Shared {
     rounds: rounds::Rounds,
     predictions: predictions::Predictions,
     tables: table::Tables,
+    waiting_lists: waiting::WaitingLists,
     signs: call_signs::Signs,
     lines: call_lines::Lines,
     knocks: knocks::Knocks,
@@ -223,6 +225,7 @@ impl App {
             rounds: rounds::Rounds::default(),
             predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
+            waiting_lists: waiting::WaitingLists::default(),
             signs: call_signs::Signs::default(),
             lines: call_lines::Lines::default(),
             knocks: knocks::Knocks::default(),
@@ -314,6 +317,7 @@ pub async fn serve(
     background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
+    background.spawn(waiting::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
@@ -623,6 +627,19 @@ fn router(app: App) -> Router {
         )
         .route("/channels/{channel}/table/turns", put(table::set_turns))
         .route("/channels/{channel}/table/turns/next", post(table::next_turn))
+        .route(
+            "/channels/{channel}/waiting-list",
+            get(waiting::get).post(waiting::start).patch(waiting::resize).delete(waiting::end),
+        )
+        .route("/channels/{channel}/waiting-list/me", put(waiting::join).delete(waiting::leave))
+        .route(
+            "/channels/{channel}/waiting-list/me/sit-out",
+            put(waiting::sit_out).delete(waiting::come_back),
+        )
+        .route("/channels/{channel}/waiting-list/me/in", put(waiting::answer))
+        .route("/channels/{channel}/waiting-list/round-over", post(waiting::end_round))
+        .route("/channels/{channel}/waiting-list/take-back", post(waiting::take_back))
+        .route("/channels/{channel}/waiting-list/people/{user}/replace", post(waiting::replace))
         .route(
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),

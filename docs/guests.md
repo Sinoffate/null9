@@ -71,7 +71,7 @@ out. Otherwise a link that got around would give strangers free calls on someone
 
 **Everything else is closed:** other channels and their names, the list of members, profiles, messages, files, search, statuses, games,
 friends, private messages, pokes, whispers in either direction, the soundboard, join sounds, starting a recording, themes, emoji, [reactions to a stream](streams.md#reactions), reports and settings.
-[Ready checks, wheels, small games, pick and ban, and games with secret roles](server-api.md#rounds) go on without guests: they are not asked or told. The same is true of [predictions](server-api.md#predictions).
+[Ready checks, wheels, small games, pick and ban, and games with secret roles](server-api.md#rounds) go on without guests: they are not asked or told. The same is true of [predictions](server-api.md#predictions) and the [waiting list](server-api.md#waiting-list-for-a-full-team).
 
 - **The live connection is a separate one.** It sends only the kinds in the table, picked by name. It is not the members' connection
   with parts taken out, because a new kind of message would then reach guests until someone notices.

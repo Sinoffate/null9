@@ -94,5 +94,6 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod waiting;
 mod watch;
 mod whispers;

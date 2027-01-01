@@ -219,6 +219,7 @@ async fn erase_all(app: &App) -> Result<()> {
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
         app.tables.forget(user_id);
+        app.waiting_lists.forget(user_id);
         app.predictions.forget(user_id);
         app.passes.forget(user_id);
         app.rounds.forget(user_id);

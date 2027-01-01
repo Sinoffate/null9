@@ -151,6 +151,8 @@ pub struct Details {
     has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for the waiting list of a full team.
+    has_waiting_list: bool,
     /// The same for a stand-in of the owner.
     has_stand_ins: bool,
     /// Who took over from whom, for 30 days, or null.
@@ -319,6 +321,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_counters: true,
         has_predictions: true,
         has_picks: true,
+        has_waiting_list: true,
         has_stand_ins: true,
         owner_change,
         away,
