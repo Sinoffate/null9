@@ -38,7 +38,7 @@ use crate::{
     planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    rounds, statuses, table,
+    rounds, statuses, stream_reactions, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -122,6 +122,11 @@ enum ToApp {
         user_id: Uuid,
         #[serde(flatten)]
         news: typing::News,
+    },
+    /// Emoji to show over a stream that this device watches, or that it sends.
+    StreamReactions {
+        #[serde(flatten)]
+        news: stream_reactions::News,
     },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
@@ -286,6 +291,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut talkers = app.talkers.subscribe();
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
+    let mut stream_reactions = app.stream_reactions.news.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut rings = app.rings.told.subscribe();
     let mut rounds = app.rounds.subscribe();
@@ -391,6 +397,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !voice_state::receive(&app, device, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
+                            && !stream_reactions::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
                         }
@@ -403,6 +410,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(news) = stream_reactions.recv() => {
+                    if news.is_for(feed.wire.caller.session_id) {
+                        feed.wire.send(&ToApp::StreamReactions { news }).await?;
+                    }
+                }
                 Ok(signal) = signals.recv() => {
                     if signal.to == feed.wire.caller.session_id {
                         feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;

@@ -8,6 +8,7 @@ import '../call/call_service.dart';
 import '../call/message_recorder.dart';
 import '../call/microphone_test.dart';
 import 'game_voice.dart';
+import 'streams_speaker_watch.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
 
@@ -39,6 +40,12 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.addListener(_onUse);
     calls.state.addListener(_onReadyForGame);
     unawaited(calls.setNoiseSuppression(_settings.noise));
+    _streams = StreamsSpeakerWatch(
+      calls: calls,
+      settings: () => _settings,
+      tell: _tell,
+    );
+    _applyLoudness();
   }
 
   final CallService calls;
@@ -101,6 +108,13 @@ class VoiceInput extends ChangeNotifier {
   String? get notice => _notice;
   String? _notice;
 
+  /// Where Null9's own sounds go now. While their speaker is unplugged during a call, they
+  /// go where the voices go.
+  String? get speakerForSounds => _isSoundsSpeakerGone
+      ? _settings.speakerId
+      : _settings.soundsSpeakerId ?? _settings.speakerId;
+  var _isSoundsSpeakerGone = false;
+
   late final _microphone = _Device(
     'microphone',
     calls.microphones,
@@ -111,6 +125,12 @@ class VoiceInput extends ChangeNotifier {
     beforeOther: _closeForOther,
   );
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
+  late final StreamsSpeakerWatch _streams;
+
+  /// Where the person hears streams and their own soundboard now.
+  String? get speakerForStreams => _streams.isAway
+      ? _settings.speakerId
+      : _settings.streamsSpeakerId ?? _settings.speakerId;
 
   /// Joins with the microphone closed, whatever the mode.
   ///
@@ -185,6 +205,10 @@ class VoiceInput extends ChangeNotifier {
       !calls.state.value.isMuted &&
       (_settings.mode == VoiceMode.voiceActivation || _gate.isOpen);
 
+  /// Called when the person presses the key or button to talk in a call, also while they
+  /// are muted.
+  void Function()? onTalkKey;
+
   /// Says whether the person holds the button on the screen.
   void hold(bool held) => _gate.hold(held);
 
@@ -217,11 +241,20 @@ class VoiceInput extends ChangeNotifier {
         await _tryKey();
       }
     }
+    _applyLoudness();
     if (settings.noise != old.noise) {
       await calls.setNoiseSuppression(settings.noise);
     }
+    if (settings.streamsSpeakerId != old.streamsSpeakerId ||
+        settings.speakerId != old.speakerId) {
+      _streams.onChanged();
+    }
     if (_use != _Use.none) await _checkDevices();
   }
+
+  void _applyLoudness() => calls
+    ..setEvenVoices(_settings.evenVoices)
+    ..setMicrophoneAlerts(_settings.microphoneAlerts);
 
   /// Uses [game] in place of some of the normal settings, until this is called again. Null
   /// goes back to them. Nothing of it is kept, and what the person changes meanwhile counts
@@ -406,6 +439,7 @@ class VoiceInput extends ChangeNotifier {
     } on CallException catch (error) {
       _tell(error.message);
     }
+    if (open && _use == _Use.call && _gate.isHeldOpen) onTalkKey?.call();
   }
 
   Future<void> _checkDevices() async {
@@ -417,12 +451,20 @@ class VoiceInput extends ChangeNotifier {
         // Nobody talks to them without a call.
         if (_use == _Use.call) await _speaker.check(_settings.speakerId),
       ].nonNulls;
+      await _checkSoundsSpeaker();
       if (messages.isNotEmpty) _tell(messages.join(' '));
     } on CallException catch (error) {
       _tell(error.message);
     } finally {
       _isCheckingDevices = false;
     }
+  }
+
+  Future<void> _checkSoundsSpeaker() async {
+    final chosen = _settings.soundsSpeakerId;
+    final all = chosen == null ? null : await calls.speakers();
+    _isSoundsSpeakerGone =
+        all != null && !all.any((device) => device.id == chosen);
   }
 
   /// Nobody chose the microphone that comes next, so it must not open by itself. Answers
@@ -457,6 +499,7 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.removeListener(_onUse);
     calls.state.removeListener(_onReadyForGame);
     _devices?.cancel();
+    _streams.dispose();
     unawaited(_lost?.cancel());
     unawaited(_gate.stop());
     super.dispose();

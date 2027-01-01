@@ -12,9 +12,9 @@ pub struct Radio {
 }
 
 impl Radio {
-    pub fn new() -> Self {
-        let (low, high) = (Filter::high_pass(400.0), Filter::low_pass(2800.0));
-        Self { before: [low, low, high, high], after: Filter::low_pass(3400.0) }
+    pub fn new(rate: usize) -> Self {
+        let (low, high) = (Filter::high_pass(rate, 400.0), Filter::low_pass(rate, 2800.0));
+        Self { before: [low, low, high, high], after: Filter::low_pass(rate, 3400.0) }
     }
 
     pub fn next(&mut self, x: f32) -> f32 {

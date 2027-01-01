@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
@@ -5,14 +6,18 @@ import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
+import '../free_times/free_times.dart';
 import '../files/file_source.dart';
+import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
+import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -27,6 +32,11 @@ abstract interface class Null9Api implements FileSource {
   /// Roles and permissions.
   PermissionApi get permissions;
   TournamentApi get tournaments;
+
+  /// Telling moderators that something is wrong.
+  ReportApi get reports;
+
+  TaskApi get tasks;
 
   /// Private messages.
   DirectApi get direct;
@@ -192,10 +202,22 @@ abstract interface class Null9Api implements FileSource {
 
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
-  Future<ServerSummary> createServer(String name);
+
+  /// Makes a server. With [moveIn] it starts with all of that, or isn't made at all.
+  /// `MovePlan.toJson` writes it.
+  Future<ServerSummary> createServer(String name, {Json? moveIn});
+
+  /// Adds everything in [moveIn] to a server, or nothing. Answers with the ids of the new
+  /// roles, in the same order.
+  Future<List<String>> moveIn(String serverId, Json moveIn);
 
   /// Makes another member the owner.
-  Future<void> handOver(String serverId, String userId);
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  });
   Future<void> deleteServer(String serverId);
 
   /// Answers with the invite's code. Whoever joins with it gets the role.
@@ -263,11 +285,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// Says that this device streams in a voice channel. The [title] may be empty. An older
   /// server tells no followers.
+  /// Without [isPlanned], it is none of the streams that this person planned.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
     bool tellFollowers = false,
+    bool isPlanned = true,
   });
 
   /// Only for the person who streams.
@@ -279,7 +303,31 @@ abstract interface class Null9Api implements FileSource {
     String? threadRootId,
     List<String> fileIds,
     NewPoll? poll,
+    FilledIn? form,
+    List<AskedDay>? freeTimes,
   });
+
+  /// The question of a message with what everyone answered.
+  Future<FreeTimes> freeTimes(String messageId);
+
+  /// Replaces the person's whole answer, or takes it back if [marks] is null. [insteadOf] is
+  /// the version that they changed. If there is another one by now, this gives
+  /// [ApiProblem.answerChanged] and saves nothing.
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
+  });
+
+  /// The forms of a text channel, the oldest first.
+  Future<List<ChannelForm>> forms(String channelId);
+
+  /// Gives a channel a new form.
+  Future<ChannelForm> createForm(String channelId, ChannelForm form);
+
+  /// Changes all of a form, unless someone else changed it since its version.
+  Future<ChannelForm> changeForm(ChannelForm form);
+  Future<void> deleteForm(String formId);
 
   /// Chooses these answers of a poll, by their places, and nothing else.
   Future<Message> vote(String messageId, Set<int> answers);
@@ -338,6 +386,21 @@ abstract interface class Null9Api implements FileSource {
   /// [size] bytes. Errors in [content] come out as they are.
   Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
 
+  /// The same for an announced part of the locked backup.
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  );
+
+  /// Loads a part of the locked backup, of at most [size] bytes, into [target].
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  });
+
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
 
@@ -384,6 +447,16 @@ abstract interface class Null9Api implements FileSource {
 
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
+
+  /// Raises or lowers this person's hand in the call that this device is in.
+  Future<void> setHand(String channelId, {required bool isUp});
+
+  /// Lowers the hand of someone else.
+  Future<void> lowerHand(String channelId, String userId);
+
+  /// Shows others that this person is back soon, or ends that. The microphone has to be
+  /// closed first, because the server shows it only for someone who is muted.
+  Future<void> setBreak(String channelId, {required bool isOn});
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
@@ -448,6 +521,12 @@ enum ApiProblem {
   /// It clashes with how things are now.
   conflict,
 
+  /// The person changed the same answer on another device.
+  answerChanged,
+
+  /// The form was changed or removed since the person saw it.
+  formChanged,
+
   /// The password was right, but the account also asks for a second step.
   codeNeeded,
   codeWrong,
@@ -490,6 +569,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.fields = const {},
   });
 
   static const notNull9 = ApiException(
@@ -511,6 +591,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// What is wrong with a filled in form, in the server's codes, by the id of the field.
+  final Map<String, String> fields;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

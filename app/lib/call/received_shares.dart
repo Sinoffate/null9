@@ -8,6 +8,7 @@ import 'incoming_tracks.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
 import 'share_support.dart';
+import 'stream_speaker.dart';
 import 'watch_agreement.dart';
 
 /// Receives shares.
@@ -60,6 +61,7 @@ class ReceivedShares implements ShareReceiver {
       if (wanted.contains(key) && received.group == key.$1.group) continue;
       _open.remove(key);
       _encryption.stopReceiving(received.name);
+      received.forgetPlayed();
     }
     for (final (watch, track) in wanted) {
       _ask(watch, track);
@@ -109,6 +111,7 @@ class ReceivedShares implements ShareReceiver {
         track,
       );
     }
+    before?.forgetPlayed();
     _open[(watch, track)] = _Received(group, name, person, publication);
     unawaited(publication.subscribe());
   }
@@ -189,11 +192,23 @@ class ReceivedShares implements ShareReceiver {
       if (track == WatchTrack.picture || media == null) continue;
       final played = (media.id, watch.volume);
       if (played == received.played) continue;
+      if (media.id != received.played?.$1) received.forgetPlayed();
       received.played = played;
-      rtc.Helper.setVolume(watch.volume, media).onError((_, _) {
-        // It is too new, or gone. The next look tries again.
-        if (received.played == played) received.played = null;
-      });
+      // The sharer's voice stays with the other voices.
+      (track == WatchTrack.sound
+              ? StreamSpeaker.shared.play(media, watch.volume)
+              : rtc.Helper.setVolume(watch.volume, media))
+          .onError((_, _) {
+            // It is too new, or gone. The next look tries again.
+            if (received.played == played) received.played = null;
+          });
+    }
+  }
+
+  /// Call this when the connection closes. The speaker for streams would keep the tracks.
+  void forgetPlayed() {
+    for (final received in _open.values) {
+      received.forgetPlayed();
     }
   }
 
@@ -259,4 +274,9 @@ class _Received {
 
   /// The track that has its volume, and which.
   (String?, double)? played;
+
+  /// It has ended, or another track takes its place.
+  void forgetPlayed() {
+    if (played?.$1 case final id?) StreamSpeaker.shared.forget(id).ignore();
+  }
 }

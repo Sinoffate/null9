@@ -47,6 +47,7 @@ class ShareChoice {
     this.encoder,
     this.picks,
     this.tellsFollowers = false,
+    this.isPlanned = true,
   });
 
   final ShareSource source;
@@ -73,6 +74,9 @@ class ShareChoice {
 
   /// Whether people who follow this person should hear of it.
   final bool tellsFollowers;
+
+  /// False if the person said that it is not the stream that they planned.
+  final bool isPlanned;
 }
 
 /// What people can pick besides the listed sizes and frame rates.
@@ -112,10 +116,16 @@ class ShareDialog extends StatefulWidget {
     this.whoSeesIt,
     this.tellsFollowers,
     this.aboutFollowers = '',
+    this.makesWay = false,
+    this.plannedFor,
+    this.startsPlanned = true,
   });
 
   final CallService calls;
   final ShareLimits limits;
+
+  /// Whether a phone covers what it shares when it rings.
+  final bool makesWay;
 
   /// What the server allows. Null if it has no limit.
   final String? limitsInWords;
@@ -160,6 +170,13 @@ class ShareDialog extends StatefulWidget {
   /// Whether followers are told at first. Null where nobody can be told.
   final bool? tellsFollowers;
 
+  /// The time of the stream that the person planned there about now, in words. Null if there
+  /// is none.
+  final String? plannedFor;
+
+  /// Whether this is that one, at first.
+  final bool startsPlanned;
+
   /// What it means to tell them.
   final String aboutFollowers;
 
@@ -184,6 +201,7 @@ class _ShareDialogState extends State<ShareDialog> {
   (int, int)? _onPhone;
   late bool _withSound = widget.startsWithSound ?? false;
   late bool _tellsFollowers = widget.tellsFollowers ?? false;
+  late bool _isPlanned = widget.startsPlanned;
   String? _problem;
 
   /// Those of the graphics card that work here.
@@ -382,6 +400,7 @@ class _ShareDialogState extends State<ShareDialog> {
           null,
           maxKbps: _upload == null ? null : _advice.kbps,
           tellsFollowers: _tellsFollowers,
+          isPlanned: widget.plannedFor == null || _isPlanned,
         ),
       );
     }
@@ -414,6 +433,7 @@ class _ShareDialogState extends State<ShareDialog> {
         maxKbps: isAdvice ? _advice.kbps : null,
         withSound: _offersSound ? _withSound : null,
         tellsFollowers: _tellsFollowers,
+        isPlanned: widget.plannedFor == null || _isPlanned,
         encoder: _encoders.isEmpty
             ? null
             : EncoderChoice(_chosenEncoder, _preset, _chosenFormat),
@@ -525,6 +545,16 @@ class _ShareDialogState extends State<ShareDialog> {
         title: 'Keep passwords and your bank closed',
         text: 'Some apps hide themselves from sharing, but most do not.',
       ),
+      if (widget.makesWay) ...[
+        const SizedBox(height: 12),
+        const _Warning(
+          icon: Icons.phone_outlined,
+          title: 'A phone call can show for a moment',
+          text:
+              'Null9 covers your screen once your phone rings. Viewers may see '
+              'who is calling just before that.',
+        ),
+      ],
       const SizedBox(height: 20),
       _phonePicture(),
       if (_onPhone == null) ...[const SizedBox(height: 8), Text(_aboutAdvice)],
@@ -702,6 +732,17 @@ class _ShareDialogState extends State<ShareDialog> {
                 subtitle: Text(_aboutSound),
                 value: _withSound,
                 onChanged: (isOn) => setState(() => _withSound = isOn),
+              ),
+            if (widget.plannedFor case final time?)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.event_outlined),
+                title: Text('This is the stream I planned for $time'),
+                subtitle: const Text(
+                  'People who asked are told once that it has started.',
+                ),
+                value: _isPlanned,
+                onChanged: (isOn) => setState(() => _isPlanned = isOn),
               ),
             if (widget.tellsFollowers != null)
               TellFollowers(

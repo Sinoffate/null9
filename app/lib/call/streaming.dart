@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show Widget;
 import 'call_access.dart';
 import 'call_service.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 import 'watch_agreement.dart';
 
 export 'watch_agreement.dart' show StreamPlace;
@@ -46,6 +47,10 @@ abstract interface class Streaming {
   /// The same as [CallService.preview], for the stream.
   Widget? get preview;
 
+  /// Measures the picture on its way to the media server while someone listens. It gives null
+  /// while none goes out. Null if that can't be known, because a program of its own sends it.
+  Stream<StreamDetails?>? measure({required Duration every});
+
   /// Sets the server's limits, for this stream and later ones.
   Future<void> limit(ShareLimits limits);
 }
@@ -73,6 +78,7 @@ class StreamState {
     this.notice,
     this.encoder,
     this.format,
+    this.isHeld = false,
   });
 
   final StreamPhase phase;
@@ -101,6 +107,10 @@ class StreamState {
   /// What it goes out as. Null unless this person chose a newer format.
   final FormatInUse? format;
 
+  /// Whether viewers see no picture, because a phone call held it back. See
+  /// [CallService.makeWay].
+  final bool isHeld;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -113,6 +123,7 @@ class StreamState {
     notice,
     encoder,
     format,
+    isHeld,
   ];
   @override
   bool operator ==(Object other) =>

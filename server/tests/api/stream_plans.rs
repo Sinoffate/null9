@@ -278,7 +278,7 @@ async fn a_reminder_comes_before_and_a_notice_at_the_start(db: PgPool) {
     let mut live = connect(&s.ann).await;
     move_start(&s.db, &id, 14).await;
     let notice = next_notice(&mut live).await;
-    assert_eq!(notice["kind"], "reminder");
+    assert_eq!((&notice["kind"], &notice["streamer_name"]), (&json!("reminder"), &json!("bob")));
     assert!(notice.get("stream_id").is_none(), "{notice}");
     // It is late, but within the hour.
     move_start(&s.db, &id, -50).await;
@@ -304,6 +304,28 @@ async fn a_stream_that_runs_already_counts_at_the_planned_time(db: PgPool) {
     assert_eq!((&notice["kind"], &notice["stream_id"]), (&json!("started"), &stream["id"]));
     // Cat was told of this very stream when it began.
     assert_eq!(heard(&s, &mut cats).await, [""; 0]);
+}
+
+/// They share something else first, and say so.
+#[sqlx::test]
+async fn a_stream_can_be_another_one_than_the_planned_one(db: PgPool) {
+    let s = Scene::start(db).await;
+    let id = planned(&s, "Speedrun", 1).await;
+    comes(&s.ann, &id).await;
+    move_start(&s.db, &id, 30).await;
+    let mut live = connect(&s.ann).await;
+    let path = format!("/channels/{}/streams", s.voice);
+    let body = json!({ "title": "A test", "nonce": Uuid::new_v4(), "is_planned": false });
+    let other = s.bob.post(&path, body).await.ok(201);
+    assert_eq!(heard(&s, &mut live).await, [""; 0]);
+    // Not when the time comes while it still runs, either.
+    move_start(&s.db, &id, 0).await;
+    hears_of_no_notice(&mut live).await;
+    assert_eq!(events(&s.ann, &s.id).await.len(), 1);
+
+    end(&s.bob, &other).await;
+    let stream = go_live(&s.bob, &s.voice, false).await;
+    assert_eq!(next_notice(&mut live).await["stream_id"], stream["id"]);
 }
 
 #[sqlx::test]

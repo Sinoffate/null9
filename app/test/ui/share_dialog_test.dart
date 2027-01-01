@@ -53,6 +53,7 @@ void main() {
     bool maySendSound = true,
     bool offersStream = false,
     bool offersFormats = true,
+    bool makesWay = false,
     ShareLimits limits = const ShareLimits(),
   }) async {
     hold = Completer<void>();
@@ -77,6 +78,7 @@ void main() {
                 maySendSound: maySendSound,
                 offersStream: offersStream,
                 offersFormats: offersFormats,
+                makesWay: makesWay,
                 sendTest: sendTest,
               ),
             ),
@@ -88,6 +90,26 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a phone says that a phone call can show for a moment', (
+    tester,
+  ) async {
+    const text = 'A phone call can show for a moment';
+    calls = FakeCallService(
+      shareSupport: const ShareSupport(
+        screens: true,
+        windows: false,
+        sound: false,
+        isPhone: true,
+      ),
+    );
+    await open(tester, makesWay: true);
+    expect(find.text(text), findsOneWidget);
+    Navigator.pop(tester.element(find.text(text)));
+    await tester.pumpAndSettle();
+    await open(tester);
+    expect(find.text(text), findsNothing);
+  });
 
   Finder field(String label) => find.widgetWithText(TextField, label);
   Finder list(String label) =>
