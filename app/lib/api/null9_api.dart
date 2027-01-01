@@ -14,6 +14,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
@@ -427,6 +428,27 @@ abstract interface class Null9Api implements FileSource {
 
   /// For the reminders of all events.
   Future<void> setEventReminders(bool on);
+
+  /// The predictions in a channel that this device may see.
+  Future<List<Prediction>> predictions(String channelId);
+  Future<void> askPrediction(String channelId, NewPrediction asked);
+
+  /// Takes the place of what the person guessed before.
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  });
+  Future<void> closePrediction(String channelId, String predictionId);
+
+  /// Says which answer was right. It can't be taken back.
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  );
+  Future<void> callOffPrediction(String channelId, String predictionId);
 
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
