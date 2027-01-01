@@ -418,7 +418,9 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
 async fn give_server(server: &str, username: &str) -> Result<(), String> {
     let username = text::username(username).map_err(explain)?;
     let db = database().await?;
-    let gift = stand_ins::look_up_gift(&db, server, &username).await.map_err(explain)?;
+    let mut looking = db.acquire().await.map_err(|e| e.to_string())?;
+    let gift = stand_ins::look_up_gift(&mut looking, server, &username).await.map_err(explain)?;
+    drop(looking);
     let name = &gift.server_name;
     println!("{username} gets the server {name}. Until now, {} owns it.", gift.owner);
     if let Some(stand_in) = &gift.stand_in {

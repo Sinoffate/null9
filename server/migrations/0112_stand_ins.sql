@@ -52,7 +52,8 @@ CREATE INDEX ON owner_changes (new_owner_id);
 CREATE FUNCTION stand_ins_start_anew() RETURNS void LANGUAGE sql AS $$
     UPDATE stand_ins SET
         hours = 0,
-        ask_again = ask_again OR phase <> 'asked',
+        -- Also for a question, which the owner may have taken back since the backup.
+        ask_again = true,
         ended = CASE phase WHEN 'stepping' THEN 'started_anew' ELSE ended END,
         owner_saw = owner_saw AND phase <> 'stepping',
         stand_in_saw = stand_in_saw AND phase <> 'stepping',

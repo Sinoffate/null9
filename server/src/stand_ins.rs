@@ -979,11 +979,13 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
 // The command for the host.
 
 /// What the command line shows before it gives a server away.
+#[derive(PartialEq)]
 pub struct Gift {
     pub server_id: Uuid,
     pub server_name: String,
     pub owner: String,
     pub new_owner_id: Uuid,
+    pub new_owner: String,
     /// The username of whoever is the stand-in or was asked.
     pub stand_in: Option<String>,
     /// The username of whoever could still take the server back.
@@ -991,8 +993,7 @@ pub struct Gift {
 }
 
 /// `server` is its name, or its id if several have that name.
-pub async fn look_up_gift(db: &PgPool, server: &str, username: &str) -> Result<Gift> {
-    let mut db = db.acquire().await?;
+pub async fn look_up_gift(db: &mut PgConnection, server: &str, username: &str) -> Result<Gift> {
     let found: Vec<(Uuid, String, Uuid, String)> = sqlx::query_as(
         "SELECT s.id, s.name, u.id, u.username FROM servers s JOIN users u ON u.id = s.owner_id
          WHERE s.name = $1 OR s.id::text = lower($1) ORDER BY s.id",
@@ -1019,15 +1020,15 @@ pub async fn look_up_gift(db: &PgPool, server: &str, username: &str) -> Result<G
     if new_owner_id == *owner_id {
         return invalid(format!("{username} owns it already."));
     }
-    if Access::find(&mut db, *server_id, new_owner_id).await?.is_none() {
+    if Access::find(db, *server_id, new_owner_id).await?.is_none() {
         return invalid(format!("{username} is not a member of this server."));
     }
-    let stand_in = match find(&mut db, *server_id).await? {
-        Some(row) => Some(person(&mut db, row.stand_in_id).await?.username),
+    let stand_in = match find(db, *server_id).await? {
+        Some(row) => Some(person(db, row.stand_in_id).await?.username),
         None => None,
     };
-    let way_back = match way_back(&mut db, *server_id).await? {
-        Some(old) => Some(person(&mut db, old).await?.username),
+    let way_back = match way_back(db, *server_id).await? {
+        Some(old) => Some(person(db, old).await?.username),
         None => None,
     };
     Ok(Gift {
@@ -1035,15 +1036,23 @@ pub async fn look_up_gift(db: &PgPool, server: &str, username: &str) -> Result<G
         server_name: server_name.clone(),
         owner: owner.clone(),
         new_owner_id,
+        new_owner: username.to_owned(),
         stand_in,
         way_back,
     })
 }
 
-/// Gives a server to another member, past the stand-in and the way back.
+/// Gives a server to another member, past the stand-in and the way back. Refuses if anything that
+/// the host was shown is different by now.
 pub async fn give(db: &PgPool, gift: &Gift) -> Result<()> {
     let mut tx = db.begin().await?;
     events::lock_server(&mut tx, gift.server_id).await?;
+    let now = look_up_gift(&mut tx, &gift.server_id.to_string(), &gift.new_owner).await?;
+    if now != *gift {
+        return Err(Error::Conflict(
+            "Something about this server changed in the meantime. Nothing was done. Try again.",
+        ));
+    }
     servers::set_owner(&mut tx, gift.server_id, gift.new_owner_id, Handover::ByHost).await?;
     tx.commit().await?;
     Ok(())

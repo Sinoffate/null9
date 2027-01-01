@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use null9_server::stand_ins::an_hour_passed;
+use null9_server::stand_ins::{an_hour_passed, give, look_up_gift};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -381,7 +381,18 @@ async fn a_backup_starts_every_time_anew(db: PgPool) {
     let anew = async || {
         sqlx::query("SELECT stand_ins_start_anew()").execute(&db).await.unwrap();
     };
-    let mut g = Group::waiting(db.clone()).await;
+    let mut g = Group::new(db.clone()).await;
+    // The owner may have taken the question back since.
+    g.pick(&g.bob).await.ok(204);
+    g.hours(24).await;
+    anew().await;
+    assert_eq!((g.phase().await.as_deref(), g.count().await), (Some("asked"), Some(0)));
+    assert_eq!(shown(&g.ann).await["stand_ins"][0]["ask_again"], true);
+    // Saying yes is no answer to that.
+    g.accept().await.ok(204);
+    assert_eq!(shown(&g.ann).await["stand_ins"][0]["ask_again"], true);
+    g.ann.post(&g.path("/stand-in/seen"), Value::Null).await.ok(204);
+
     g.hours(30 * 24 + 1).await;
     anew().await;
     assert_eq!((g.phase().await.as_deref(), g.count().await), (Some("waiting"), Some(0)));
@@ -1142,6 +1153,24 @@ async fn phones_and_open_apps_are_told(db: PgPool) {
     assert_eq!(notice(&mut bobs).await[0]["kind"], "you_own_it");
     g.ann.post(&g.path("/stand-in/seen"), Value::Null).await.ok(204);
     assert_eq!(notice(&mut anns).await, Value::Null);
+}
+
+/// The host may take a while to type the name.
+#[sqlx::test]
+async fn the_host_gives_nothing_away_that_changed_since_they_looked(db: PgPool) {
+    let g = Group::stepping(db.clone()).await;
+    let look = async || {
+        let mut looking = db.acquire().await.unwrap();
+        look_up_gift(&mut looking, &g.id, "eve").await.unwrap_or_else(|_| panic!("no gift"))
+    };
+    let shown = look().await;
+    g.hours(14 * 24 + 1).await;
+    assert!(give(&db, &shown).await.is_err());
+    assert_eq!((g.owner().await, g.has_way_back().await), (g.bob.id.clone(), true));
+    let shown = look().await;
+    assert_eq!(shown.way_back.as_deref(), Some("ann"));
+    assert!(give(&db, &shown).await.is_ok());
+    assert_eq!((g.owner().await, g.has_way_back().await), (g.eve.id.clone(), false));
 }
 
 #[sqlx::test]

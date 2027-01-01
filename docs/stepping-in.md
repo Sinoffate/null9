@@ -74,6 +74,7 @@ How a server goes to a member whom its owner picked, if the owner is away for mo
 
 What starting anew means depends on how far it was:
 
+- **While the question waits for an answer:** it gets all 14 days again. The owner is asked below too, because they may have taken it back since.
 - **While waiting:** the count is zero.
 - **In the 14 days:** they are called off, and the wait begins at zero. The stand-in has to press again.
 - **In the 30 days:** the old owner gets all 30 again.
