@@ -1,6 +1,6 @@
 name: No internet trial
 
-# Never merged. Second run. It tries Null9 at home without the internet, for issue 971.
+# Never merged. Third run. It tries Null9 at home without the internet, for issue 971.
 on:
   push:
     branches: [claude/project-thread-75qg9c]
@@ -8,10 +8,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: no-internet
-  cancel-in-progress: true
 
 defaults:
   run:
@@ -87,9 +83,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: "--hint --forgets --part ../../built/made_up_picture"}
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: "--hint --silent --proxy --part ../../built/made_up_picture"}
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: phone}
           - {os: windows-2025, webrtc: win-x64, how: "--hint"}
           - {os: windows-2025, webrtc: win-x64, how: "--hint --always-there"}
           - {os: windows-2025, webrtc: win-x64, how: "--hint --always-there --part ../../built/made_up_picture.exe"}

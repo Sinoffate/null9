@@ -54,6 +54,7 @@ def main():
             "NULL9_CALL_SIGNING_KEY": secrets.token_hex(32),
             "LIVEKIT_PUBLIC_URL": f"wss://{NAME}:443", "LIVEKIT_API_KEY": key,
             "LIVEKIT_API_SECRET": secret, "LIVEKIT_KEYS": f"{key}: {secret}",
+            "NULL9_HTTP_PORT": "8080",  # Something of GitHub's has port 80.
             "NULL9_SITE": NAME, "NULL9_PROXIES": "127.0.0.1/8",
             "NULL9_VISITORS": "0.0.0.0/0 ::/0", "APPDATA": str(folder / "caddy"),
         }
