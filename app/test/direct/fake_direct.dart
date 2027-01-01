@@ -148,6 +148,18 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   final letIn = <String, List<OwnDevice>>{};
 
   @override
+  List<DirectCopy> copies = const [];
+
+  @override
+  Future<void> copyTo(OwnDevice device) => did('copy to ${device.sessionId}');
+
+  @override
+  Future<void> closeCopy(DirectCopy copy) async {
+    await did('close copy ${copy.sessionId}');
+    change(() => copies = [...copies]..remove(copy));
+  }
+
+  @override
   Future<void> startOver({required String password, Proof? proof}) =>
       did('start over with $password');
 
@@ -277,6 +289,16 @@ class FakeChat extends ChangeNotifier implements DirectChat {
 
   @override
   Future<void> loadTo(String id) async => direct.log.add('load to $id');
+
+  @override
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) async => [
+    for (final entry in entries.reversed)
+      if (entry is DirectMessage &&
+          entry.files.isNotEmpty &&
+          entry.voiceLength == null &&
+          (before == null || entry.number < before))
+        entry,
+  ].take(50).toList();
 
   @override
   void send(

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../call_check/check_window.dart';
 import '../api/models.dart';
 import '../screens/call_places.dart';
 import '../screens/command_line.dart';
@@ -122,6 +123,7 @@ class _CommandLineViewState extends State<CommandLineView> {
           null => null,
         },
         stopSharing: call.stopSharing,
+        check: () => unawaited(showSoundCheck(context, _host.session)),
         leave: call.leave,
         openCall: _host.openCall,
         search: opens(InterfacePage.search),

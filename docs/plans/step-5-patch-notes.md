@@ -40,6 +40,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   and signing out deletes them there.
 - A new device of yours can read private messages once you compare a code on it and on one that
   you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
+- Take your older private messages along to a new device. After you let it in, Null9 asks whether to
+  copy them. They go over sealed, so the server can't read them.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.

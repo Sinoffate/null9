@@ -13,6 +13,7 @@ import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
+import '../files/line_link.dart' show countText;
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
@@ -966,11 +967,7 @@ class Composer extends StatelessWidget {
     builder: _box,
   );
 
-  Widget _box(
-    BuildContext context,
-    List<TextInputFormatter> formatters,
-    VoidCallback? Function(OutgoingFile file) asText,
-  ) {
+  Widget _box(BuildContext context, PasteChoices pastes) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
@@ -983,11 +980,17 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
-            if (over > 0) Problem('$over characters too long to send.'),
+            if (over > 0)
+              Problem(
+                '$over characters too long to send.'
+                '${maxFileBytes == null ? " You can't attach files here, and a "
+                          'message holds ${countText(_longest)} characters.' : ''}',
+              ),
+            ?pastes.note(),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: asText),
+              AttachedFiles(files: files, asText: pastes.asText),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -1011,7 +1014,7 @@ class Composer extends StatelessWidget {
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
-                    inputFormatters: formatters,
+                    inputFormatters: pastes.formatters,
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),

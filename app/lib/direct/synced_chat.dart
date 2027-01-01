@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -42,6 +43,7 @@ class _Outgoing implements DirectOutgoing {
 
   /// Those that the server has already.
   final sealed = <OutgoingFile, SealedFile>{};
+  bool get isUploaded => files.every(sealed.containsKey);
 }
 
 /// One conversation of [SyncedDirect].
@@ -195,6 +197,23 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       await refresh();
     }
   });
+
+  @override
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) =>
+      _direct.act(() async {
+        final id = line?.id;
+        // Nothing of it is in the file before the first message, or after it was forgotten.
+        if (id == null ||
+            await _direct.store.conversation(conversation: id) == null) {
+          return const [];
+        }
+        final found = await _direct.store.withFiles(
+          conversation: id,
+          before: before,
+          most: _page,
+        );
+        return [...found.map(readMessage)];
+      });
 
   Future<void>? _refreshing;
   Future<void>? _refreshingNext;
@@ -425,6 +444,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       try {
         await _writeAll();
       } finally {
+        // Before anything is sent, which can take long. What is written meanwhile has to
+        // be in the file at once, or it would be lost if the app closed.
         _isWriting = false;
         // Also after an error, or what came meanwhile would not even be in the file.
         if (_writesAgain) {
@@ -432,6 +453,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
           writeOut();
         }
       }
+      if (line case final line? when !line.isGone) await line.sync();
     });
   }
 
@@ -445,7 +467,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     while (true) {
       final next = _ready.firstOrNull;
       if (next == null) break;
-      if (_direct.isClosed) return;
+      // What needs no server still gets into the file.
+      if (_direct.isClosed && (line == null || !next.isUploaded)) return;
       next.state = OutgoingState.sending;
       try {
         await _write(next);
@@ -481,7 +504,6 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         _changed();
       }
     }
-    if (line case final line? when !line.isGone) await line.sync();
   }
 
   /// Why the conversation could not begin.
@@ -651,7 +673,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   void markRead() {
     final (id, stored) = (line?.id, _stored);
     if (id == null || stored == null || stored.unread == 0) return;
-    _direct.readUpTo(id, stored.number);
+    // In one that only came with a copy, this device has read nothing itself.
+    _direct.readUpTo(id, max(stored.number, _newestShown));
   }
 
   // Who is in it.

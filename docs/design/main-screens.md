@@ -568,6 +568,26 @@ is on the page of the call, because the panel has no room for it.
 - The owner and administrators of the server get the ping and packet loss too, as the last line
   of the panel says.
 
+### Finding out why it sounds bad
+
+The panel always ends with "Find out why it sounds bad", also without a warning. Without a call
+the button is in Settings, "Voice and sound", and in the command line it is `/check`. The person
+says a sentence, hears it come back from the server, and says whether they heard it. The window
+then has one sentence with what is wrong, what to do and a button that leads there.
+
+- **It never changes a setting by itself,** and nothing starts before "Start".
+- **The others don't hear the person until the result shows.** The call panel says "Muted
+  during the check". Its buttons can still be pressed beside the window on a computer, and
+  "Unmute" ends the check.
+- A press beside the window doesn't close it. "Stop", the cross and Escape end the check at once.
+- On a phone it is a page, with the call panel below it.
+- "Copy the result" copies text without names, addresses or the names of devices.
+- It doesn't say yet that a voice is distorted.
+
+Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
+Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
+[voice-settings.md](../voice-settings.md#when-a-check-calls-a-voice-too-quiet).
+
 ### The connections of others
 
 **Asked for by the project owner, 2026-12-30:** administrators see the ping and packet loss of
@@ -1069,6 +1089,32 @@ over other apps, because that takes a permission to draw over everything.
   fires are rows below. A press on one opens its usual page, and only "Walk over" joins it.
 
 ![The campfire on a phone, during a call](android-campfire.png)
+
+### Arcade hall
+
+![A hall of lit machines, the one of the call with people at both sides](desktop-arcade.png)
+
+- Each voice channel is a machine. The one of the call stands in front, with its people at both
+  sides, and the others are in rows behind it. The whole hall scrolls.
+- Only "Join" joins a call. Clicks on a machine or a person never do. The glass says how many
+  people are there and who records.
+- Someone who shares a screen has it on the glass of their machine. It plays there once this
+  person watches it, and never by itself. A share outside of their call is on a screen on the
+  wall, in front of all machines, also when it comes from another server.
+- The machine of the call stays in front, with its people, while another server is open.
+- The account decides what each person wears, so it is the same for everybody. This person has a
+  white shirt with a yellow stripe. A click on someone else opens the usual menu.
+- Whoever talks has a sign of sound waves and an open mouth. Mutes, recordings and warnings have
+  the usual signs. In a full call the places go as on the old radio.
+- Text channels are signs on the wall. Those with something new are lit and get a place first.
+- The usual panel about the call and the four buttons stand below the hall. The buttons stay in
+  place when someone shares a screen.
+- Lamps go round the machine of the call, and whoever talks stands on their toes. Both only move
+  while someone in the call talks, as the fish of the dive.
+- On a phone the people stand in front of their machine, and the signs slide sideways above.
+- The machines can't be played. Nothing in the hall is from a real game.
+
+![The arcade hall on a phone, during a call](android-arcade.png)
 
 ### Role-playing game
 
