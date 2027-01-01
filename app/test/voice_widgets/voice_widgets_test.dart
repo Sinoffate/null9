@@ -72,6 +72,7 @@ class _World {
       device: settings,
       connect: (_, _) => quiet.connect(),
       onNotices: (_, _) {},
+      onEvents: (_) {},
       onTurnedOff: () {},
     );
     app.addListener(() {
