@@ -54,6 +54,7 @@ mod setup;
 mod shares;
 mod slow_mode;
 mod sound;
+mod sound_check;
 mod sound_packs;
 mod spacers;
 mod spare;

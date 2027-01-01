@@ -2158,6 +2158,30 @@ what to share.
 - The app sends random bytes at a steady speed, a little faster each time, and stops when
   they arrive late, because voice would then be late too. It never sends the result.
 
+### Hearing oneself back
+
+`POST /me/sound-check` opens a private room in which a device hears itself back from the media
+server, to find out why a call sounds bad. It has no body and answers with `url`, `room`,
+`send_token`, `hear_token` and `seconds`. `DELETE /me/sound-check` ends it, and answers `204` also
+when there is none.
+
+- The device joins twice, because LiveKit sends nobody their own sound. `send_token` may only send
+  `microphone`, and `hear_token` may only receive. The identities are
+  `<user id>:<session id>:check:send` and `:check:hear`. Both tokens are for this room alone and
+  last a minute.
+- The name of the room is random and starts with `sound-check:`. No request takes it, and the room
+  holds two connections at most.
+- The app must encrypt the sound with a key that it makes for this one check and gives to nobody.
+  It must stop sending as soon as anyone else is in the room.
+- **Until the check ends, the call doesn't get this device's microphone.** The server takes
+  `microphone` out of its rights before it answers, and gives it back about a second after the end.
+  Someone who was muted meanwhile doesn't get it back. The app has to send its microphone
+  anew. The voice for those who only watch a share ends, and doesn't come back by itself.
+- A device has one check at a time, and a new one takes the place of the old one. Joining a call or
+  signing out ends it. So does the server after `seconds`, whatever the app does. Once a
+  second it closes every such room that has no running check, also after a restart.
+- It is `503` when 10 checks run on the whole server, or LiveKit can't be reached.
+
 ### Moderating a call
 
 | Request | Body | Needs |
@@ -2874,6 +2898,7 @@ nobody else, not even the person themselves:
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |
 | Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
+| Sound checks by one person | 10, then one every 30 seconds |
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
