@@ -334,6 +334,11 @@ as the sounds for muting.
   person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
+- **They can have a speaker of their own,** as "Null9's own sounds" under "Voice and sound".
+  "Streams and the soundboard" is the choice beside it, on Windows and Linux.
+  So can the sound that a recording begins with and messages that are read out, because this
+  is one choice for all of them. At first they play where the call does. If their speaker is
+  unplugged during a call, they go back there within 2 seconds.
 
 ### How the built-in sounds sound
 
@@ -509,6 +514,27 @@ other screens, and the full call screen has a large hold-to-talk button.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
 
+### The buttons of a call for one thumb
+
+On an Android phone, "Look" in the settings has "Arrange the app" with three choices: "As usual",
+"Left thumb" and "Right thumb". It is "As usual" at first, and is kept on this phone only. Until the
+release after 0.5.0, it needs the switch "Try what comes after 0.5.0".
+
+- From the corner at the chosen side: mute, deafen, "More", a gap, leave. Each button is 64 by 56,
+  and 64 by 48 above the keyboard. The gap keeps a thumb from leaving by accident.
+- The row keeps its width on a large phone, so that nothing moves out of reach.
+- With large text there are two rows: mute and deafen in the lower one, "More" and leave above.
+  With more space in large text too, they are one row of icons above the keyboard.
+- "More" opens from the same side. What opens over the page of a call ends above the buttons, so
+  mute, deafen and leave stay in view.
+- Buttons never move by themselves. News, such as a stream to watch, goes above them.
+- A screen reader and the Tab key meet the buttons in the same order as "As usual", for both thumbs.
+- Tablets, a phone held sideways or too low for the buttons, and the other interfaces keep the usual
+  buttons. The setting then says so.
+
+New signs and offers in a call go above the buttons, in `news` or `fixed` of `OneHandPanel`
+(`app/lib/screens/one_hand.dart`), and never between them.
+
 ### Sharing the screen of a phone
 
 Only behind "Try what is coming in 0.5.0", until 0.4.0 is out.
@@ -660,7 +686,8 @@ in the window, in full screen, and in the call panel of the person who shares.
   used. Escape or a press somewhere else closes it.
 - The first sentence says what to look at if the stream stutters: lost packets, a connection
   or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
-- The numbers are about the last 4 seconds. The app measures only while the panel is open.
+- The numbers are about the last 4 seconds. The app measures only while the panel is
+  open, and for [how a stream went](../streams.md#how-a-stream-went) while someone watches one's own.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
 - A viewer sees what each side works with: "Mako encodes with" and "You decode with". The

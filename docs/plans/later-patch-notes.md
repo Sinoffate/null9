@@ -8,13 +8,66 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Calls
 
+- **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
+  the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
+  Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
+  H.264, and AV1 comes back by itself.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
+  settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
+  Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
+  the app then tells you.
+- **Use calls with one hand.** On an Android phone, "Look" in the settings has "Arrange the app". Pick
+  "Left thumb" or "Right thumb", and the buttons of a call gather in the lower corner on that side.
+  Mute, deafen and leave stay in view on every page you open from the call, also while you type. It is
+  off at first, and holds for this phone only. Tablets, a phone held sideways and the other interfaces
+  keep the usual buttons.
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **A phone call comes first.** When your Android phone rings during a call, Null9 mutes you, goes
+  quiet, turns your camera off and covers your shared screen. Afterwards you hear the call again and
+  stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this
+  off, or let Null9 unmute you afterwards. If your phone rings silently, this may start only once you
+  answer.
+- **Raise your hand.** "Raise hand" on the page of a call, under "More" or with a key of your own shows
+  everyone who is next. After you have talked, Null9 asks whether to lower it. Someone who may mute
+  people can lower any hand. The sound for it has its own volume, and can be turned off.
+- **Be right back.** One press mutes you and shows others a cup, with how long you have been gone. It
+  ends when you unmute or press your talk key. "I'm back" ends it and leaves you muted.
+- **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
+  voice channels. You see who is there without opening the app, and a press joins the call. It is right
+  within a minute while you use your phone, and says how old it is without a connection. It can show
+  numbers in place of names, and needs "Notifications on this phone".
+- **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
+  in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
+  each one may do. It does not protect you from a bad program.
+
+## Streams
+
+- **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
+  watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
+  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
+  encoder have no numbers about the picture yet.
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Plan a stream.** Say on the Streams page what you will stream and when. It stands there for two weeks before,
+  in each person's own time, for people who can see the channel. You can plan five, and change them or
+  call them off.
+- **"Remind me"** under a planned stream tells you 15 minutes before it starts, and once more when it is live,
+  also if that is early. Others see that you want to watch.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- Hearing of streams and planning them need an update of the server.
+- **Reactions on streams.** Press the new button at a stream that you watch and pick an emoji, also one of the server's
+  own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
+  their stream and over their preview. You can turn reactions off for yourself. The person who runs
+  the server has to update it first.
 
 ## Chat
 
@@ -81,25 +134,6 @@ without the switch "Try what comes after 0.5.0", which
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
-
-## Streams
-
-- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
-  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
-  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
-- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
-  when you share your screen in a call. Null9 never says whether anyone follows you.
-- **Plan a stream.** Say on the Streams page what you will stream and when. It stands there for two weeks before,
-  in each person's own time, for people who can see the channel. You can plan five, and change them or
-  call them off.
-- **"Remind me"** under a planned stream tells you 15 minutes before it starts, and once more when it is live,
-  also if that is early. Others see that you want to watch.
-- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
-- This needs an update of the server.
-- **Reactions on streams.** Press the new button at a stream that you watch and pick an emoji, also one of the server's
-  own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
-  their stream and over their preview. You can turn reactions off for yourself. The person who runs
-  the server has to update it first.
 
 ## Make it yours
 

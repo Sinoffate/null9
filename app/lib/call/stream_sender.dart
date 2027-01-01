@@ -24,6 +24,7 @@ import 'share_preview.dart';
 import 'share_sound.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 import 'streaming.dart';
 import 'watch_agreement.dart';
 import 'watching_shares.dart';
@@ -101,6 +102,7 @@ class StreamSender implements Streaming {
       height: height,
       maxKbps: maxKbps,
     ))..wantsSound = withSound;
+    _isHeld = false;
     _refresh();
     try {
       await _watching.prepare();
@@ -152,6 +154,17 @@ class StreamSender implements Streaming {
   };
 
   @override
+  Stream<StreamDetails?>? measure({required Duration every}) {
+    final stream = _now;
+    if (stream == null || stream.part != null) return null;
+    return measureStream(
+      isMine: true,
+      every: every,
+      reports: () async => await stream.track?.sender?.getStats() ?? const [],
+    );
+  }
+
+  @override
   Future<void> limit(ShareLimits limits) async {
     _limits = limits;
     _limitPart();
@@ -184,6 +197,7 @@ class StreamSender implements Streaming {
     final keys = stream?.keys;
     if (stream == null || keys == null) return;
     stream.own?.update();
+    stream.part?.fitViewers(keys.formats);
     if (keys.isStarted) stream.wake();
     if (keys.end case final end?) {
       unawaited(_end(stream, whyStreamEnded(end)));
@@ -617,12 +631,21 @@ class StreamSender implements Streaming {
     }
   }
 
+  /// Whether nothing of the screen may go out now. See [CallService.makeWay].
+  bool get isHeld => _isHeld;
+  var _isHeld = false;
+  set isHeld(bool isHeld) {
+    if (isHeld == _isHeld) return;
+    _isHeld = isHeld;
+    _refresh();
+  }
+
   /// Opens or closes the picture as its keys and its encryption say, then updates [state].
   void _refresh() {
     final stream = _now;
     if (stream == null) return;
     final isOut = stream.part?.isEncrypted ?? stream.mayShow;
-    stream.track?.mediaStreamTrack.enabled = isOut;
+    stream.track?.mediaStreamTrack.enabled = isOut && !_isHeld;
     stream.sound?.check();
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
@@ -640,10 +663,12 @@ class StreamSender implements Streaming {
       encoder: _support.encodesOnCard
           ? stream.part?.encoder ?? ShareEncoder.processor
           : null,
+      format: stream.part?.format,
       hasSound: stream.part == null
           ? stream.sound != null
           : stream.wantsSound && isLive,
       soundNotice: stream.soundNotice,
+      isHeld: _isHeld,
     );
   }
 }

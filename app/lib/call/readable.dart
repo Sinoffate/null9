@@ -57,6 +57,39 @@ class Readable {
   }
 }
 
+/// Notices pictures that never start, although they arrive.
+///
+/// The media library names no codec for them, and their encryption is never seen working, so
+/// [Readable] can't tell.
+class NeverStarted {
+  /// The first picture may take a few seconds, as the sender must be asked for a whole one.
+  static const _checks = 3;
+
+  final _silent = <Object, ({num arrived, int times})>{};
+
+  /// Takes the newest statistics of a track that has not started. True once, when it has
+  /// taken too long. Call this every few seconds.
+  bool update(Object track, List<StatsReport> reports) {
+    final arrived =
+        reports
+                .where((report) => report.type == 'inbound-rtp')
+                .firstOrNull
+                ?.values['packetsReceived']
+            as num? ??
+        0;
+    final before = _silent[track];
+    final hasMore =
+        before != null && arrived - before.arrived >= Readable._enough;
+    final times = decodedSoFar(reports) > 0
+        ? 0
+        : (before?.times ?? 0) + (hasMore ? 1 : 0);
+    _silent[track] = (arrived: arrived, times: times);
+    return hasMore && times == _checks;
+  }
+
+  void remove(Object track) => _silent.remove(track);
+}
+
 /// How many pictures or sound samples of a received track have been decoded.
 num decodedSoFar(List<StatsReport> reports) {
   final values = reports

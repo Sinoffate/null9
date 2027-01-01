@@ -13,6 +13,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
+import 'share_support.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
 ///
@@ -185,6 +186,45 @@ class CallEncryption extends E2EEManager {
   /// The names of the tracks with keys of their own that we would open.
   Iterable<String> get received => _receivedWith.keys;
 
+  bool _isPictureWatched(String? name) =>
+      _receivedWith[name]?.source == TrackSource.screenShareVideo;
+
+  /// Whether the media server's [track] in [room] is the picture of a share that we would
+  /// open. The server could lie about it, and [setNewer] makes that harmless.
+  bool isWatched(Room room, String track) =>
+      room.remoteParticipants.values.any((person) {
+        final publication = person.trackPublications[track];
+        final own = _receivedWith[publication?.name];
+        return own != null &&
+            own.sender == person.identity &&
+            own.source == TrackSource.screenShareVideo &&
+            publication!.source == own.source;
+      });
+
+  /// The receivers that may get a newer format than H.264.
+  final _newer = <String>{};
+
+  /// Says whether [receiver] may get a newer format. If so, it loses every key but that of a
+  /// share that we watch, and gets no other. A camera in such a format is then never
+  /// decrypted, and so never reaches the decoder.
+  Future<void> setNewer(rtc.RTCRtpReceiver receiver, bool mayBeNewer) async {
+    final id = receiver.receiverId;
+    if (!mayBeNewer) {
+      _newer.remove(id);
+      return;
+    }
+    _newer.add(id);
+    final cryptor = _incoming[id];
+    if (cryptor == null) return;
+    final track = cryptor.track;
+    if (track != null && _isPictureWatched(_owners[track])) return;
+    if (track != null) _close(track);
+    cryptor.release();
+    final before = cryptor.keys;
+    cryptor.keys = null;
+    await before?.place(id, null);
+  }
+
   /// Closes the track [name], and tells the media server to send no more of it. To open it
   /// again, it has to be asked for again, because a track gets its keys when it arrives.
   void stopReceiving(String name) {
@@ -290,12 +330,18 @@ class CallEncryption extends E2EEManager {
   /// Runs when something this app sends is not encrypted.
   void Function()? onSendingFailed;
 
+  /// Runs when the pictures of a track can't be read, or not any more, although they arrive.
+  /// It gets their codec if it is known. For pictures that never started, that is only the
+  /// media server's word.
+  void Function(TrackPublication publication, String? codec)? onUnreadable;
+
   /// Finds the codec of a track, or null when it stays unknown.
   @visibleForTesting
   Future<String?> Function(Track? track) readCodec = _codecInUse;
 
   final _gate = MediaGate();
   final _readable = Readable();
+  final _neverStarted = NeverStarted();
   final _senders = <String, _Cryptor>{};
   final _own = <Track, _Cryptor>{};
   final _incoming = <String, _Cryptor>{};
@@ -320,11 +366,16 @@ class CallEncryption extends E2EEManager {
   /// change its mind about who sends it, but that does not change this.
   String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
-  /// Checks that what arrives on every open track can be decrypted.
+  /// Checks that what arrives on every open track can be decrypted, and that pictures start.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
     for (final publication in publications.toList()) {
       final track = publication.track;
-      if (track is! RemoteTrack || !_gate.isOpen(track)) continue;
+      if (track is! RemoteTrack) continue;
+      final mayStart =
+          track.kind == TrackType.VIDEO &&
+          !publication.muted &&
+          _gate.isWaiting(track);
+      if (!mayStart && !_gate.isOpen(track)) continue;
       final List<rtc.StatsReport> reports;
       try {
         reports = await track.receiver?.getStats() ?? const [];
@@ -333,8 +384,19 @@ class CallEncryption extends E2EEManager {
       }
       // The track may have gone while we waited.
       if (!_gate.isWatching(track)) continue;
+      if (!_gate.isOpen(track)) {
+        if (_neverStarted.update(track, reports)) {
+          final codec = codecFromReports(reports) ?? publication.mimeType;
+          onUnreadable?.call(publication, codec);
+        }
+        continue;
+      }
       final before = isWorkingOn(publication);
+      final wasReadable = _readable.isReadable(track);
       _readable.update(track, reports, isMuted: publication.muted);
+      if (wasReadable && !_readable.isReadable(track)) {
+        onUnreadable?.call(publication, codecFromReports(reports));
+      }
       if (isWorkingOn(publication) != before) onChanged?.call();
     }
   }
@@ -390,7 +452,10 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
-    final right = _keysFor(event);
+    var right = _keysFor(event);
+    if (_newer.contains(receiver) && !_isPictureWatched(right?.name)) {
+      right = null;
+    }
     final owner = _owners[track] = right?.name ?? event.participant.identity;
     _gate.add(track);
     cryptor.release();
@@ -424,6 +489,7 @@ class CallEncryption extends E2EEManager {
     track.mediaStreamTrack.enabled = false;
     _gate.remove(track);
     _readable.remove(track);
+    _neverStarted.remove(track);
     _received.removeWhere((_, received) => received == track);
     _owners.remove(track);
     onClosed?.call(track);
@@ -488,10 +554,16 @@ class CallEncryption extends E2EEManager {
         }),
       );
 
+  /// Only the picture of a share that we watch may have a newer format.
   Future<bool> _usesAllowedCodec(Track track) async {
+    final isWatched = _isPictureWatched(_owners[track]);
     try {
       final codec = await readCodec(track);
-      return codec != null && isAllowedCodec(codec);
+      return codec != null &&
+          isAllowedCodec(
+            codec,
+            newer: isWatched ? ShareFormat.playedHere : const {},
+          );
     } catch (_) {
       return false;
     }

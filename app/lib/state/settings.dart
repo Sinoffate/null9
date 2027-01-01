@@ -106,6 +106,9 @@ enum PictureMotion {
   never,
 }
 
+/// The thumb that reaches the buttons of a call on a phone.
+enum CallThumb { left, right }
+
 /// What a person chose on this device, whoever is signed in.
 ///
 /// Nothing secret belongs here: the file is not encrypted.
@@ -218,6 +221,14 @@ class Settings extends ChangeNotifier {
     setChoice(_font, hasFont ? true : null);
     setChoice(_wholeApp, isWholeApp ? true : null);
   }
+
+  static const _thumb = 'call.thumb';
+
+  /// For which thumb the buttons of a call stand on this phone. Null for the usual place. It
+  /// depends on the size of the phone, so the person's other devices don't get it.
+  CallThumb? get callThumb =>
+      triesLater ? CallThumb.values.asNameMap()[choice<String>(_thumb)] : null;
+  set callThumb(CallThumb? thumb) => setChoice(_thumb, thumb?.name);
 
   static const _typing = 'typing.shared';
 

@@ -34,6 +34,7 @@ void main() {
   late VoiceInput voice;
   late FakePlayer player;
   late List<Tone> beforeRun;
+  late CallSounds sounds;
   final access = CallAccess.parse(
     server: 'ws://127.0.0.1:7880',
     token: 'a.b.c',
@@ -44,7 +45,7 @@ void main() {
     calls = FakeCallService();
     voice = voiceFor(calls);
     player = FakePlayer();
-    final sounds = CallSounds(voice: voice, player: player);
+    sounds = CallSounds(voice: voice, player: player);
     voice.join(access);
     time.elapse(const Duration(seconds: 3));
     beforeRun = [for (final (tone, _) in player.played) tone];
@@ -96,6 +97,18 @@ void main() {
       show(const [], phase: CallPhase.reconnecting);
       show(const []);
       expect(played(time), isEmpty, reason: 'a lost connection came back');
+    });
+  });
+
+  test('a raised hand has a sound that can be turned off', () {
+    run((time) {
+      sounds.sayHandUp();
+      expect(played(time), [Tone.hand]);
+      expect(Tone.hand.minVolume, 0);
+      show(const [], isDeafened: true);
+      played(time);
+      sounds.sayHandUp();
+      expect(played(time), isEmpty, reason: 'they asked for silence');
     });
   });
 
@@ -260,6 +273,11 @@ void main() {
       calls.setMuted(true);
       time.elapse(const Duration(seconds: 1));
       expect(player.played, [(Tone.mute, 'headphones')]);
+      player.played.clear();
+      voice.change(voice.settings.withSoundsSpeaker('s1'));
+      calls.setMuted(false);
+      time.elapse(const Duration(seconds: 1));
+      expect(player.played, [(Tone.unmute, 's1')]);
     });
   });
 

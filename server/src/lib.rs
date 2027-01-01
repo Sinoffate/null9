@@ -63,6 +63,7 @@ mod free_times;
 mod friends;
 mod guests;
 pub mod health;
+mod home_screen;
 mod invites;
 mod join_sounds;
 mod keys;

@@ -482,6 +482,94 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
+    testReceiver('takes AV1 for a share, and never for a camera', (
+      tester,
+    ) async {
+      encryption.readCodec = (_) async => 'video/AV1';
+      watchAnn();
+      final share = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'watch:g',
+      );
+      await library.report('ok');
+      expect(encryption.isWorkingOn(share), isTrue);
+
+      await stop(tester, share, 'ann');
+      final camera = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'camera',
+        source: TrackSource.camera,
+      );
+      expect(library.keys[('receiver', 3)], _key(22));
+      receiver.decoded += 1;
+      await library.report('ok');
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 1;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(camera), isFalse);
+      // It is the format that keeps it closed.
+      encryption.readCodec = (_) async => 'video/VP8';
+      final other = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'camera',
+        source: TrackSource.camera,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 1;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(other), isTrue);
+    }, hasSounds: true);
+
+    testReceiver(
+      'a receiver that may get AV1 holds no key but that of a share',
+      (tester) async {
+        Future<_Publication> camera() => start(
+          tester,
+          'ann',
+          isPicture: true,
+          name: 'camera',
+          source: TrackSource.camera,
+        );
+        watchAnn();
+        final first = await camera();
+        await library.report('ok');
+        expect(library.keys[('receiver', 3)], _key(22));
+        expect(encryption.isWorkingOn(first), isTrue);
+
+        // The server now offers a share where the camera was.
+        await encryption.setNewer(receiver, true);
+        expect(library.keys[('receiver', 3)], isNot(_key(22)));
+        expect(encryption.isWorkingOn(first), isFalse);
+
+        // It lied, and sends a camera or a voice there.
+        await camera();
+        await start(tester, 'ann');
+        expect(
+          library.keys[('receiver', 3)],
+          isNot(anyOf([equals(_key(22)), equals(_key(2))])),
+        );
+
+        await start(tester, 'ann', isPicture: true, name: 'watch:g');
+        expect(library.keys[('receiver', 3)], _key(7));
+        // The next offer still has the share.
+        await encryption.setNewer(receiver, true);
+        expect(library.keys[('receiver', 3)], _key(7));
+
+        await encryption.setNewer(receiver, false);
+        await camera();
+        // The keys of the share go first.
+        await tester.pump();
+        expect(library.keys[('receiver', 3)], _key(22));
+      },
+      hasSounds: true,
+    );
+
     testReceiver('gives a whisper its own key, but only as a voice', (
       tester,
     ) async {

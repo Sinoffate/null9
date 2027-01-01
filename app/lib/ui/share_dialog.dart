@@ -18,6 +18,24 @@ String encoderName(ShareEncoder encoder) => switch (encoder) {
   ShareEncoder.processor => 'Processor',
 };
 
+/// The name of [format] for people.
+String formatName(ShareFormat format) => switch (format) {
+  ShareFormat.h264 => 'H.264',
+  ShareFormat.h265 => 'H.265',
+  ShareFormat.av1 => 'AV1',
+};
+
+/// What encodes a share, and as what, for the one who shares.
+String encodingInWords(ShareEncoder encoder, FormatInUse? format) => [
+  'Encoder: ${encoderName(encoder)}',
+  if (format != null)
+    if (format.isForViewers)
+      '. It sends H.264 while someone watches who cannot play '
+          '${formatName(format.wish)}.'
+    else if (encoder != ShareEncoder.processor)
+      ', ${formatName(format.now)}',
+].join();
+
 class ShareChoice {
   const ShareChoice(
     this.source,
@@ -90,6 +108,7 @@ class ShareDialog extends StatefulWidget {
     this.maySpeak,
     this.maySendSound = true,
     this.offersStream = false,
+    this.offersFormats = false,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -97,12 +116,16 @@ class ShareDialog extends StatefulWidget {
     this.whoSeesIt,
     this.tellsFollowers,
     this.aboutFollowers = '',
+    this.makesWay = false,
     this.plannedFor,
     this.startsPlanned = true,
   });
 
   final CallService calls;
   final ShareLimits limits;
+
+  /// Whether a phone covers what it shares when it rings.
+  final bool makesWay;
 
   /// What the server allows. Null if it has no limit.
   final String? limitsInWords;
@@ -127,6 +150,9 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether to offer [ShareSource.obs] too.
   final bool offersStream;
+
+  /// Whether someone can choose a newer format than H.264.
+  final bool offersFormats;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -179,11 +205,14 @@ class _ShareDialogState extends State<ShareDialog> {
   String? _problem;
 
   /// Those of the graphics card that work here.
-  List<ShareEncoder> _encoders = const [];
+  CardFormats _encoders = const {};
   late ShareEncoder _encoder =
       widget.startsWithEncoder?.encoder ?? ShareEncoder.automatic;
   late int _preset =
       widget.startsWithEncoder?.preset ?? EncoderChoice.bestPreset;
+
+  /// Stays picked where it is not possible.
+  late ShareFormat _format = widget.startsWithPicks.format;
 
   /// The check that is running.
   UploadCheck? _check;
@@ -281,15 +310,28 @@ class _ShareDialogState extends State<ShareDialog> {
 
   /// The chosen encoder can be missing, for example without the card that had it.
   ShareEncoder get _chosenEncoder =>
-      _encoder == ShareEncoder.processor || _encoders.contains(_encoder)
+      _encoder == ShareEncoder.processor || _encoders.containsKey(_encoder)
       ? _encoder
       : ShareEncoder.automatic;
 
   /// What will encode the share if all goes well.
   ShareEncoder get _expectedEncoder => switch (_chosenEncoder) {
-    ShareEncoder.automatic => _encoders.firstOrNull ?? ShareEncoder.processor,
+    ShareEncoder.automatic =>
+      _encoders.keys.firstOrNull ?? ShareEncoder.processor,
     final chosen => chosen,
   };
+
+  /// The newer formats to choose from. If the best encoder can't make one, another does.
+  Set<ShareFormat> get _formats => switch (_chosenEncoder) {
+    _ when !widget.offersFormats => const {},
+    ShareEncoder.automatic => {
+      for (final formats in _encoders.values) ...formats,
+    },
+    final chosen => _encoders[chosen] ?? const {},
+  };
+
+  ShareFormat get _chosenFormat =>
+      _formats.contains(_format) ? _format : ShareFormat.h264;
 
   static String _presetName(int preset) => switch (preset) {
     1 => 'P1, the least work',
@@ -394,7 +436,7 @@ class _ShareDialogState extends State<ShareDialog> {
         isPlanned: widget.plannedFor == null || _isPlanned,
         encoder: _encoders.isEmpty
             ? null
-            : EncoderChoice(_chosenEncoder, _preset),
+            : EncoderChoice(_chosenEncoder, _preset, _chosenFormat),
         picks: SharePicks(
           aim: _aim,
           size: switch (_size) {
@@ -412,6 +454,7 @@ class _ShareDialogState extends State<ShareDialog> {
             _Pick.recommended => null,
             _ => frameRate,
           },
+          format: _format,
         ),
       ),
     );
@@ -502,6 +545,16 @@ class _ShareDialogState extends State<ShareDialog> {
         title: 'Keep passwords and your bank closed',
         text: 'Some apps hide themselves from sharing, but most do not.',
       ),
+      if (widget.makesWay) ...[
+        const SizedBox(height: 12),
+        const _Warning(
+          icon: Icons.phone_outlined,
+          title: 'A phone call can show for a moment',
+          text:
+              'Null9 covers your screen once your phone rings. Viewers may see '
+              'who is calling just before that.',
+        ),
+      ],
       const SizedBox(height: 20),
       _phonePicture(),
       if (_onPhone == null) ...[const SizedBox(height: 8), Text(_aboutAdvice)],
@@ -762,14 +815,14 @@ class _ShareDialogState extends State<ShareDialog> {
                   items: [
                     for (final one in [
                       ShareEncoder.automatic,
-                      ..._encoders,
+                      ..._encoders.keys,
                       ShareEncoder.processor,
                     ])
                       DropdownMenuItem(
                         value: one,
                         child: Text(
                           one == ShareEncoder.automatic
-                              ? 'Automatic (${encoderName(_encoders.first)})'
+                              ? 'Automatic (${encoderName(_encoders.keys.first)})'
                               : encoderName(one),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -803,6 +856,36 @@ class _ShareDialogState extends State<ShareDialog> {
                         ),
                     ],
                     onChanged: (preset) => setState(() => _preset = preset!),
+                  ),
+                ],
+                if (_formats.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<ShareFormat>(
+                    // The list depends on the encoder.
+                    key: ValueKey(_chosenEncoder),
+                    isExpanded: true,
+                    initialValue: _chosenFormat,
+                    decoration: const InputDecoration(
+                      labelText: 'Format',
+                      helperText:
+                          'Newer formats look better at the same bitrate. It sends '
+                          'H.264 while someone watches who cannot play the one you '
+                          'chose.',
+                      helperMaxLines: 3,
+                    ),
+                    items: [
+                      for (final one in [ShareFormat.h264, ..._formats])
+                        DropdownMenuItem(
+                          value: one,
+                          child: Text(
+                            one == ShareFormat.h264
+                                ? 'H.264, plays everywhere'
+                                : formatName(one),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (format) => setState(() => _format = format!),
                   ),
                 ],
               ],

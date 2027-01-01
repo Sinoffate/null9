@@ -2,10 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/activity/game_sharing.dart';
+import 'package:null9/control/programs.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/headset/headset_buttons.dart';
+import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
@@ -15,6 +17,7 @@ import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -201,11 +204,15 @@ class OpenApp {
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
   HeadsetButtons? headset;
+  MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
   /// The clock of the sleep timer. Null for the real one.
   DateTime Function()? now;
+
+  /// How often the sound for someone else's raised hand played.
+  int handSounds = 0;
 
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
@@ -213,6 +220,10 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+
+  /// The same.
+  Programs? programs;
+  SoundFiles soundFiles = const SystemSoundFiles();
 
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
@@ -275,10 +286,14 @@ class OpenApp {
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
       headset: headset,
+      makingWay: makingWay,
       idleTime: idleTime,
       askStillThere: askStillThere,
       now: now ?? DateTime.now,
+      sayHandUp: () => handSounds++,
       games: games,
+      programs: programs,
+      soundFiles: soundFiles,
       plex: plex,
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,

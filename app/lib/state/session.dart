@@ -22,6 +22,7 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
+import '../call_signs/call_signs.dart';
 import '../direct/direct_messages.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
@@ -35,6 +36,7 @@ import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../stream_log/stream_log.dart';
 import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
@@ -140,6 +142,7 @@ class Session extends ChangeNotifier {
     this.games,
     this._makeDirect,
     Idleness? idleness,
+    this.streamLog,
     this.deviceKey,
   }) : signedInId = account.id,
        _triesNext = triesNext ?? (() => false),
@@ -197,6 +200,9 @@ class Session extends ChangeNotifier {
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
+    signs = CallSigns(this);
+    voice.onTalkKey = signs.onTalkKey;
+    streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
   }
 
@@ -218,6 +224,9 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final Typing typing;
+
+  /// The raised hands and breaks in this person's own call.
+  late final CallSigns signs;
 
   final Settings? _settings;
 
@@ -304,6 +313,9 @@ class Session extends ChangeNotifier {
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
   );
+
+  /// How this device's last streams went. Null in an app that doesn't count that.
+  final StreamLog? streamLog;
 
   /// What people plan to do together.
   late final events = PlannedEvents(
@@ -780,6 +792,9 @@ class Session extends ChangeNotifier {
     _hasFreshCalls = false;
     _callDisconnections.add(null);
   }
+
+  /// Whether the live updates run, so that what this knows is right at this moment.
+  bool get isLive => _hasFreshCalls;
 
   /// Gets everything that was missed since [pause].
   void resume() {
@@ -1373,6 +1388,8 @@ class Session extends ChangeNotifier {
         }
       case LiveEventReminderChanged(:final eventId):
         events.reminderChanged(eventId);
+      case LiveHandLowered(:final channelId, :final by):
+        signs.wasLowered(channelId, by: by);
       case LiveTaskGiven():
         if (triesLater && _cursors.containsKey(update.serverId)) {
           _taskNews.add(update);
@@ -1694,6 +1711,13 @@ class Session extends ChangeNotifier {
       key: value.keys,
   };
 
+  /// Whether the server said who is in the calls on [serverId] since it was last connected.
+  bool knowsCallsOn(String serverId) =>
+      _hasFreshCalls && _calls.containsKey(serverId);
+
+  /// A server, or null until it has loaded.
+  ServerDetails? loadedServer(String id) => _details[id];
+
   /// Whether what the server said about calls is from this connection.
   var _hasFreshCalls = false;
 
@@ -1823,7 +1847,7 @@ class Session extends ChangeNotifier {
   void _onReady(Map<String, int> cursors) {
     // The server says it again if there is still a call.
     _calls.clear();
-    _hasFreshCalls = true;
+    _hasFreshCalls = !_isPaused;
     _liveStreams.clear();
     _online.clear();
     _activities.clear();
@@ -2324,6 +2348,10 @@ class Session extends ChangeNotifier {
   String? _callChannelId;
   ScreenLimits _screenLimits = const ScreenLimits();
 
+  /// Whether the server of the call knows raised hands and breaks.
+  bool get callHasSigns => _callHasSigns;
+  bool _callHasSigns = false;
+
   /// The call that the server took this person out of last. It can end before
   /// the news of a move arrives. Holds good for one [_callAttempt].
   ({String channelId, int attempt})? _lostCall;
@@ -2528,9 +2556,28 @@ class Session extends ChangeNotifier {
   /// why, because the person may have gone elsewhere in the meantime.
   ///
   /// Someone who moves here from another call stays as muted or deafened as they
-  /// were. The server can refuse before they have left that call.
-  Future<void> joinCall(Channel channel) =>
-      _enter(_serverOf(channel.id) ?? _serverId, channel);
+  /// were. The server can refuse before they have left that call. With [isMuted] they are
+  /// muted in any case.
+  Future<void> joinCall(Channel channel, {bool isMuted = false}) =>
+      _enter(_serverOf(channel.id) ?? _serverId, channel, isMuted: isMuted);
+
+  /// The voice channels called [name] that this person may join. Those of the server on
+  /// screen, or of all others if it has none.
+  List<Channel> joinableNamed(String name) {
+    final wanted = name.trim().toLowerCase();
+    List<Channel> on(Iterable<ServerDetails> servers) => [
+      for (final server in servers)
+        if (server.timedOutUntil == null)
+          for (final channel in server.channels)
+            if (channel.kind == ChannelKind.voice &&
+                channel.may('connect') &&
+                !channel.isTakenOut &&
+                channel.name.trim().toLowerCase() == wanted)
+              channel,
+    ];
+    final here = on([?server]);
+    return here.isNotEmpty ? here : on(_details.values);
+  }
 
   /// Joins the call in [channel] for someone who did not ask for it just now. They are muted
   /// until they unmute themselves, whatever they chose for their microphone.
@@ -2623,6 +2670,7 @@ class Session extends ChangeNotifier {
     Channel channel, {
     _LeftCall? left,
     bool isSecondTry = false,
+    bool isMuted = false,
   }) async {
     if (serverId == null) return;
     _sayOfCall(null);
@@ -2631,7 +2679,7 @@ class Session extends ChangeNotifier {
     final joining = _tryJoin(
       serverId,
       channel,
-      isMuted: channel.isMutedHere,
+      isMuted: isMuted || channel.isMutedHere,
       onLeft: (call) => left = call,
     );
     final attempt = _callAttempt;
@@ -2644,7 +2692,10 @@ class Session extends ChangeNotifier {
     final back = left?.channelId == channel.id ? null : left;
     // Otherwise the state still tells how an older call ended.
     final isNews = !identical(calls.state.value, before);
-    if (isNews && _askOnceMore(serverId, channel, closed, left: back)) return;
+    if (isNews &&
+        _askOnceMore(serverId, channel, closed, left: back, isMuted: isMuted)) {
+      return;
+    }
     final (message, trouble) = problem;
     _sayOfCall(
       message,
@@ -2676,6 +2727,7 @@ class Session extends ChangeNotifier {
     Channel channel,
     _Closed? closed, {
     _LeftCall? left,
+    bool isMuted = false,
   }) {
     final sinceAsking = _sinceAsking;
     if (!calls.state.value.wasTakenOut ||
@@ -2696,7 +2748,15 @@ class Session extends ChangeNotifier {
       final now = _channel(_details[serverId], channel.id);
       if (now != null && !now.isTakenOut && now.may('connect')) {
         _closed = closed;
-        unawaited(_enter(serverId, now, left: left, isSecondTry: true));
+        unawaited(
+          _enter(
+            serverId,
+            now,
+            left: left,
+            isSecondTry: true,
+            isMuted: isMuted,
+          ),
+        );
       } else if (callNotice == text) {
         _sayOfCall(
           'You were taken out of the call in ${channel.name}.',
@@ -2773,7 +2833,7 @@ class Session extends ChangeNotifier {
     }
     if (_isCallOpen) {
       final before = calls.state.value;
-      final now = (isMuted: before.isMuted, isDeafened: before.isDeafened);
+      final now = _closedByPerson(before);
       // The next call may not have begun yet, and then only this has it.
       final closed = _closed = before.phase == CallPhase.idle
           ? _closed ?? now
@@ -2789,6 +2849,7 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
+    _callHasSigns = grant.hasSigns;
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
@@ -2968,7 +3029,7 @@ class Session extends ChangeNotifier {
     final state = calls.state.value;
     if (state.people.any((one) => one.isMe && one.isTalking)) _idleNews?.used();
     if (state.phase != CallPhase.idle) {
-      _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
+      _lastClosed = _closedByPerson(state);
     }
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
@@ -2993,6 +3054,13 @@ class Session extends ChangeNotifier {
     _endCall();
     if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
   }
+
+  /// What goes along to the next call. A phone call deafens them only for as long as it
+  /// lasts, and the microphone stays closed after it.
+  static _Closed _closedByPerson(CallState state) => (
+    isMuted: state.isMuted,
+    isDeafened: state.phone.isBusy ? state.phone.wasDeafened : state.isDeafened,
+  );
 
   MicrophoneProblem? _microphoneProblem;
 
@@ -3118,6 +3186,9 @@ class Session extends ChangeNotifier {
     // While it can still say so.
     _activity?.dispose();
     _idleNews?.dispose();
+    if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
+    signs.dispose();
+    streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)
       ..dispose();

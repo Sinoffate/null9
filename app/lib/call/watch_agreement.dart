@@ -8,6 +8,7 @@ import 'key_messages.dart';
 import 'keys/api.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
+import 'share_support.dart';
 
 /// What the app can say about a device that shares or watches.
 enum WatchTrust {
@@ -42,6 +43,12 @@ abstract interface class WatchHost {
 
   /// Our own device, without anything from other groups.
   CallDevice newDevice();
+
+  /// The newer formats that this device can play now.
+  Set<ShareFormat> get playableFormats;
+
+  /// It turned out that this device can't play [format].
+  void cannotPlay(ShareFormat format);
   void send(Map<String, Object?> message);
 }
 
@@ -250,6 +257,24 @@ class SharedWatch {
   List<WatchDevice> _viewers = const [];
 
   final _offers = <String, _Offer>{};
+
+  /// The newer formats that each device said it can play, when it asked last.
+  final _formats = <String, Set<ShareFormat>>{};
+
+  /// The newer formats that everyone can play who watches, or may in a moment. It rests on
+  /// what the server passed on, so a wrong one costs someone the picture, and nothing else.
+  Set<ShareFormat> get formats {
+    final watching = {
+      for (final one in _viewers) one.identity,
+      for (final MapEntry(key: identity, value: offer) in _offers.entries)
+        if (offer.isLetIn) identity,
+    };
+    return {
+      for (final format in ShareFormat.newer)
+        if (watching.every((one) => _formats[one]?.contains(format) ?? false))
+          format,
+    };
+  }
 
   /// What the person said about a device and its key.
   final _answers = <(String, String), bool>{};
@@ -517,6 +542,7 @@ class SharedWatch {
     // Letting one key package in says nothing about another. The server also repeats an
     // offer after a lost connection, and then has to hear the answer again.
     _offers[identity] = _Offer(base64Encode(offer.deviceKey), offer.reference);
+    _formats[identity] = ShareFormat.named(message['formats']);
     _judge();
     _all._onChanged();
   }
@@ -793,6 +819,14 @@ class Watch {
   /// The person stops watching.
   void stop() => _finish(WatchEnd.stopped, tell: true);
 
+  /// The pictures came as [format], and could not be played. This asks again without it, and
+  /// the person who shares then sends H.264.
+  void cannotPlay(ShareFormat format) {
+    if (_end != null || !_all._host.playableFormats.contains(format)) return;
+    _all._host.cannotPlay(format);
+    _askAgain();
+  }
+
   void _ask() {
     _drop();
     _patience ??= Timer(
@@ -806,7 +840,12 @@ class Watch {
     } on CallKeyError {
       return _finish(WatchEnd.notAvailable);
     }
-    _all._tell(_groupId, 'watch_ask', {'key_package': base64Encode(package)});
+    final formats = _all._host.playableFormats;
+    _all._tell(_groupId, 'watch_ask', {
+      'key_package': base64Encode(package),
+      if (formats.isNotEmpty)
+        'formats': [for (final format in formats) format.name],
+    });
   }
 
   void _drop() {

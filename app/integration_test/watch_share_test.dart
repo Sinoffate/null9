@@ -740,7 +740,9 @@ void main() {
     ) async {
       final viewer = await inCall();
       final sharer = await inCall(onCard: cardFor(15));
-      expect(await sharer.service.shareEncoders(), [ShareEncoder.nvenc]);
+      expect(await sharer.service.shareEncoders(), {
+        ShareEncoder.nvenc: {ShareFormat.av1},
+      });
       await sharer.share();
       expect(encoderOf(sharer), ShareEncoder.nvenc);
       await viewer.watch(sharer, call.channel);
@@ -756,6 +758,48 @@ void main() {
       expect(sharer.service.state.value.shareNotice, isNull);
       await sharer.service.stopShare();
       expect(sharer.service.state.value.shares, isEmpty);
+    }, skip: sharePart == null);
+
+    testWidgets('sends AV1 while everyone who watches can play it', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardFor(600));
+      Future<void> comesAs(WatchPerson one, String codec) async {
+        await one.watching
+            .detailsOf(one.watched)
+            .firstWhere((details) => details?.codec == codec)
+            .timeout(const Duration(seconds: 50));
+        await one.sees(sharer);
+      }
+
+      await sharer.share(format: ShareFormat.av1);
+      await viewer.watch(sharer, call.channel);
+      await comesAs(viewer, 'AV1');
+
+      // As an older app, or one on Android.
+      final older = await person();
+      older.watching.playableFormats = const {};
+      await older.watch(sharer, call.channel);
+      await comesAs(older, 'H264');
+      await comesAs(viewer, 'H264');
+      older.watching.close(older.watched);
+      await comesAs(viewer, 'AV1');
+    }, skip: sharePart == null);
+
+    testWidgets('goes to H.264 when someone can not play AV1 after all', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardFor(600));
+      await sharer.share(format: ShareFormat.av1);
+      await viewer.watch(sharer, call.channel);
+      viewer.watching.watches.single.cannotPlay(ShareFormat.av1);
+      await viewer.watching
+          .detailsOf(viewer.watched)
+          .firstWhere((details) => details?.codec == 'H264')
+          .timeout(const Duration(seconds: 20));
+      await viewer.sees(sharer);
     }, skip: sharePart == null);
 
     testWidgets('leaves the share to the kit if it can not capture', (

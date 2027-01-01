@@ -362,6 +362,18 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Trouble with the microphone
+
+The app tells someone when they are hard to hear or distorted, as
+[voice settings](voice-settings.md#trouble-with-the-microphone) describes. For that it listens to their
+own microphone, on their device.
+
+- It hears nothing of a closed or muted microphone. The microphone's own track starts and stops
+  it, so no part of the app can open one without the other knowing.
+- Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
+  else learns of the hint.
+- It never opens the microphone or changes how loud it is.
+
 ## Text files
 
 The app shows the start of every text file that people share, and all of it when someone presses it.
@@ -510,6 +522,14 @@ viewers hear the person, a share also keeps the microphone working beside other 
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
 
+## Watching a share
+
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
+AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device. The
+server passes it on to the app of the person who shares and to nobody else. It keeps it in
+memory only until that person's app has let the viewer in, and never writes it down. It passes
+on only names that it knows, and refuses a list of more than 8.
+
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as
@@ -585,6 +605,30 @@ person chooses that, and only during a call.
   it on a locked phone.
 - Trying the button in the settings changes nothing in a call.
 
+## Making way for a phone call
+
+When an Android phone rings during a call, Null9 closes the microphone and plays nothing of the call
+until the phone is free again. It is on at first, and can be turned off.
+
+- **The microphone stays closed afterwards,** until the person presses "Unmute". Somebody may still
+  be talking to people in the room.
+- **One switch is an exception, and it is off at first.** With it on, the app opens the microphone
+  again, after a sound that says so. It opens only one that this phone call closed. It stays closed
+  if the person or a moderator had closed it, or if anything about it changed meanwhile: another
+  microphone, a mute, a lost right to speak, a call that was joined while the phone rang. The text
+  beside the switch says it.
+- **The camera goes off, and a shared screen turns black.** Both stay so until the person turns them
+  on again. The phone says that it rings only once it does, so viewers can see the first moment, such
+  as who calls. The app says so where a share starts.
+- **The app learns only that the phone rings or is in use.** Android tells that to every app without a
+  permission, and not who calls. Nothing of it is kept, logged or sent. Others see the usual signs for
+  muted and deafened.
+- **A phone that rings silently** may count only once the person answers. Until then the call goes on
+  as before, and so does a shared screen.
+- **The notification on a locked phone** can't open the microphone after a phone call. It only opens
+  the app.
+- **Calls in other apps** don't count, because Android doesn't tell them apart from ours.
+
 ## Words in pictures
 
 The app can read the words in a picture that someone is about to send, so that people find it
@@ -635,6 +679,16 @@ for streaming with another program, or turn it off.
   type in.
 - It changes nothing for anyone else, and the server is not told.
 
+## How a stream went
+
+After a stream, the app shows the person [how it went](streams.md#how-a-stream-went). All of it is counted on
+their device, and neither the server nor anyone else is told.
+
+- **No viewer is kept.** Their ids are in memory while the stream runs, and only two numbers are left at the end.
+- The last ten are in the app's settings on the device, with the title and the id of the channel. They are
+  deleted when the sign-in ends, and another account never gets them.
+- Nothing about it is logged. The line about it waits while [streamer mode](#streamer-mode) is on.
+
 ## How the host's machine does
 
 The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host
@@ -671,6 +725,33 @@ A game that they add by hand counts as picked.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
+
+## Programs that control Null9
+
+People can let scripts and button boxes press a few buttons of the app. [The guide](control-from-programs.md)
+lists the commands. This part comes after 0.5.0.
+
+- **It is no protection from a bad program.** Whatever runs as the person can press keys, read the screen and use the
+  app as they do. The keys are there so that the person sees what each program did, gives each only what it needs, and
+  takes out one alone. The app says so above the list, always.
+- **Nothing listens** until the person turns it on and adds a program. Then it is a named pipe on Windows and a socket
+  in the person's own folder on Linux. Only the same user of the computer can open it. It is no network address, not
+  even one of this computer alone, so no web page can reach it.
+- **A key is 140 random bits.** The app shows it once and keeps only its SHA-256 hash. The `null9` command reads it
+  from a file or from its input, and never takes it as an argument, because every user of a Linux computer can read those.
+  On Linux it refuses a file that others can open. On Windows it doesn't check: there the person's own folder keeps
+  others out, and a file elsewhere needs its permissions set by hand. The command sends
+  the key only after the system has confirmed that the same user runs the other end.
+- **The list of commands is short.** None starts a share or a camera, reads or writes messages, changes settings, or does
+  anything to other people. Unmuting, joining with an open microphone and playing sounds are off for each program until the
+  person allows them. A mute by a moderator stays.
+- **A program learns only** whether the person is in a call and muted. Every refusal says the same. A refused channel
+  also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
+  still give away that there was a channel to ask for, which the person can join anyway.
+- **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **The link of an invite is never a command,** because a web page chooses what stands in it.
+- **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
+  a channel it joined. Nothing of it goes to the server or into a log.
 
 ## Settings for each game
 
@@ -745,6 +826,23 @@ No other company passes notifications on, so none can see them, or that there ar
   the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
   notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
   the phone can press "Stay" or "Leave now" there.
+
+### Voice channels on the home screen
+
+On Android, a widget can show who is in up to 4 voice channels that the person chose. Others can
+read a home screen, so there is a choice to show numbers in place of names. Streamer mode always shows
+numbers.
+
+- The phone asks the server over the connection above, at most once a minute, and only while the phone
+  is unlocked with its screen on. The server learns which channels are on the home screen, and when the
+  phone was in use. It stores and logs neither.
+- The server checks each answer against what the person may see then. A hidden channel looks like an
+  empty one.
+- The app keeps the names in memory only, and the widget drops them after 30 minutes without news and after
+  signing out. The names of the chosen channels and their server are in a file that other apps can't read.
+- From Android 16 on, the widget stays off the lock screen. If a phone shows it there all the same, it has
+  numbers only.
+- Any app can open Null9's screen. A secret that only the widget has keeps them from making it join a call.
 
 ## Planned, not built
 
