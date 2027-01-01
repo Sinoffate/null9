@@ -102,6 +102,7 @@ void main() {
         cable,
         _Network('wwan0', ['2001:db8:1::77']),
         _Network('docker0', ['172.17.0.1']),
+        _Network('podman0', ['10.88.0.1']),
       ]);
       await look(tester, [wifi, cable, mobile]);
       expect(count, 0);

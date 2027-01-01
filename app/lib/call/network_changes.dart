@@ -171,9 +171,11 @@ class SeenNetworks implements NetworkChanges {
       ],
   };
 
-  /// Networks between programs on this computer.
+  /// Networks between programs on this computer. A VPN is none of them, because the call may
+  /// go through it.
   static final _virtual = RegExp(
-    r'^(docker|veth|br-|virbr|vboxnet|vmnet|vEthernet|VMware|VirtualBox)',
+    r'^(docker|podman|cni|veth|br-|virbr|lxcbr|lxdbr|vboxnet|vmnet|vEthernet|VMware'
+    r'|VirtualBox)',
   );
 
   @override
