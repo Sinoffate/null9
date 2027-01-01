@@ -26,6 +26,9 @@ without the switch "Try what comes after 0.5.0", which
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show
   numbers in place of names, and needs "Notifications on this phone".
+- **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
+  in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
+  each one may do. It does not protect you from a bad program.
 
 ## Streams
 
@@ -33,17 +36,13 @@ without the switch "Try what comes after 0.5.0", which
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
   encoder have no numbers about the picture yet.
-
-- **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
-  in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
-  each one may do. It does not protect you from a bad program.
 - **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
   menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
   disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
 - **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
   when you share your screen in a call. Null9 never says whether anyone follows you.
 - **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
-- This needs an update of the server.
+- Hearing of streams needs an update of the server.
 
 ## Chat
 
