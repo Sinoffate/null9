@@ -436,6 +436,8 @@ class WhatServerKnows extends StatelessWidget {
     'The size of a file, who loaded it, and when',
     'How far you have read. It tells nobody else',
     'Whom you blocked, and who may write to you',
+    'The internet address of your device. If you connect directly to someone, they '
+        'can see it too',
   ];
 
   @override
