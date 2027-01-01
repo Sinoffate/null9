@@ -979,6 +979,39 @@ void main() {
     );
   });
 
+  test('gives, reads and removes the words in a picture', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, {'words': 'Route test'})
+        : reply(request, 204);
+    await api.setPictureWords('f1', 'Route test');
+    expect(requests.single.$3, {'words': 'Route test'});
+    expect(await api.pictureWords('f1'), 'Route test');
+    await api.removePictureWords('f1');
+    expect(requests.map((request) => '${request.$1} ${request.$2}'), [
+      'PUT /api/v1/files/f1/words',
+      'GET /api/v1/files/f1/words',
+      'DELETE /api/v1/files/f1/words',
+    ]);
+  });
+
+  test('says in which pictures a search found words', () async {
+    answer = (request, _) => reply(request, 200, {
+      'messages': [
+        {
+          ..._message,
+          'files': [
+            {'id': 'f1', 'name': 'a.png', 'size': 5, 'has_words': true},
+          ],
+        },
+      ],
+      'has_more': false,
+      'found_in_pictures': ['f1'],
+    });
+    final found = await api.search('s1', 'route');
+    expect(found.foundInPictures, {'f1'});
+    expect(found.messages.single.files.single.hasWords, isTrue);
+  });
+
   test('sends a reply with its nonce', () async {
     answer = (request, _) => reply(request, 201, _message);
     await api.send('c1', body: 'Hi', nonce: 'n1', threadRootId: 'm0');

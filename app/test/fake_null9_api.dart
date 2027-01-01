@@ -1086,12 +1086,24 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     int? before,
   }) async {
     _check('search $query');
+    final inPictures = {
+      for (final MapEntry(key: id, value: words) in words.entries)
+        if (words.contains(query)) id,
+    };
     final page = await _page(
-      posted.where((m) => m.body.contains(query)),
+      posted.where(
+        (m) =>
+            m.body.contains(query) ||
+            m.files.any((file) => inPictures.contains(file.id)),
+      ),
       before,
       null,
     );
-    return MessagePage(page.messages.reversed.toList(), hasMore: page.hasMore);
+    return MessagePage(
+      page.messages.reversed.toList(),
+      hasMore: page.hasMore,
+      foundInPictures: inPictures,
+    );
   }
 
   @override
@@ -1579,6 +1591,32 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     }
     if (bytes.length != size) throw StateError('Wrong size');
     contents[fileId] = bytes;
+  }
+
+  /// The words in each picture, by the id of its file.
+  final Map<String, String> words = {};
+
+  /// Why the server takes no words.
+  ApiException? wordsFailure;
+
+  @override
+  Future<void> setPictureWords(String fileId, String words) async {
+    _check('words $fileId');
+    if (wordsFailure case final failure?) throw failure;
+    this.words[fileId] = words;
+  }
+
+  @override
+  Future<String> pictureWords(String fileId) async {
+    _check('show words $fileId');
+    return words[fileId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<void> removePictureWords(String fileId) async {
+    _check('remove words $fileId');
+    words.remove(fileId);
   }
 
   @override

@@ -11,6 +11,8 @@ import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
+import '../picture_words/outgoing_words.dart';
+import '../picture_words/words_scope.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
@@ -39,6 +41,7 @@ class Null9 extends StatefulWidget {
     this.links,
     this.streamWindows,
     this.frame,
+    this.words,
   });
 
   final AppModel app;
@@ -55,6 +58,9 @@ class Null9 extends StatefulWidget {
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
 
+  /// Null reads no words in pictures.
+  final WordsReader? words;
+
   @override
   State<Null9> createState() => _Null9State();
 }
@@ -63,8 +69,10 @@ class _Null9State extends State<Null9> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) =>
-        FileSettings(settings: widget.settings, child: _app(context)),
+    builder: (context, _) => FileSettings(
+      settings: widget.settings,
+      child: WordsScope(reader: widget.words, child: _app(context)),
+    ),
   );
 
   /// Builds everything below [context] again. What never changes, such as a title in an

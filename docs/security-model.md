@@ -581,6 +581,13 @@ stranger, and what reads it is C and C++ code. So:
 - **All or nothing.** An error, a crash or too little time gives no words, never some of them.
 - **Its answer is text from a stranger.** It is checked for size and for characters that nobody
   can see. It must only ever be shown as plain text, and go into no file, log or command.
+- **Only what is sent is read,** the very same bytes. A picture that was changed or covered first is read
+  again, so nothing covered is in its words.
+- **The sender decides.** They can see the words and take them out before sending, and take them out
+  later. A setting under "Files" turns reading off. Words that aren't there 3 seconds after pressing "Send" are
+  left out.
+- **In channels only.** Words in private messages belong inside what is sealed. Until the app can
+  do that, it doesn't read pictures there.
 - **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
   crash leaves no copy of the memory.
 

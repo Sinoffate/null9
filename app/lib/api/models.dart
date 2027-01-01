@@ -903,12 +903,18 @@ class Reaction {
 /// A file that came with a message.
 @immutable
 class SharedFile {
-  const SharedFile({required this.id, required this.name, required this.size});
+  const SharedFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    this.hasWords = false,
+  });
 
   SharedFile.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
-      size = json['size'] as int;
+      size = json['size'] as int,
+      hasWords = json['has_words'] as bool? ?? false;
 
   final String id;
 
@@ -917,6 +923,9 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+
+  /// Whether the device of whoever shared it read words in it.
+  final bool hasWords;
 }
 
 /// A picture of a server's own, for messages and reactions there.
@@ -1363,15 +1372,25 @@ class DecisionPage {
 }
 
 class MessagePage {
-  const MessagePage(this.messages, {this.hasMore = false});
+  const MessagePage(
+    this.messages, {
+    this.hasMore = false,
+    this.foundInPictures = const {},
+  });
 
   MessagePage.fromJson(Json json)
     : messages = listOf(json['messages'], Message.fromJson),
-      hasMore = json['has_more'] as bool;
+      hasMore = json['has_more'] as bool,
+      foundInPictures = {
+        ...(json['found_in_pictures'] as List? ?? const []).cast<String>(),
+      };
 
   /// Oldest first.
   final List<Message> messages;
   final bool hasMore;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
 }
 
 /// A thread that the person follows.

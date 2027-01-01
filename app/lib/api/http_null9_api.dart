@@ -1047,6 +1047,20 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<void> setPictureWords(String fileId, String words) =>
+      _ask('PUT', '/files/$fileId/words', body: {'words': words});
+
+  @override
+  Future<String> pictureWords(String fileId) => readAnswer(
+    _ask('GET', '/files/$fileId/words'),
+    (json) => json['words'] as String,
+  );
+
+  @override
+  Future<void> removePictureWords(String fileId) =>
+      _ask('DELETE', '/files/$fileId/words');
+
+  @override
   Future<void> cancelFile(String fileId) => _ask('DELETE', '/files/$fileId');
 
   @override

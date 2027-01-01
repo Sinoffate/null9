@@ -338,6 +338,16 @@ abstract interface class Null9Api implements FileSource {
   /// [size] bytes. Errors in [content] come out as they are.
   Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
 
+  /// Gives the server the [words] in a picture that no message has yet, so that a search finds
+  /// it. An older server answers [ApiProblem.notFound].
+  Future<void> setPictureWords(String fileId, String words);
+
+  /// The words in a picture, as plain text from whoever sent it.
+  Future<String> pictureWords(String fileId);
+
+  /// Takes the words out of a picture that this person sent.
+  Future<void> removePictureWords(String fileId);
+
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
 

@@ -27,6 +27,8 @@ import 'interfaces/interface_frame.dart';
 import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
+import 'picture_words/outgoing_words.dart';
+import 'picture_words/picture_words.dart';
 import 'plex/plex_account.dart';
 import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
@@ -216,6 +218,10 @@ Future<void> main(List<String> arguments) async {
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       frame: frame,
+      words: switch (PictureWords.installed()) {
+        final program? => WordsReader(PictureWords(program: program).read),
+        null => null,
+      },
     ),
   );
   unawaited(updates.start());

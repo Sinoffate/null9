@@ -30,6 +30,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+- **Find a picture by its words.** Null9 on your computer reads the words in a picture that you send in a
+  channel, and Search finds it for everyone who can see the channel. Press "Words" beside the picture to see them or to
+  take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 
 ## Game nights
 

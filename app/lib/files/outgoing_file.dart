@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../picture_words/outgoing_words.dart';
 import 'image_check.dart';
 import 'photo_details.dart';
 
@@ -39,6 +40,9 @@ class OutgoingFile {
 
   /// Whether the server has all of it.
   bool isUploaded = false;
+
+  /// The words in it, for the search. Null if nobody reads them.
+  OutgoingWords? words;
 }
 
 /// A file that someone picked, wherever it comes from.

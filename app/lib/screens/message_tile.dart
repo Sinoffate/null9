@@ -360,10 +360,14 @@ class MessageContent extends StatelessWidget {
     super.key,
     required this.session,
     required this.message,
+    this.foundInPictures = const {},
   });
 
   final Session session;
   final Message message;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -395,6 +399,11 @@ class MessageContent extends StatelessWidget {
             messageId: message.id,
             fileId: file.id,
             line: line,
+          ),
+          words: (
+            api: session.api,
+            isOwn: message.authorId == session.account.id,
+            found: foundInPictures,
           ),
         ),
     ],
