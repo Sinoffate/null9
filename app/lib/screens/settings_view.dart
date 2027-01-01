@@ -4,6 +4,7 @@ import '../activity/activity_page.dart';
 import '../control/control_page.dart';
 import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
+import '../games_in_common/my_games_window.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
@@ -60,11 +61,16 @@ final streamerPage = SettingsPage(
   (settings, _, _) => StreamerPage(settings: settings),
 );
 
-/// Only where the app can see which games run.
-final activityPage = SettingsPage(
-  'Activity',
+/// Only where the app can see which games run, or the server can compare games.
+final gamesPage = SettingsPage(
+  'Games',
   Icons.sports_esports_outlined,
-  (_, session, _) => ActivityPage(games: session.games!),
+  (settings, session, _) => ActivityPage(
+    games: session.games,
+    above: session.hasMyGames
+        ? MyGamesSection(session: session, settings: settings)
+        : null,
+  ),
 );
 
 /// Only on a computer, for who sees what comes after the next release.
@@ -206,7 +212,7 @@ final settingsHeadings = <(String, List<SettingsPage>)>[
   ('Talking', [soundPage, soundboardPage, whispersPage]),
   (
     'Playing and streaming',
-    [activityPage, streamsPage, streamerPage, controlPage],
+    [gamesPage, streamsPage, streamerPage, controlPage],
   ),
   (
     'The app',
@@ -263,7 +269,7 @@ class SettingsList extends StatelessWidget {
       (page != hotkeysPage || hasHotkeys) &&
       (page != whispersPage || hasWhispers) &&
       (page != soundboardPage || hasSoundboard) &&
-      (page != activityPage || hasGames) &&
+      (page != gamesPage || hasGames) &&
       (page != streamsPage || hasCardDecoding) &&
       (page != statusPage || hasStatuses) &&
       (page != controlPage || hasControl) &&

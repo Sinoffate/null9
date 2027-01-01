@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/games_in_common/models.dart';
 import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -2434,6 +2435,48 @@ void main() {
       });
       expect(await api.serverThemes('s1'), isNull);
     });
+  });
+
+  test('shares games and compares them', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'games': [
+        {'name': 'Hollow Hills', 'steam_app': 7},
+        {'name': 'Kart', 'steam_app': null},
+      ],
+    });
+    const mine = [SharedGame('Hollow Hills', steamApp: 7), SharedGame('Kart')];
+    expect(await api.myGames(), mine);
+
+    answer = (request, _) => reply(request, 204);
+    await api.changeMyGames(add: mine, remove: ['Old']);
+    expect((requests.last.$1, requests.last.$2), ('PATCH', '/api/v1/me/games'));
+    expect(requests.last.$3, {
+      'add': [
+        {'name': 'Hollow Hills', 'steam_app': 7},
+        {'name': 'Kart'},
+      ],
+      'remove': ['Old'],
+    });
+    await api.stopSharingGames();
+    expect(requests.last.$1, 'DELETE');
+
+    answer = (request, _) => reply(request, 200, {
+      'games': [
+        {
+          'name': 'Kart',
+          'user_ids': ['ann', 'ben'],
+        },
+      ],
+      'not_sharing': ['cy'],
+    });
+    final found = await api.compareGames('s1', {'ben', 'cy'});
+    expect(requests.last.$2, '/api/v1/servers/s1/games/compare');
+    expect(requests.last.$3, {
+      'user_ids': ['ben', 'cy'],
+    });
+    expect(found.games.single.userIds, {'ann', 'ben'});
+    expect(found.notSharing, {'cy'});
   });
 
   group('previews of links', () {

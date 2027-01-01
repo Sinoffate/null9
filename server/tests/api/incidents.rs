@@ -895,6 +895,13 @@ const STILL_WORKS: &[&str] = &[
     "PUT /channels/{channel}/picks/me/pass",
     "DELETE /channels/{channel}/picks/me/pass",
     "DELETE /channels/{channel}/picks/{user}",
+    "POST /channels/{channel}/boards",
+    "PATCH /boards/{board}",
+    "DELETE /boards/{board}",
+    "PUT /boards/{board}/background",
+    "DELETE /boards/{board}/background",
+    "POST /boards/{board}/open",
+    "POST /boards/{board}/close",
 ];
 
 /// Every address that can change something, from the list in `lib.rs`.
@@ -935,6 +942,7 @@ fn every_address_that_writes_to_a_channel_is_known_here() {
         "guest",
         "own-login",
         "takeover",
+        "shelf",
     ];
     let others = ["register", "setup", "sign-in", "sign-out"];
     for address in &all {

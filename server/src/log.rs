@@ -5,7 +5,8 @@
 //! They never hold message text or invite codes. `details` never holds the id or name of a
 //! person, because deleting an account could not clear it there. An entry about a channel or group that
 //! someone cannot see is left out for them completely, and so is one about a report that they
-//! cannot read.
+//! cannot read. So are entries about the game shelf, for everyone who may not edit it: a title or
+//! a gap would tell them of a closed section.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -269,6 +270,7 @@ pub async fn list(
              AND ($10::timestamptz IS NULL OR created_at >= $10)
              AND ($11::timestamptz IS NULL OR created_at < $11)
              AND (report_id IS NULL OR report_id = ANY($12))
+             AND ($14 OR NOT starts_with(action, 'shelf_'))
          ORDER BY id DESC LIMIT $13",
     )
     .bind(server_id)
@@ -284,6 +286,7 @@ pub async fn list(
     .bind(wanted.until)
     .bind(reports)
     .bind(PAGE + 1)
+    .bind(access.server.contains(Permissions::EDIT_SHELF))
     .fetch_all(&mut *db)
     .await?;
     let has_more = entries.len() as i64 > PAGE;

@@ -78,7 +78,7 @@ void main() {
       ],
       'Talking': ['Voice and sound', 'Soundboard', 'Whispers'],
       'Playing and streaming': [
-        'Activity',
+        'Games',
         'Streams',
         'Streamer mode',
         'Control pad',

@@ -33,6 +33,7 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.sharesGames = false,
     this.knowsMovingIn = true,
     this.movesInTogether = true,
   });
@@ -48,6 +49,7 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
+      sharesGames = json['shares_games'] as bool?,
       knowsMovingIn = json['moves_in'] == true,
       movesInTogether = json['moves_in_inner_groups'] == true;
 
@@ -76,6 +78,10 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// Whether the person lets others compare their games. Null from a server that is too old
+  /// for that.
+  final bool? sharesGames;
+
   /// Whether the server takes what comes from an old one. False for one that is too old.
   final bool knowsMovingIn;
 
@@ -93,6 +99,7 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    sharesGames: sharesGames,
     knowsMovingIn: knowsMovingIn,
     movesInTogether: movesInTogether,
   );

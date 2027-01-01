@@ -135,6 +135,8 @@ pub struct Details {
     deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// The same for the game shelf.
+    has_shelf: bool,
     /// The same for polls.
     has_polls: bool,
     /// So that an app can tell that groups can lie in other groups.
@@ -319,6 +321,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_stream_plans: true,
         deletes_many: true,
         has_pins: true,
+        has_shelf: true,
         has_polls: true,
         has_inner_groups: true,
         has_forms: true,

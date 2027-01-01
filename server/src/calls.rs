@@ -21,6 +21,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    boards,
     cameras::{Holder, Room},
     channels::Kind,
     config::CallConfig,
@@ -34,7 +35,7 @@ use crate::{
     rounds,
     servers::ScreenLimits,
     stand_ins,
-    temporary::{self, EMPTY_FOR, Guest},
+    temporary::{self, Guest},
 };
 
 type State = axum::extract::State<App>;
@@ -427,7 +428,7 @@ impl OldWhispers {
 pub const OVER_AFTER: Duration = Duration::from_secs(30);
 
 /// Longer than anyone asks about in `Seen::is_over`.
-const REMEMBER: Duration = EMPTY_FOR;
+const REMEMBER: Duration = boards::EMPTY_FOR;
 
 /// Remembers which calls had people in them, to know when one is over.
 #[derive(Default)]

@@ -379,6 +379,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.show_direct(news).await?;
                         }
                     }
+                    // Whoever has the board open has another connection for it.
+                    Ok(Wake::Board(_)) => {}
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     // These come by themselves, below.
                     Ok(Wake::Counters(..)) => {}

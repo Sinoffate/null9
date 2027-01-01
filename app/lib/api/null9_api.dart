@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
@@ -127,6 +128,21 @@ abstract interface class Null9Api implements FileSource {
 
   /// Replaces all of the person's status.
   Future<Account> setStatus(PersonStatus status);
+
+  /// The games that this person lets others compare.
+  Future<List<SharedGame>> myGames();
+
+  /// Shares some games, and takes out others by name.
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  });
+
+  /// The server forgets the whole list.
+  Future<void> stopSharingGames();
+
+  /// The games that at least two of this person and [userIds] have.
+  Future<GameComparison> compareGames(String serverId, Set<String> userIds);
 
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);

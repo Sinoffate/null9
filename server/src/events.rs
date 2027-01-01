@@ -34,6 +34,8 @@ pub enum Wake {
     Picks(Uuid, Uuid),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
+    /// Something about a whiteboard changed, other than what is drawn on it.
+    Board(Uuid),
     /// This server now listens for changes. Look for any from just before.
     Everyone,
     /// The database connection was lost, and with it any changes sent meanwhile.
@@ -162,6 +164,10 @@ pub enum Personal {
     },
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
+        server_id: Uuid,
+    },
+    /// Something that they can see on the game shelf of this server.
+    ShelfChanged {
         server_id: Uuid,
     },
 }
@@ -311,17 +317,11 @@ pub async fn wake_user(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
 }
 
 pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal) -> Result<()> {
-    let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
-    notify(db, format!("personal:{user_id}:{change}")).await
+    tell_people(db, &[user_id], change).await
 }
 
-/// The same for many at once.
 pub async fn tell_people(db: &mut PgConnection, people: &[Uuid], change: Personal) -> Result<()> {
-    let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
-    let query =
-        "SELECT pg_notify($1, 'personal:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id";
-    sqlx::query(query).bind(CHANNEL).bind(people).bind(change).execute(db).await?;
-    Ok(())
+    tell_each(db, "personal", people, change).await
 }
 
 /// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,
@@ -340,14 +340,28 @@ pub async fn picks_changed(db: &mut PgConnection, server_id: Uuid, channel_id: U
 }
 
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
+    tell_each(db, "direct", people, news).await
+}
+
+async fn tell_each(
+    db: &mut PgConnection,
+    kind: &str,
+    people: &[Uuid],
+    news: impl Serialize,
+) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
-    sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
+    sqlx::query("SELECT pg_notify($1, $4 || ':' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
         .bind(CHANNEL)
         .bind(people)
         .bind(news)
+        .bind(kind)
         .execute(db)
         .await?;
     Ok(())
+}
+
+pub async fn wake_board(db: &mut PgConnection, board_id: Uuid) -> Result<()> {
+    notify(db, format!("board:{board_id}")).await
 }
 
 /// PostgreSQL sends this only once the transaction commits.
@@ -371,6 +385,7 @@ fn parse(payload: &str) -> Option<Wake> {
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
         }
+        ["board", id] => Some(Wake::Board(id.parse().ok()?)),
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,
     }
@@ -467,9 +482,30 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // Files that were announced or uploaded, but never sent. Also parts of a backup that no
         // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
+             SELECT ctid FROM files WHERE message_id IS NULL AND board_id IS NULL
+                 AND NOT sent_direct
+                 AND section_id IS NULL
                  AND in_backup IS NOT TRUE AND created_at < now() - interval '1 day'
              LIMIT 5000 FOR UPDATE SKIP LOCKED))",
+        // What was taken off the game shelf, and what it said before. The same 30 days as in
+        // `shelf::kept_for`.
+        "DELETE FROM shelf_games WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_games
+             WHERE deleted_at < now() - interval '30 days' LIMIT 100))",
+        "DELETE FROM shelf_sections WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_sections
+             WHERE deleted_at < now() - interval '30 days' LIMIT 500))",
+        "DELETE FROM shelf_versions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_versions
+             WHERE replaced_at < now() - interval '30 days' LIMIT 5000))",
+        // Files that no version has any more.
+        "DELETE FROM files WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM files f WHERE section_id IS NOT NULL AND NOT EXISTS (
+                 SELECT FROM shelf_versions v
+                 WHERE v.section_id = f.section_id AND f.id = ANY(v.file_ids)) LIMIT 500))",
+        // An app that was away for longer than this starts over.
+        "DELETE FROM board_changes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM board_changes WHERE created_at < now() - interval '1 day' LIMIT 5000))",
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

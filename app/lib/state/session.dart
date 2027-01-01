@@ -22,6 +22,7 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
+import '../games_in_common/steam_link.dart';
 import '../call_signs/call_signs.dart';
 import '../direct/direct_messages.dart';
 import '../events/planned_event.dart';
@@ -164,6 +165,7 @@ class Session extends ChangeNotifier {
     this._findPreview,
     this._settings,
     this.games,
+    this.steam,
     this._makeDirect,
     Idleness? idleness,
     this.streamLog,
@@ -405,6 +407,9 @@ class Session extends ChangeNotifier {
 
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
+
+  /// This person's own connection to Steam.
+  final SteamLink? steam;
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
@@ -1806,6 +1811,12 @@ class Session extends ChangeNotifier {
   /// Whether the person sees and sets statuses. The server may be too old for them.
   bool get showsStatuses => triesNext && account.hasStatuses;
 
+  /// Whether the person can compare games with others. The server may be too old for that.
+  bool get comparesGames => triesNext && account.sharesGames != null;
+
+  /// Whether the person gets to their own games. Whoever shares them can always stop.
+  bool get hasMyGames => comparesGames || (account.sharesGames ?? false);
+
   /// What someone says about themselves, as others see it, on the server on screen or on
   /// [serverId].
   PersonStatus statusOf(String userId, {String? serverId}) =>
@@ -2039,7 +2050,7 @@ class Session extends ChangeNotifier {
     if (_wasReady) {
       _reconnections.add(null);
       predictions.reconnected();
-      unawaited(_loadAccount());
+      unawaited(loadAccount());
       _friends.changed();
       _members.keys.forEach(_loadMembers);
     }
@@ -2101,7 +2112,7 @@ class Session extends ChangeNotifier {
         unawaited(_loadMembers(serverId));
         if (event.userId case final userId?) {
           _profileChanges.add(userId);
-          if (userId == account.id) unawaited(_loadAccount());
+          if (userId == account.id) unawaited(loadAccount());
         }
       case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
@@ -2412,8 +2423,10 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Another device of the person, or a newer server, may have changed it.
-  Future<void> _loadAccount() async {
+  /// Something else than [changeProfile] may have changed it, such as another device or a newer
+  /// server.
+  Future<void> loadAccount() async {
+    if (_isDisposed) return;
     try {
       _setAccount(await api.me());
     } on ApiException {

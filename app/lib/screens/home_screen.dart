@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../games_in_common/games_in_common_view.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../away/away_question.dart';
@@ -148,6 +149,7 @@ enum _Pane {
   requests,
   threads,
   events,
+  games,
   search,
   settings,
   server,
@@ -1193,6 +1195,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         all.singleOrNull;
   }
 
+  /// Shows which games the person has in common with [people].
+  void _findGame(Iterable<String> people) => setState(() {
+    _pane = _Pane.games;
+    _players = [...people];
+  });
+
+  /// Whom the page of games in common starts with.
+  List<String> _players = const [];
+
   /// Whether there is anything to show about private conversations.
   bool get _hasDirect => switch (_session.direct?.access) {
     null || DirectAccess.loading || DirectAccess.notOnServer => false,
@@ -2185,6 +2196,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'in $name',
         ThreadsView(session: _session, onOpen: _openThread),
       ),
+      _Pane.games => (
+        'Games in common',
+        'in $name',
+        GamesInCommonView(
+          // Other people make it start again.
+          key: ValueKey((_session.serverId, _players)),
+          session: _session,
+          settings: widget.settings,
+          people: _players,
+        ),
+      ),
       _Pane.events when eventId != null => (
         'Event',
         'in $name',
@@ -2328,7 +2350,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasHotkeys: _hotkeys != null,
                           hasSoundboard: _board != null,
                           hasWhispers: _whispers != null,
-                          hasGames: _session.games != null,
+                          hasGames:
+                              _session.games != null || _session.hasMyGames,
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
                           hasStart: _session.triesLater,
@@ -2740,6 +2763,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInStreams: _pane == _Pane.streams || _shownStream != null,
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,
       isInRequests: _pane == _Pane.requests,
+      onGames: () => _findGame(switch (_session.callChannel) {
+        final channel? => _session.callers(channel.id).keys,
+        null => const [],
+      }),
+      onFindGame: (channel) => _findGame(_session.callers(channel.id).keys),
+      isInGames: _pane == _Pane.games,
       onSettings: () => _openServerSettings(isPhone: isPhone),
       onTool: _openTool,
       openTool: _pane == _Pane.server && _isTool ? _serverPlace : null,
@@ -2800,7 +2829,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasHotkeys: _hotkeys != null,
                       hasSoundboard: _board != null,
                       hasWhispers: _whispers != null,
-                      hasGames: _session.games != null,
+                      hasGames: _session.games != null || _session.hasMyGames,
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
                       hasStart: _session.triesLater,

@@ -39,7 +39,7 @@ pub async fn set(
     // Never for a private message, whose words belong inside of what is sealed. The lock keeps
     // the message from being sent in between.
     sqlx::query(
-        "SELECT FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
+        "SELECT FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND board_id IS NULL
              AND channel_id IS NOT NULL
          FOR UPDATE",
     )

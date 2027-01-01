@@ -7,6 +7,7 @@ import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
@@ -1458,6 +1459,44 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     _ask('PUT', '/me/status', body: status.toJson()),
     Account.fromJson,
   );
+
+  @override
+  Future<List<SharedGame>> myGames() => readAnswer(
+    _ask('GET', '/me/games'),
+    (json) => [
+      for (final game in json['games'] as List)
+        SharedGame.fromJson(game as Json),
+    ],
+  );
+
+  @override
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  }) => _ask(
+    'PATCH',
+    '/me/games',
+    body: {
+      'add': [for (final game in add) game.toJson()],
+      'remove': remove,
+    },
+  );
+
+  @override
+  Future<void> stopSharingGames() => _ask('DELETE', '/me/games');
+
+  @override
+  Future<GameComparison> compareGames(String serverId, Set<String> userIds) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/servers/$serverId/games/compare',
+          body: {
+            'user_ids': [...userIds],
+          },
+        ),
+        GameComparison.fromJson,
+      );
 
   @override
   Future<Account> setJoinSound(Uint8List sound) =>

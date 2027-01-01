@@ -37,6 +37,8 @@ pub struct Account {
     pub banner: Option<Uuid>,
     pub join_sound: Option<Uuid>,
     pub status: Option<sqlx::types::Json<Status>>,
+    /// Whether they let others compare their games. Only they are told.
+    pub shares_games: bool,
     /// Always true. An older server says nothing, and would take no notice of `move_in`.
     pub moves_in: bool,
     /// The same for groups in groups.
@@ -107,6 +109,7 @@ pub async fn insert(
         banner: None,
         join_sound: None,
         status: None,
+        shares_games: false,
         moves_in: true,
         moves_in_inner_groups: true,
     };
@@ -214,7 +217,8 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
              u.name_effect, u.frame, b.id AS banner, s.id AS join_sound, st.status,
-             TRUE AS moves_in, TRUE AS moves_in_inner_groups
+             TRUE AS moves_in, TRUE AS moves_in_inner_groups,
+             EXISTS (SELECT FROM shared_games g WHERE g.user_id = u.id) AS shares_games
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
          LEFT JOIN shown_statuses st ON st.user_id = u.id
          LEFT JOIN banners b ON b.user_id = u.id

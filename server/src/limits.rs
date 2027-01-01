@@ -67,6 +67,7 @@ pub struct Limits {
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
+    shelf: Bucket<Uuid>,
     link_previews: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
@@ -76,10 +77,15 @@ pub struct Limits {
     incident_changes: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    board_changes: Bucket<Uuid>,
+    /// Counts points.
+    board_drafts: Bucket<Uuid>,
     stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
+    games_changes: Bucket<Uuid>,
+    games_compared: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     dice: Bucket<Uuid>,
@@ -152,6 +158,7 @@ impl Default for Limits {
             themes: Bucket::new(10.0, 1.0 / 60.0),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
+            shelf: Bucket::new(30.0, 0.5),
             link_previews: Bucket::new(20.0, 0.5),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
@@ -161,10 +168,17 @@ impl Default for Limits {
             incident_changes: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            // Someone who writes by hand makes three or four strokes in a second.
+            board_changes: Bucket::new(100.0, 10.0),
+            // A pen gives about 120 points in a second, and an app sends them in 20 messages.
+            board_drafts: Bucket::new(3_000.0, 500.0),
             stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
+            games_changes: Bucket::new(60.0, 0.5),
+            // Slow, because each time says something about what others have.
+            games_compared: Bucket::new(10.0, 0.1),
             stand_in_questions: Bucket::new(5.0, 5.0 / 86_400.0),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -322,6 +336,10 @@ impl Limits {
         self.emoji.take(user)
     }
 
+    pub fn shelf(&self, user: Uuid) -> Result<()> {
+        self.shelf.take(user)
+    }
+
     pub fn link_preview(&self, user: Uuid) -> Result<()> {
         self.link_previews.take(user)
     }
@@ -369,6 +387,17 @@ impl Limits {
         self.typing.take(session)
     }
 
+    /// For something that changes a whiteboard for everyone. A large change takes more of these.
+    pub fn board_changes(&self, user: Uuid, count: usize) -> Result<()> {
+        self.board_changes.take_many(user, count as f64)
+    }
+
+    /// For what someone is drawing at this moment. Every message costs something, however
+    /// short it is.
+    pub fn board_draft(&self, session: Uuid, points: usize) -> Result<()> {
+        self.board_drafts.take_many(session, points as f64 + 5.0)
+    }
+
     /// For the emoji that float over a stream.
     pub fn stream_reaction(&self, user: Uuid) -> Result<()> {
         self.stream_reactions.take(user)
@@ -376,6 +405,14 @@ impl Limits {
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
+    }
+
+    pub fn games_change(&self, user: Uuid) -> Result<()> {
+        self.games_changes.take(user)
+    }
+
+    pub fn games_compare(&self, user: Uuid) -> Result<()> {
+        self.games_compared.take(user)
     }
 
     pub fn stand_in_question(&self, user: Uuid) -> Result<()> {

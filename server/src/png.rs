@@ -10,7 +10,7 @@ pub const MAX_FRAMES: u32 = 100;
 /// Each frame stays for at least this long, or a picture could keep a device busy.
 const MIN_MILLISECONDS: u32 = 40;
 
-/// The picture in a theme has at most this many pixels on a side.
+/// The picture in a theme, or of a game on the shelf, has at most this many pixels on a side.
 pub const BACKDROP: u32 = 1600;
 
 /// The largest width and height of the picture in the preview of a link.
@@ -28,7 +28,7 @@ pub fn is_emoji(file: &[u8]) -> bool {
     check(file, MOVING).is_some()
 }
 
-/// The same for the picture in a theme. It has no opacity, and never moves.
+/// The same for the picture in a theme, or of a game on the shelf. It has no opacity, and never moves.
 pub fn is_backdrop(file: &[u8]) -> bool {
     check_opaque(file, BACKDROP, BACKDROP).is_some()
 }

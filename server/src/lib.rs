@@ -37,6 +37,7 @@ mod away;
 mod badges;
 mod batches;
 mod bingo;
+mod boards;
 mod brackets;
 mod bulk_delete;
 mod buzzer;
@@ -122,6 +123,8 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod shared_games;
+mod shelf;
 mod slow_mode;
 mod sound;
 mod sound_check;
@@ -179,8 +182,13 @@ pub struct Shared {
     limits: limits::Limits,
     keys: keys::Calls,
     password_slots: Arc<Semaphore>,
+    /// Comparing can hold several long lists in memory.
+    comparing_slots: Arc<Semaphore>,
+    changing_games: Arc<Semaphore>,
     connections: live::Connections,
     phones: live::Connections,
+    board_viewers: live::Connections,
+    boards: boards::Rooms,
     terminals: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
@@ -264,8 +272,12 @@ impl App {
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
+            comparing_slots: Arc::new(Semaphore::new(2)),
+            changing_games: Arc::new(Semaphore::new(2)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
+            board_viewers: live::Connections::default(),
+            boards: boards::Rooms::default(),
             terminals: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
@@ -439,6 +451,10 @@ fn router(app: App) -> Router {
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
+        .route(
+            "/me/games",
+            get(shared_games::list).patch(shared_games::change).delete(shared_games::stop),
+        )
         .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         // From before there was one list for everything. Older apps still use it.
@@ -472,6 +488,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
+        .route("/servers/{server}/games/compare", post(shared_games::compare))
         .route("/servers/{server}/members/{user}", delete(members::remove))
         .route("/servers/{server}/members/{user}/poke", post(pokes::send))
         .route(
@@ -756,11 +773,41 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/files", post(files::announce))
         .route("/channels/{channel}/gifs", post(gifs::choose))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/channels/{channel}/boards", get(boards::list).post(boards::create))
+        .route("/boards/{board}", get(boards::show).patch(boards::update).delete(boards::delete))
+        .route(
+            "/boards/{board}/background",
+            put(boards::set_background).delete(boards::remove_background),
+        )
+        .route("/boards/{board}/open", post(boards::reopen))
+        .route("/boards/{board}/close", post(boards::close))
+        .route("/boards/{board}/live", get(boards::connect))
         .route(
             "/files/{file}/words",
             get(picture_words::show).put(picture_words::set).delete(picture_words::remove),
         )
         .route("/files/{file}/have", post(direct::has_file))
+        .route("/servers/{server}/shelf", get(shelf::list))
+        .route("/servers/{server}/shelf/games", post(shelf::add_game))
+        .route("/servers/{server}/shelf/deleted", get(shelf::taken_off))
+        .route("/servers/{server}/shelf/files", post(shelf::announce))
+        .route("/servers/{server}/shelf/readers", post(shelf::readers))
+        .route("/servers/{server}/shelf/search", post(shelf::search))
+        .route(
+            "/shelf/games/{game}",
+            get(shelf::show).patch(shelf::update_game).delete(shelf::take_off_game),
+        )
+        .route("/shelf/games/{game}/restore", post(shelf::restore_game))
+        .route("/shelf/games/{game}/sections", post(shelf::add_section))
+        .route("/shelf/pictures/{picture}", get(shelf::picture))
+        .route(
+            "/shelf/sections/{section}",
+            patch(shelf::update_section).delete(shelf::take_off_section),
+        )
+        .route("/shelf/sections/{section}/place", put(shelf::place))
+        .route("/shelf/sections/{section}/restore", post(shelf::restore_section))
+        .route("/shelf/sections/{section}/versions", get(shelf::versions))
+        .route("/shelf/versions/{version}", get(shelf::version))
         .route("/live", get(live::connect))
         .route("/terminals/{group}/live", get(terminals::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
@@ -825,6 +872,10 @@ fn router(app: App) -> Router {
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/messages/{message}/previews", post(link_previews::add))
         .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
+        .route(
+            "/api/v1/shelf/games/{game}/picture",
+            put(shelf::set_picture).delete(shelf::remove_picture),
+        )
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

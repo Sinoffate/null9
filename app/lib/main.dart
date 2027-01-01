@@ -186,6 +186,7 @@ Future<void> main(List<String> arguments) async {
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
+    steamKey: SystemSecret.steamKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
     findPreview: (link) => const LinkFetcher().find(
       link,
