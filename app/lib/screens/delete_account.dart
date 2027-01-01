@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
+import '../stand_ins/away_section.dart' show giveBack;
+import '../stand_ins/models.dart';
+import '../stand_ins/stand_in_parts.dart';
+import '../stand_ins/stand_in_words.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -10,6 +14,7 @@ import '../theme/palette.dart';
 import '../two_factor/models.dart';
 import '../two_factor/two_factor_dialogs.dart';
 import 'parts.dart';
+import 'pick_member.dart';
 
 /// Says what deleting the account does, and does it once the password is given.
 class DeleteAccount extends StatefulWidget {
@@ -68,7 +73,15 @@ class _DeleteAccountState extends State<DeleteAccount> {
   Future<void> _handOver(ServerDetails server) async {
     final owner = await showDialog<Member>(
       context: context,
-      builder: (_) => _NewOwnerDialog(session: _session, server: server),
+      builder: (_) => PickMemberDialog(
+        session: _session,
+        server: server,
+        title: 'Hand over ${server.name}',
+        text:
+            'The new owner can do everything on the server. You cannot take it '
+            'back.',
+        whenAlone: 'Nobody else is on this server. Invite someone first, or delete it.',
+      ),
     );
     if (owner == null || !mounted) return;
     await _askWhoItIs(
@@ -142,7 +155,14 @@ class _DeleteAccountState extends State<DeleteAccount> {
     foregroundColor: context.palette.onLeave,
   );
 
-  Widget _server(ServerDetails server) => Column(
+  /// Whoever owned [server] before, if they can still take it back.
+  WayBack? _wayBack(ServerDetails server) {
+    final way = _session.standIns.wayBackOn(server.id);
+    return way?.newOwner.id == _session.account.id ? way : null;
+  }
+
+  /// With [way], only the old owner can get it.
+  Widget _server(ServerDetails server, {WayBack? way}) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 8,
     children: [
@@ -152,14 +172,20 @@ class _DeleteAccountState extends State<DeleteAccount> {
         runSpacing: 8,
         children: [
           OutlinedButton(
-            onPressed: _isBusy ? null : () => _handOver(server),
+            onPressed: _isBusy
+                ? null
+                : way == null
+                ? () => _handOver(server)
+                : () => giveBack(context, _session, way),
             child: Text(
               'Hand over',
               semanticsLabel: 'Hand over ${server.name}',
             ),
           ),
           OutlinedButton(
-            onPressed: _isBusy ? null : () => _deleteServer(server),
+            onPressed: _isBusy || way != null
+                ? null
+                : () => _deleteServer(server),
             child: Text(
               'Delete server',
               semanticsLabel: 'Delete ${server.name}',
@@ -167,10 +193,32 @@ class _DeleteAccountState extends State<DeleteAccount> {
           ),
         ],
       ),
+      if (way != null) ...[
+        Fact(
+          Icons.lock_outline,
+          'You can delete it ${inDays(way.daysLeft)}. Until then, you can give '
+          'it only to ${way.oldOwner.displayName}.',
+        ),
+        Fact(
+          Icons.info_outline,
+          'With your account, ${server.name} goes back to '
+          '${way.oldOwner.displayName}',
+          detail: 'You took it over less than 30 days ago.',
+        ),
+      ],
     ],
   );
 
-  List<Widget> _form(List<ServerDetails> own) {
+  List<Widget> _form(List<ServerDetails> all) {
+    // These go back by themselves, so they are in nobody's way.
+    final own = [
+      for (final server in all)
+        if (_wayBack(server) == null) server,
+    ];
+    final returning = [
+      for (final server in all)
+        if (_wayBack(server) case final way?) _server(server, way: way),
+    ];
     final cancel = OutlinedButton(
       onPressed: _isBusy ? null : widget.onCancel,
       child: const Text('Cancel'),
@@ -185,11 +233,22 @@ class _DeleteAccountState extends State<DeleteAccount> {
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         for (final server in own) _server(server),
+        ...returning,
         ...problem,
         cancel,
       ];
     }
     return [
+      ...returning,
+      for (final way in _session.standIns.all.waysBack)
+        if (way.oldOwner.id == _session.account.id)
+          Fact(
+            Icons.warning_amber_rounded,
+            "You can't take ${way.serverName} back after this",
+            detail:
+                '${way.serverName} stays with ${way.newOwner.displayName} for '
+                'good.',
+          ),
       // Without onSubmitted, so that Enter can't delete the account.
       LabelledField(
         label: 'Password',
@@ -216,7 +275,7 @@ class _DeleteAccountState extends State<DeleteAccount> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _session,
+    listenable: Listenable.merge([_session, _session.standIns]),
     builder: (context, _) => DefaultTextStyle.merge(
       style: const TextStyle(fontSize: 16, height: 1.5),
       child: Column(
@@ -276,128 +335,5 @@ class _Said extends StatelessWidget {
           ),
       ],
     ),
-  );
-}
-
-/// Has the person choose who gets their server.
-class _NewOwnerDialog extends StatefulWidget {
-  const _NewOwnerDialog({required this.session, required this.server});
-
-  final Session session;
-  final ServerDetails server;
-
-  @override
-  State<_NewOwnerDialog> createState() => _NewOwnerDialogState();
-}
-
-class _NewOwnerDialogState extends State<_NewOwnerDialog> {
-  final _filter = TextEditingController();
-  late Future<List<Member>> _others = _load();
-  Member? _picked;
-
-  Future<List<Member>> _load() => widget.session.othersOn(widget.server.id);
-
-  @override
-  void dispose() {
-    _filter.dispose();
-    super.dispose();
-  }
-
-  bool _isWanted(Member member) {
-    final wanted = _filter.text.trim().toLowerCase();
-    return member.displayName.toLowerCase().contains(wanted) ||
-        member.username.contains(wanted);
-  }
-
-  Widget _list(List<Member> others) {
-    if (others.isEmpty) {
-      return const Text(
-        'Nobody else is on this server. Invite someone first, or delete it.',
-      );
-    }
-    final shown = others.where(_isWanted).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
-      children: [
-        LabelledField(
-          label: 'Find a member',
-          controller: _filter,
-          onChanged: (_) => setState(() {}),
-        ),
-        Expanded(
-          child: shown.isEmpty
-              ? const Text('Nobody found.')
-              : Material(
-                  type: MaterialType.transparency,
-                  child: RadioGroup<Member>(
-                    groupValue: _picked,
-                    onChanged: (member) => setState(() => _picked = member),
-                    child: ListView.builder(
-                      itemCount: shown.length,
-                      itemBuilder: (_, index) => RadioListTile<Member>(
-                        contentPadding: EdgeInsets.zero,
-                        value: shown[index],
-                        // Two people can have the same name.
-                        title: Text(shown[index].displayName),
-                        subtitle: Text(shown[index].username),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Hand over ${widget.server.name}'),
-    content: SizedBox(
-      width: 420,
-      height: 400,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          const Text(
-            'The new owner can do everything on the server. You cannot take it '
-            'back.',
-          ),
-          Expanded(
-            child: FutureBuilder(
-              future: _others,
-              builder: (context, answer) => switch (answer) {
-                AsyncSnapshot(hasError: true) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 12,
-                  children: [
-                    Problem('${answer.error}'),
-                    OutlinedButton(
-                      onPressed: () => setState(() => _others = _load()),
-                      child: const Text('Try again'),
-                    ),
-                  ],
-                ),
-                AsyncSnapshot(:final data?) => _list(data),
-                _ => const Text('Loading…'),
-              },
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _picked == null
-            ? null
-            : () => Navigator.pop(context, _picked),
-        child: const Text('Continue'),
-      ),
-    ],
   );
 }

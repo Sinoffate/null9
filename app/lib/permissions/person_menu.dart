@@ -12,6 +12,7 @@ import '../profiles/person_picture.dart';
 import '../reports/report_window.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
+import '../stand_ins/old_owner.dart';
 import '../state/session.dart';
 import '../whispers/whisper_windows.dart';
 import 'call_moderation.dart';
@@ -45,6 +46,7 @@ List<Widget> personActions(
   }
   final may = server.permissions.contains;
   final isBelow = session.outranks(Subject.person(userId));
+  final way = oldOwnerHere(session, userId);
   // Only where these entries have a place to lead to.
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
@@ -165,16 +167,21 @@ List<Widget> personActions(
           icon: Icons.person_remove_outlined,
           text: 'Remove from ${server.name}',
           isHarmful: true,
-          onPressed: () =>
-              unawaited(showRemoveDialog(context, session, userId)),
+          onPressed: way != null
+              ? null
+              : () => unawaited(showRemoveDialog(context, session, userId)),
         ),
       if (isBelow && may('ban_members'))
         MenuRow(
           icon: Icons.block,
           text: 'Ban from ${server.name}',
           isHarmful: true,
-          onPressed: () => unawaited(showBanDialog(context, session, userId)),
+          onPressed: way != null
+              ? null
+              : () => unawaited(showBanDialog(context, session, userId)),
         ),
+      if (way != null && isBelow && (may('kick_members') || may('ban_members')))
+        WayBackReason(way),
     ],
   ]);
 }

@@ -152,3 +152,6 @@ without the switch "Try what comes after 0.5.0", which
   when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- Pick someone who can take over your server if you don't use Null9 for a long time. They have to say yes, and you choose whether that takes 30, 60 or 90
+  days. Opening Null9 and pressing anything in it once is enough to stop it, and you can take the server back for 30 days afterwards. It is at the end of the page "Server".
+- "Health" has a page to print for whoever has to look after the machine without you, with lines to fill in by hand. Null9 keeps nothing of it.

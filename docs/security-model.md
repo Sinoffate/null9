@@ -876,7 +876,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open
 - [Looking around in a copy](look-around.md) before an update, which only the real server can reach
-- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back. The server part is built, and the app says that someone uses it and shows the notices. Its screens are missing
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back. It is built, and the app shows it behind the switch for what comes after 0.5.0
 
 ## What we do not promise
 

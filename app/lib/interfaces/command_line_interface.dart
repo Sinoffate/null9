@@ -141,6 +141,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
             : null,
+        standIn: _host.standIn,
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
         fillIn: switch (_host.session.channel) {

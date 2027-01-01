@@ -63,6 +63,12 @@ import '../status/own_menu.dart';
 import '../sounds/tones.dart';
 import '../start/start_parts.dart';
 import '../start/starter.dart';
+import '../stand_ins/models.dart';
+import '../stand_ins/stand_in_news.dart';
+import '../stand_ins/stand_in_notes.dart';
+import '../stand_ins/stand_in_notices.dart';
+import '../stand_ins/stand_in_windows.dart';
+import '../stand_ins/stand_in_words.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
@@ -121,6 +127,7 @@ import 'settings_view.dart';
 import 'slow_mode.dart';
 import 'temporary_channel.dart';
 import 'stream_view.dart';
+import 'menu_parts.dart';
 import 'streams_view.dart';
 import 'watched_share_source.dart';
 import 'threads_view.dart';
@@ -233,6 +240,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ReadyMatch? _shownMatch;
   Timer? _matchGoes;
   late final StreamSubscription<LivePoke> _fromPokes;
+  late final StreamSubscription<StandInNews> _fromStandIns;
+  late final StandInMemory _standIns;
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
@@ -333,6 +342,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _openGiven(task);
+    });
+    _standIns = StandInMemory(_session, widget.settings);
+    _fromStandIns = widget.notifications.openedStandIns.listen((news) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      unawaited(_openStandIn(news.serverId));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
@@ -667,6 +682,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromMatchNotices.cancel());
     _matchGoes?.cancel();
     unawaited(_fromPokes.cancel());
+    unawaited(_fromStandIns.cancel());
+    _standIns.dispose();
     unawaited(_fromReports.cancel());
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
@@ -1272,6 +1289,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _serverPlace = place;
   });
 
+  void _openAway(String serverId) {
+    _session.selectServer(serverId);
+    _openServer(const OverviewPlace(showsAway: true));
+  }
+
+  /// Opens what this person has to do with a stand-in on a server. Null without a part in it.
+  VoidCallback? _standInOf(String? serverId) {
+    if (serverId == null) return null;
+    final standIns = _session.standIns;
+    final ownId = _session.account.id;
+    if (standIns.wayBackOn(serverId) case final way?) {
+      return way.oldOwner.id == ownId
+          ? () => unawaited(
+              showTakeBackWindow(_inside.currentContext!, serverId, _standIns),
+            )
+          : () => _openAway(serverId);
+    }
+    return switch (standIns.on(serverId)) {
+      StandIn(part: StandInPart.owner) => () => _openAway(serverId),
+      StandIn(part: StandInPart.standIn, :final phase)
+          when phase != StandInPhase.asked || _session.triesLater =>
+        () => unawaited(
+          showStandInWindow(_inside.currentContext!, serverId, _standIns),
+        ),
+      _ => null,
+    };
+  }
+
+  /// From a notification, which can be what started the app.
+  Future<void> _openStandIn(String serverId) async {
+    if (!_session.standIns.isKnown) await _session.standIns.load();
+    if (mounted) _standInOf(serverId)?.call();
+  }
+
+  /// What the menu of a server's tab has of it. The owner finds it in the settings.
+  List<MenuAction> _standInActions(String serverId) {
+    final open = _standInOf(serverId);
+    final ownId = _session.account.id;
+    final way = _session.standIns.wayBackOn(serverId);
+    return [
+      if (open != null)
+        if (way?.oldOwner.id == ownId)
+          MenuAction(
+            Icons.undo,
+            'Take the server back… ${daysText(way!.daysLeft)} left',
+            open,
+          )
+        else if (_session.standIns.on(serverId)?.part == StandInPart.standIn)
+          MenuAction(Icons.person_outline, 'Stand-in', open),
+    ];
+  }
+
   /// Opens a page of the settings beside the list of channels.
   void _openTool(ServerPlace place) => setState(() {
     _pane = _Pane.server;
@@ -1477,7 +1546,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() => _settingsPage = null);
     } else if (_pane == _Pane.server && _serverPlace != null && !_isTool) {
       _openServer(switch (_serverPlace) {
-        HealthPlace(showsWeek: true) => const HealthPlace(),
+        HealthPlace(showsWeek: true) ||
+        HealthPlace(showsLetter: true) => const HealthPlace(),
+        StandInPlace() => const OverviewPlace(showsAway: true),
         _ => null,
       });
     } else if (_pane == _Pane.streams &&
@@ -1617,6 +1688,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
               BlockedNotes(session: _session),
+              StandInNotes(
+                session: _session,
+                memory: _standIns,
+                streamerMode: widget.app.streamerMode,
+                onWindow: (serverId) => unawaited(
+                  showStandInWindow(
+                    _inside.currentContext!,
+                    serverId,
+                    _standIns,
+                  ),
+                ),
+                onTakeBack: (serverId) => unawaited(
+                  showTakeBackWindow(
+                    _inside.currentContext!,
+                    serverId,
+                    _standIns,
+                  ),
+                ),
+                onAway: _openAway,
+                onPick: (serverId) {
+                  _session.selectServer(serverId);
+                  _openServer(const StandInPlace());
+                },
+                onAbout: (note) =>
+                    unawaited(showStepInAbout(_inside.currentContext!, note)),
+              ),
               TrustNote(checks: _session.codeChecks),
               DirectNotes(
                 session: _session,
@@ -2069,7 +2166,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PageHeader(
           title: title,
           detail: detail!,
-          onBack: isPhone || eventId != null ? _back : null,
+          onBack:
+              isPhone ||
+                  eventId != null ||
+                  _pane == _Pane.server &&
+                      (place is StandInPlace ||
+                          place is HealthPlace && place.showsLetter)
+              ? _back
+              : null,
           actions: [
             if (_pane == _Pane.streams && _hasWideHeader) ...[
               PlanStreamButton(_session),
@@ -2237,6 +2341,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onSettings: () => _openSettings(isPhone: true),
                 onStreamerMode: () => _showSettings(streamerPage),
                 onSearch: () => _show(_Pane.search),
+                standInActions: _standInActions,
                 isPhone: true,
               ),
             )
@@ -2460,6 +2565,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.people => _showPeople(of: _peopleChannel),
       },
       showDecisions: _session.showsDecisions ? _showDecisions : null,
+      standIn: _standInOf(_session.serverId),
       closePage: () {
         if (!_session.hasRoomForThread) _pins = null;
         _closePane();
@@ -2686,6 +2792,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
+          standInActions: _standInActions,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
               : () => _showPeople(of: _peopleChannel),
@@ -2997,6 +3104,7 @@ class _TopBar extends StatelessWidget {
     required this.onSettings,
     required this.onStreamerMode,
     required this.onSearch,
+    required this.standInActions,
     this.onServer,
     this.onPeople,
     this.arePeopleOpen = false,
@@ -3011,6 +3119,9 @@ class _TopBar extends StatelessWidget {
   /// Opens the page about streamer mode.
   final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
+
+  /// What the menu of a server's tab offers.
+  final List<MenuAction> Function(String serverId) standInActions;
 
   /// Called when a server is chosen.
   final VoidCallback? onServer;
@@ -3042,13 +3153,21 @@ class _TopBar extends StatelessWidget {
                 child: Row(
                   children: [
                     for (final server in session.servers)
-                      _ServerTab(
-                        session: session,
-                        server: server,
-                        onTap: () {
-                          session.selectServer(server.id);
-                          onServer?.call();
-                        },
+                      ListenableBuilder(
+                        listenable: session.standIns,
+                        builder: (context, _) => ActionMenu(
+                          title: server.name,
+                          actions: [standInActions(server.id)],
+                          hasKeys: true,
+                          builder: (_) => _ServerTab(
+                            session: session,
+                            server: server,
+                            onTap: () {
+                              session.selectServer(server.id);
+                              onServer?.call();
+                            },
+                          ),
+                        ),
                       ),
                     IconButton(
                       tooltip: 'Add a server',

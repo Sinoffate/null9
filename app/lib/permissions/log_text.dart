@@ -68,6 +68,12 @@ const logActions = {
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
+  'stand_in_asked': 'Stand-ins asked',
+  'stand_in_accepted': 'Stand-ins who said yes',
+  'stand_in_ended': 'Stand-ins ended',
+  'step_in_started': 'Stepping in begun',
+  'step_in_called_off': 'Stepping in called off',
+  'way_back_ended': 'Servers that can no longer be taken back',
   'server_created': 'Server made',
   'moved_in': 'Moved in from an old server',
   'server_updated': 'Server settings',
@@ -220,7 +226,43 @@ String logText(Session session, LogEntry entry) {
     'invite_deleted' when entry.userId == entry.actorId =>
       'deleted their own invite',
     'invite_deleted' => 'deleted an invite that $whom made',
-    'owner_changed' => 'made $whom the owner',
+    'owner_changed' => switch (details['how']) {
+      'stepped_in' =>
+        'made $whom the owner, because the owner was away for a long time',
+      'taken_back' => 'took the server back',
+      'returned' =>
+        'gave the server back to $whom, because the new owner deleted their '
+            'account',
+      _ => 'made $whom the owner',
+    },
+    'stand_in_asked' => 'asked $whom to be the stand-in',
+    'stand_in_accepted' => 'said yes to being the stand-in',
+    'stand_in_ended' => switch (details['why']) {
+      'declined' => 'said no to being the stand-in',
+      'by_stand_in' => 'stopped being the stand-in',
+      'no_answer' =>
+        'ended the question to $whom about being the stand-in, because no '
+            'answer came',
+      'not_a_member' =>
+        'ended that $whom is the stand-in, because they are no longer a member',
+      'new_owner' =>
+        'ended that $whom is the stand-in, because the server got another '
+            'owner',
+      'stepped_in' =>
+        'ended that $whom is the stand-in, because they own the server now',
+      _ => 'ended that $whom is the stand-in',
+    },
+    'step_in_started' => 'began to step in for the owner',
+    'step_in_called_off' => switch (details['why']) {
+      'owner_is_back' =>
+        'stopped $whom from stepping in, because the owner is back',
+      'started_anew' =>
+        'stopped $whom from stepping in, because the server was moved or '
+            'restored',
+      _ => 'called off stepping in for the owner',
+    },
+    'way_back_ended' =>
+      'ended that $whom can take the server back, because they left',
     'server_updated' => _serverChange(details),
     'away_channel_set' => switch (details['minutes']) {
       final int minutes =>
