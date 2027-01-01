@@ -360,6 +360,8 @@ pub async fn create(
             access.server
         }
     };
+    let grantable =
+        body.group_id.map_or(access.grantable(), |group| access.grantable_in_group(group));
     let in_group = body.group_id.is_some();
     if body.follows_group == Some(true) && !in_group {
         return invalid("Only a channel in a group can follow one.");
@@ -412,7 +414,7 @@ pub async fn create(
         overrides::stop_following(&mut tx, &[id]).await?;
     }
     for change in &body.overrides {
-        overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
+        overrides::write(&mut tx, &access, Place::Channel(id), grantable, change).await?;
     }
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;

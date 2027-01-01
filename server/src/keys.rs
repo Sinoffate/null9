@@ -41,7 +41,7 @@ use crate::{
     guests,
     limits::Limits,
     permissions::Permissions,
-    streams,
+    protection, streams,
 };
 
 pub use self::{group::ServerKey, wire::Bytes};
@@ -692,6 +692,16 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         answers.groups.insert(question.group_id, refused);
     }
     find_willing(&mut db, questions, &mut answers).await?;
+    for question in questions {
+        let Some(server) = servers.get(&question.channel_id) else { continue };
+        let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
+        // Like those who don't accept it, so that the speaker is not told who they are.
+        let people: Vec<Uuid> = question.people.iter().copied().collect();
+        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        for listener in out {
+            answers.accepts.remove(&(question.group_id, listener));
+        }
+    }
     Ok(answers)
 }
 
@@ -726,6 +736,7 @@ async fn find_willing(
     for question in questions {
         let pairs = question.people.iter().map(|listener| (*listener, question.speaker.user));
         let accepts = pairs.filter(|pair| willing.contains(&pair.0) && !blocked.contains(pair));
+        let accepts = accepts.map(|(listener, _)| (question.group_id, listener));
         answers.accepts.extend(accepts);
     }
     Ok(())

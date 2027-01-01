@@ -24,7 +24,7 @@ use crate::{
     permissions::{Permissions, Rules},
     place_roles::{self, Settings},
     previews::{self, Trial},
-    roles, temporary,
+    role_givers, roles, temporary,
 };
 
 type State = axum::extract::State<App>;
@@ -308,7 +308,7 @@ async fn set_in_channel(
     temporary::keep_following(&mut tx, channel_id).await?;
     let before = Settings::of_channel(&mut tx, channel_id).await?;
     stop_following(&mut tx, &[channel_id]).await?;
-    let held = access.channel(channel_id);
+    let held = access.grantable_in(channel_id);
     for change in change.list(&mut tx, &access, &before.overrides).await? {
         write(&mut tx, &access, Place::Channel(channel_id), held, &change).await?;
     }
@@ -330,7 +330,7 @@ async fn set_in_group(
     require_group(&mut tx, server_id, group_id).await?;
     access.require_in(group_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
     let before = Settings::of_group(&mut tx, group_id).await?;
-    let held = access.group(group_id);
+    let held = access.grantable_in_group(group_id);
     for change in change.list(&mut tx, &access, &before.overrides).await? {
         write(&mut tx, &access, Place::Group(group_id), held, &change).await?;
     }
@@ -355,7 +355,7 @@ pub async fn require_group(db: &mut PgConnection, server_id: Uuid, group_id: Uui
     Ok(())
 }
 
-/// Checks and saves one override. `held` is what the caller may do in that place.
+/// Checks and saves one override. `held` is what the caller may give to others in that place.
 pub async fn write(
     db: &mut PgConnection,
     access: &Access,
@@ -428,6 +428,9 @@ pub async fn write(
         .execute(&mut *db)
         .await?;
     }
+    if change.role_id.is_some() {
+        role_givers::require_sound(db, access.server_id).await?;
+    }
     changed(place, change, old, new).add_if_changed(db, access).await
 }
 
@@ -471,10 +474,10 @@ pub async fn insert_fresh(
         require_possible(*rules)?;
         let subject = Subject::Role(*role_id);
         if ranked.insert(*role_id) {
-            let (old, held) = (Rules::default(), access.server);
+            let (old, held) = (Rules::default(), access.grantable());
             require_change(db, access, *place, held, subject, old, *rules).await?;
         } else {
-            require_grantable(access.server, rules.allow | rules.deny)
+            require_grantable(access.grantable(), rules.allow | rules.deny)
                 .map_err(|error| blocked(error, subject))?;
         }
     }
@@ -563,7 +566,7 @@ pub async fn follow(
 ) -> Result<()> {
     let old = by_subject(&in_force(db, channel_id).await?)?;
     let new = by_subject(&stored(db, group_id).await?)?;
-    let held = access.channel(channel_id);
+    let held = access.grantable_in(channel_id);
     let subjects: HashSet<Subject> = old.keys().chain(new.keys()).copied().collect();
     for subject in subjects {
         let before = old.get(&subject).copied().unwrap_or_default();

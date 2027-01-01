@@ -46,6 +46,7 @@ mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod protection;
 mod quality;
 mod reactions;
 mod recording;

@@ -743,9 +743,9 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
-| `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
+| `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `hidden_in_list`, `limits` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `own_only`, `givers` and `protection` (with the names of the roles), `color`, `hidden_in_list`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite. For a role in one place, the entry names the channel or group. `by_server` is true for the role that comes with a temporary channel |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -840,8 +840,8 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `knows_parts`?, `color`?, `limits`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `own_only`?, `knows_parts`?, `color`?, `limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `own_only`?, `expected_own_only`?, `givers`?, `expected_givers`?, `protection`?, `expected_protection`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /servers/{server}/place-roles` | |
@@ -964,6 +964,66 @@ role has its place in the same order as the others.
 
 An older server has no `temporary_role_id` in its answers, and knows nothing of this.
 
+### Who may act on a role, and who may give it
+
+Three more settings of a role, all empty at first, so an update changes nothing for anyone:
+
+| Setting | What it holds |
+| --- | --- |
+| `protection` | For each act, the ids of the roles whose people may do it to the people with this role |
+| `givers` | The ids of roles whose people may give this role |
+| `own_only` | Those of its `permissions` that its people may not give to others |
+
+**`protection`** has up to five names. One that is missing means everyone who ranks above, and an
+empty list means nobody.
+
+| Name | Covers | Takes |
+| --- | --- | --- |
+| `remove` | Kicking and banning | `kick_members` and `ban_members` |
+| `time_out` | Giving and ending a timeout | `time_out_members` |
+| `mute` | Muting and stopping a camera, and ending both | `mute_members` |
+| `move` | Moving to another call, taking out of one and letting back in | `move_members` and `take_out_members` |
+| `whisper` | Whispering | `whisper` |
+
+- It only makes the rule about ranks stricter. Whoever acts also needs the permission and the
+  higher rank. Whispers don't go by rank, so there it is the only rule about who.
+- When someone has several roles that say so, whoever acts has to be allowed by each of them.
+- The owner and administrators are always allowed. An administrator still has to rank above.
+- For muting, moving and whispering, a role [held only there](#roles-in-one-channel-or-group)
+  counts on both sides. Moving takes it in both channels.
+- Changing one takes the permissions in the last column, with `manage_roles` and the higher rank.
+- It keeps nobody out who may change the role or take it away from someone.
+- A whisper that a role prevents looks like one that the person does not accept.
+- In a `PATCH`, `protection` holds only the names to change, and `null` stands for everyone who ranks
+  above. `expected_protection` works the same way.
+
+**`givers`** lets people hand out a role without `give_roles`, and without having what it allows.
+
+- They have to rank above the role. They never give it to themselves or take it from themselves,
+  and take it only from people who rank below them. During a timeout, or when a role of theirs says
+  never to `give_roles`, they can do neither.
+- Invites with the role follow the same rules, both when they are made and when someone joins.
+- Their own [limits](#limits-for-roles) still count.
+- In one channel or group, they can give it only if they have everything there that the role allows.
+- **Changing the list** takes what giving the role takes, without being named for it.
+- Such a role can't allow `administrator`, `manage_roles`, `give_roles` or
+  `change_channel_permissions`, also not in a channel or group, and it can't be a giver of another
+  role. Whatever would lead to that is refused with `400`.
+- **Giving someone a role that is a giver** takes being able to give the other role too. Otherwise
+  two people could do for each other what neither may do alone. The same goes for a role for temporary
+  channels.
+
+**`own_only`** makes having a permission and giving it two things.
+
+- Wherever a change takes having a permission, it also takes being allowed to give it: in a role, in a
+  channel, and when giving, taking or deleting a role that has it.
+- With several roles, one that allows the permission without it in `own_only` is enough.
+- It changes nothing for the owner and administrators, so it can't hold `administrator`.
+- It can only hold what the role allows. What leaves `permissions` leaves this list too.
+
+`expected_givers` and `expected_own_only` work like `expected_permissions`. A role that is deleted leaves
+all these lists. A server where roles have no `protection` knows none of this, and would ignore it.
+
 ### Parts of broad permissions
 
 Some permissions used to cover more. Now each of these names stands for one thing, and what
@@ -1037,6 +1097,16 @@ as a whole or in a channel, and the limits that change for them in `old_limits` 
 `new_limits`, where `null` means none. `more_people` is true when there are more than the 200
 that are listed. `opened_channels` holds the channels that someone could not see before. All of
 it is only about channels that the person asking can see, and says nothing of others.
+
+Each of the `people` also has `gained_to_give` and `lost_to_give`, for what they may give to others.
+For a `PATCH`, the answer also says what the change does through
+[the role's other settings](#who-may-act-on-a-role-and-who-may-give-it):
+
+- `handed_out` holds the permissions that the roles in `handed_out_by` could not give with this
+  role before. Apps ask before they save that.
+- `protection` has an entry for each act that changes. `stopped` and `allowed` are the people who
+  may no longer do it or now may, as far as their roles in the whole server go, without the owner
+  and administrators. `more_people` is true when there are more than the 200 that are listed.
 
 ## Channels
 
@@ -1249,7 +1319,12 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 that their roles allow in the whole server, and the `role_ids` that settle it. Without a limit
 `most` is `null`.
 
-`preview` gives the `permissions` and `limits` that a role or person has in the server, and the `permissions` in each of
+Each permission also has `may_give`: whether their roles let them give it to others there. `protected_by`
+lists their roles that say [who may act on them](#who-may-act-on-a-role-and-who-may-give-it), each with
+`role_id` and `protection`. `hands_out` lists the roles that they may give in the whole server because a role of
+theirs is a giver.
+
+`preview` gives the `permissions`, `own_only`, `hands_out` and `limits` that a role or person has in the server, and the `permissions` in each of
 the `channels` they can see.
 
 All of these leave out channels that the person asking cannot see. Apps say so every
@@ -2951,7 +3026,8 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
 | `PUT /me/whispers` | `on` |
 | `PUT` or `DELETE /me/whispers/blocked/{user}` | |
 
-- Whispering to a channel needs `whisper`, `view_channel`, `connect` and `speak` there.
+- Whispering to a channel needs `whisper`, `view_channel`, `connect` and `speak` there. A role of the
+  listener can say [who may whisper to them](#who-may-act-on-a-role-and-who-may-give-it).
   Whoever may `speak` has `whisper` too, until someone changes that.
 - `POST /channels/{channel}/whisper` gives a token for
   [the extra connection](call-key-messages.md#the-extra-connection) to a channel that this
