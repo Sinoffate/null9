@@ -335,9 +335,9 @@ Browsers and the login service use `/own-login/back`, `/own-login/press` and `/o
 #### Serious steps
 
 Wherever a signed-in person sends their `password` to show that it is really them, a tied account sends `fresh_sign_in` in its place, with `attempt`, `secret` and `ticket`. These are updating the server,
-deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), [starting over](#private-messages) with private messages, [giving a server away](#giving-a-server-away), and everything about a [stand-in](#a-stand-in-for-the-owner) that asks who is there. The second step is asked as well, for all of them.
+deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), [starting over](#private-messages) with private messages, [giving a server away](#giving-a-server-away), [deleting a server](#deleting-a-server), and everything about a [stand-in](#a-stand-in-for-the-owner) that asks who is there. The second step is asked as well, for all of them.
 
-- `aim` says for what: `update_server`, `delete_account`, `change_second_step`, `start_over`, or one with the id of the server: `{ "give_server": "<its id>" }`, and in the same way `pick_stand_in`, `accept_stand_in`, `step_in` and `take_back`. It counts for one step of that kind, for the session that started it and, with an id, for that server only.
+- `aim` says for what: `update_server`, `delete_account`, `change_second_step`, `start_over`, or one with the id of the server: `{ "give_server": "<its id>" }`, and in the same way `delete_server`, `pick_stand_in`, `accept_stand_in`, `step_in` and `take_back`. It counts for one step of that kind, for the session that started it and, with an id, for that server only.
 - The ticket lasts a minute. So the app sends it to `POST /me/own-login/confirm` as soon as the browser is back. That does nothing by itself, and the person then has 5 minutes for the
   last button in the app. The step itself gets `fresh_sign_in` without `ticket`.
 - Without it, the answer is `403` with `fresh_sign_in_needed`. With another login than the account's, it is `someone_else`.
@@ -419,8 +419,8 @@ These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the J
   through another name or an IP address. People then need another second step or a recovery code.
 - A challenge is for one account and one purpose. It ends with the first answer, after
   5 minutes, or when the server restarts. For a change or an update of the server, it is also
-  for one session. For [giving a server away](#giving-a-server-away) and the steps about a
-  [stand-in](#a-stand-in-for-the-owner), it is for one session and that server.
+  for one session. For [giving a server away](#giving-a-server-away), [deleting it](#deleting-a-server) and the
+  steps about a [stand-in](#a-stand-in-for-the-owner), it is for one session and that server.
 - `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
   has 1 to 60 characters.
 - Wrong answers do not count towards the limit for codes, because nobody can guess one. The
@@ -453,7 +453,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account), 9 to [give a server away](#giving-a-server-away). About a [stand-in](#a-stand-in-for-the-owner): 11 to ask someone, 12 to say yes, 13 to step in, 14 to take the server back. 10 is kept for deleting a server |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account), 9 to [give a server away](#giving-a-server-away), 10 to [delete a server](#deleting-a-server). About a [stand-in](#a-stand-in-for-the-owner): 11 to ask someone, 12 to say yes, 13 to step in, 14 to take the server back. |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -619,7 +619,7 @@ see it, in the account, the profile and the list of members:
 | `POST /servers/{server}/move-in` | [See below](#moving-in) | A permission for each kind of thing in it |
 | `GET /servers/{server}` | | Membership |
 | `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`?, `temporary_role_id`? | `manage_server` for the name, Seerr's address and the [role for temporary channels](#temporary-channels), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
-| `DELETE /servers/{server}` | | Being the owner |
+| `POST /servers/{server}/delete` | `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#deleting-a-server) |
 | `PUT /servers/{server}/owner` | `user_id`, `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
@@ -677,6 +677,15 @@ step.
 - A wrong password answers `403` with `forbidden`. Tries count together with those for other changes
   that take the password: 5 at once, then one a minute.
 - Someone who is not a member gets nothing: the answer is `404`, and the code still works.
+
+### Deleting a server
+
+`POST /servers/{server}/delete` deletes every channel, message and file in it, for everyone. It takes
+the `password` or a fresh sign-in, and the proof, in the same way as [giving a server away](#giving-a-server-away), with
+the same limits. An answer from a key or a card for one of the two doesn't count for the other.
+
+`DELETE /servers/{server}` is what apps from before this send. It deletes nothing, and answers the
+owner with `400` and a sentence that says to update Null9.
 
 ### A stand-in for the owner
 

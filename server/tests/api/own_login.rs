@@ -426,6 +426,7 @@ async fn the_page_says_what_the_press_does(db: PgPool) {
             &*format!("give_server:{}", s.id),
             "Give a server of the Null9 account ann to someone else?",
         ),
+        (&*format!("delete_server:{}", s.id), "Delete a server of the Null9 account ann?"),
         (&*format!("pick_stand_in:{}", s.id), "Ask someone to stand in for the Null9 account ann?"),
         (&*format!("accept_stand_in:{}", s.id), "Become a stand-in with the Null9 account ann?"),
         (
@@ -827,6 +828,29 @@ async fn a_tied_owner_gives_away_only_the_server_they_signed_in_for(db: PgPool) 
     assert_eq!(code(give(&two, proof).await, 403), "sign_in_over");
     assert_eq!(ann.get(&format!("/servers/{one}")).await.ok(200)["owner_id"], json!(bob.id));
     assert_eq!(ann.get(&format!("/servers/{two}")).await.ok(200)["owner_id"], json!(ann.id));
+}
+
+#[sqlx::test]
+async fn a_tied_owner_deletes_only_the_server_they_signed_in_for(db: PgPool) {
+    let s = Scene::start(db).await;
+    let ann = s.tied("ann").await;
+    let (one, (two, _)) = (s.id.clone(), s.host.create_server().await);
+    let invite = json!({ "code": s.host.invite(&two).await });
+    ann.post("/invites/accept", invite).await.ok(200);
+    for id in [&one, &two] {
+        s.host.give_server(id, &ann.id).await.ok(204);
+    }
+    let delete =
+        async |id: &str, body: Value| ann.post(&format!("/servers/{id}/delete"), body).await;
+    assert_eq!(code(ann.delete_server(&one).await, 403), "fresh_sign_in_needed");
+    // Giving the same server away is another step.
+    let proof = s.fresh(&ann, &format!("give_server:{one}"), "ann").await;
+    assert_eq!(code(delete(&one, proof).await, 403), "sign_in_over");
+    let proof = s.fresh(&ann, &format!("delete_server:{one}"), "ann").await;
+    assert_eq!(code(delete(&two, proof.clone()).await, 403), "sign_in_over");
+    delete(&one, proof).await.ok(204);
+    ann.get(&format!("/servers/{one}")).await.ok(404);
+    ann.get(&format!("/servers/{two}")).await.ok(200);
 }
 
 /// The same for the steps about a stand-in. A sign-in for one of them counts for no other.

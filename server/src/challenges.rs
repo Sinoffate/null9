@@ -41,6 +41,11 @@ pub enum Purpose {
         session_id: Uuid,
         server_id: Uuid,
     },
+    /// Deleting a server, from this session.
+    DeleteServer {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
     /// Asking a member of this server to be the stand-in, from this session.
     PickStandIn {
         session_id: Uuid,
@@ -68,6 +73,7 @@ impl Purpose {
     pub fn server(self) -> Option<Uuid> {
         match self {
             Self::GiveServer { server_id, .. }
+            | Self::DeleteServer { server_id, .. }
             | Self::PickStandIn { server_id, .. }
             | Self::AcceptStandIn { server_id, .. }
             | Self::StepIn { server_id, .. }
@@ -83,6 +89,7 @@ impl Purpose {
                 Some(id)
             }
             Self::GiveServer { session_id, .. }
+            | Self::DeleteServer { session_id, .. }
             | Self::PickStandIn { session_id, .. }
             | Self::AcceptStandIn { session_id, .. }
             | Self::StepIn { session_id, .. }

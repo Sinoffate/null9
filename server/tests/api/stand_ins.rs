@@ -92,6 +92,12 @@ impl Group {
         self.bob.post(&self.path("/stand-in/step-in"), proof).await
     }
 
+    /// Once Bob owns it.
+    async fn delete_server(&mut self) -> Reply {
+        let proof = self.proof();
+        self.bob.post(&self.path("/delete"), proof).await
+    }
+
     async fn take_back(&self) -> Reply {
         self.ann.post(&self.path("/take-back"), json!({ "password": PASSWORD })).await
     }
@@ -458,6 +464,7 @@ fn each_step_has_a_purpose_of_its_own() {
     let sources = Sources::read();
     for (handler, purpose) in [
         ("servers::change_owner", "Purpose::GiveServer"),
+        ("servers::delete", "Purpose::DeleteServer"),
         ("stand_ins::pick", "Purpose::PickStandIn"),
         ("stand_ins::accept", "Purpose::AcceptStandIn"),
         ("stand_ins::step_in", "Purpose::StepIn"),
@@ -721,7 +728,7 @@ const DANGEROUS_ROUTES: [&str; 6] = [
     // These kick and ban. Leaving oneself is the first one too.
     "DELETE /servers/{server}/members/{user}",
     "PUT /servers/{server}/bans/{user}",
-    "DELETE /servers/{server}",
+    "POST /servers/{server}/delete",
     "PUT /servers/{server}/owner",
     "POST /servers/{server}/take-back",
     // Only one's own.
@@ -919,7 +926,8 @@ async fn nobody_shuts_the_old_owner_out_for_30_days(db: PgPool) {
         let method: Method = method.parse().unwrap();
         for person in [&g.bob, &g.dan] {
             let mut body = to_eve.clone();
-            if path.ends_with("/owner") && person.id == g.bob.id {
+            if ["/owner", "/delete"].iter().any(|end| path.ends_with(end)) && person.id == g.bob.id
+            {
                 body["code"] = json!(g.codes[0]);
             }
             // What is one's own is below.
@@ -954,7 +962,7 @@ async fn nobody_shuts_the_old_owner_out_for_30_days(db: PgPool) {
     assert_eq!(g.bob.get(&g.path("")).await.ok(200)["owner_change"], Value::Null);
     g.take_back().await.ok(404);
     g.bob.delete(&g.path(&format!("/members/{ann}"))).await.ok(204);
-    g.bob.delete(&g.path("")).await.ok(204);
+    g.delete_server().await.ok(204);
 }
 
 /// Number 8.
@@ -983,7 +991,7 @@ async fn the_old_owner_goes(db: PgPool, how: &str) {
     assert_eq!((g.owner().await, g.has_way_back().await), (g.bob.id.clone(), false));
     assert_eq!(g.log().await[0].0, "way_back_ended");
     g.bob.post("/me/delete", json!({ "password": PASSWORD })).await.ok(409);
-    g.bob.delete(&g.path("")).await.ok(204);
+    g.delete_server().await.ok(204);
 }
 
 #[sqlx::test]

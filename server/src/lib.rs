@@ -433,8 +433,9 @@ fn router(app: App) -> Router {
         )
         .route(
             "/servers/{server}",
-            get(servers::get).patch(servers::update).delete(servers::delete),
+            get(servers::get).patch(servers::update).delete(servers::delete_without_proof),
         )
+        .route("/servers/{server}/delete", post(servers::delete))
         .route("/servers/{server}/owner", put(servers::change_owner))
         .route("/servers/{server}/stand-in", put(stand_ins::pick).delete(stand_ins::remove))
         .route("/servers/{server}/stand-in/accept", post(stand_ins::accept))

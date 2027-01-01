@@ -98,7 +98,7 @@ For 30 days after the change, the server itself refuses these, for the new owner
 | Refused | Where |
 | --- | --- |
 | Kicking or banning the old owner | In `members::remove_member`, which all ways to remove someone use. Only leaving oneself and deleting one's own account go on |
-| Deleting the server | `DELETE /servers/{server}` |
+| Deleting the server | `POST /servers/{server}/delete` |
 | Giving it to anyone but the old owner | In the one function that changes the owner |
 | Picking a stand-in of one's own | Where one is picked |
 

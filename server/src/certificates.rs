@@ -92,7 +92,7 @@ fn message(
         Purpose::Delete(_) => 7,
         Purpose::Tie(_) => 8,
         Purpose::GiveServer { .. } => 9,
-        // 10 is for deleting a server.
+        Purpose::DeleteServer { .. } => 10,
         Purpose::PickStandIn { .. } => 11,
         Purpose::AcceptStandIn { .. } => 12,
         Purpose::StepIn { .. } => 13,

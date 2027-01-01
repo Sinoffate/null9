@@ -122,6 +122,9 @@ pub fn ask(asked: &Asked, value: &str, own_host: &str) -> Response {
         Purpose::GiveServer { .. } => {
             confirm(format!("Give a server of the Null9 account {name} to someone else?"))
         }
+        Purpose::DeleteServer { .. } => {
+            confirm(format!("Delete a server of the Null9 account {name}?"))
+        }
         Purpose::PickStandIn { .. } => {
             confirm(format!("Ask someone to stand in for the Null9 account {name}?"))
         }

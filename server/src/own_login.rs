@@ -174,8 +174,9 @@ enum Aim {
     ChangeSecondStep,
     UpdateServer,
     StartOver,
-    /// With the id of that server.
+    /// With the id of that server, as all of the next ones.
     GiveServer(Uuid),
+    DeleteServer(Uuid),
     PickStandIn(Uuid),
     AcceptStandIn(Uuid),
     StepIn(Uuid),
@@ -191,6 +192,9 @@ impl Aim {
             Aim::UpdateServer => Purpose::Update(session),
             Aim::StartOver => Purpose::StartOver(session),
             Aim::GiveServer(server_id) => Purpose::GiveServer { session_id: session, server_id },
+            Aim::DeleteServer(server_id) => {
+                Purpose::DeleteServer { session_id: session, server_id }
+            }
             Aim::PickStandIn(server_id) => Purpose::PickStandIn { session_id: session, server_id },
             Aim::AcceptStandIn(server_id) => {
                 Purpose::AcceptStandIn { session_id: session, server_id }

@@ -1896,7 +1896,7 @@ void main() {
     answer = (request, _) => reply(request, 204);
     await api.deleteAccount('long enough');
     await api.handOver('s1', 'u2', 'long enough', proof: const CodeProof('1'));
-    await api.deleteServer('s1');
+    await api.deleteServer('s1', 'long enough', proof: const CodeProof('2'));
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -1906,7 +1906,11 @@ void main() {
           '/api/v1/servers/s1/owner',
           '{user_id: u2, password: long enough, code: 1}',
         ),
-        ('DELETE', '/api/v1/servers/s1', 'null'),
+        (
+          'POST',
+          '/api/v1/servers/s1/delete',
+          '{password: long enough, code: 2}',
+        ),
       ],
     );
   });
