@@ -764,6 +764,8 @@ lists the commands. This part comes after 0.5.0.
   also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
   still give away that there was a channel to ask for, which the person can join anyway.
 - **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **On Windows, scripts start the app in any folder.** So the app tells Windows first of all to look for no DLLs in
+  the folder that it was started in. Its own stand next to it, and Windows looks there first.
 - **The link of an invite is never a command,** because a web page chooses what stands in it.
 - **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
   a channel it joined. Nothing of it goes to the server or into a log.
