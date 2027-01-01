@@ -42,12 +42,16 @@ void main() {
     int mostBytes = 512 * 1024,
     Directory? at,
     Duration cleansEvery = const Duration(hours: 1),
-  }) => DebugLog(
-    cleansEvery: cleansEvery,
-    folder: () async => Directory('${(at ?? folder).path}/log'),
-    now: () => now,
-    mostBytes: mostBytes,
-  );
+  }) {
+    // A log goes on cleaning after its test, and must not do that in the next one's folder.
+    final own = at ?? folder;
+    return DebugLog(
+      cleansEvery: cleansEvery,
+      folder: () async => Directory('${own.path}/log'),
+      now: () => now,
+      mostBytes: mostBytes,
+    );
+  }
 
   setUp(() async {
     now = DateTime.utc(2027, 1, 10, 12);
