@@ -34,19 +34,24 @@ String _beganText(BuildContext context, FormDraft draft) =>
     ? 'You began it at ${TimeOfDay.fromDateTime(draft.began).format(context)}'
     : 'You began it on ${dayInWords(draft.began)}';
 
-/// Stands above the message box of a channel with a form. Who is typing is in the same line.
+/// Stands above the message box of a channel with a form. Who is typing is in the same line, and
+/// how long slow mode still lasts.
 class FormLine extends StatelessWidget {
   const FormLine({
     super.key,
     required this.session,
     required this.channel,
     required this.timeline,
+    required this.slowLine,
     required this.onSent,
   });
 
   final Session session;
   final Channel channel;
   final Timeline timeline;
+
+  /// Takes no room without a wait.
+  final Widget slowLine;
   final VoidCallback onSent;
 
   @override
@@ -55,30 +60,57 @@ class FormLine extends StatelessWidget {
     builder: (context, _) {
       final drafts = _draftsOf(context, session, channel);
       return LayoutBuilder(
-        builder: (context, box) => Row(
-          spacing: 12,
-          children: [
-            // With large text on a phone, it needs more than one line.
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: box.maxWidth - 12),
-              child: _FormButton(
-                session: session,
-                channel: channel,
-                drafts: drafts,
-                onSent: onSent,
+        builder: (context, box) {
+          final isNarrow =
+              box.maxWidth < MediaQuery.textScalerOf(context).scale(460);
+          final typing = TypingSign(
+            session: session,
+            timeline: timeline,
+            whenNobody: channel.forms.length == 1 && drafts.isNotEmpty
+                ? _beganText(context, drafts.values.single)
+                : '',
+          );
+          final row = Row(
+            spacing: 12,
+            children: [
+              // With large text on a phone, it needs more than one line.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth - 12),
+                child: _FormButton(
+                  session: session,
+                  channel: channel,
+                  drafts: drafts,
+                  onSent: onSent,
+                ),
               ),
-            ),
-            Expanded(
-              child: TypingSign(
-                session: session,
-                timeline: timeline,
-                whenNobody: channel.forms.length == 1 && drafts.isNotEmpty
-                    ? _beganText(context, drafts.values.single)
-                    : '',
+              Expanded(
+                child: isNarrow
+                    ? typing
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          slowLine,
+                          ListenableBuilder(
+                            listenable: timeline.wait,
+                            builder: (_, _) => timeline.wait.isOn
+                                ? const SizedBox.shrink()
+                                : typing,
+                          ),
+                        ],
+                      ),
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+          // On a phone, the words need the whole width.
+          return isNarrow
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [slowLine, row],
+                )
+              : row;
+        },
       );
     },
   );

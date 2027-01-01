@@ -196,11 +196,23 @@ extension Ranks on Session {
   bool mayEdit(Channel channel) =>
       channel.temporary == null &&
       (channel.may('manage_channels') ||
+          maySlow(channel) ||
           channel.kind == ChannelKind.voice &&
               (channel.may('change_channel_sound') ||
                   triesLater &&
                       channel.allowsVisitors != null &&
                       channel.may('change_channel_permissions')));
+
+  /// Whether someone may set the slow mode of a channel. Managing it is not enough.
+  bool maySlow(Channel channel) =>
+      hasSlowMode(channel) && channel.may('manage_messages');
+
+  /// Whether [channel] can have slow mode.
+  bool hasSlowMode(Channel channel) =>
+      triesNext &&
+      channel.kind == ChannelKind.text &&
+      channel.temporary == null &&
+      channel.slowModeSeconds != null;
 
   /// The rows of permissions that the server knows. Someone who may do everything has every
   /// permission there is, so one that they lack does not exist.

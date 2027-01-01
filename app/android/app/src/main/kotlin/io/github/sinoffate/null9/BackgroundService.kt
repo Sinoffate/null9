@@ -178,12 +178,26 @@ class BackgroundService : Service() {
                 ).build(),
             )
         }
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        // Only this, and nothing to unmute with: the phone can be locked, in a pocket.
+        if (share == Share.NONE && (call == Call.PHONE_BUSY || call == Call.MUTED_BY_PHONE)) {
+            builder.addAction(
+                Notification.Action.Builder(null, getString(R.string.call_show), open).build(),
+            )
+        }
         val (title, text) = when (share) {
             // No names, because everyone can read it on the locked phone.
             Share.NONE -> when (call) {
                 Call.NONE -> R.string.connection_title to R.string.connection_text
                 Call.OPEN -> R.string.call_title to R.string.call_open
                 Call.MUTED -> R.string.call_title to R.string.call_muted
+                Call.PHONE_BUSY -> R.string.call_title to R.string.call_phone_busy
+                Call.MUTED_BY_PHONE -> R.string.call_title to R.string.call_muted_by_phone
                 Call.VIEWERS -> R.string.viewers_title to R.string.call_open
             }
             Share.ASKING -> R.string.share_asking_title to R.string.share_asking_text
@@ -195,19 +209,12 @@ class BackgroundService : Service() {
             .setOnlyAlertOnce(true)
             .setContentTitle(getString(title))
             .setContentText(getString(text))
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
+            .setContentIntent(open)
             .build()
     }
 
     /** Whether the person is in a call, or lets those who watch hear them. */
-    enum class Call { NONE, OPEN, MUTED, VIEWERS }
+    enum class Call { NONE, OPEN, MUTED, PHONE_BUSY, MUTED_BY_PHONE, VIEWERS }
 
     /** How far a share is. That never outlives this run of the app. */
     private enum class Share { NONE, ASKING, ON }

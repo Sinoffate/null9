@@ -9,6 +9,7 @@ import '../call/watching.dart';
 import '../events/planned_event.dart';
 import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
+import '../phone_call/making_way.dart';
 import '../share_check/share_picks.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -64,6 +65,7 @@ Future<Message?> startStream(
       builder: (_) => StatefulBuilder(
         builder: (context, setState) => ShareDialog(
           calls: session.calls,
+          makesWay: MakingWay.isOnIn(settings),
           limits: Session.shareLimitsOf(server.myScreenLimits),
           limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,

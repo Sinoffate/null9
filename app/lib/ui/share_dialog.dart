@@ -97,12 +97,16 @@ class ShareDialog extends StatefulWidget {
     this.whoSeesIt,
     this.tellsFollowers,
     this.aboutFollowers = '',
+    this.makesWay = false,
     this.plannedFor,
     this.startsPlanned = true,
   });
 
   final CallService calls;
   final ShareLimits limits;
+
+  /// Whether a phone covers what it shares when it rings.
+  final bool makesWay;
 
   /// What the server allows. Null if it has no limit.
   final String? limitsInWords;
@@ -502,6 +506,16 @@ class _ShareDialogState extends State<ShareDialog> {
         title: 'Keep passwords and your bank closed',
         text: 'Some apps hide themselves from sharing, but most do not.',
       ),
+      if (widget.makesWay) ...[
+        const SizedBox(height: 12),
+        const _Warning(
+          icon: Icons.phone_outlined,
+          title: 'A phone call can show for a moment',
+          text:
+              'Null9 covers your screen once your phone rings. Viewers may see '
+              'who is calling just before that.',
+        ),
+      ],
       const SizedBox(height: 20),
       _phonePicture(),
       if (_onPhone == null) ...[const SizedBox(height: 8), Text(_aboutAdvice)],

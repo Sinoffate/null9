@@ -435,6 +435,7 @@ class ChannelChange {
     this.followsGroup,
     this.after,
     this.sound,
+    this.slowModeSeconds,
     this.isFormOnly,
     this.allowsVisitors,
   }) : isMove = false,
@@ -450,6 +451,7 @@ class ChannelChange {
       topic = null,
       allowsVisitors = null,
       sound = null,
+      slowModeSeconds = null,
       isFormOnly = null;
 
   final String? name;
@@ -462,6 +464,9 @@ class ChannelChange {
   final ({Color? value})? color;
   final bool? followsGroup;
   final VoiceSound? sound;
+
+  /// 0 turns slow mode off.
+  final int? slowModeSeconds;
 
   /// Whether new messages need a form of the channel.
   final bool? isFormOnly;
@@ -491,6 +496,7 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+    'slow_mode_seconds': ?slowModeSeconds,
     'form_only': ?isFormOnly,
     'allows_visitors': ?allowsVisitors,
   };

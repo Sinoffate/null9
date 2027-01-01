@@ -37,6 +37,9 @@ abstract interface class TaskApi {
     bool? isDone,
   });
 
+  /// Takes a task away for good, which only moderators can.
+  Future<void> remove(String taskId);
+
   /// Says that the person has seen what they were given.
   Future<void> seen(String taskId);
 }
@@ -126,6 +129,9 @@ class HttpTaskApi implements TaskApi {
     ),
     Task.fromJson,
   );
+
+  @override
+  Future<void> remove(String taskId) => _ask('DELETE', '/tasks/$taskId');
 
   @override
   Future<void> seen(String taskId) => _ask('PUT', '/tasks/$taskId/seen');

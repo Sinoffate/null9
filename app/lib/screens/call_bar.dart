@@ -16,6 +16,8 @@ import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_signs.dart';
 import '../cameras/camera_window.dart';
+import '../phone_call/making_way.dart';
+import '../phone_call/phone_line.dart';
 import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
@@ -148,6 +150,7 @@ Future<void> pickShare(
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
+      makesWay: MakingWay.isOnIn(settings),
     ),
   );
   if (choice == null || !context.mounted) return;
@@ -220,8 +223,12 @@ class CallActions {
   bool get maySpeak =>
       _state.maySpeak && !(_session.callChannel?.isMutedHere ?? false);
 
-  Future<void> Function()? get mute =>
-      _hasSound && maySpeak ? () => attemptCall(_context, _toggleMute) : null;
+  /// While the phone rings or is in use, nothing opens the microphone or the sound.
+  bool get isPhoneBusy => _state.phone.isBusy;
+
+  Future<void> Function()? get mute => _hasSound && maySpeak && !isPhoneBusy
+      ? () => attemptCall(_context, _toggleMute)
+      : null;
 
   Future<void> _toggleMute() async {
     final state = _state;
@@ -230,7 +237,7 @@ class CallActions {
     await _calls.setMuted(!state.isMuted);
   }
 
-  Future<void> Function()? get deafen => _hasSound
+  Future<void> Function()? get deafen => _hasSound && !isPhoneBusy
       ? () =>
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
@@ -368,13 +375,17 @@ List<CallControl> callControls(
           : state.isMicrophoneOpen
           ? Icons.mic
           : Icons.mic_none,
-      text: !maySpeak
+      text: !maySpeak || actions.isPhoneBusy
           ? 'Muted'
           : state.isMuted
           ? 'Unmute'
           : 'Mute',
       command: state.isMuted ? 'unmute' : 'mute',
-      label: maySpeak ? null : session.muteReason(channel),
+      label: !maySpeak
+          ? session.muteReason(channel)
+          : actions.isPhoneBusy
+          ? 'Muted while your phone is in use'
+          : null,
       isOn: state.isMuted,
       isLeave: false,
       isTaken: !maySpeak,
@@ -384,9 +395,15 @@ List<CallControl> callControls(
       icon: state.isDeafened
           ? Icons.headset_off_outlined
           : Icons.headset_outlined,
-      text: state.isDeafened ? 'Undeafen' : 'Deafen',
+      text: actions.isPhoneBusy
+          ? 'Deafened'
+          : state.isDeafened
+          ? 'Undeafen'
+          : 'Deafen',
       command: state.isDeafened ? 'undeafen' : 'deafen',
-      label: state.isDeafened
+      label: actions.isPhoneBusy
+          ? 'Deafened while your phone is in use'
+          : state.isDeafened
           ? 'Undeafen, to hear the call again, and be heard unless you were '
                 'muted before'
           : 'Deafen, to hear nothing and be muted',
@@ -735,6 +752,7 @@ class CallBar extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        calls.cameras,
         session.signs,
         session.knocks,
         priority,
@@ -956,6 +974,7 @@ class CallBar extends StatelessWidget {
             if (isLarge && !isPhone) ?more,
           ],
         );
+        final phone = phoneLine(calls, actions);
         final recorded = !recordings.isShown
             ? null
             : isRoomy
@@ -1201,11 +1220,13 @@ class CallBar extends StatelessWidget {
                   sign,
                   scrolled(0.2, [
                     if (isLastMinute) sleepNews,
+                    ?phone,
                     ?recorded,
                     ...signs,
                   ]),
                 ] else ...[
                   if (isLastMinute) sleepNews,
+                  ?phone,
                   ?recorded,
                   if (!isTyping && !isRoomy) ?sleeps,
                 ],
@@ -1245,6 +1266,7 @@ class CallBar extends StatelessWidget {
             ? SeenLine(session: session, onStop: actions.stopCamera)
             : null;
         final panels = [
+          ?phone,
           if (whispers case final whispers? when whispers.held != null)
             WhisperPanel(whispers: whispers, session: session),
           // Never out of sight.
@@ -1284,6 +1306,7 @@ class CallBar extends StatelessWidget {
                     ?seenLine,
                     ?sleeps,
                     ?started,
+                    ?phone,
                     ?ownSigns,
                     ?trouble,
                     Column(

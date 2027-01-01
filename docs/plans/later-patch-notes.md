@@ -20,6 +20,11 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **A phone call comes first.** When your Android phone rings during a call, Null9 mutes you, goes
+  quiet, turns your camera off and covers your shared screen. Afterwards you hear the call again and
+  stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this
+  off, or let Null9 unmute you afterwards. If your phone rings silently, this may start only once you
+  answer.
 - **Raise your hand.** "Raise hand" on the page of a call, under "More" or with a key of your own shows
   everyone who is next. After you have talked, Null9 asks whether to lower it. Someone who may mute
   people can lower any hand. The sound for it has its own volume, and can be turned off.
@@ -85,7 +90,8 @@ without the switch "Try what comes after 0.5.0", which
   like. The open ones are under "Kept here" at the top of the channel.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
   can be looked up.
-- When the message behind a task is deleted, its words go from the task too.
+- When the message behind a task is deleted, its words go from the task too. Moderators can delete a task, and
+  the server's log says so.
 - **Forms.** A text channel can have up to 3 forms, so that a bug report always says what is needed. "Fill in the
   form" stands above the message box, and what you wrote shows as a list that people answer in its thread.
 - Close a form halfway and go on later: it stays on your device until you send it or sign out. Added files stay

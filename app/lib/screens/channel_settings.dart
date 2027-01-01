@@ -13,6 +13,7 @@ import '../state/session.dart';
 import 'call_places.dart';
 import 'channel_look.dart';
 import 'parts.dart';
+import 'slow_mode.dart';
 import 'sound_picker.dart';
 
 /// Everything about [channel] that can change after it was made, for someone who manages it.
@@ -54,6 +55,9 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
   late var _sound = widget.channel.sound;
   late var _allowsVisitors = widget.channel.allowsVisitors;
 
+  /// Null while it is no time that the server takes.
+  late int? _slowMode = widget.channel.slowModeSeconds ?? 0;
+
   /// Whether new messages need a form. Null while this person has not chosen it.
   bool? _isFormOnly;
 
@@ -75,6 +79,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final hasEmoji = _look.emoji != old.emoji;
     final hasColour = _look.color != old.color;
     final hasSound = _sound != old.sound;
+    final hasSlowMode = _slowMode != (old.slowModeSeconds ?? 0);
     final now = widget.session.channelOf(old.id) ?? old;
     final hasFormOnly = _isFormOnly != null && _isFormOnly != now.isFormOnly;
     final hasVisitors = _allowsVisitors != old.allowsVisitors;
@@ -84,6 +89,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       hasEmoji,
       hasColour,
       hasSound,
+      hasSlowMode,
       hasFormOnly,
       hasVisitors,
     ].contains(true)) {
@@ -95,6 +101,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       emoji: hasEmoji ? (text: _look.emoji) : null,
       color: hasColour ? (value: _look.color) : null,
       sound: hasSound ? _sound : null,
+      slowModeSeconds: hasSlowMode ? _slowMode : null,
       isFormOnly: hasFormOnly ? _isFormOnly : null,
       allowsVisitors: hasVisitors ? _allowsVisitors : null,
     );
@@ -104,6 +111,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     if (change.name?.isEmpty ?? false) {
       throw const FormatException('Type a name first.');
     }
+    if (_slowMode == null) throw const FormatException(SlowModePicker.problem);
     await widget.session.api.permissions.saveChannel(widget.channel.id, change);
     await widget.session.reload();
   }
@@ -183,6 +191,12 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               onChanged: (look) => setState(() => _look = look),
             ),
           ],
+          if (session.hasSlowMode(channel))
+            SlowModePicker(
+              seconds: widget.channel.slowModeSeconds ?? 0,
+              mayChange: session.maySlow(channel),
+              onChanged: (seconds) => setState(() => _slowMode = seconds),
+            ),
           if (channel.kind == ChannelKind.text &&
               channel.may('manage_channels') &&
               session.hasForms)

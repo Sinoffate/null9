@@ -22,6 +22,7 @@ import 'commands.dart';
 import 'mention_picker.dart';
 import 'parts.dart' show hasLargeText;
 import 'resting_cursor.dart';
+import 'slow_mode.dart';
 import 'timeline_view.dart';
 
 /// Where messages and commands are typed, at the bottom of the command line interface.
@@ -298,6 +299,12 @@ class _CommandLineState extends State<CommandLine> {
     );
   }
 
+  Widget get _sendButton => IconButton(
+    tooltip: 'Send',
+    icon: const Icon(Icons.keyboard_return),
+    onPressed: _enter,
+  );
+
   @override
   Widget build(BuildContext context) {
     final channel = _session.channel;
@@ -366,6 +373,17 @@ class _CommandLineState extends State<CommandLine> {
               null => const SizedBox.shrink(),
             },
           ),
+          if (mayWrite && timeline != null)
+            SlowLine(
+              wait: timeline.wait,
+              hasDraft: _text.text.trim().isNotEmpty && !isCommand(_text.text),
+              padding: EdgeInsets.fromLTRB(
+                widget.isPhone ? 14 : 24,
+                6,
+                widget.isPhone ? 14 : 24,
+                0,
+              ),
+            ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
               valueListenable: timeline.draftFiles,
@@ -438,11 +456,17 @@ class _CommandLineState extends State<CommandLine> {
                     icon: Text('/', style: prompt),
                     onPressed: () => _write('/'),
                   ),
-                IconButton(
-                  tooltip: 'Send',
-                  icon: const Icon(Icons.keyboard_return),
-                  onPressed: _enter,
-                ),
+                if (mayWrite && timeline != null)
+                  ListenableBuilder(
+                    listenable: timeline.wait,
+                    // Commands need no wait.
+                    builder: (_, _) =>
+                        timeline.wait.isOn && !isCommand(_text.text)
+                        ? SlowSend(wait: timeline.wait)
+                        : _sendButton,
+                  )
+                else
+                  _sendButton,
               ],
             ),
           ),

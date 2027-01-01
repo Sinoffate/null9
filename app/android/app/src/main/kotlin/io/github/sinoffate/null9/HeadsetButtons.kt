@@ -109,14 +109,11 @@ class HeadsetButtons(private val context: Context, messenger: BinaryMessenger) {
             -> "play"
             else -> return false
         }
-        if (isPhoneBusy()) return false
+        // While the phone rings or is in use, the button belongs to it.
+        if (audio.isPhoneBusy()) return false
         if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) press(button) {}
         return true
     }
-
-    /** While the phone rings or is in use, the button belongs to it. */
-    private fun isPhoneBusy() = audio.mode == AudioManager.MODE_RINGTONE ||
-        audio.mode == AudioManager.MODE_IN_CALL
 
     /** Calls [onDone] once the Dart code has done what the person chose. */
     private fun press(button: String, onDone: () -> Unit) = channel.invokeMethod(
@@ -223,9 +220,7 @@ class HeadsetCall : ConnectionService() {
         private val goOn = object : Runnable {
             override fun run() {
                 if (state != STATE_HOLDING) return
-                val isPhoneBusy = audio.mode == AudioManager.MODE_RINGTONE ||
-                    audio.mode == AudioManager.MODE_IN_CALL
-                if (isPhoneBusy) {
+                if (audio.isPhoneBusy()) {
                     main.postDelayed(this, LOOK_MS)
                 } else {
                     end()
