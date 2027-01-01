@@ -1,25 +1,25 @@
 # Better chats, easier starts, and a server that goes on
 
 Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). The other twelve are not approved yet, and nothing of them is built.**
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day. Nothing of it is built yet.**
 
-| Group | Feature | Size | Needs first |
-| --- | --- | --- | --- |
-| **Better chats** | [Your own short commands](#your-own-short-commands) | Small | Nothing |
-| | [What was changed](#what-was-changed) | Small | Nothing |
-| | [Tables in messages](#tables-in-messages) | Medium | [Long pastes](https://github.com/Sinoffate/null9/issues/838), for large tables |
-| | [Who knows about this?](#who-knows-about-this) | Small | Nothing |
-| | [Come back to this later](#come-back-to-this-later) | Small | Nothing |
-| | [New version of a file](#new-version-of-a-file) | Medium | Nothing. Better after [clearing old files](https://github.com/Sinoffate/null9/issues/609) |
-| | [Suggestion box](#suggestion-box) | Small | Nothing. Better after [forms](https://github.com/Sinoffate/null9/issues/843) |
-| **Easier starts** | [Check my setup](#check-my-setup) | Medium | Nothing for the command. The page needs the [private room for tests](https://github.com/Sinoffate/null9/pull/861) |
-| | [Ready-made servers](#ready-made-servers) | Small | The preview from [moving in](https://github.com/Sinoffate/null9/issues/614) |
-| | [See it as someone else](#see-it-as-someone-else) | Small | Nothing. Half of it is there already |
-| | [A short first tour](#a-short-first-tour) | Small | Nothing. Better after the [welcome page](https://github.com/Sinoffate/null9/issues/615) |
-| **It goes on** | [Works when the internet doesn't](#works-when-the-internet-doesnt) | Medium | A trial |
-| | [Someone who can step in](#someone-who-can-step-in) | Medium | A review of its rules by `security-engineer` |
+| Group | Feature | Size | Needs first | Issues |
+| --- | --- | --- | --- | --- |
+| **Better chats** | [Your own short commands](#your-own-short-commands) | Small | Nothing | [#963](https://github.com/Sinoffate/null9/issues/963) |
+| | [What was changed](#what-was-changed) | Small | A review of its rules by `security-engineer` | After the review |
+| | [Tables in messages](#tables-in-messages) | Medium | [Long pastes](https://github.com/Sinoffate/null9/issues/838), for large tables | [#965](https://github.com/Sinoffate/null9/issues/965) |
+| | [Who knows about this?](#who-knows-about-this) | Small | Nothing | [#966](https://github.com/Sinoffate/null9/issues/966) |
+| | [Come back to this later](#come-back-to-this-later) | Small | Nothing | [#967](https://github.com/Sinoffate/null9/issues/967) |
+| | [New version of a file](#new-version-of-a-file) | Medium | Nothing. Better after [clearing old files](https://github.com/Sinoffate/null9/issues/609) | [#968](https://github.com/Sinoffate/null9/issues/968) |
+| | [Suggestion box](#suggestion-box) | Small | Nothing. Better after [forms](https://github.com/Sinoffate/null9/issues/843) | [#969](https://github.com/Sinoffate/null9/issues/969) |
+| **Easier starts** | [Check my setup](#check-my-setup) | Medium | Nothing for the command. The page needs the [private room for tests](https://github.com/Sinoffate/null9/pull/861) | [#960](https://github.com/Sinoffate/null9/issues/960), [#962](https://github.com/Sinoffate/null9/issues/962) |
+| | [Ready-made servers](#ready-made-servers) | Small | The preview from [moving in](https://github.com/Sinoffate/null9/issues/614) | [#970](https://github.com/Sinoffate/null9/issues/970) |
+| | [See it as someone else](#see-it-as-someone-else) | Small | Nothing. Half of it is there already | [#964](https://github.com/Sinoffate/null9/issues/964) |
+| | [A short first tour](#a-short-first-tour) | Small | Nothing. Better after the [welcome page](https://github.com/Sinoffate/null9/issues/615) | [#949](https://github.com/Sinoffate/null9/issues/949) |
+| **It goes on** | [Works when the internet doesn't](#works-when-the-internet-doesnt) | Medium | A trial | [#971](https://github.com/Sinoffate/null9/issues/971) |
+| | [Someone who can step in](#someone-who-can-step-in) | Medium | A review of its rules by `security-engineer` | After the review |
 
-The order we suggest: the command for "Check my setup", short commands, "See it as someone else" and the trial for working without the internet can start at once, in this order. The screens for the twelve come next, and the rest follows them. In the app, all but the tour and "Check my setup"
+The screens are in [#961](https://github.com/Sinoffate/null9/issues/961). The order: the command for "Check my setup", short commands, "See it as someone else" and the trial for working without the internet can start at once, in this order. The screens for the twelve come next, and the rest follows them. In the app, all but the tour and "Check my setup"
 stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffate/null9/issues/603) until 0.5.0 is out.
 
 ## Your own short commands
