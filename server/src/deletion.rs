@@ -20,7 +20,7 @@ use crate::{
     extract::Json,
     friends, members,
     own_login::ties,
-    servers, tasks,
+    reports, servers, tasks,
     two_factor::{self, Change},
 };
 
@@ -222,6 +222,7 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         while !erase_some(db, server_id, user_id).await? {}
     }
     let mut tx = db.begin().await?;
+    reports::forget(&mut tx, user_id).await?;
     for query in [
         // Moderators may have named the person in it.
         "UPDATE log SET details = details - 'reason' - 'old_reason' WHERE user_id = $1",
@@ -289,6 +290,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM mentions WHERE message_id = ANY($1)",
         "DELETE FROM files WHERE message_id = ANY($1)",
         "DELETE FROM reactions WHERE message_id = ANY($1)",
+        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
         "DELETE FROM polls WHERE message_id = ANY($1)",
         "DELETE FROM free_times WHERE message_id = ANY($1)",

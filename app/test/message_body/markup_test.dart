@@ -229,4 +229,42 @@ void main() {
     expect(_parse('${'> ' * 9}a'), '${'> ' * 9}a');
     expect(_parse('${'> ' * 8}a'), '${'quote(' * 8}a${')' * 8}');
   });
+
+  group('a link to a line', () {
+    const link = 'null9://voice.example.org/message/m1/f1#L1204';
+    List<TextRun> runs(String text, {bool hasLineLinks = true}) =>
+        (parseMessage(text, hasLineLinks: hasLineLinks).single
+                as ParagraphBlock)
+            .runs;
+
+    test('shows as words', () {
+      final [before, line, after] = runs('see $link.');
+      expect((before.text, after.text), ('see ', '.'));
+      expect(line.text, 'Line 1,204 of a file');
+      expect('${line.link!.uri}', link);
+    });
+
+    test('stays as typed where it is none', () {
+      expect(runs(link, hasLineLinks: false).single.link, isNull);
+      for (final text in [
+        'x$link',
+        '${link}x',
+        '`$link`',
+        '[label]($link)',
+        'null9://voice.example.org/invite#abcdefghijklmnopq',
+      ]) {
+        expect(
+          runs(text).every((run) => run.link == null),
+          isTrue,
+          reason: text,
+        );
+      }
+    });
+
+    test('can not hide in the text of another link', () {
+      final all = runs('[$link](https://a.example)');
+      expect(all.map((run) => run.link?.uri.host).toSet(), {'a.example'});
+      expect(all.map((run) => run.text).join(), link);
+    });
+  });
 }

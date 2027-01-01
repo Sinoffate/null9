@@ -54,6 +54,21 @@ void main() {
     expect(it.direct!.started.single.others, [mako, tess]);
   });
 
+  testDesktop('a group name ends where the others could not read it', (
+    tester,
+  ) async {
+    final it = await openDirect(tester);
+    await tapOn(tester, find.byTooltip('New conversation'));
+    await tapOn(tester, find.text('@mako'));
+    await tapOn(tester, find.text('@tess'));
+    final name = field('Name of the group, if you like');
+    await tester.enterText(name, 'n' * 101);
+    // One flag to a person, and two characters to the library.
+    await tester.enterText(name, '${'n' * 99}🇳🇱');
+    await tapOn(tester, find.text('Start a group of 3'));
+    expect(it.direct!.started.single.name, 'n' * 100);
+  });
+
   testDesktop('someone who was chosen can be taken back', (tester) async {
     await openDirect(tester);
     await tapOn(tester, find.byTooltip('New conversation'));

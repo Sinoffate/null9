@@ -10,6 +10,7 @@ use crate::{
     error::{Error, Result},
     events,
     layers::{Layer, Layers, Settled},
+    overrides::Place,
     permissions::Permissions,
     role_limits::{Limit, Limits, limit_columns},
 };
@@ -40,6 +41,9 @@ pub struct Access {
     /// The same with the overrides that apply to this person, by the id of the channel or group.
     overrides: HashMap<Uuid, Layers>,
     roles: Vec<Held>,
+    /// The roles that they hold only there, by the id of the channel or group. A channel that
+    /// follows its group has those of the group here too.
+    held_in: HashMap<Uuid, Vec<Held>>,
 }
 
 /// A role that someone has.
@@ -131,7 +135,8 @@ impl Access {
                 roles.iter().filter(|r| r.role.position == 0 || r.holders.contains(&user_id));
             Person { user_id, is_owner, roles: held.map(|r| r.role.clone()).collect() }
         });
-        let built = Self::build(db, server_id, people.collect()).await?;
+        let known = roles.iter().map(|r| (r.role.id, &r.role)).collect();
+        let built = Self::build(db, server_id, people.collect(), &known).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
             let (user_id, is_owner, until, muted_in, removed_from, no_camera_in) = found;
             if !is_owner {
@@ -161,7 +166,32 @@ impl Access {
         .await?;
         // Nobody has the nil id, so no exceptions apply.
         let person = Person { user_id: Uuid::nil(), is_owner: false, roles };
-        Self::build(db, server_id, vec![person]).await?.pop().ok_or(Error::NotFound)
+        let built = Self::build(db, server_id, vec![person], &HashMap::new()).await?;
+        built.into_iter().next().ok_or(Error::NotFound)
+    }
+
+    /// What a member would have who holds this role only in one place, and no other role.
+    pub async fn of_role_in(
+        db: &mut PgConnection,
+        server_id: Uuid,
+        place: Place,
+        role_id: Uuid,
+    ) -> Result<Self> {
+        let role: Held = sqlx::query_as(concat!(
+            "SELECT id, position, permissions, always, never, ",
+            limit_columns!(),
+            " FROM roles WHERE server_id = $1 AND id = $2",
+        ))
+        .bind(server_id)
+        .bind(role_id)
+        .fetch_one(&mut *db)
+        .await?;
+        // Nobody has the nil id, and no role either, so only what everybody has is left.
+        let mut access = Self::of_role(db, server_id, Uuid::nil()).await?;
+        for place in places_reached(db, place).await? {
+            access.hold_in(place, role.clone());
+        }
+        Ok(access)
     }
 
     /// In the same order as `people`.
@@ -169,38 +199,58 @@ impl Access {
         db: &mut PgConnection,
         server_id: Uuid,
         people: Vec<Person>,
+        known: &HashMap<Uuid, &Held>,
     ) -> Result<Vec<Self>> {
         let mut all: Vec<Self> =
             people.into_iter().map(|person| Self::without_overrides(server_id, person)).collect();
-        // Overrides change nothing for the others.
-        let mut limited: Vec<&mut Self> =
-            all.iter_mut().filter(|access| access.from_roles != Permissions::ALL).collect();
-        if limited.is_empty() {
+        // The owner is above everything here.
+        let mut others: Vec<&mut Self> = all.iter_mut().filter(|a| !a.is_owner).collect();
+        if others.is_empty() {
             return Ok(all);
         }
-        let user_ids: Vec<Uuid> = limited.iter().map(|access| access.user_id).collect();
+        let ids = |people: &mut dyn Iterator<Item = &Self>| -> Vec<Uuid> {
+            people.map(|access| access.user_id).collect()
+        };
+        let user_ids = ids(&mut others.iter().map(|access| &**access));
+        // Overrides change nothing for administrators, but a role held in one place can raise
+        // their rank there.
+        let limited = || others.iter().map(|a| &**a).filter(|a| a.from_roles != Permissions::ALL);
+        let limited_ids = ids(&mut limited());
         let role_ids: HashSet<Uuid> =
-            limited.iter().flat_map(|access| access.roles.iter().map(|r| r.id)).collect();
+            limited().flat_map(|access| access.roles.iter().map(|r| r.id)).collect();
         // Those of each group and channel, and again those of the group for every
-        // channel that follows it.
-        type Row = (Uuid, Option<Uuid>, Option<Uuid>, Permissions, Permissions);
+        // channel that follows it. Last, whether it is a role that someone holds there.
+        type Row = (Uuid, Option<Uuid>, Option<Uuid>, Permissions, Permissions, bool);
         let rows: Vec<Row> = sqlx::query_as(
             "WITH mine AS (
-                     SELECT channel_id, group_id, role_id, user_id, allow, deny FROM overrides
-                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = ANY($3)))
-                 SELECT coalesce(channel_id, group_id), role_id, user_id, allow, deny FROM mine
+                     SELECT channel_id, group_id, role_id, user_id, allow, deny, false AS held
+                     FROM overrides
+                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = ANY($3))
+                     UNION ALL
+                     SELECT channel_id, group_id, role_id, user_id, 0, 0, true FROM place_roles
+                     WHERE server_id = $1 AND user_id = ANY($4))
+                 SELECT coalesce(channel_id, group_id), role_id, user_id, allow, deny, held
+                 FROM mine
                  UNION ALL
-                 SELECT c.id, o.role_id, o.user_id, o.allow, o.deny
+                 SELECT c.id, o.role_id, o.user_id, o.allow, o.deny, o.held
                  FROM mine o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
         )
         .bind(server_id)
         .bind(role_ids.into_iter().collect::<Vec<_>>())
+        .bind(limited_ids)
         .bind(user_ids)
         .fetch_all(&mut *db)
         .await?;
-        for access in &mut limited {
-            for &(place, role_id, user_id, allow, deny) in &rows {
-                if let Some(layer) = access.layer_of(role_id, user_id) {
+        for access in &mut others {
+            for &(place, role_id, user_id, allow, deny, held) in &rows {
+                if held {
+                    let role = role_id.and_then(|id| known.get(&id));
+                    if let Some(role) = role.filter(|_| user_id == Some(access.user_id)) {
+                        access.hold_in(place, (*role).clone());
+                    }
+                } else if access.from_roles != Permissions::ALL
+                    && let Some(layer) = access.layer_of(role_id, user_id)
+                {
                     let all = access.no_overrides;
                     access.overrides.entry(place).or_insert(all).add(layer, allow, deny);
                 }
@@ -238,7 +288,27 @@ impl Access {
             no_overrides,
             overrides: HashMap::new(),
             roles,
+            held_in: HashMap::new(),
         }
+    }
+
+    /// Adds a role that they hold only in this place.
+    fn hold_in(&mut self, place: Uuid, role: Held) {
+        let held = self.held_in.entry(place).or_default();
+        if held.iter().any(|r| r.id == role.id) {
+            return;
+        }
+        if self.from_roles != Permissions::ALL {
+            let layers = self.overrides.entry(place).or_insert(self.no_overrides);
+            layers.add_role(role.permissions, role.always, role.never);
+        }
+        held.push(role);
+    }
+
+    /// The position of the highest role that they hold in the server or in this place.
+    pub fn rank_in(&self, place: Uuid) -> i32 {
+        let here = self.held_in.get(&place).into_iter().flatten().map(|r| r.position);
+        here.max().unwrap_or(0).max(self.highest_role)
     }
 
     /// Where an override for this role or person counts for this one. `None` if it is about
@@ -339,6 +409,14 @@ impl Access {
         let saying = |of: fn(&Held) -> Permissions, wanted| -> Vec<Uuid> {
             self.roles.iter().filter(|r| of(r).contains(wanted)).map(|r| r.id).collect()
         };
+        // The same with the roles that they hold only here.
+        let saying_here = |of: fn(&Held) -> Permissions, wanted| -> Vec<Uuid> {
+            let here = self.held_in.get(&channel_id).into_iter().flatten();
+            let here = here.filter(|r| of(r).contains(wanted)).map(|r| r.id);
+            let mut all = saying(of, wanted);
+            all.extend(here.filter(|id| !self.has_role(*id)));
+            all
+        };
         if self.is_owner {
             return Reason::Owner;
         }
@@ -369,8 +447,13 @@ impl Access {
             return Reason::CannotView;
         }
         match self.layers(channel_id).decides(permission) {
-            Some(Settled::Never) => Reason::Never(saying(|r| r.never, permission)),
-            Some(Settled::Always) => Reason::Always(saying(|r| r.always, permission)),
+            Some(Settled::Never) => Reason::Never(saying_here(|r| r.never, permission)),
+            Some(Settled::Always) => Reason::Always(saying_here(|r| r.always, permission)),
+            Some(Settled::By(Layer::HeldHere, _)) => {
+                let here = self.held_in.get(&channel_id).into_iter().flatten();
+                let here = here.filter(|r| r.permissions.contains(permission));
+                Reason::HeldHere(here.map(|r| r.id).collect())
+            }
             Some(Settled::By(layer, _)) => Reason::Override(layer),
             None => Reason::Roles(saying(|r| r.permissions, permission)),
         }
@@ -450,8 +533,8 @@ impl Access {
 
     /// Checks that they have these permissions in every channel, whatever its overrides say.
     pub fn require_always(&self, permissions: Permissions) -> Result<()> {
-        let everywhere = self.from_roles == Permissions::ALL
-            || self.no_overrides.apply_unseen(Permissions::NONE).contains(permissions);
+        let everywhere =
+            self.from_roles == Permissions::ALL || self.no_overrides.always().contains(permissions);
         if everywhere {
             return Ok(());
         }
@@ -460,13 +543,23 @@ impl Access {
         ))
     }
 
+    /// The same for one channel or group. Leaves out what can't be set for a channel.
+    pub fn require_always_in(&self, place: Uuid, permissions: Permissions) -> Result<()> {
+        let wanted = permissions & Permissions::CHANNEL;
+        if self.from_roles == Permissions::ALL || self.layers(place).always().contains(wanted) {
+            return Ok(());
+        }
+        Err(Error::Forbidden("This role always allows something here, and yours do not."))
+    }
+
     /// People can only change roles and members below their own highest role.
     pub fn require_above(&self, position: i32) -> Result<()> {
-        if self.highest_role > position {
-            Ok(())
-        } else {
-            Err(Error::Forbidden("That needs a higher role than yours."))
-        }
+        require_rank(self.highest_role, position)
+    }
+
+    /// The same for an action in one channel or group, where roles held only there count too.
+    pub fn require_above_in(&self, place: Uuid, position: i32) -> Result<()> {
+        require_rank(self.rank_in(place), position)
     }
 
     /// Checks that `target` ranks below this person. Someone who is not a member ranks
@@ -476,6 +569,45 @@ impl Access {
             Some(other) if other.is_owner => Err(Error::Forbidden("Nobody ranks above the owner.")),
             other => self.require_above(other.map_or(0, |other| other.highest_role)),
         }
+    }
+
+    /// The same for an action in one place. One in a group reaches the channels that follow it,
+    /// so there the target must not rank higher in any of those either.
+    pub async fn require_above_member_in(
+        &self,
+        db: &mut PgConnection,
+        place: Place,
+        target: Uuid,
+    ) -> Result<()> {
+        let Some(other) = Self::find(db, self.server_id, target).await? else {
+            return self.require_above_in(place.id(), 0);
+        };
+        if other.is_owner {
+            return Err(Error::Forbidden("Nobody ranks above the owner."));
+        }
+        let reached = places_reached(db, place).await?;
+        let rank = reached.into_iter().map(|id| other.rank_in(id)).max().unwrap_or(0);
+        self.require_above_in(place.id(), rank)
+    }
+}
+
+/// The ids of the channel or group itself and, for a group, of the channels that follow it.
+async fn places_reached(db: &mut PgConnection, place: Place) -> Result<Vec<Uuid>> {
+    let Place::Group(id) = place else { return Ok(vec![place.id()]) };
+    let mut all: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM channels WHERE group_id = $1 AND follows_group")
+            .bind(id)
+            .fetch_all(db)
+            .await?;
+    all.push(id);
+    Ok(all)
+}
+
+fn require_rank(rank: i32, position: i32) -> Result<()> {
+    if rank > position {
+        Ok(())
+    } else {
+        Err(Error::Forbidden("That needs a higher role than yours."))
     }
 }
 
@@ -495,6 +627,8 @@ pub enum Reason {
     /// These roles say always.
     Always(Vec<Uuid>),
     Override(Layer),
+    /// These roles allow it, which they hold only here.
+    HeldHere(Vec<Uuid>),
     /// These roles allow it. None of them means that it was never given.
     Roles(Vec<Uuid>),
 }
@@ -742,8 +876,8 @@ mod tests {
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
-        // `Access` reads these columns of roles, which came later and are empty at first.
-        let later = crate::MIGRATOR.iter().filter(|m| [44, 49].contains(&m.version));
+        // `Access` reads these columns and this table, which came later and are empty at first.
+        let later = crate::MIGRATOR.iter().filter(|m| [44, 49, 83].contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }
@@ -817,8 +951,11 @@ mod tests {
                     let about = format!("round {round}, {person}, {what}");
                     assert_eq!(is & old_ones, was & old_ones, "{about}");
                     for (broad, parts) in parts {
-                        // Pinning came later, with a migration and a test of its own.
-                        let parts = parts & settable & !Permissions::PIN_MESSAGES;
+                        // Pinning, and giving roles in a channel, came later.
+                        let mut parts = parts & settable & !Permissions::PIN_MESSAGES;
+                        if settable == Permissions::CHANNEL {
+                            parts = parts & !Permissions::GIVE_ROLES;
+                        }
                         let expected = if was.contains(broad) { parts } else { Permissions::NONE };
                         assert_eq!(is & parts, expected, "{about}");
                     }

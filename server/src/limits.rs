@@ -81,6 +81,9 @@ pub struct Limits {
     table_changes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
+    reports: Bucket<Uuid>,
+    /// Apart from the others, so that nothing stands in the way of a serious one.
+    host_reports: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
     idle: Bucket<Uuid>,
@@ -109,6 +112,7 @@ pub struct Limits {
     direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
+    sound_checks: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -150,6 +154,8 @@ impl Default for Limits {
             dice: Bucket::new(30.0, 1.0),
             table_changes: Bucket::new(30.0, 1.0),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
+            reports: Bucket::new(10.0, 1.0 / 300.0),
+            host_reports: Bucket::new(10.0, 1.0 / 300.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
             idle: Bucket::new(5.0, 0.1),
@@ -183,6 +189,7 @@ impl Default for Limits {
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
+            sound_checks: Bucket::new(10.0, 1.0 / 30.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -329,6 +336,10 @@ impl Limits {
         self.pokes.take(user)
     }
 
+    pub fn report(&self, user: Uuid, is_for_host: bool) -> Result<()> {
+        if is_for_host { self.host_reports.take(user) } else { self.reports.take(user) }
+    }
+
     /// Planning or changing an event, which tells the people who come.
     pub fn plan(&self, user: Uuid) -> Result<()> {
         self.plans.take(user)
@@ -463,6 +474,10 @@ impl Limits {
 
     pub fn quality(&self, session: Uuid) -> Result<()> {
         self.quality.take(session)
+    }
+
+    pub fn sound_check(&self, user: Uuid) -> Result<()> {
+        self.sound_checks.take(user)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

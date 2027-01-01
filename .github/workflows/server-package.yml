@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - name: Take the program out of the image that we name
         run: |
-          image=$(sed -n 's/^ *image: \(ghostunnel.*\)/\1/p' deploy/compose.spare-*.yaml | sort -u)
+          image=$(sed -n 's/^ *image: \(ghostunnel.*\)/\1/p' deploy/compose.spare.yaml | sort -u)
           echo "$image"
           container=$(docker create "$image")
           docker cp "$container:/usr/bin/ghostunnel" /tmp/ghostunnel

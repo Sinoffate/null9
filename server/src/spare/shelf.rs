@@ -66,6 +66,9 @@ impl Shelf {
     }
 
     pub fn finish(&self) -> io::Result<()> {
+        // From an earlier change, in which this machine gave its place away. It would wait for
+        // that record. First, so that a power cut in between leaves the takeover to finish.
+        remove(&self.0.join("handing-over"))?;
         remove(&self.0.join("takeover"))?;
         File::open(&self.0)?.sync_all()
     }

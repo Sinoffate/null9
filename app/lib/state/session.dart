@@ -15,6 +15,7 @@ import '../call/call_access.dart';
 import '../call/call_details.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../call/keys/api.dart' show CallDevice;
 import '../call/cameras.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
@@ -127,8 +128,9 @@ class Session extends ChangeNotifier {
     this.games,
     this._makeDirect,
     Idleness? idleness,
-    SecretStore? deviceKey,
-  }) : _triesNext = triesNext ?? (() => false),
+    this.deviceKey,
+  }) : signedInId = account.id,
+       _triesNext = triesNext ?? (() => false),
        _triesLater = triesLater ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
@@ -196,6 +198,9 @@ class Session extends ChangeNotifier {
   /// Whom the person verified, in all calls.
   final KnownDevices knownDevices;
 
+  /// Where the key of this device is. Null keeps it in memory only.
+  final SecretStore? deviceKey;
+
   /// Whether to ask about the lists that other accounts left on this device, because the
   /// person has just signed in.
   bool asksAboutLists;
@@ -211,7 +216,7 @@ class Session extends ChangeNotifier {
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
 
-  final DirectMessages Function(Session session)? _makeDirect;
+  final DirectMessages? Function(Session session)? _makeDirect;
   DirectMessages? _direct;
   bool _isDirectClosed = false;
 
@@ -292,6 +297,10 @@ class Session extends ChangeNotifier {
   bool _isDisposed = false;
 
   Account account;
+
+  /// The id that the account had at sign-in. What this device keeps belongs to that one, even
+  /// if the server says later that the person is someone else.
+  final String signedInId;
 
   /// Why nothing could be loaded yet.
   ApiException? problem;
@@ -447,6 +456,19 @@ class Session extends ChangeNotifier {
   /// The ids of people who changed something in their profile.
   Stream<String> get profileChanges => _profileChanges.stream;
 
+  /// Tells the person about something that went wrong by itself.
+  void say(String problem) => _sayOfCall(problem);
+
+  final _directNews = StreamController<Json>.broadcast(sync: true);
+
+  /// Everything from the server about private messages, whose types start with `direct`. The
+  /// first one after each connection has the type `direct`.
+  Stream<Json> get directNews => _directNews.stream;
+
+  /// Our device for private messages, with the same key as in calls.
+  Future<CallDevice> directDevice(String identity) =>
+      _callDevices.forCall(identity);
+
   /// Tells when the live connection is back. The server may have been updated meanwhile.
   Stream<void> get reconnections => _reconnections.stream;
 
@@ -534,6 +556,10 @@ class Session extends ChangeNotifier {
     ?_members[_callServerId]?[userId],
     for (final members in _members.values) ?members[userId],
   ].firstOrNull?.displayName;
+
+  /// Someone as any server here knows them now, or null.
+  Member? findMember(String userId) =>
+      [for (final members in _members.values) ?members[userId]].firstOrNull;
 
   /// Everyone on the server on screen, by name.
   List<Member> get members => [...?_members[_serverId]?.values]
@@ -1065,6 +1091,8 @@ class Session extends ChangeNotifier {
         _callMessages.add(message);
       case LiveWatch(:final message):
         _watchMessages.add(message);
+      case LiveDirect(:final message):
+        _directNews.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
       case LiveWhispersChanged():
@@ -1416,6 +1444,16 @@ class Session extends ChangeNotifier {
   Map<String, Caller> get callersInCall =>
       _calls[_callServerId]?[_callChannelId] ?? const {};
 
+  /// Who is in the call in a channel of the server on screen, or in the call that this device
+  /// is in, on whichever server that is.
+  Map<String, Caller> callersIn(String channelId) =>
+      channelId == _callChannelId ? callersInCall : callers(channelId);
+
+  /// The name of someone on the server that has the channel, or on the one on screen if no
+  /// loaded one has it.
+  String nameIn(String channelId, String userId) =>
+      nameOf(userId, serverId: _serverOf(channelId));
+
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
 
@@ -1440,11 +1478,11 @@ class Session extends ChangeNotifier {
         CallPhase.idle || CallPhase.joining => false,
       };
 
-  /// What someone closed for themselves in the call in [channelId], on the server on
-  /// screen. In this person's own call the app sees by itself who is muted, and has the
+  /// What someone closed for themselves in the call in [channelId], as for [callersIn]. In
+  /// this person's own call the app sees by itself who is muted, and has the
   /// server's word only for who is deafened. Changes with [talking] and with the rest.
   Closed closedIn(String channelId, String userId) {
-    final caller = callers(channelId)[userId];
+    final caller = callersIn(channelId)[userId];
     var isMuted = caller?.isSelfMuted ?? false;
     var isDeafened = caller?.isDeafened ?? false;
     if (_isIn(channelId)) {
@@ -2725,6 +2763,7 @@ class Session extends ChangeNotifier {
     for (final stream in [
       _arrivals,
       _chatRequests,
+      _directNews,
       _pokes,
       _readyMatches,
       _eventNotices,

@@ -527,6 +527,66 @@ name, messages, files, reactions and votes for everyone, and can't be undone.
 - Backups you made before still hold everything. Delete old ones when you no longer need
   them. If you restore one, the account is back, so delete it again.
 
+### Reports that only you can read
+
+People can report messages, files and other people. Moderators of the server handle most
+reports in the app. These come only to you, and no moderator, administrator or owner learns of
+them:
+
+- sexual abuse or other harm to a child
+- intimate images shared without consent
+- anything about the owner of a server
+
+When one comes in, and at each start while one is open, the server writes "there is a report
+that only you can read" to its output. **Nothing notifies you**, so run this at least once a week,
+and every day on a server with strangers. The app tells people that it can take days until someone reads such a report:
+
+```sh
+docker compose exec -T server /null9-server reports
+```
+
+Each report has a code such as `K7QM`. To read it, and then to act on it:
+
+```sh
+docker compose exec -T server /null9-server report K7QM
+docker compose exec -T server /null9-server report K7QM hide
+docker compose exec -T server /null9-server report K7QM close
+```
+
+- `hide` takes the message away from everyone at once, and `show-again` brings it back. The text
+  and files stay with the report.
+- Reports can keep files up to half of `NULL9_MAX_FILES_GB`. If the report says that there was no
+  room for a file, it goes when its message is deleted. `hide` keeps it all the same.
+- If a moderator passed the report on to you, it says who.
+- `report K7QM file 1 > copy` writes a copy of a file. **Don't open or copy anything that may show
+  abuse of a child** unless the authority you report to asks for it. In many places that is a
+  crime even for you. The report says who, when, where and which file, without showing it.
+- The server notes each time that a report is read or a file is copied, and shows that in the report.
+- To remove the person, ban them in the app or [delete their account](#delete-an-account). The
+  report stays whole, with its files and their username, also if they delete the account
+  themselves or the owner deletes the server.
+
+**What the law may ask of you.** Learning of sexual abuse of a child can bring duties, and
+deleting everything can break them.
+
+1. Hide the message. Don't pass the material on to anyone else, also not to moderators.
+2. Report it. In the United States that is the [CyberTipline](https://report.cybertip.org/), and
+   providers have to. Elsewhere, contact the police or your national hotline.
+3. Keep the report for as long as the law or the authority asks. Null9 keeps it for a year from when it
+   came to you, which is our choice and no legal advice. Set the time that your law asks for. Change the end date with `keep` and a number of days from now,
+   up to 730. You can repeat that. With `keep 0` it is erased within the hour, for good:
+
+   ```sh
+   docker compose exec -T server /null9-server report K7QM keep 400
+   ```
+
+4. Ask a lawyer where you live, before you need the answer.
+
+[Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
+them. Keep them as private as the server itself. The
+[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) hold the reports, but not
+yet the files that only a report still keeps, for example once their message is hidden. Copy those out with `file` if you may need them.
+
 ### Guests
 
 Members with the right to do so can let someone without an account into [one call](guests.md) for up to a day.
@@ -697,8 +757,9 @@ Good to know:
 - **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
   accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
   off, nobody deletes the old ones but you.
-- **The server knows when a backup or a test fails,** or when none was made for 3 days. The app doesn't show it
-  yet, so look at `./backups.sh status` now and then.
+- **The app tells you when a backup or a test fails,** and when there was no good backup for 3 days. The page "Health"
+  shows the last good ones. Both need [the same as the other warnings](#before-the-machine-runs-full).
+  `./backups.sh status` says it too.
 - If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
   copied within the hour.
 - If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,
@@ -774,9 +835,8 @@ To replace the other keys, delete everything in `deploy/secrets/` but `two-facto
 ### Keep a copy on a second machine
 
 A second machine, the **spare**, can follow your server all the time: accounts, messages, shared
-files and the keys that sign-ins need. If your server breaks, nothing but the last seconds is gone.
-**The spare can't take over yet.** That comes with
-[a later version](https://github.com/Sinoffate/null9/issues/745). Until then it only keeps the copy.
+files and the keys that sign-ins need. If your server breaks, nothing but the last seconds is gone, and
+the spare [takes its place](#let-the-spare-take-over) when you say so. It never does that by itself.
 
 **First, know what you hand over:**
 
@@ -796,8 +856,10 @@ What you need:
 - A private network between the two, such as [Tailscale](https://tailscale.com/) or WireGuard, on the
   machines themselves and not in containers. Two machines in the same home can use their local
   addresses. `spare.sh` refuses public addresses.
-- If your server has a firewall, let the other machine reach its private address on TCP ports 7885 to
-  7887. Never forward these in the router.
+- **A public name of its own for the second machine,** such as `spare.example.org`, and the same open ports
+  as for [your server](#what-you-need). Otherwise nobody can reach it when it takes over.
+- If a machine has a firewall, let the other one reach its private address on TCP ports 7885 to 7888, on
+  both. Never forward these in the router.
 
 #### Add a spare
 
@@ -829,7 +891,8 @@ cd deploy
 ./setup.sh --proxy-port 8480 voice.example.org 203.0.113.9
 ```
 
-Leave out the `docker compose up -d` that `setup.sh` speaks of, and ignore its setup code.
+Leave out the `docker compose up -d` that `setup.sh` speaks of, and ignore its setup code. The next steps start
+what is needed. With `--proxy-port`, point the web proxy for `spare.example.org` at this machine.
 
 **3. On your server,** go to its `deploy` folder and ask for a code. It finds Tailscale by itself. For any
 other private network, add the address that your server has in it, such as `./spare.sh add 10.8.0.1`:
@@ -840,10 +903,11 @@ other private network, add the address that your server has in it, such as `./sp
 
 The first time, the server is away for a few seconds. Leave the window open.
 
-**4. On the second machine,** in its `deploy` folder, run this and paste the code:
+**4. On the second machine,** in its `deploy` folder, run this with its own public name, and paste the code.
+Add its private address too if that is not from Tailscale:
 
 ```sh
-./spare.sh join
+./spare.sh join spare.example.org
 ```
 
 Both machines now show a fingerprint. **Compare them, and type `yes` on your server only if they are the
@@ -865,13 +929,52 @@ minutes. Don't send it to anyone.
 - **Update the spare first,** then your server. On Unraid, do steps 2 to 4 of
   [Update on Unraid](#update-on-unraid) on the spare, with the addresses from above. On other machines, run
   `git pull`, `setup.sh` with those addresses, `docker compose build server` and then
-  `docker compose up -d --force-recreate`. None of that starts a server there. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
+  `docker compose up -d --force-recreate`. The server there goes on waiting. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
   more after you update by hand to this version, so that it also restarts the tunnel.
 - **After a new main version of PostgreSQL,** run `./spare.sh copy` on the spare.
 - **If you use your own [login service](#sign-in-with-your-own-login-service),** the spare gets its secret when it joins. Copy the lines with `NULL9_LOGIN` from
-  `deploy/settings.env` to the same file on the spare yourself, and `deploy/secrets/login-ca.pem` if you filled it.
+  `deploy/settings.env` to the same file on the spare yourself, and `deploy/secrets/login-ca.pem` if you filled it. At the login service, also allow
+  the address to send people back to with the public name of the spare, such as `https://spare.example.org/api/v1/own-login/back`. Without that,
+  nobody can sign in with it after a takeover. If the service takes only one address for back-channel logout, change that one after a takeover.
+  Until then, someone who is removed there is out within an hour and not at once.
 - **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
-- **If the private address of your server changes,** remove the spare and add it again.
+- **If the private address of your server changes,** remove the spare and add it again. If only that of the
+  spare or its public name does, run `./spare.sh renew 2` on your server and `./spare.sh join` with the new ones
+  on the spare.
+- **If you added a spare before it could take over,** it has to join once more. On the spare, run
+  `docker compose down --volumes` and delete what is in `files`. Update both machines and start again with step 3.
+
+#### Let the spare take over
+
+On the spare, in its `deploy` folder:
+
+```sh
+./spare.sh take-over
+```
+
+- **If your server still runs,** it stops first, and the spare waits until it has everything. Nothing is lost,
+  and people stay signed in. Calls end, and people can join them again a few seconds later. Do this before you
+  repair or replace the machine.
+- **If your server can't be reached,** the command stops and says so. Make sure that it is switched off or has no
+  network, and add `--main-is-off`. The command says how old the copy is, because what was written after that is missing.
+  If that is more than an hour, everyone has to sign in again.
+
+**Is your server only cut off?** Then two run side by side until they can reach each other, and what people wrote on
+the old one is left out. It stops by itself as soon as it hears of the takeover. So pull its plug if you are not sure.
+
+Then:
+
+1. **Let the name of your server lead to this machine,** where you bought the name. The app doesn't look for the
+   spare by itself yet. Run `./spare.sh take-name` after that, so that the machine also gets a certificate for that name.
+   With `--proxy-port`, point your web proxy at it instead.
+2. **When the old machine is back, start it and run `./spare.sh copy` on it.** It serves nobody until then. It shows how
+   much was written there that the other one doesn't have, and asks. Then it copies everything anew and is the spare. Its old
+   database stays in `spare/aside` for 30 days, readable only by root. Private messages are not in it, as in every backup.
+3. **Turn on what you had:** `./backups.sh on` and `./app-updates.sh on`.
+4. **If the old machine won't come back,** shut it out with `./spare.sh remove 1`, which also replaces the keys that it has.
+   `./spare.sh status` shows its number.
+
+To go back to the first machine, run `./spare.sh take-over` there once it follows, and change the name again.
 
 #### Remove a spare
 
@@ -914,8 +1017,9 @@ to sign in again.
 LiveKit has to know the machine's real addresses, so the servers use the machine's
 own network. The database has no network at all: only the Null9 server can reach it,
 through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it also has an inner network with
-only a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
-licence, lets in only your spares, and the database lets them do nothing but copy.
+only the two ends of a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
+licence, lets in only your other machines, and the database lets them do nothing but copy. They also reach the Null9 server
+through it, to ask who is in charge.
 The [update helper](#update-from-the-app) runs only if you turn it on.
 So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
 Null9 server that sees only the database of a test. Neither has a network.
@@ -938,5 +1042,5 @@ short call with LiveKit's own test tool, and removes it all again. It uses ports
 refuses to run while a Null9 server is set up in that folder or running on the machine.
 The test also needs Python 3, which a server does not.
 
-`deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with two servers on one machine.
+`deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
 Run it as root: `python3 -I deploy/test_spare.py`.
