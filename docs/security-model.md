@@ -505,11 +505,39 @@ picked:
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
 
+## Words in pictures
+
+The app can read the words in a picture that someone is about to send, so that people find it
+later ([#909](https://github.com/Sinoffate/null9/issues/909)). A picture can come from a
+stranger, and what reads it is C and C++ code. So:
+
+- **On the device.** The server never reads a picture. On Android nothing does yet.
+- **The app opens the picture itself,** with the same checks as for every other one, and makes it
+  smaller if it has more than 16.7 million pixels. Only grey pixels go on, never the file. On
+  Windows, Flutter asks the system's own decoder about a picture that its decoder refuses, here and
+  everywhere else in the app. So a damaged picture can open there, and its words are read.
+- **A program of its own reads them,** [null9-words](../app/words_part/README.md). It is new for
+  each picture and locked in before it gets a pixel: no files, no network, no other programs, no
+  new machine code, and at most 384 MB of memory. On Linux it may only use nine calls to the
+  system. On Windows it is in an AppContainer without any permission. Where the lock fails, nothing
+  is read.
+- **After 3 seconds** it is ended from outside, whatever it does.
+- **All or nothing.** An error, a crash or too little time gives no words, never some of them.
+- **Its answer is text from a stranger.** It is checked for size and for characters that nobody
+  can see. It must only ever be shown as plain text, and go into no file, log or command.
+- **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
+  crash leaves no copy of the memory.
+
+What the lock does not stop: on Windows, a picture that takes over Tesseract can still try the
+kernel itself, and services that let such a container in. Wrong words can't be ruled out either,
+so a search result always shows the picture.
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes and
-no warnings about the [host's machine](#how-the-hosts-machine-does). A person can also keep this on,
+could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes,
+no warnings about the [host's machine](#how-the-hosts-machine-does) and not that
+[someone went live](server-api.md#following-someones-streams). A person can also keep this on,
 for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
@@ -521,6 +549,8 @@ for streaming with another program, or turn it off.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.
+- **People going live** can be turned on for streamer mode. It then says "Someone you follow is
+  live", never who, where or what. This also holds for someone who shows messages there.
 - **The sign-in screen** hides only passwords, because people have to see which server they
   type in.
 - It changes nothing for anyone else, and the server is not told.
@@ -615,8 +645,9 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message or news about an event, without names or text.
-  The person can choose to show them. The buttons of a notification about an event, such as "Not
+- A locked phone shows that there is a new message, that someone they follow is live, or news
+  about an event, without names or text. The person can choose to show them. The title of a
+  stream never shows there. The buttons of a notification about an event, such as "Not
   coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
   unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a

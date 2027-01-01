@@ -173,7 +173,7 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 **Done when:** someone who never used Null9 has found in under a minute where to talk, write and share.
 
 - **What it does:** someone who just made an account sees four small notes that point at real places in the window: the voice channels, the message box, the line "Streams", and the settings. "Share" itself is only there during a call, so that note names both. Each has one sentence and "Next".
-- **"Skip"** is on every note, and Escape does the same while the note has the keyboard. It never comes back by itself. "Show the tour" on the page "Updates" in the settings starts it again.
+- **"Skip"** is on every note but the last, which has "Done", and Escape does the same while the note has the keyboard. It never comes back by itself. "Show the tour" on the page "Updates" in the settings starts it again.
 - **It presses nothing.** It joins no call and sends nothing. People can use the app meanwhile: a note goes away when they open a page or join a call, and the next one comes afterwards.
 - **Only what is there:** without the right to share, that note is left out.
 - **The microphone** is the one thing that newcomers get wrong most often, so the first note offers to test it, with the page that exists.

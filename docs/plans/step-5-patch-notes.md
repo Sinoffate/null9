@@ -32,6 +32,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   of someone new wait as a request until you accept them.
 - "Block" in the menu of a person stops their private messages, whispers and pokes. They are
   not told.
+- Record voice messages in private conversations too. There only the people in the conversation can
+  listen to them.
 - Notifications about private messages say who wrote, and never what.
 - Only the devices of the people in a private message can read it. Whoever runs the server can
   see who writes to whom and when, but not what. Your messages are kept sealed on your device,
