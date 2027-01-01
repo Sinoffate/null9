@@ -1,12 +1,16 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../cameras/camera_signs.dart';
+import '../cameras/camera_window.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -17,13 +21,20 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
+import '../sleep_timer/sleep_parts.dart';
+import '../sleep_timer/sleep_window.dart';
+import '../start/start_parts.dart';
+import '../start/starter.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
@@ -38,10 +49,12 @@ import 'streaming_panel.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
-bool canShare(CallService calls) =>
-    calls.shareSupport.screens ||
-    calls.shareSupport.windows ||
-    calls.shareSupport.streams;
+/// Phones share only for those who try what comes in 0.5.0.
+bool canShare(CallService calls, Settings settings) =>
+    (calls.shareSupport.screens ||
+        calls.shareSupport.windows ||
+        calls.shareSupport.streams) &&
+    (!calls.shareSupport.isPhone || settings.triesNext);
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -100,10 +113,16 @@ Future<void> pickShare(
   Session session,
   Settings settings,
 ) async {
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
+  final aboutFollowers = aboutTellingOfShare(
+    session.callChannel?.name ?? 'the channel',
+  );
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      tellsFollowers: tellsFollowers ? false : null,
+      aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
       limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
@@ -116,6 +135,7 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
+  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -125,6 +145,10 @@ Future<void> pickShare(
         password: StreamPassword(SystemSecret.streamPassword(settings)),
         kbps: choice.maxKbps,
         limitsInWords: limitsInWords(session.screenLimits, isStream: true),
+        tellsFollowers: tellsFollowers ? choice.tellsFollowers : null,
+        aboutFollowers: aboutFollowers,
+        onTellsFollowers: (tells) =>
+            session.streams.tellsFollowersOfShare = tells,
       ),
     );
   }
@@ -154,7 +178,7 @@ String? limitsInWords(ScreenLimits limits, {bool isStream = false}) {
   ];
   return all.isEmpty
       ? null
-      : 'This server allows at most ${all.join(', ')}. Anything above that '
+      : 'You may send at most ${all.join(', ')}. Anything above that '
             '${isStream ? 'ends the stream' : 'is lowered'}.';
 }
 
@@ -193,6 +217,9 @@ class CallActions {
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
 
+  /// Whether this device can share at all, and may.
+  bool get canShareHere => canShare(_calls, _settings);
+
   bool get isSharing => _state.shares.any((share) => share.isMine);
 
   Future<void> Function()? get stopSharing =>
@@ -203,9 +230,31 @@ class CallActions {
       _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls)
+          canShare(_calls, _settings)
       ? () => pickShare(_context, _session, _settings)
       : null;
+
+  Future<void> Function()? get stopCamera => _session.isCameraOn
+      ? () => attemptCall(_context, _calls.cameras.turnOff)
+      : null;
+
+  /// Shows the person their own picture. Nothing is sent before they say so there.
+  Future<void> Function()? get camera =>
+      _state.phase == CallPhase.inCall &&
+          _session.callCameraLimits != null &&
+          !_session.isCameraOn &&
+          _session.cameraRefusal == null
+      ? openCamera
+      : null;
+
+  /// The same for another camera, while one is on. A phone has one camera at a time, and
+  /// turns that one around in the call: a second picture would change what others see.
+  Future<void> Function()? get changeCamera =>
+      _session.isCameraOn && defaultTargetPlatform != TargetPlatform.android
+      ? openCamera
+      : null;
+
+  Future<void> openCamera() => showCameraWindow(_context, _session, _settings);
 
   /// Turns "priority speaker" on or off. Leaving the call turns it off too.
   Future<void> Function()? get priority =>
@@ -271,12 +320,14 @@ typedef CallControl = ({
   VoidCallback? onTap,
 });
 
-/// The buttons that every call has in every interface: mute, deafen, share and leave.
+/// The buttons that every call has in every interface: mute, deafen, camera, share and
+/// leave.
 List<CallControl> callControls(
   CallActions actions,
   Session session,
   Channel channel, {
   bool hasShare = true,
+  bool hasCamera = true,
 }) {
   final calls = session.calls;
   final state = calls.state.value;
@@ -317,7 +368,30 @@ List<CallControl> callControls(
       isTaken: false,
       onTap: actions.deafen,
     ),
-    if (hasShare && canShare(calls))
+    if (hasCamera && session.callCameraLimits != null)
+      if (actions.stopCamera case final stop?)
+        (
+          icon: Icons.videocam_off_outlined,
+          text: 'Stop camera',
+          command: 'camera off',
+          label: 'Stop camera, so that nobody sees you',
+          isOn: true,
+          isLeave: false,
+          isTaken: false,
+          onTap: stop,
+        )
+      else
+        (
+          icon: Icons.videocam_outlined,
+          text: 'Camera',
+          command: 'camera',
+          label: session.cameraRefusal ?? 'Turn on your camera',
+          isOn: false,
+          isLeave: false,
+          isTaken: channel.isCameraStoppedHere,
+          onTap: actions.camera,
+        ),
+    if (hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (
@@ -354,6 +428,117 @@ List<CallControl> callControls(
   ];
 }
 
+/// Who shares a screen in this person's own call that they don't watch yet.
+String? _nextShare(Session session, Channel channel) {
+  final watching = session.calls.watching;
+  final watched = {
+    for (final one in watching.state.value.watched)
+      if (one.channelId == channel.id) one.userId,
+  };
+  return session
+      .callers(channel.id)
+      .keys
+      .where(
+        (id) =>
+            id != session.account.id &&
+            !watched.contains(id) &&
+            watching.canWatch(channel.id, id),
+      )
+      .firstOrNull;
+}
+
+/// The screens and streams that this person can watch, watches or sends during a call. Only
+/// what is there, because each one takes room.
+List<Widget> _shares(
+  BuildContext context,
+  Session session,
+  Channel channel, {
+  required VoidCallback? stopSharing,
+  required VoidCallback onWatch,
+  required bool isStreamOpen,
+}) {
+  final calls = session.calls;
+  final next = _nextShare(session, channel);
+  return [
+    if (next != null)
+      FilledButton.icon(
+        onPressed: () => CallPlaces.of(context).watch(channel.id, next),
+        icon: const Icon(Icons.monitor),
+        label: Text("Watch ${session.nameOf(next)}'s screen"),
+      ),
+    if (!isStreamOpen &&
+        calls.watching.state.value.watched.any(
+          (one) => one.phase != WatchPhase.ended,
+        ))
+      WatchPanel(session: session, onOpen: onWatch),
+    if (calls.streaming.state.value.isOn) ...[
+      if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
+        StreamingPanel(session: session),
+    ] else if (calls.watching.state.value.own != null)
+      OwnSharePanel(session: session, onStop: stopSharing),
+  ];
+}
+
+/// The part of a [CallBar] about shared screens and streams, for a screen that has it at
+/// another place. Its bar has [CallBar.hasShares] off. It is empty while there is no call,
+/// because the bar then has them in any case.
+class CallShares extends StatelessWidget {
+  const CallShares({
+    super.key,
+    required this.session,
+    required this.settings,
+    required this.priority,
+    required this.onWatch,
+  });
+
+  final Session session;
+  final Settings settings;
+  final PrioritySpeakers priority;
+
+  /// Shows what this person watches.
+  final VoidCallback onWatch;
+
+  @override
+  Widget build(BuildContext context) {
+    final channel = session.callChannel;
+    if (channel == null) return const SizedBox.shrink();
+    final calls = session.calls;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        calls.state,
+        calls.watching.state,
+        calls.streaming.state,
+        calls.viewerVoice.state,
+      ]),
+      builder: (context, _) {
+        final shares = _shares(
+          context,
+          session,
+          channel,
+          stopSharing: CallActions(
+            context,
+            session,
+            settings,
+            priority,
+          ).stopSharing,
+          onWatch: onWatch,
+          isStreamOpen: false,
+        );
+        if (shares.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: shares,
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// The call this device is in. It stays on screen whatever else is open.
 class CallBar extends StatelessWidget {
   const CallBar({
@@ -367,12 +552,14 @@ class CallBar extends StatelessWidget {
     this.onSoundboard,
     this.soundboardKey,
     this.whispers,
+    this.starter,
     this.isPhone = false,
     this.isTyping = false,
     this.isLow = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.hasShares = true,
   });
 
   final Session session;
@@ -391,6 +578,9 @@ class CallBar extends StatelessWidget {
 
   /// Null on a phone.
   final Whispers? whispers;
+
+  /// Knows whether the person is here only because Null9 started. Null in a window of its own.
+  final Starter? starter;
 
   /// Shows what this person watches.
   final VoidCallback onWatch;
@@ -413,34 +603,26 @@ class CallBar extends StatelessWidget {
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
 
-  /// Who shares a screen in this person's own call that they don't watch yet.
-  String? _nextShare(Channel channel) {
-    final watching = session.calls.watching;
-    final watched = {
-      for (final one in watching.state.value.watched)
-        if (one.channelId == channel.id) one.userId,
-    };
-    return session
-        .callers(channel.id)
-        .keys
-        .where(
-          (id) =>
-              id != session.account.id &&
-              !watched.contains(id) &&
-              watching.canWatch(channel.id, id),
-        )
-        .firstOrNull;
-  }
+  /// False where the screen has [CallShares] at another place.
+  final bool hasShares;
 
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
+    final sleepTimer = CallPlaces.of(context).sleepTimer;
+    // The last minute before it leaves, or that it did.
+    final sleepNews = SleepNews(timer: sleepTimer, session: session);
     if (channel == null) {
       return ValueListenableBuilder(
         valueListenable: session.calls.viewerVoice.state,
         builder: (context, voice, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SleepNews(
+              timer: sleepTimer,
+              session: session,
+              padding: const EdgeInsets.all(10),
+            ),
             // Nobody should have to look for the way to turn it off.
             if (!isStreamOpen || voice.isOn) StreamingPanel(session: session),
             if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
@@ -459,6 +641,9 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        sleepTimer,
+        starter,
+        settings,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -470,15 +655,30 @@ class CallBar extends StatelessWidget {
           CallPhase.inCall => 'In ${channel.name}',
           _ => 'Joining ${channel.name}',
         };
+        final isSeen = session.isCameraOn;
+        final controls = hasButtons
+            ? callControls(
+                actions,
+                session,
+                channel,
+                hasShare: !isPhone,
+                // A phone has it on the page of the call, and a line that ends it.
+                hasCamera: !isPhone || isSeen && (isTyping || isLow),
+              )
+            : const <CallControl>[];
+        // With a camera there are too many for one row. What sends a picture stands above.
+        final sends = controls.length > 4 && !isPhone && !palette.hasLines
+            ? [
+                for (final control in controls)
+                  if (_sendsPicture(control)) CallButton(control, isLine: true),
+              ]
+            : const <Widget>[];
         final buttons = [
-          if (hasButtons)
-            for (final control in callControls(
-              actions,
-              session,
-              channel,
-              hasShare: !isPhone,
-            ))
-              CallButton(control, isIconOnly: isTyping || isLow),
+          for (final control in controls)
+            if (sends.isEmpty || !_sendsPicture(control))
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -493,13 +693,22 @@ class CallBar extends StatelessWidget {
         final mayAskToRecord =
             isIn && calls.canRecord && recordings.own == null;
         final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
+        final openCamera = isPhone && !isCallOpen ? actions.camera : null;
+        // Whatever is set can be changed, also without the switch for new things.
+        final mayTimeSleep =
+            isIn && (settings.triesLater || sleepTimer.plan != null);
         final more =
-            togglePriority == null &&
+            openCamera == null &&
+                !mayTimeSleep &&
+                togglePriority == null &&
                 openSoundboard == null &&
                 !mayAskToRecord &&
                 !hasWhispers
             ? null
             : _MoreButton(
+                openSleepTimer: mayTimeSleep
+                    ? () => showSleepWindow(context, sleepTimer)
+                    : null,
                 isPriority: priority.isOn,
                 togglePriority: togglePriority,
                 openSoundboard: openSoundboard,
@@ -507,6 +716,7 @@ class CallBar extends StatelessWidget {
                 openWhispers: hasWhispers ? () => showWhoHears(context) : null,
                 offersRecording: mayAskToRecord,
                 record: actions.recordWith(recordings),
+                openCamera: openCamera,
               );
         final isShort = isIn && !isPhone;
         final name = InkWell(
@@ -573,6 +783,30 @@ class CallBar extends StatelessWidget {
                 colour: palette.listAccent,
               )
             : null;
+        final isLastMinute = sleepTimer.secondsLeft != null;
+        // In the last minute the question says it.
+        final sleeps =
+            !isLastMinute &&
+                (sleepTimer.plan != null || sleepTimer.note != null)
+            ? SleepSign(timer: sleepTimer)
+            : null;
+        final started = isIn && (starter?.hasJustJoined ?? false)
+            ? const StartSign()
+            : null;
+        final cameraProblems = CameraProblems(session: session);
+        // A phone has a line of its own for it.
+        final seen = isSeen && !isPhone
+            ? opens(SeenSign(session: session))
+            : null;
+        final height = MediaQuery.sizeOf(context).height;
+        // Words with more space need more room than is there.
+        final isRoomy = ReadingScope.isRoomy(context);
+        final sign = EncryptionSign(
+          state: state,
+          onTap: () => showWhoIsHere(context),
+        );
+        // It never scrolls out of sight.
+        final isSignFixed = isRoomy && !isTitleAbove;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -602,71 +836,124 @@ class CallBar extends StatelessWidget {
                   children: [name, if (isPhone) ?more],
                 ),
               ),
+            cameraProblems,
             Wrap(
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                EncryptionSign(
-                  state: state,
-                  onTap: () => showWhoIsHere(context),
-                ),
+                if (!isSignFixed) sign,
                 if (isShort)
                   CallDetailsButton(
                     connection: calls.connection,
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
             ),
             if (isIn) microphone,
+            if (!isTitleAbove) ?started,
+            ?seen,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
+            // A phone has it above, where it has the whole width.
+            if (!isTitleAbove) ?sleeps,
             ?whisperReady,
             ArrivalNews(checks: session.codeChecks),
             ?prioritySign,
             if (isLarge && !isPhone) ?more,
           ],
         );
-        final recorded = recordings.isShown
-            ? RecordingPanel(recordings: recordings)
-            : null;
-        final watched = calls.watching.state.value.watched;
-        final next = _nextShare(channel);
-        // Only what is there, because each one takes room.
-        final shares = [
-          if (next != null)
-            FilledButton.icon(
-              onPressed: () => CallPlaces.of(context).watch(channel.id, next),
-              icon: const Icon(Icons.monitor),
-              label: Text("Watch ${session.nameOf(next)}'s screen"),
-            ),
-          if (!isStreamOpen &&
-              watched.any((one) => one.phase != WatchPhase.ended))
-            WatchPanel(session: session, onOpen: onWatch),
-          if (calls.streaming.state.value.isOn) ...[
-            if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
-              StreamingPanel(session: session),
-          ] else if (calls.watching.state.value.own != null)
-            OwnSharePanel(session: session, onStop: actions.stopSharing),
-        ];
+        final recorded = !recordings.isShown
+            ? null
+            : isRoomy
+            ? ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height * 0.18),
+                child: SingleChildScrollView(
+                  child: RecordingPanel(recordings: recordings),
+                ),
+              )
+            : RecordingPanel(recordings: recordings);
+        final shares = hasShares
+            ? _shares(
+                context,
+                session,
+                channel,
+                stopSharing: actions.stopSharing,
+                onWatch: onWatch,
+                isStreamOpen: isStreamOpen,
+              )
+            : const <Widget>[];
         if (isTyping || isLow) {
           final isLong =
               isIn &&
               !isTyping &&
               !isLarge &&
               MediaQuery.sizeOf(context).width >= 640;
+          // Beside the buttons, such words would get one to a line.
+          final isSignAbove = isRoomy && !isLong;
+          final signs = [
+            if (isRoomy && !isTyping) ?sleeps,
+            if (!isTyping && !isLong)
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: isIn ? microphone : name),
+                  ?more,
+                ],
+              ),
+            WhoSign(checks: session.codeChecks),
+            cameraProblems,
+            if (isSeen && !hasButtons) SeenSign(session: session),
+            if (isIn &&
+                isTyping &&
+                (!maySpeak ||
+                    state.microphoneProblem != null ||
+                    MicrophoneSign.isSilent(state)))
+              microphone,
+            if (isIn) opens(HeardByViewers(session: session)),
+            ArrivalNews(checks: session.codeChecks),
+            if (!isTyping)
+              Wrap(
+                spacing: 16,
+                children: [?started, ?music, ?whisperReady, ?prioritySign],
+              ),
+          ];
+          // Above the keyboard, the rest shares a small part of the screen.
+          final isOneScroll = isRoomy && isTyping;
+          Widget scrolled(double part, List<Widget> children) => ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: height * part),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          );
           return _CallPanel(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ?recorded,
+                if (isOneScroll) ...[
+                  sign,
+                  scrolled(0.2, [
+                    if (isLastMinute) sleepNews,
+                    ?recorded,
+                    ...signs,
+                  ]),
+                ] else ...[
+                  if (isLastMinute) sleepNews,
+                  ?recorded,
+                  if (!isTyping && !isRoomy) ?sleeps,
+                ],
                 if (!isTyping)
                   ...shares
                 else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
+                if (isSignAbove && !isOneScroll) sign,
                 Row(
                   spacing: isLong ? 12 : 4,
                   children: [
@@ -675,12 +962,7 @@ class CallBar extends StatelessWidget {
                         spacing: 16,
                         children: [
                           if (isLong) Flexible(child: name),
-                          Flexible(
-                            child: EncryptionSign(
-                              state: state,
-                              onTap: () => showWhoIsHere(context),
-                            ),
-                          ),
+                          if (!isSignAbove) Flexible(child: sign),
                           if (isLong) Flexible(child: microphone),
                         ],
                       ),
@@ -690,39 +972,40 @@ class CallBar extends StatelessWidget {
                       SizedBox(width: 48, child: button),
                   ],
                 ),
-                if (!isTyping && !isLong)
-                  Row(
-                    spacing: 8,
-                    children: [
-                      Expanded(child: isIn ? microphone : name),
-                      ?more,
-                    ],
-                  ),
-                WhoSign(checks: session.codeChecks),
-                if (isIn &&
-                    isTyping &&
-                    (!maySpeak ||
-                        state.microphoneProblem != null ||
-                        MicrophoneSign.isSilent(state)))
-                  microphone,
-                if (isIn) opens(HeardByViewers(session: session)),
-                ArrivalNews(checks: session.codeChecks),
-                if (!isTyping)
-                  Wrap(
-                    spacing: 16,
-                    children: [?music, ?whisperReady, ?prioritySign],
-                  ),
+                if (!isRoomy)
+                  ...signs
+                else if (!isOneScroll)
+                  scrolled(0.2, signs),
               ],
             ),
           );
         }
         final perRow = palette.hasLines ? 2 : buttons.length;
+        final seenLine = isSeen && isPhone
+            ? SeenLine(session: session, onStop: actions.stopCamera)
+            : null;
         final panels = [
           if (whispers case final whispers? when whispers.held != null)
             WhisperPanel(whispers: whispers, session: session),
-          ?recorded,
+          // Never out of sight.
+          if (!isRoomy) ?recorded,
           ...shares,
         ];
+        final roomyPart = switch ((isPhone, recorded == null)) {
+          (true, true) => 0.22,
+          (true, false) => 0.18,
+          (false, true) => 0.45,
+          (false, false) => 0.32,
+        };
+        // How high everything but the buttons may be together, where little fits.
+        final isSideways = !isPhone && height < 480;
+        final scrolled = isRoomy && !isSideways
+            ? height * roomyPart
+            : isLarge && !isPhone && !isRoomy
+            ? max(80.0, height * 0.4)
+            : isSideways
+            ? max(80.0, height - (sends.isEmpty ? 230 : 290))
+            : null;
         return _CallPanel(
           padding: const EdgeInsets.all(14),
           // Beside the buttons, large text would get one word to a line.
@@ -731,8 +1014,12 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 10,
                   children: [
+                    if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?seenLine,
+                    ?sleeps,
+                    ?started,
                     Column(
                       children: [
                         Row(
@@ -762,7 +1049,30 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    if (isPhone) ...[
+                    if (isSignFixed) sign,
+                    if (isRoomy) ?recorded,
+                    if (scrolled case final height?)
+                      // The buttons stay in view, and the rest scrolls.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: height),
+                        child: MoreBelow(
+                          background: palette.bar,
+                          builder: (scroll) => SingleChildScrollView(
+                            controller: scroll,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: [
+                                if (isLastMinute) sleepNews,
+                                about,
+                                ...panels,
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (isPhone) ...[
+                      if (isLastMinute) sleepNews,
                       // The channel above needs some of the screen too.
                       ConstrainedBox(
                         constraints: BoxConstraints(
@@ -771,32 +1081,25 @@ class CallBar extends StatelessWidget {
                         child: SingleChildScrollView(child: about),
                       ),
                       ...panels,
-                    ] else if (MediaQuery.sizeOf(context).height < 480)
-                      // A phone held sideways. The buttons stay in view, and the rest
-                      // scrolls.
+                    ] else ...[
+                      if (isLastMinute) sleepNews,
+                      // The channels above need some of the window too.
                       ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxHeight: max(
-                            80,
-                            MediaQuery.sizeOf(context).height - 230,
-                          ),
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.4,
                         ),
-                        child: MoreBelow(
-                          background: palette.bar,
-                          builder: (scroll) => SingleChildScrollView(
-                            controller: scroll,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 12,
-                              children: [about, ...panels],
-                            ),
-                          ),
-                        ),
-                      )
-                    else ...[
-                      about,
+                        child: SingleChildScrollView(child: about),
+                      ),
                       ...panels,
                     ],
+                    ?seenLine,
+                    if (sends.isNotEmpty)
+                      Row(
+                        spacing: 6,
+                        children: [
+                          for (final button in sends) Expanded(child: button),
+                        ],
+                      ),
                     // Two in a row leave room for the words of commands.
                     for (var at = 0; at < buttons.length; at += perRow)
                       Row(
@@ -813,6 +1116,11 @@ class CallBar extends StatelessWidget {
     );
   }
 }
+
+/// Whether [control] begins or ends sending a picture.
+bool _sendsPicture(CallControl control) =>
+    !control.isLeave &&
+    const {'camera', 'camera off', 'share', 'stop'}.contains(control.command);
 
 class _CallPanel extends StatelessWidget {
   const _CallPanel({required this.padding, required this.child});
@@ -835,6 +1143,7 @@ class _CallPanel extends StatelessWidget {
 /// Everything else to do in a call. What this person can't use is left out.
 class _MoreButton extends StatelessWidget {
   const _MoreButton({
+    required this.openSleepTimer,
     required this.isPriority,
     required this.togglePriority,
     required this.openSoundboard,
@@ -842,8 +1151,10 @@ class _MoreButton extends StatelessWidget {
     required this.openWhispers,
     required this.offersRecording,
     required this.record,
+    required this.openCamera,
   });
 
+  final VoidCallback? openSleepTimer;
   final bool isPriority;
   final VoidCallback? togglePriority;
   final VoidCallback? openSoundboard;
@@ -853,6 +1164,7 @@ class _MoreButton extends StatelessWidget {
 
   /// Null where the server asks people not to.
   final VoidCallback? record;
+  final VoidCallback? openCamera;
 
   @override
   Widget build(BuildContext context) {
@@ -861,6 +1173,18 @@ class _MoreButton extends StatelessWidget {
       // Beside the button, so that it does not cover the one to leave.
       style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
+        if (openCamera case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.videocam_outlined),
+            onPressed: open,
+            child: const Text('Camera'),
+          ),
+        if (openSleepTimer case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(sleepIcon),
+            onPressed: open,
+            child: const Text('Sleep timer…'),
+          ),
         if (openSoundboard case final open?)
           MenuItemButton(
             leadingIcon: const Icon(Icons.play_circle_outline),
@@ -931,6 +1255,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
@@ -1005,12 +1330,20 @@ class MicrophoneSign extends StatelessWidget {
 
 /// One of [callControls] as the normal view draws it.
 class CallButton extends StatelessWidget {
-  const CallButton(this.control, {super.key, this.isIconOnly = false});
+  const CallButton(
+    this.control, {
+    super.key,
+    this.isIconOnly = false,
+    this.isLine = false,
+  });
 
   final CallControl control;
 
   /// The words then show on hover.
   final bool isIconOnly;
+
+  /// Whether the words stand beside the icon, unless large text needs all the width.
+  final bool isLine;
 
   @override
   Widget build(BuildContext context) {
@@ -1032,34 +1365,45 @@ class CallButton extends StatelessWidget {
             : palette.listMuted,
         side: onTap == null ? BorderSide(color: palette.selection) : null,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        minimumSize: isIconOnly ? const Size(44, 44) : const Size(48, 52),
+        minimumSize: isIconOnly
+            ? const Size(44, 44)
+            : Size(48, isLine ? 36 : 52),
       ),
       onPressed: onTap,
       child: isIconOnly
           ? Icon(icon, size: 24, semanticLabel: label ?? text)
-          : Column(
+          : Flex(
+              direction: isLine && !hasLargeText(context)
+                  ? Axis.horizontal
+                  : Axis.vertical,
+              mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
+              spacing: isLine ? 4 : 0,
               children: [
                 if (!palette.hasLines) Icon(icon, size: 20),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    // As it is typed.
-                    palette.hasLines ? '/$command' : text,
-                    semanticsLabel: label ?? text,
-                    maxLines: 1,
-                    style: palette.hasLines
-                        ? const TextStyle(fontSize: 15)
-                        : const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.normal,
-                          ),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      // As it is typed.
+                      palette.hasLines ? '/$command' : text,
+                      semanticsLabel: label ?? text,
+                      maxLines: 1,
+                      style: palette.hasLines
+                          ? const TextStyle(fontSize: 15)
+                          : const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.normal,
+                            ),
+                    ),
                   ),
                 ),
               ],
             ),
     );
-    if (!isIconOnly) return button;
+    // Whoever can't press it wants to know why.
+    final isRefused = onTap == null && isLine && label != null;
+    if (!isIconOnly && !isRefused) return button;
     return Tooltip(
       message: label ?? text,
       excludeFromSemantics: true,

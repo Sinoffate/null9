@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
 import 'game_colours.dart';
 import 'game_parts.dart';
 
@@ -40,7 +41,7 @@ class _GameScrollState extends State<GameScroll> {
   int _hidden = 0;
 
   double get _arrowHeight =>
-      widget.saysHowMany ? 4 + MediaQuery.textScalerOf(context).scale(20) : 18;
+      widget.saysHowMany ? 4 + ReadingScope.room(context, 20) : 18;
 
   @override
   void dispose() {

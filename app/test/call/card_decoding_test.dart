@@ -64,6 +64,8 @@ void main() {
               hasGames: false,
               hasCardDecoding: has,
               hasTray: false,
+              hasStart: false,
+              hasDirect: false,
               hasStatuses: false,
             ),
           ),

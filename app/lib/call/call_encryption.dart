@@ -21,7 +21,8 @@ import 'readable.dart';
 class CallEncryption extends E2EEManager {
   CallEncryption._(super.keyProvider);
 
-  /// Prepares encryption with one key that everyone in a test call types.
+  /// Prepares encryption with one key that everyone in a test call types, or that this
+  /// device made up for the two ends of a sound check.
   static Future<CallEncryption> withTestKey(String testKey) async {
     final keys = await _Keys.create(shared: true);
     await keys.setSharedKey(testKey);

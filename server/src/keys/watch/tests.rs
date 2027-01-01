@@ -58,7 +58,7 @@ impl World {
 
     fn enter(&mut self, device: Device) -> Device {
         let line = Some(self.line(device));
-        self.call.insert(device, Place { line, member: true });
+        self.call.insert(device, Place { line, member: true, guest: false });
         self.set_call();
         device
     }
@@ -547,7 +547,7 @@ fn both_sides_can_come_back_after_a_lost_connection() {
     // Someone asks while the sharer is away. Nothing times out before the sharer is back.
     world.drop_line(sharer);
     let line = world.line(sharer);
-    world.call.insert(sharer, Place { line: Some(line), member: true });
+    world.call.insert(sharer, Place { line: Some(line), member: true, guest: false });
     let name = world.ask(dee, group);
     world.wait(15);
     let says = world.resume(sharer, group);

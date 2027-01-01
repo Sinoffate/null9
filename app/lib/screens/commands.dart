@@ -5,6 +5,8 @@ import '../call/call_service.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
 import '../api/null9_api.dart';
+import '../permissions/timeouts.dart' show minutesText;
+import '../sleep_timer/sleep_timer.dart';
 import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
@@ -38,8 +40,8 @@ class Command {
     this.about,
     FutureOr<Said> Function() this.run, {
     this.isOffered = true,
-  }) : takes = '',
-       options = null;
+    this.options,
+  }) : takes = '';
 
   /// Needs more words, which [options] finds for what was typed of them.
   const Command.about(
@@ -56,6 +58,8 @@ class Command {
   final String takes;
   final String about;
   final FutureOr<Said> Function()? run;
+
+  /// The ways to go on after the name. With [run], nothing has to follow.
   final List<Suggestion> Function(String typed)? options;
 
   /// Whether it is of use now. If not, only its whole name finds it, and then it says why.
@@ -133,15 +137,21 @@ class CommandPlaces {
     required this.close,
     required this.mute,
     required this.deafen,
+    required this.camera,
+    required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    required this.check,
     required this.leave,
     required this.openCall,
     required this.search,
     required this.threads,
     required this.streams,
+    required this.events,
     required this.people,
+    required this.decisions,
     required this.soundboard,
+    required this.sleepTimer,
     required this.settings,
     required this.normal,
   });
@@ -160,15 +170,29 @@ class CommandPlaces {
   /// Each of these turns it on or off.
   final Future<void> Function()? mute;
   final Future<void> Function()? deafen;
+
+  /// Shows the person their own camera first.
+  final Future<void> Function()? camera;
+  final Future<void> Function()? stopCamera;
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
+
+  /// Finds out why a call sounds bad.
+  final void Function() check;
   final Future<void> Function() leave;
   final void Function() openCall;
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
+  final void Function() events;
   final void Function() people;
+
+  /// Null where nothing of decisions is shown.
+  final void Function()? decisions;
   final void Function()? soundboard;
+
+  /// Null without the switch for what comes after 0.5.0.
+  final SleepTimer? sleepTimer;
   final void Function() settings;
 
   /// Goes back to the normal view.
@@ -303,6 +327,40 @@ List<Command> commandsFor(
     ];
   }
 
+  List<Suggestion> sleep(SleepTimer timer, String typed) {
+    final digits = typed.trimRight();
+    Said set(int minutes) {
+      if (!isIn) return _cannot(outside);
+      if (state.phase != CallPhase.inCall) {
+        return _cannot('That does not work until the call is connected.');
+      }
+      timer.set(SleepPlan.after(minutes));
+      return _did('You leave the call in ${minutesText(minutes)}.');
+    }
+
+    final typedMinutes = RegExp(r'^\d{1,4}$').hasMatch(digits)
+        ? int.parse(digits)
+        : null;
+    return [
+      if (timer.plan != null && 'off'.startsWith(digits.toLowerCase()))
+        Suggestion('/sleep off', 'Turn the sleep timer off', () {
+          timer.turnOff();
+          return _did('The sleep timer is off.');
+        }),
+      for (final minutes in {
+        if (typedMinutes != null && typedMinutes > 0 && typedMinutes < 24 * 60)
+          typedMinutes,
+        for (final one in [30, 60, 120])
+          if ('$one'.startsWith(digits)) one,
+      })
+        Suggestion(
+          '/sleep $minutes',
+          'Leave in ${minutesText(minutes)}',
+          () => set(minutes),
+        ),
+    ];
+  }
+
   Said go(void Function() open, String words) {
     open();
     return _did(words);
@@ -371,6 +429,28 @@ List<Command> commandsFor(
         ),
       ),
     ];
+  }
+
+  Future<Said> openCamera() async {
+    if (!isIn) return _cannot(outside);
+    if (to.stopCamera != null) {
+      return _cannot('Your camera is on already. Type /camera off.');
+    }
+    final camera = to.camera;
+    if (camera == null) {
+      return _cannot(
+        '${session.cameraRefusal ?? 'That does not work until the call is connected'}.',
+      );
+    }
+    await camera();
+    return _did('');
+  }
+
+  Future<Said> stopCamera() async {
+    final stop = to.stopCamera;
+    if (stop == null) return _cannot('Your camera is not on.');
+    await stop();
+    return _did('Your camera is off.');
   }
 
   final isSharing = to.stopSharing != null;
@@ -455,6 +535,23 @@ List<Command> commandsFor(
         'Set how loud someone is for you',
         volume,
       ),
+    if (session.callCameraLimits != null)
+      Command(
+        'camera',
+        'Look at your camera, and turn it on',
+        openCamera,
+        isOffered: to.camera != null || to.stopCamera != null,
+        options: (typed) => [
+          if (typed.isEmpty)
+            Suggestion(
+              '/camera',
+              'Look at your camera, and turn it on',
+              openCamera,
+            ),
+          if ('off'.startsWith(typed.trimRight().toLowerCase()))
+            Suggestion('/camera off', 'Turn your camera off', stopCamera),
+        ],
+      ),
     Command('share', 'Choose a screen or window to share', () async {
       if (!isIn) return _cannot(outside);
       if (isSharing) return _cannot('You are sharing already. Type /stop.');
@@ -469,6 +566,14 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
+    if (to.sleepTimer case final timer?)
+      Command.about(
+        'sleep',
+        'minutes',
+        'Leave the call after so many minutes',
+        (typed) => sleep(timer, typed),
+      ),
     Command('leave', 'Leave the call', () async {
       // Also while it is still on its way.
       if (!isIn) return _cannot(outside);
@@ -515,7 +620,23 @@ List<Command> commandsFor(
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
+    if (session.hasEventsPage)
+      Command('events', 'See what is planned', () {
+        session.tournaments.isOnTab = false;
+        return go(to.events, '');
+      }),
+    if (session.showsTournaments)
+      Command('tournaments', 'See who plays whom', () {
+        session.tournaments.isOnTab = true;
+        return go(to.events, '');
+      }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
+    if (to.decisions case final decisions?)
+      Command(
+        'decisions',
+        'See what was decided here',
+        () => go(decisions, ''),
+      ),
     if (session.servers.length > 1)
       Command.about(
         'server',

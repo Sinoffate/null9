@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "links.h"
 #include "tray.h"
 #include "utils.h"
 
@@ -14,6 +15,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  std::vector<std::string> command_line_arguments =
+      GetCommandLineArguments();
+
+  // The copy that runs already takes the link of an invite.
+  if (Links::OpenOther(kWindowClassName, command_line_arguments)) {
+    return EXIT_SUCCESS;
+  }
+
   // Someone who starts the app while it is hidden wants that window back, not
   // a second copy of the app.
   if (Tray::OpenOther(kWindowClassName)) return EXIT_SUCCESS;
@@ -23,9 +32,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
-
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

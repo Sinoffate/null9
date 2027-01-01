@@ -5,11 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../files/line_link.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -21,6 +24,7 @@ import '../theme/people_look.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
+import 'pins_view.dart';
 
 String timeOf(BuildContext context, DateTime time) =>
     TimeOfDay.fromDateTime(time).format(context);
@@ -42,6 +46,9 @@ class MessageTile extends StatefulWidget {
     this.mayModerate = false,
     required this.onReact,
     this.onEdit,
+    this.onEndPoll,
+    this.onPin,
+    this.onDecide,
     this.onDelete,
   });
 
@@ -59,6 +66,15 @@ class MessageTile extends StatefulWidget {
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
+
+  /// Ends the poll of the message before its time.
+  final VoidCallback? onEndPoll;
+
+  /// Pins the message to its channel, or takes that back.
+  final VoidCallback? onPin;
+
+  /// Marks the message as what was decided.
+  final VoidCallback? onDecide;
   final VoidCallback? onDelete;
 
   @override
@@ -85,6 +101,13 @@ class _MessageTileState extends State<MessageTile> {
 
   EmojiList? get _ownEmoji => widget.session.emojiIn(widget.message.channelId);
 
+  /// What someone gets who copies the message.
+  static String _textOf(Message message) => [
+    message.words,
+    for (final answer in message.poll?.answers ?? const <PollAnswer>[])
+      '- ${answer.text}',
+  ].join('\n');
+
   Future<void> _addReaction() async {
     final chosen = await chooseEmoji(
       context,
@@ -106,10 +129,30 @@ class _MessageTileState extends State<MessageTile> {
     ),
   );
 
+  /// Opens the list at the decision that this message is. Null if it is none.
+  VoidCallback? _showDecision() {
+    final decision = widget.message.decision;
+    final show = DecisionsScope.of(context);
+    final channel = widget.session.channelHere(widget.message.channelId);
+    if (decision == null || show == null || channel == null) return null;
+    return () => show(channel, id: decision.id);
+  }
+
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
     final about = personActions(context, session, message.authorId);
+    final showDecision = _showDecision();
+    final keep = [
+      if (showDecision != null)
+        MenuRow(
+          icon: decisionIcon,
+          text: 'Show the decision',
+          onPressed: showDecision,
+        )
+      else if (widget.onDecide case final decide? when !message.isDeleted)
+        MenuRow(icon: decisionIcon, text: 'Mark as decided', onPressed: decide),
+    ];
     final items = menuGroups([
       [
         if (widget.mayReact && !message.isDeleted)
@@ -138,12 +181,18 @@ class _MessageTileState extends State<MessageTile> {
             text: 'Copy text',
             onPressed: () => Clipboard.setData(
               ClipboardData(
-                text: readMentions(message.body, session.usernameOf),
+                text: readMentions(_textOf(message), session.usernameOf),
               ),
             ),
           ),
         if (widget.onEdit case final edit? when !message.isDeleted)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
+        if (widget.onEndPoll case final end? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.timer_off_outlined,
+            text: 'End the poll',
+            onPressed: end,
+          ),
       ],
       [
         if (about.isNotEmpty)
@@ -151,6 +200,20 @@ class _MessageTileState extends State<MessageTile> {
             leadingIcon: const Icon(Icons.person_outline),
             menuChildren: about,
             child: Text(session.nameOf(message.authorId)),
+          ),
+      ],
+      [
+        if (widget.onPin case final pin? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.push_pin_outlined,
+            text: message.isPinned ? 'Unpin' : 'Pin to this channel',
+            onPressed: pin,
+          ),
+        if (keep.isNotEmpty)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.bookmark_outline),
+            menuChildren: keep,
+            child: const Text('Keep'),
           ),
       ],
       [
@@ -243,6 +306,7 @@ class _MessageTileState extends State<MessageTile> {
           ),
           time: message.createdAt,
           detail: message.isEdited && !message.isDeleted ? 'edited' : null,
+          isPinned: message.isPinned && PinsScope.of(context) != null,
           follows: widget.follows,
           trailing: _menu(),
           children: [
@@ -251,8 +315,15 @@ class _MessageTileState extends State<MessageTile> {
                 'This message was deleted.',
                 style: TextStyle(fontSize: 16, color: palette.muted),
               )
+            else if (message.poll case final poll? when session.showsPolls)
+              PollView(session: session, message: message, poll: poll)
             else
               MessageContent(session: session, message: message),
+            if (_showDecision() case final show?)
+              _DecisionSign(
+                isReplaced: message.decision!.replacedBy != null,
+                onPressed: show,
+              ),
             if (message.reactions.isNotEmpty)
               ReactionRow(
                 reactions: message.reactions,
@@ -283,7 +354,7 @@ Map<String, ServerEmoji>? emojiOfMessage(Session session, Message message) {
   };
 }
 
-/// The text and the files of a message.
+/// The text and the files of a message. Nobody can vote here.
 class MessageContent extends StatelessWidget {
   const MessageContent({
     super.key,
@@ -304,8 +375,10 @@ class MessageContent extends StatelessWidget {
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
         )
+      else if (message.poll != null && session.showsPolls)
+        PollName(session: session, message: message)
       else if (message.body.isNotEmpty)
-        _Readable(
+        ReadableWidth(
           child: MessageBody(
             text: message.body,
             mentionName: session.nameOf,
@@ -317,14 +390,20 @@ class MessageContent extends StatelessWidget {
           api: session.api,
           files: message.files,
           author: session.nameOf(message.authorId),
+          linkTo: (file, line) => LineLink(
+            server: session.address.authority,
+            messageId: message.id,
+            fileId: file.id,
+            line: line,
+          ),
         ),
     ],
   );
 }
 
 /// Keeps lines of text short enough to read in a wide window.
-class _Readable extends StatelessWidget {
-  const _Readable({required this.child});
+class ReadableWidth extends StatelessWidget {
+  const ReadableWidth({super.key, required this.child});
 
   final Widget child;
 
@@ -346,6 +425,7 @@ class MessageFrame extends StatelessWidget {
     this.nameColour,
     required this.time,
     this.detail,
+    this.isPinned = false,
     this.trailing,
     this.follows = false,
     required this.children,
@@ -358,12 +438,34 @@ class MessageFrame extends StatelessWidget {
   final Color? nameColour;
   final DateTime time;
   final String? detail;
+
+  /// Whether it says that the message is pinned.
+  final bool isPinned;
   final Widget? trailing;
 
   /// Whether it goes under the picture and name of the message above. Only a screen reader
   /// gets [name] and [time] then.
   final bool follows;
   final List<Widget> children;
+
+  bool get _hasSigns => detail != null || isPinned;
+
+  /// What stands beside the time.
+  List<Widget> _signs(TextStyle small) => [
+    if (detail case final detail?) Text(detail, style: small),
+    if (isPinned)
+      // Nobody wants to copy it.
+      SelectionContainer.disabled(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(Icons.push_pin_outlined, size: 14, color: small.color),
+            Text('Pinned', style: small),
+          ],
+        ),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -413,12 +515,12 @@ class MessageFrame extends StatelessWidget {
                               ),
                     ),
                     Text(timeOf(context, time), style: small),
-                    if (detail case final detail?) Text(detail, style: small),
+                    ..._signs(small),
                   ],
                 ),
               ...children,
-              if (detail case final detail? when follows)
-                Text(detail, style: small),
+              if (follows && _hasSigns)
+                Wrap(spacing: 10, children: [..._signs(small)]),
             ],
           ),
         ),
@@ -452,7 +554,7 @@ class MessageFrame extends StatelessWidget {
       spacing: palette.nameGap,
       children: [
         ...children,
-        if (detail case final detail?) Text(detail, style: small),
+        if (_hasSigns) Wrap(spacing: 10, children: [..._signs(small)]),
       ],
     );
     // On a phone, columns would leave a word or two for each line.
@@ -511,6 +613,41 @@ class MessageFrame extends StatelessWidget {
       explicitChildNodes: true,
       label: follows ? '$name, $when' : null,
       child: row,
+    );
+  }
+}
+
+/// Says below a message that it is what was decided.
+class _DecisionSign extends StatelessWidget {
+  const _DecisionSign({required this.isReplaced, required this.onPressed});
+
+  /// Whether something else was decided later.
+  final bool isReplaced;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTouch = defaultTargetPlatform == TargetPlatform.android;
+    // Nobody wants to copy it.
+    return SelectionContainer.disabled(
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: context.palette.muted,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          minimumSize: Size(48, isTouch ? 40 : 26),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: onPressed,
+        icon: const Icon(decisionIcon, size: 16),
+        label: Text(
+          isReplaced ? 'Decided, replaced later' : 'Decided',
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.normal,
+            decoration: TextDecoration.underline,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -590,7 +727,7 @@ class PendingTile extends StatelessWidget {
         follows: follows,
         children: [
           if (message.body.isNotEmpty)
-            _Readable(
+            ReadableWidth(
               child: MessageBody(
                 text: message.body,
                 mentionName: session.nameOf,

@@ -2,13 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart'
-    show RemoteTrack, VideoTrack, VideoTrackRenderer, VideoViewFit;
+    show RemoteTrack, VideoTrack;
 
 import 'call_access.dart';
 import 'call_key_library.dart';
 import 'call_key_link.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
+import 'share_preview.dart' show wholePicture;
 import 'share_support.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
@@ -419,9 +420,7 @@ class WatchingShares implements Watching, WatchHost {
   @override
   Widget pictureOf(WatchedShare share) {
     final track = trackOf(share);
-    return track == null
-        ? const SizedBox.shrink()
-        : VideoTrackRenderer(track, fit: VideoViewFit.contain);
+    return track == null ? const SizedBox.shrink() : wholePicture(track);
   }
 
   // It looks for the track each time, because the picture can move to another connection.

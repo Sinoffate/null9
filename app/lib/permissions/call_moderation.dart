@@ -23,7 +23,8 @@ List<Widget> callActions(
     for (final other in session.server?.channels ?? const <Channel>[])
       if (other.kind == ChannelKind.voice &&
           other.id != channel.id &&
-          other.may('move_members'))
+          other.may('move_members') &&
+          session.outranksIn(Place.channel(other.id), Subject.person(userId)))
         other,
   ];
   return [
@@ -36,6 +37,29 @@ List<Widget> callActions(
           () => api.setMutedInCall(channel.id, userId, isMuted: !isMuted),
         ),
         child: Text(isMuted ? 'End mute for everyone' : 'Mute for everyone'),
+      ),
+    if (isInCall &&
+        session.showsCameras &&
+        channel.may('mute_members') &&
+        (caller.hasCameraOn || caller.isCameraStopped))
+      MenuItemButton(
+        leadingIcon: Icon(
+          caller.isCameraStopped
+              ? Icons.videocam_outlined
+              : Icons.videocam_off_outlined,
+        ),
+        onPressed: () => attempt(
+          context,
+          session,
+          () => api.setCameraStopped(
+            channel.id,
+            userId,
+            isStopped: !caller.isCameraStopped,
+          ),
+        ),
+        child: Text(
+          caller.isCameraStopped ? 'Allow their camera' : 'Stop their camera',
+        ),
       ),
     if (channel.may('move_members') && isInCall && others.isNotEmpty)
       SubmenuButton(
@@ -112,7 +136,8 @@ class CallLimits extends StatelessWidget {
       builder: (context, limits, reload) {
         final shown = [
           for (final limit in limits)
-            if (limit.isTakenOut || !callers.containsKey(limit.userId)) limit,
+            if (!limit.isCameraStopped || session.showsCameras)
+              if (limit.isTakenOut || !callers.containsKey(limit.userId)) limit,
         ];
         if (shown.isEmpty) return const SizedBox.shrink();
         return Column(
@@ -126,13 +151,18 @@ class CallLimits extends StatelessWidget {
                 detail: [
                   limit.isTakenOut
                       ? 'Taken out of the call'
+                      : limit.isCameraStopped
+                      ? 'May not turn on their camera'
                       : 'Muted when they join',
                   if (callers[limit.userId]?.isBeingRemoved ?? false)
                     'Not yet removed',
                   if (limit.setBy case final by?) 'By ${session.nameOf(by)}',
                 ].join('. '),
                 control:
-                    !session.outranks(Subject.person(limit.userId)) ||
+                    !session.outranksIn(
+                          Place.channel(channel.id),
+                          Subject.person(limit.userId),
+                        ) ||
                         !(limit.isTakenOut ? mayLetIn : mayMute)
                     ? const SizedBox.shrink()
                     : OutlinedButton(
@@ -146,6 +176,12 @@ class CallLimits extends StatelessWidget {
                                     limit.userId,
                                     isTakenOut: false,
                                   )
+                                : limit.isCameraStopped
+                                ? api.setCameraStopped(
+                                    channel.id,
+                                    limit.userId,
+                                    isStopped: false,
+                                  )
                                 : api.setMutedInCall(
                                     channel.id,
                                     limit.userId,
@@ -156,7 +192,11 @@ class CallLimits extends StatelessWidget {
                           await reload();
                         },
                         child: Text(
-                          limit.isTakenOut ? 'Let back in' : 'End mute',
+                          limit.isTakenOut
+                              ? 'Let back in'
+                              : limit.isCameraStopped
+                              ? 'Allow camera'
+                              : 'End mute',
                         ),
                       ),
               ),

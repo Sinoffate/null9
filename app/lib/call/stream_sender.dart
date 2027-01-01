@@ -15,6 +15,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'kit_share.dart';
 import 'own_share.dart';
+import 'phone_screen.dart';
 import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
@@ -56,7 +57,7 @@ class StreamSender implements Streaming {
   final String? _sharePart;
   final CardEncoders _encoders;
 
-  final Future<GatedScreen> Function(
+  final Future<GatedScreen?> Function(
     ScreenShareCaptureOptions options,
     bool Function() isAllowed,
   )
@@ -200,7 +201,8 @@ class StreamSender implements Streaming {
         mostKbps: stream.wish.maxKbps,
       );
 
-  ShareEncoding _encodingFor(_Stream stream, PictureSize? source) {
+  ShareEncoding _encodingFor(_Stream stream, PictureSize? size) {
+    final source = size != null && _support.isPhone ? sideways(size) : size;
     final wanted = _wantedFor(stream, stream.source = source);
     return ShareEncoding(
       frameRate: wanted.frameRate,
@@ -221,11 +223,17 @@ class StreamSender implements Streaming {
       ),
       () => stream.mayShow,
     );
+    if (track == null) return false;
     if (stream.isOver) {
       await track.stop();
       return false;
     }
     stream.track = track;
+    unawaited(
+      track.endedByPhone?.then(
+        (end) => _end(stream, whyScreenEnded(end, 'stream')),
+      ),
+    );
     return true;
   }
 

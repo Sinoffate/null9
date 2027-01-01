@@ -1,16 +1,27 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/plex/plex_account.dart';
+import 'package:null9/activity/installed_games.dart';
+import 'package:null9/call/call_key_link.dart';
+import 'package:null9/game_settings/game_choices.dart';
+import 'package:null9/game_settings/game_switcher.dart';
+import 'package:null9/run_timer/run.dart';
+import 'package:null9/start/start_choice.dart';
 import 'package:null9/state/app_model.dart';
+import 'package:null9/state/call_volumes.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/device_keys.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 
+import '../direct/fake_direct.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
@@ -24,9 +35,11 @@ void main() {
   late FakeSessionStore store;
   late AppModel app;
   late FakeLive live;
+  late GameSwitcher games;
   late Settings settings;
   late FakeSecretStore deviceKey;
   late FakeSecretStore list;
+  late FakeSecretStore plexStore;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
@@ -36,16 +49,56 @@ void main() {
     settings = Settings(FakeSettingsStore());
     deviceKey = FakeSecretStore();
     list = FakeSecretStore();
+    plexStore = FakeSecretStore();
+    final voice = voiceFor(FakeCallService());
+    games = GameSwitcher(
+      settings,
+      voice: voice,
+      hotkeys: null,
+      switchesKeys: true,
+      findPrograms: () async => {5: '/games/train'},
+    );
     app = AppModel(
       store: store,
       deviceKey: deviceKey,
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
-      voice: voiceFor(FakeCallService()),
+      voice: voice,
+      gameSwitcher: games,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
+      plex: PlexAccount(
+        settings: settings,
+        store: plexStore,
+        openPage: (_) async => true,
+      ),
     );
     addTearDown(() => app.dispose());
+  });
+
+  test('uses the settings of games only while someone is signed in', () async {
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    const train = Game.program('Tiny Trains', '/games/train');
+    games
+      ..isOn = true
+      ..keep(const GameChoices(train, soundboards: 0, people: {'ben': 0.5}));
+    await app.start();
+    expect(games.playing, isNull);
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect((games.playing, settings.soundboardVolume), (train, 0));
+    await app.signOut();
+    expect((games.playing, settings.soundboardVolume), (null, 1));
+    expect(games.games.single.people, isNotEmpty);
+  });
+
+  test('the run timer closes when the person signs out', () async {
+    await app.signIn(address, username: 'mika', password: 'a long password');
+    app.openRun.open(Run(id: 'a', name: 'Lantern Road'));
+    await app.signOut();
+    expect(app.openRun.timer, isNull);
   });
 
   test('asks to sign in the first time', () async {
@@ -71,6 +124,31 @@ void main() {
     expect(app.session!.triesNext, isFalse);
     settings.isTestVersion = true;
     expect(app.session!.triesNext, isTrue);
+  });
+
+  test('a sign-in to Plex belongs to one account here', () async {
+    plexStore
+      ..saved = jsonEncode({
+        'owner': '$address ${FakeNull9Api.ann.id}',
+        'token': 'secret',
+      })
+      ..wasSaved = true;
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect(app.plex!.tokenForSeerr, 'secret');
+
+    // The server ended the session, so nothing is deleted.
+    api.onSignedOut!();
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect((app.plex!.tokenForSeerr, plexStore.wasSaved), (null, true));
+
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect(app.plex!.tokenForSeerr, 'secret');
+    await app.signOut();
+    expect((app.plex!.tokenForSeerr, plexStore.saved), (null, null));
   });
 
   test('the session follows the switch for what comes later', () async {
@@ -339,6 +417,163 @@ void main() {
     });
   });
 
+  group('private messages on this device', () {
+    late FakeDirect direct;
+    late List<String> erased;
+    late bool canErase;
+    bool? wasClosed;
+
+    setUp(() async {
+      direct = FakeDirect();
+      erased = [];
+      canErase = true;
+      settings
+        ..isTestVersion = true
+        ..triesNext = true;
+      app = AppModel(
+        store: store,
+        deviceKey: deviceKey,
+        knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
+        voice: voiceFor(FakeCallService()),
+        makeApi: (_) => api,
+        makeDirect: (_) => direct,
+        eraseDirect: (server, accountId) async {
+          wasClosed = direct.hasErased != null;
+          erased.add('$accountId at $server');
+          return canErase;
+        },
+        connectLive: (_, _) => live.connect(),
+        settings: settings,
+      );
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await pumpEventQueue();
+    });
+
+    test('go when the person signs out', () async {
+      expect(app.session!.direct, direct);
+      await app.signOut();
+      expect(direct.hasErased, isTrue);
+      expect(erased, ['ann at $address']);
+      expect(wasClosed, isTrue, reason: 'nobody may have the file open');
+      expect(app.notice, isNull);
+    });
+
+    test('also when they were turned off, or never opened', () async {
+      settings.triesNext = false;
+      await app.signOut();
+      expect(erased, ['ann at $address']);
+    });
+
+    test('go when the person deletes the account here', () async {
+      await app.session!.deleteAccount('long enough');
+      await pumpEventQueue();
+      expect(erased, ['ann at $address']);
+    });
+
+    test('stay when only the server ends the sign-in', () async {
+      for (final code in [4001, 4002]) {
+        direct = FakeDirect();
+        await app.signIn(address, username: 'ann', password: 'long enough');
+        await pumpEventQueue();
+        expect(app.session!.direct, direct);
+        live.drop(code);
+        await pumpEventQueue();
+        expect(app.session, isNull);
+        expect(direct.hasErased, isFalse);
+        expect(erased, isEmpty);
+      }
+    });
+
+    test(
+      'are those of who signed in, whatever the server calls them',
+      () async {
+        api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
+        app.session!.start();
+        await pumpEventQueue();
+        expect(app.session!.account.id, 'ben');
+        expect(app.session!.signedInId, 'ann');
+        await app.signOut();
+        expect(erased, ['ann at $address']);
+      },
+    );
+
+    test('of another account go with its list of verified people', () async {
+      await app.knownDevices.verify(
+        userId: 'ben',
+        deviceKey: 'b',
+        name: 'Ben',
+        username: 'ben',
+      );
+      live.drop(4001);
+      await pumpEventQueue();
+      api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
+      await app.signIn(address, username: 'ben', password: 'long enough');
+      await pumpEventQueue();
+      await app.knownDevices.deleteLeftBehind(
+        app.knownDevices.leftBehind.single,
+      );
+      expect(erased, ['ann at $address']);
+    });
+
+    test('go also when something else goes wrong meanwhile', () async {
+      app = AppModel(
+        store: store,
+        voice: voiceFor(FakeCallService()),
+        makeApi: (_) => api,
+        gameSwitcher: _BrokenSwitcher(),
+        eraseDirect: (server, accountId) async {
+          erased.add('$accountId at $server');
+          return true;
+        },
+        connectLive: (_, _) => live.connect(),
+        settings: settings,
+      );
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await expectLater(app.signOut(), throwsStateError);
+      expect(erased, ['ann at $address']);
+      expect(store.saved, isNull);
+    });
+
+    test('do not stop the sign-out when they can not be deleted', () async {
+      expect(app.session!.direct, direct);
+      direct.closeFailure = const ApiException(ApiProblem.refused, 'No.');
+      canErase = false;
+      await DeviceKeys(deviceKey).of(address, 'ann').save('the key');
+      await app.signOut();
+      expect(app.notice, contains('private messages could not be deleted'));
+      expect(deviceKey.saved, isNull);
+      expect(store.saved, isNull);
+    });
+
+    test('do not stop the sign-out whatever goes wrong', () async {
+      app = AppModel(
+        store: store,
+        deviceKey: deviceKey,
+        voice: voiceFor(FakeCallService()),
+        makeApi: (_) => api,
+        makeDirect: (_) => direct,
+        eraseDirect: (server, accountId) async {
+          erased.add('$accountId at $server');
+          throw const FileSystemException('No.');
+        },
+        connectLive: (_, _) => live.connect(),
+        settings: settings,
+      );
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await pumpEventQueue();
+      expect(app.session!.direct, direct);
+      direct.closeFailure = const SecretStoreException();
+      await DeviceKeys(deviceKey).of(address, 'ann').save('the key');
+      await app.signOut();
+      expect(erased, ['ann at $address']);
+      expect(app.notice, contains('private messages could not be deleted'));
+      expect(deviceKey.saved, isNull);
+      expect(store.saved, isNull);
+    });
+  });
+
   test('says why when the session has ended', () async {
     store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);
     api.failure = const ApiException(ApiProblem.signedOut, 'Signed out.');
@@ -369,6 +604,12 @@ void main() {
       settings
         ..setChoice('volume.ben', 0.5)
         ..setChoice('photos.clean', false);
+      games.keep(
+        const GameChoices(
+          Game.program('Tiny Trains', '/games/train'),
+          people: {'ben': 0.5},
+        ),
+      );
       await app.start();
       await app.signIn(address, username: 'ann', password: 'long enough');
       await pumpEventQueue();
@@ -382,6 +623,7 @@ void main() {
       expect(app.session, isNull);
       expect(store.saved, isNull);
       expect(settings.choice<num>('volume.ben'), isNull);
+      expect(games.games.single.people, isEmpty);
       expect(settings.choice<bool>('photos.clean'), isFalse);
     }
 
@@ -440,10 +682,31 @@ void main() {
     });
 
     test('on another device says why the session ended', () async {
+      settings.setStartPlace(
+        'ann',
+        const StartPlace(
+          joins: true,
+          serverId: 's1',
+          channelId: 'workshop',
+          channelName: 'Workshop',
+        ),
+      );
       live.drop(4002);
       await pumpEventQueue();
       expectForgotten();
       expect(app.notice, 'This account was deleted.');
+      expect(settings.startPlaceOf('ann'), isNull);
     });
   });
+}
+
+class _BrokenSwitcher extends Fake implements GameSwitcher {
+  @override
+  void open() {}
+
+  @override
+  void close() => throw StateError('broken');
+
+  @override
+  void dispose() {}
 }

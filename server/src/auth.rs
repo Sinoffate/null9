@@ -33,7 +33,7 @@ pub fn secret<const BYTES: usize>() -> String {
 
 /// Tokens are random, so a fast hash is enough to make a stolen database useless
 /// for signing in.
-fn hash_token(token: &str) -> Vec<u8> {
+pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
@@ -111,16 +111,18 @@ pub struct Caller {
     pub session_id: Uuid,
 }
 
+/// The token that came with a request.
+pub fn token(parts: &Parts) -> Option<&str> {
+    parts.headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
+/// Knows only people with an account. Guests have a `GuestCaller`, so nothing is open to
+/// them unless it asks for that one.
 impl FromRequestParts<App> for Caller {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        let token = parts
-            .headers
-            .get(AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .ok_or(Error::Unauthorized("Sign in first."))?;
+        let token = token(parts).ok_or(Error::Unauthorized("Sign in first."))?;
         let row: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
             "SELECT id, user_id, last_used_at < now() - interval '1 hour'
              FROM sessions WHERE token_hash = $1 AND expires_at > now()",

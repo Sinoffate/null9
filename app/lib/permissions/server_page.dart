@@ -1,9 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import 'limits.dart';
+import '../streamer_mode/covered.dart';
+import 'models.dart';
 import 'parts.dart';
+import 'ranks.dart';
 import 'timeouts.dart' show minutesText;
 
 /// The server's name, how much people may send when they share a screen, whether they may
@@ -23,6 +28,8 @@ typedef _Choice = (int?,);
 class _ServerPageState extends State<ServerPage> {
   late String _savedName = _server.name;
   late final _name = TextEditingController(text: _savedName);
+  late String _savedSeerr = _server.seerrAddress ?? '';
+  late final _seerr = TextEditingController(text: _savedSeerr);
 
   // Null for what the person did not touch, so that it follows the server.
   _Choice? _height;
@@ -33,6 +40,9 @@ class _ServerPageState extends State<ServerPage> {
   String? _awayChannelId;
   int? _awayMinutes;
   int? _viewers;
+  int? _cameras;
+  _Choice? _cameraHeight;
+  (String?,)? _temporaryRole;
   bool _isBusy = false;
 
   ServerDetails get _server => widget.session.server!;
@@ -43,11 +53,15 @@ class _ServerPageState extends State<ServerPage> {
     final name = _server.name;
     if (_name.text == _savedName && name != _savedName) _name.text = name;
     _savedName = name;
+    final seerr = _server.seerrAddress ?? '';
+    if (_seerr.text == _savedSeerr && seerr != _savedSeerr) _seerr.text = seerr;
+    _savedSeerr = seerr;
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _seerr.dispose();
     super.dispose();
   }
 
@@ -57,6 +71,9 @@ class _ServerPageState extends State<ServerPage> {
     int? viewers,
     (Away?,)? away,
     bool? mayRecord,
+    CameraLimits? cameras,
+    (String?,)? seerr,
+    (String?,)? temporaryRole,
   }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
@@ -69,7 +86,10 @@ class _ServerPageState extends State<ServerPage> {
         screenLimits: limits,
         away: away,
         maxViewers: viewers,
+        cameraLimits: cameras,
         isRecordingAllowed: mayRecord,
+        seerrAddress: seerr,
+        temporaryRoleId: temporaryRole,
       ),
     );
     if (!mounted) return;
@@ -82,6 +102,11 @@ class _ServerPageState extends State<ServerPage> {
         _awayChannelId = null;
         _awayMinutes = null;
         _viewers = null;
+        _cameras = null;
+        _cameraHeight = null;
+        _temporaryRole = null;
+        // As the server wrote it.
+        if (seerr != null) _seerr.text = _server.seerrAddress ?? '';
       }
     });
   }
@@ -100,6 +125,16 @@ class _ServerPageState extends State<ServerPage> {
     final isLimited = limits != saved;
     final viewers = _viewers ?? _server.maxViewers;
     final isOther = viewers != _server.maxViewers;
+    final savedCameras = widget.session.showsCameras
+        ? _server.cameraLimits
+        : null;
+    final cameras = savedCameras == null
+        ? null
+        : CameraLimits(
+            maxCameras: _cameras ?? savedCameras.maxCameras,
+            maxHeight: (_cameraHeight ?? (savedCameras.maxHeight,)).$1,
+          );
+    final areCamerasChanged = cameras != savedCameras;
     final mayRecord = _mayRecord ?? _server.isRecordingAllowed;
     final isRecordingChanged = mayRecord != _server.isRecordingAllowed;
     final channels = [
@@ -124,13 +159,26 @@ class _ServerPageState extends State<ServerPage> {
           )
         : null;
     final isAwayChanged = away != savedSetting;
+    final hasSeerr =
+        widget.session.triesNext && _server.knowsSeerr && may('manage_server');
+    final savedRole = _server.temporaryRoleId;
+    final temporaryRole = (_temporaryRole ?? (savedRole,)).$1;
+    final isRoleChanged = temporaryRole != savedRole;
+    final typedSeerr = _seerr.text.trim();
+    final seerr = cleanSeerrAddress(typedSeerr);
+    final isSeerrWrong = typedSeerr.isNotEmpty && seerr == null;
+    final isSeerrChanged = hasSeerr && seerr != _server.seerrAddress;
     final maySave =
         !_isBusy &&
         name.isNotEmpty &&
+        !(hasSeerr && isSeerrWrong) &&
         (isRenamed ||
+            isSeerrChanged ||
+            isRoleChanged ||
             isLimited ||
             isOther ||
             isAwayChanged ||
+            areCamerasChanged ||
             isRecordingChanged);
     return Align(
       alignment: Alignment.topLeft,
@@ -172,7 +220,7 @@ class _ServerPageState extends State<ServerPage> {
                 label: 'Fastest for each shared screen',
                 choices: const [2500, 5000, 10000, 20000, 50000],
                 chosen: limits.maxKbps,
-                inWords: _megabits,
+                inWords: megabitsText,
                 onChosen: (rate) => setState(() => _speed = (rate,)),
               ),
               if (viewers != null) ...[
@@ -191,6 +239,24 @@ class _ServerPageState extends State<ServerPage> {
                   'watch, and do not count.',
                 ),
               ],
+            ],
+            if (cameras != null && may('limit_shares')) ...[
+              const SectionTitle('Limits for cameras'),
+              _LimitMenu(
+                label: 'Most cameras in a call',
+                choices: const [0, 5, 10, 15, 25],
+                chosen: cameras.maxCameras,
+                mayBeNone: false,
+                inWords: (count) => count == 0 ? 'None' : '$count',
+                onChosen: (count) => setState(() => _cameras = count),
+              ),
+              _LimitMenu(
+                label: 'Largest picture of a camera',
+                choices: const [360, 720, 1080],
+                chosen: cameras.maxHeight,
+                inWords: (lines) => '${lines}p',
+                onChosen: (lines) => setState(() => _cameraHeight = (lines,)),
+              ),
             ],
             if (may('switch_recording')) ...[
               const SectionTitle('Recording'),
@@ -285,6 +351,62 @@ class _ServerPageState extends State<ServerPage> {
                 'A phone needs its screen off and notifications turned on.',
               ),
             ],
+            if (_server.knowsPlaceRoles && may('manage_server')) ...[
+              const SectionTitle('Temporary channels'),
+              DropdownButtonFormField<String?>(
+                key: ValueKey(temporaryRole),
+                initialValue: temporaryRole,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Role for whoever makes a temporary channel',
+                ),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('None')),
+                  for (final role in _server.roles)
+                    if (role.id == savedRole ||
+                        !role.isEveryone &&
+                            may('give_roles') &&
+                            widget.session.outranks(Subject.role(role.id)))
+                      DropdownMenuItem(
+                        value: role.id,
+                        child: Text(role.name, overflow: TextOverflow.ellipsis),
+                      ),
+                ],
+                onChanged: (id) => setState(() => _temporaryRole = (id,)),
+              ),
+              const Muted(
+                'They hold it only in that channel, until it goes away. Channels that '
+                'are there already stay as they are.',
+              ),
+            ],
+            if (hasSeerr) ...[
+              const SectionTitle('Films and series'),
+              Covered(
+                what: "Seerr's address",
+                child: LabelledField(
+                  label: 'Address of your Seerr',
+                  controller: _seerr,
+                  hint: 'https://requests.example.com',
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              if (isSeerrWrong)
+                const Problem(
+                  'It must start with https://, with nothing after the name but a port.',
+                ),
+              const Muted(
+                'Members can then ask for films and series for your Plex server in the app. '
+                'Leave this empty if you have no Seerr. Never enter its API key anywhere in '
+                'Null9.',
+              ),
+              const Muted(
+                'Only enter the address of a Seerr that you, or someone you trust, controls. '
+                'Everyone who signs in there gives it a token that opens their entire Plex '
+                'account. Take the address out before you give up the name in it. If you '
+                'change it, everyone is asked again.',
+              ),
+            ],
             FilledButton(
               onPressed: maySave
                   ? () => _save(
@@ -292,7 +414,10 @@ class _ServerPageState extends State<ServerPage> {
                       limits: isLimited ? limits : null,
                       away: isAwayChanged ? (away,) : null,
                       viewers: isOther ? viewers : null,
+                      cameras: areCamerasChanged ? cameras : null,
                       mayRecord: isRecordingChanged ? mayRecord : null,
+                      seerr: isSeerrChanged ? (seerr,) : null,
+                      temporaryRole: isRoleChanged ? (temporaryRole,) : null,
                     )
                   : null,
               child: const Text('Save'),
@@ -302,11 +427,6 @@ class _ServerPageState extends State<ServerPage> {
       ),
     );
   }
-}
-
-String _megabits(int kbps) {
-  final whole = kbps % 1000 == 0;
-  return '${whole ? kbps ~/ 1000 : kbps / 1000} megabits per second';
 }
 
 class _LimitMenu extends StatelessWidget {

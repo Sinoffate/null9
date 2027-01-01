@@ -108,7 +108,8 @@ jobs:
             command: flutter build apk --release
             output: app/build/app/outputs/flutter-apk/app-release.apk
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Windows takes about 45 minutes with all its tests.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,6 +179,17 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/soundboard
         run: flutter test
+      # The build checks its hash too.
+      - name: Keep the source of the voice
+        if: matrix.name == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/speech/rust/flite
+          key: flite-${{ hashFiles('app/packages/speech/rust/build.rs') }}
+      - name: Test the voices of the computer
+        if: matrix.name != 'Android'
+        working-directory: app/packages/speech
+        run: flutter test
       - name: Test the writing of recordings
         if: matrix.name != 'Android'
         working-directory: app/packages/call_recorder
@@ -191,10 +203,20 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
+      # Windows also refuses to delete a file that is open.
+      - name: Test stored private messages on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
       - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+      # Windows gives names, links and open files other meanings.
+      - name: Test unpacking a shared save on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/shared_saves
       # It encrypts the calls, and flutter_webrtc would download another one without checking it.
       # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
@@ -228,7 +250,19 @@ jobs:
           fi
           python3 -I prepare_kit.py
           cargo build --release --locked
-      - name: Add the licence notice of Opus
+      # The build puts it next to the app, too.
+      - name: Build the words part
+        if: matrix.name != 'Android'
+        working-directory: app/words_part
+        run: cargo build --release --locked
+      - name: Test reading a picture with it
+        if: matrix.name != 'Android'
+        working-directory: app
+        run: |
+          ending=
+          [ "$RUNNER_OS" != Windows ] || ending=.exe
+          NULL9_WORDS_PART=$PWD/words_part/target/release/null9-words$ending flutter test test/picture_words
+      - name: Add the licence notices of Opus and seccompiler
         run: scripts/opus_notice.sh
       # The checks above ran on the version as it is on main.
       - name: Name the test version
@@ -265,7 +299,7 @@ jobs:
           cl /nologo /std:c++17 /EHsc /W4 /WX /MD /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /external:W0 /external:I "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/include" app\native\test\own_echo_removal_test.cpp /Fe:"%RUNNER_TEMP%\echo\test.exe" /Fo:"%RUNNER_TEMP%\echo\\" "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/lib/libwebrtc.dll.lib" ole32.lib || exit /b 1
           "%RUNNER_TEMP%\echo\test.exe" own || exit /b 1
           "%RUNNER_TEMP%\echo\test.exe" windows || exit /b 1
-      - name: Check that the app has the notice
+      - name: Check that the app has the notices
         run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
       - name: Pack the Linux app
@@ -273,6 +307,7 @@ jobs:
         run: |
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
+          test -x app/build/linux/x64/release/bundle/null9-words
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -287,7 +322,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
@@ -301,6 +336,14 @@ jobs:
           timeout 10 xvfb-run -a ~/.local/bin/null9 || status=$?
           # 124 means that it was still running when the time was up.
           [ "$status" -eq 124 ]
+          # The link of an invite goes to the copy that runs, and starts no second one.
+          [ "$(xdg-mime query default x-scheme-handler/null9)" = io.github.sinoffate.null9.desktop ]
+          # shellcheck disable=SC2016
+          dbus-run-session -- xvfb-run -a sh -euc '
+            ~/.local/bin/null9 &
+            sleep 10
+            timeout 10 ~/.local/bin/null9 "null9://voice.example.org/invite#aaaaaaaaaaaaaaaaaaaaaa"
+            kill "$!"'
       - name: Make the Windows installer
         if: matrix.name == 'Windows'
         run: |

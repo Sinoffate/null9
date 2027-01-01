@@ -1,5 +1,6 @@
 import '../api/models.dart';
 import '../state/session.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'ranks.dart';
@@ -16,14 +17,21 @@ const logActions = {
   'member_unbanned': 'Bans undone',
   'member_muted': 'People muted in calls',
   'member_unmuted': 'Mutes ended',
+  'member_camera_stopped': 'Cameras stopped',
+  'member_camera_allowed': 'Cameras allowed again',
   'member_taken_out': 'People taken out of calls',
   'member_let_in': 'People let back into calls',
   'join_sound_turned_off': 'Join sounds turned off',
   'join_sound_allowed': 'Join sounds allowed again',
   'member_moved_out': 'People moved between calls',
   'message_deleted': 'Messages deleted',
+  'message_pinned': 'Messages pinned',
+  'message_unpinned': 'Messages unpinned',
+  'decision_removed': 'Decisions taken off',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'tournament_deleted': 'Tournaments deleted',
+  'sound_pack_removed': 'Sound packs taken out',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
@@ -43,6 +51,9 @@ const logActions = {
   'spacer_created': 'Spacers made',
   'spacer_updated': 'Spacers changed',
   'spacer_deleted': 'Spacers deleted',
+  'event_changed': 'Events changed',
+  'event_called_off': 'Events called off',
+  'event_post_removed': 'Events taken out of a text channel',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -74,6 +85,9 @@ String logText(Session session, LogEntry entry) {
       session.channelOf(entry.channelId)?.name ??
       session.groupOf(entry.groupId)?.name ??
       (entry.groupId != null ? 'a deleted group' : 'a deleted channel');
+  final onlyIn = entry.channelId == null && entry.groupId == null
+      ? ''
+      : ' only in $place';
   return switch (entry.action) {
     'member_joined' when entry.userId == null => 'joined with an invite',
     'member_joined' when entry.userId == entry.actorId =>
@@ -87,10 +101,15 @@ String logText(Session session, LogEntry entry) {
     },
     'timeout_ended' => 'ended the timeout of $whom',
     'member_kicked' => 'removed $whom from the server',
-    'member_banned' => 'banned $whom',
+    'member_banned' => switch (details['minutes']) {
+      final int minutes => 'banned $whom for ${minutesText(minutes)}',
+      _ => 'banned $whom',
+    },
     'member_unbanned' => 'undid the ban of $whom',
     'member_muted' => 'muted $whom in $place',
     'member_unmuted' => 'ended the mute of $whom in $place',
+    'member_camera_stopped' => 'stopped the camera of $whom in $place',
+    'member_camera_allowed' => 'allowed the camera of $whom again in $place',
     'member_taken_out' => 'took $whom out of the call in $place',
     'member_let_in' => 'let $whom back into the call in $place',
     'member_moved_out' => 'moved $whom out of the call in $place',
@@ -98,6 +117,9 @@ String logText(Session session, LogEntry entry) {
     'join_sound_turned_off' => 'turned off the join sound of $whom',
     'join_sound_allowed' => 'allowed the join sound of $whom again',
     'message_deleted' => 'deleted a message by $whom in $place',
+    'message_pinned' => 'pinned a message by $whom in $place',
+    'message_unpinned' => 'unpinned a message by $whom in $place',
+    'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
@@ -106,10 +128,12 @@ String logText(Session session, LogEntry entry) {
       null => 'renamed an emoji',
     },
     'theme_removed' => 'took out a theme that $whom shared',
+    'tournament_deleted' => 'deleted a tournament by $whom in $place',
+    'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
-    'role_given' => 'gave $whom the role $role',
-    'role_taken' => 'took the role $role from $whom',
+    'role_given' => 'gave $whom the role $role$onlyIn',
+    'role_taken' => 'took the role $role from $whom$onlyIn',
     // Nobody did this one, so it starts the sentence itself.
     'role_withheld' =>
       '${entry.userId == null ? _capital(whom) : whom} joined without the role $role, because whoever made the invite '
@@ -127,6 +151,10 @@ String logText(Session session, LogEntry entry) {
           'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
+    'event_changed' => 'changed an event by $whom in $place',
+    'event_called_off' => 'called off an event by $whom in $place',
+    'event_post_removed' =>
+      'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
@@ -245,16 +273,37 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'position') != null) 'moved it',
     if (_change(details, 'color') case (_, final to))
       to == null ? 'took its color away' : 'gave it the color $to',
+    if (_change(details, 'hidden_in_list') case (_, final to))
+      to == true ? 'hid it in the people list' : 'showed it in the people list',
   ];
-  if (_change(details, 'permissions') case (final from, final to)) {
-    final old = _names(from), now = _names(to);
-    final added = now.difference(old), dropped = old.difference(now);
-    if (added.isNotEmpty) {
-      parts.add('now allows: ${_words(session, added, isHere: false)}');
+  for (final (list, now, before) in const [
+    ('permissions', 'now allows', 'no longer allows'),
+    ('always', 'now always allows', 'no longer always allows'),
+    ('never', 'now never lets them', 'no longer says never about'),
+  ]) {
+    if (_change(details, list) case (final from, final to)) {
+      final old = _names(from), names = _names(to);
+      for (final (what, changed) in [
+        (now, names.difference(old)),
+        (before, old.difference(names)),
+      ]) {
+        if (changed.isNotEmpty) {
+          parts.add('$what: ${_words(session, changed, isHere: false)}');
+        }
+      }
     }
-    if (dropped.isNotEmpty) {
-      parts.add('no longer allows: ${_words(session, dropped, isHere: false)}');
-    }
+  }
+  if (_change(details, 'limits') case (final Json from, final Json to)) {
+    final changed = {
+      for (final MapEntry(:key, :value) in to.entries)
+        if (from[key] != value) key: value,
+    };
+    parts.addAll([
+      for (final limit in limitsText(changed)) 'set a limit: $limit',
+      for (final key in from.keys)
+        if (!to.containsKey(key))
+          'took away the limit: ${RoleLimit.named(key)?.title ?? key}',
+    ]);
   }
   return 'changed the role $name${parts.isEmpty ? '' : ': '}'
       '${parts.join('; ')}';
@@ -303,10 +352,13 @@ String _serverChange(Json details) {
       'renamed the server from $from to $to',
     if (details['screen_limits'] != null)
       'changed the limits for shared screens',
+    if (details['camera_limits'] != null) 'changed the limits for cameras',
     if (details['recording_allowed'] != null)
       'changed whether people may record calls',
     if (details['max_viewers'] != null)
       'changed how many people outside a call can watch a shared screen',
+    if (details['temporary_role_id'] != null)
+      'changed the role for whoever makes a temporary channel',
   ];
   return parts.isEmpty ? 'changed the server settings' : listed(parts);
 }

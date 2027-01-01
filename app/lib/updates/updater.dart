@@ -19,6 +19,7 @@ class Updater extends ChangeNotifier {
     required this._installer,
     required this._calls,
     required this._quit,
+    this._beforeRestart,
     this._source = const GitHubReleases(),
   }) {
     _calls.addListener(notifyListeners);
@@ -29,6 +30,9 @@ class Updater extends ChangeNotifier {
   final UpdateInstaller _installer;
   final ValueListenable<CallState> _calls;
   final Future<void> Function() _quit;
+
+  /// Hears which version Null9 starts again as, without the person starting it.
+  final void Function(AppVersion version)? _beforeRestart;
   final ReleaseSource _source;
 
   UpdatePhase phase = UpdatePhase.idle;
@@ -79,6 +83,8 @@ class Updater extends ChangeNotifier {
     final update = _update;
     if (phase != UpdatePhase.ready || update == null || isInCall) return;
     _enter(UpdatePhase.installing);
+    // On Android the person starts it again.
+    if (!isAndroid) _beforeRestart?.call(update.version);
     try {
       await _installer.install(update);
       // A call may have started meanwhile.
