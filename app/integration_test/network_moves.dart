@@ -16,6 +16,7 @@ import 'package:livekit_client/src/types/internal.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_network.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/readable.dart';
 import 'package:null9/call/tolerant_connectivity.dart';
@@ -332,9 +333,16 @@ Future<void> _move(Map<String, Object?> plan) async {
     if ('$next' == '$network') return;
     network = next;
     _say('network', '$next');
-    if (plan['atOnce'] != true || next.contains(ConnectivityResult.none)) {
-      return;
+    if (next.contains(ConnectivityResult.none)) return;
+    if (plan['prefer'] == true) {
+      unawaited(
+        preferNetwork(next.first.name).then(
+          (count) => _say('preferred', '$count'),
+          onError: (Object error) => _say('preferred', '$error'),
+        ),
+      );
     }
+    if (plan['atOnce'] != true) return;
     // What the app could do: not wait until the old connection fails.
     for (final room in [app.service.room, watchRoom()]) {
       unawaited(room?.engine.handleReconnect(ClientDisconnectReason.signal));

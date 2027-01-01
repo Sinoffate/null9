@@ -239,6 +239,8 @@ def main():
     parser.add_argument("--untold", action="store_true", help="the system names no network")
     parser.add_argument("--at-once", action="store_true",
                         help="connect again as soon as the system names the new network")
+    parser.add_argument("--prefer", action="store_true",
+                        help="have a phone send over the network that it names")
     parser.add_argument("--no-delay", action="store_true",
                         help="for a kernel that can't make a network slower")
     parser.add_argument("--phone", metavar="ADDRESS",
@@ -266,7 +268,7 @@ def main():
                     start_new_session=True))
                 moves = App("moves", system.open(
                     {**plan, "others": stays.wait("others"), "whispers": options.whispers,
-                     "atOnce": options.at_once}, environment_for(folder, "moves")))
+                     "atOnce": options.at_once, "prefer": options.prefer}, environment_for(folder, "moves")))
                 try:
                     stays.wait("whisper" if options.whispers else "voice")
                     moves.wait("voice")
