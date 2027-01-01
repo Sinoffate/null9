@@ -518,8 +518,8 @@ async fn a_guest_hears_nothing_from_outside_the_call(db: PgPool) {
     let ann = &seen["people"][&s.ann.id];
     let shown = json!({
         "display_name": "ann", "picture": ann["picture"], "is_guest": false, "muted": false,
-        "self_muted": false, "deafened": false, "sharing_screen": false, "has_camera_on": false,
-        "being_removed": false, "priority": false, "recording": false, "watch_groups": [],
+        "self_muted": false, "deafened": false, "voice_effect": false, "sharing_screen": false,
+        "has_camera_on": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": [],
     });
     assert_eq!(ann, &shown);
     // Whoever brought them is not in the call, so nothing says who that is.
@@ -614,10 +614,10 @@ async fn guests_see_who_talks_and_only_pictures_of_the_call(db: PgPool) {
     both.sort();
     assert_eq!(live.next_talking().await["people"], json!(both));
     // Their own mute sign reaches everyone.
-    let closed =
-        json!({ "type": "voice_state", "channel_id": s.lounge, "muted": true, "deafened": false });
+    let closed = json!({ "type": "voice_state", "channel_id": s.lounge, "muted": true, "deafened": false, "voice_effect": true });
     live.say(closed).await;
-    people(&mut tavs, |m| m["people"][&gus.client.id]["self_muted"] == true).await;
+    let has_both = |gus: &Value| gus["self_muted"] == true && gus["voice_effect"] == true;
+    people(&mut tavs, |m| has_both(&m["people"][&gus.client.id])).await;
 }
 
 /// Ann and a guest with keys for the same call.
