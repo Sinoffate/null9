@@ -13,7 +13,7 @@ import 'people_places.dart';
 
 /// Lets the person choose where they hear each of the others from.
 Future<void> showPlaces(BuildContext context) =>
-    showCallWindow(context, const _PlacesWindow());
+    showCallWindow(context, const _PlacesWindow(), keepsCall: true);
 
 /// Opens that window from the menu of the speaker.
 class PlacesEntry extends StatelessWidget {

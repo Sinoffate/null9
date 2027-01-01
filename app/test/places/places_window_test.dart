@@ -85,6 +85,14 @@ void main() {
     expect(it.calls.places!.values.toSet(), {-85, 0, 85});
   });
 
+  testDesktop('mute stays in reach beside the window', (tester) async {
+    await openWindow(tester, ['Mako']);
+    await tester.tap(button('Mute'));
+    await tester.pumpAndSettle();
+    expect(it.calls.state.value.isMuted, isTrue);
+    expect(find.byType(HalfCircle), findsOneWidget);
+  });
+
   testDesktop('the arrows in the list and on the keyboard do the same', (
     tester,
   ) async {
