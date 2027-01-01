@@ -594,7 +594,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : KeyEventResult.ignored;
   }
 
-  /// Does what the button for [action] does, with the same limits.
   /// Kept, so that a newer screen's are not taken away.
   late final HeadsetActions _headsetActions = (
     mute: () => _callActions.mute,
@@ -604,6 +603,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   CallActions get _callActions =>
       CallActions(context, _session, widget.settings, _priority);
 
+  /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyUse use) {
     final call = CallActions(context, _session, widget.settings, _priority);
     if (use case SoundHotkey(:final soundId)) {

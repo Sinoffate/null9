@@ -15,8 +15,6 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
-- On Android, a call keeps going while the screen is off or another app is in front, and shows a
-  notification meanwhile.
 
 ## Chat
 
