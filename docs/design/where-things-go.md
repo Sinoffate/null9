@@ -103,7 +103,7 @@ Below them come these parts. Each can be closed like a group of channels, and th
    counts new messages and requests while it is closed.
 2. **Moderation,** which is closed at first. Its heading has the number of new reports in
    yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
-   History, warnings and notes are on "People".
+   [History, warnings and notes](member-history-screens.md) are on "People".
 3. **Favorites,** if there are any.
 4. **The channels.** A channel that belongs to a linked server has a mark. What broke stands
    first, under "Broken now", with its text and voice channel, while it is open.
@@ -196,7 +196,7 @@ someone who watches the person's own stream. A button beside the volume tunes th
   whispers off. The name of the group says what they share: nobody else learns of it.
 - **"Roles and badges":** roles, "Give a badge", and "Why can they do this?". Without the
   permission to give badges, it is called "Roles".
-- **"Moderate":** mute, stop the camera, lower their hand, move, take out of the call, turn off the join sound, time
+- **"Moderate":** history and notes, warn, mute, stop the camera, lower their hand, move, take out of the call, turn off the join sound, time
   out, turn off their banner, remove, ban. It is there only for people who may do one of these. With just one, that entry
   stands in the menu itself.
 
@@ -281,7 +281,7 @@ The pages stand under four headings, and new features join a page that exists.
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
+| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, the warnings you got, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, [a ringing phone](fifth-calls-and-streams-screens.md#after-a-phone-call), car mode, and "Find out why it sounds bad" for when there is no call |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
 | **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, "Show the tour" |
