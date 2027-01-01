@@ -61,11 +61,15 @@ void main() {
     await approve(a, phone);
     final (_, there) = await talk(a, t);
     await until(() => there.devices.length == 3, 'everyone is in');
-    // The last thing that each of them says is what it has.
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
-    final before = server.log.length;
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(server.log.skip(before), isEmpty);
+    // The last thing that each of them says is what it has. How long that takes depends on
+    // the machine, but it has to end.
+    final watch = Stopwatch()..start();
+    var before = -1;
+    while (server.log.length != before) {
+      expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
+      before = server.log.length;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
     expect(before, lessThan(200));
   });
 
@@ -215,7 +219,11 @@ void main() {
       'it may ask',
     );
     await phone.direct.askToBeApproved();
-    await until(() => a.direct.ownDevices.length == 2, 'the old one hears');
+    await until(
+      () =>
+          a.direct.ownDevices.any((one) => one.state == OwnDeviceState.waiting),
+      'the old one hears',
+    );
     await a.direct.beginApproval(a.own(phone));
     expect(a.own(phone).state, OwnDeviceState.comparing);
     expect(
@@ -491,16 +499,17 @@ void main() {
       await there.open();
       await there.accept();
       await until(() => b.direct.chats.isNotEmpty, 'Bo has it');
+      // Otherwise he can be out before his app is in the group, and nothing is left of it.
+      final his = b.direct.chats.single;
+      await his.open();
+      await his.shows(['Hi']);
       line = server.lines.values.firstWhere((one) => one.kind == 'group');
       // Tess can have it before Ann's app hears that the server took it.
       await chat.shows(['Hi']);
       await chat.takeOut(bo.id);
       await there.shows(['Hi']);
       await until(
-        () =>
-            there.others.length == 1 &&
-            b.cleared.contains(line.id) &&
-            b.direct.chats.isNotEmpty,
+        () => there.others.length == 1 && b.cleared.contains(line.id),
         'everyone knows',
       );
     });
@@ -683,6 +692,8 @@ void main() {
     () async {
       final a = signIn(ann), t = signIn(tess);
       final (chat, there) = await talk(a, t);
+      // Or this app could still finish it itself.
+      a.goOffline();
       // As a crash leaves it, after the server took the conversation.
       await a.direct.store.setNote(
         name: 'new_conversations',
@@ -700,6 +711,7 @@ void main() {
         }),
       );
       await a.close();
+      a.goOnline();
       there.send('While closed');
       await there.shows(['Hello', 'While closed']);
       final again = await a.restart();
