@@ -79,7 +79,8 @@ a late push is refused. A new commit needs a fresh look from both reviewers.
 
 A push to a pull request ends most checks of the commit before it, which then show there as
 cancelled or failed. Only the checks of the latest commit count. Give a new workflow the same
-`concurrency` group as the others, so that replaced commits don't hold up finished ones.
+`concurrency` group as the others, so that replaced commits don't hold up finished ones. Only
+"WebRTC build" has none, because a later run can count on the build of an earlier one.
 
 If something can only be checked after the merge, the pull request says "Refs"
 instead of "Closes", and the assigned engineer records the result on the issue and
