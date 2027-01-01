@@ -146,6 +146,50 @@ async fn words_can_change_only_until_the_picture_is_sent(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn whoever_sent_a_picture_can_take_its_words_out(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let shot = picture(&bob, &channel, "my password").await;
+    let sent = bob.post_message(&channel, json!({ "file_ids": [shot] })).await.ok(201);
+    let mut live = ann.live(json!({ (id.as_str()): sent["seq"] })).await;
+    let path = format!("/files/{shot}/words");
+
+    // Not even an admin does it for someone else. They can delete the message.
+    ann.delete(&path).await.ok(404);
+    assert_eq!(rows(&db).await, 1);
+    bob.delete(&path).await.ok(204);
+    assert_eq!(rows(&db).await, 0);
+    assert_eq!(search(&ann, &id, "password").await["messages"], json!([]));
+    let mut news = live.next().await;
+    while news["kind"] != "message_updated" {
+        news = live.next().await;
+    }
+    assert_eq!(news["message"]["files"], json!([{ "id": shot, "name": "shot.png", "size": 5 }]));
+    // Once more is fine, as is a picture that is not sent yet.
+    bob.delete(&path).await.ok(204);
+    let other = picture(&bob, &channel, "one").await;
+    bob.delete(&format!("/files/{other}/words")).await.ok(204);
+    assert_eq!(rows(&db).await, 0);
+}
+
+#[sqlx::test]
+async fn words_stay_where_their_sender_can_no_longer_look(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let shot = picture(&bob, &channel, "plan").await;
+    bob.post_message(&channel, json!({ "file_ids": [shot] })).await.ok(201);
+    let roles = ann.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
+    let limit = format!("/channels/{channel}/overrides/{}", text(&roles[0]["id"]));
+    ann.put(&limit, json!({ "deny": ["view_channel"] })).await.ok(204);
+    bob.delete(&format!("/files/{shot}/words")).await.ok(404);
+    assert_eq!(rows(&db).await, 1);
+}
+
+#[sqlx::test]
 async fn words_have_a_limit_and_hide_nothing(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;

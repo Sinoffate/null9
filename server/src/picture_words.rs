@@ -12,8 +12,9 @@ use crate::{
     App, access,
     auth::Caller,
     error::{Error, Result},
+    events::{self, Event},
     extract::{Json, Path},
-    text,
+    messages, text,
 };
 
 type State = axum::extract::State<App>;
@@ -24,7 +25,7 @@ pub struct Words {
 }
 
 /// Keeps the words for a picture that is not sent yet. Empty ones take them out. Afterwards
-/// they stay as they are, so that nobody changes what a search finds behind people's backs.
+/// they can only be taken out, so that nobody changes what a search finds behind people's backs.
 pub async fn set(
     app: State,
     caller: Caller,
@@ -59,6 +60,33 @@ pub async fn set(
         .bind(&words)
         .execute(&mut *tx)
         .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes the words out, also once the picture is sent. Only for whoever sent it.
+pub async fn remove(app: State, caller: Caller, Path(file_id): Path<Uuid>) -> Result<StatusCode> {
+    app.limits.file(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let message_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT message_id FROM files WHERE id = $1 AND uploader_id = $2 AND channel_id IS NOT NULL",
+    )
+    .bind(file_id)
+    .bind(caller.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let sent = match message_id {
+        Some(id) => Some(messages::lock_message(&mut tx, id, caller.user_id).await?),
+        None => None,
+    };
+    let removed = sqlx::query("DELETE FROM picture_words WHERE file_id = $1")
+        .bind(file_id)
+        .execute(&mut *tx)
+        .await?;
+    if let (Some((message, access)), 1..) = (sent, removed.rows_affected()) {
+        let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
+        events::emit(&mut tx, access.server_id, event).await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

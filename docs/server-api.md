@@ -1651,6 +1651,7 @@ In a channel with slow mode, each person can write once every so many seconds.
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
 | `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
 | `GET /files/{file}/words` | | `view_channel` |
+| `DELETE /files/{file}/words` | | Having sent it, and `view_channel` |
 
 To share a file:
 
@@ -1681,7 +1682,8 @@ before it sends the message. Search then finds the picture. The server never rea
 
 - `PUT` takes plain text with line breaks, up to 8,000 characters for each picture. Cut longer text at a
   word. Empty text takes the words out again. Signs that nobody can see are left out.
-- Once the picture is sent, its words stay as they are, and `PUT` answers `404`.
+- Once the picture is sent, its words can't change, and `PUT` answers `404`. Whoever sent it can still take
+  them out with `DELETE`. Then the message arrives again as `message_updated`.
 - Without words, or if `PUT` fails, send the picture anyway. A server from before this answers `404`.
 - `GET` answers with `words`, for anyone who can see the picture, or `404` if there are none.
 - **They are for searching and for screen readers only.** Programs misread, and a changed app can send
