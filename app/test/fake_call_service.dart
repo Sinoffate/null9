@@ -443,9 +443,9 @@ class FakeCallService implements CallService {
   bool _wasMuted = false;
 
   @override
-  Future<void> setDeafened(bool deafened) async {
+  Future<void> setDeafened(bool deafened, {bool staysMuted = false}) async {
     if (deafened) _wasMuted = state.value.isMuted;
-    _change(isMuted: deafened || _wasMuted, isDeafened: deafened);
+    _change(isMuted: deafened || staysMuted || _wasMuted, isDeafened: deafened);
   }
 
   @override

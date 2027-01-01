@@ -39,6 +39,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
+| How scripts and button boxes can control the app | [Controlling Null9 from other programs](docs/control-from-programs.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Where each feature has its place in the app, and how much fits there | [Where things go](docs/design/where-things-go.md) |

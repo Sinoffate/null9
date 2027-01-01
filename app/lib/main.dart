@@ -20,6 +20,8 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'control/program_door.dart';
+import 'control/programs.dart';
 import 'direct/direct_storage.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
@@ -184,6 +186,9 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    programs: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : Programs(settings, door: ProgramDoor.forThisSystem()),
     plex: plex,
     seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );

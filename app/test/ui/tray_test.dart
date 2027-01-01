@@ -143,6 +143,7 @@ void main() {
               hasTray: has,
               hasDirect: false,
               hasStatuses: false,
+              hasControl: false,
             ),
           ),
         ),

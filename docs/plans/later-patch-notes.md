@@ -13,6 +13,10 @@ without the switch "Try what comes after 0.5.0", which
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
 
+- **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
+  in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
+  each one may do. It does not protect you from a bad program.
+
 ## Chat
 
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under

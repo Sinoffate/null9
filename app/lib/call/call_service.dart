@@ -49,8 +49,8 @@ abstract interface class CallService {
   Future<void> setMuted(bool muted);
 
   /// Stops all sound from the call and mutes too. Undoing it brings back the
-  /// mute setting from before.
-  Future<void> setDeafened(bool deafened);
+  /// mute setting from before, or leaves the person muted with [staysMuted].
+  Future<void> setDeafened(bool deafened, {bool staysMuted = false});
 
   /// Opens or closes the microphone for push to talk and voice activation.
   ///

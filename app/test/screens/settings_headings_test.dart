@@ -50,6 +50,7 @@ Future<void> _pump(WidgetTester tester, {required bool has}) {
           hasTray: has,
           hasDirect: has,
           hasStatuses: has,
+          hasControl: has,
         ),
       ),
     ),
@@ -64,7 +65,12 @@ void main() {
     expect(_pages(tester, SettingsList), {
       'You': ['Account', 'Status', 'Direct messages', 'Verified people'],
       'Talking': ['Voice and sound', 'Soundboard', 'Whispers'],
-      'Playing and streaming': ['Activity', 'Streams', 'Streamer mode'],
+      'Playing and streaming': [
+        'Activity',
+        'Streams',
+        'Streamer mode',
+        'Control pad',
+      ],
       'The app': [
         'Look',
         'Notifications',

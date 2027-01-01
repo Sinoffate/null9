@@ -10,6 +10,7 @@ import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
 import '../cameras/camera_window.dart';
+import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -822,6 +823,7 @@ class CallBar extends StatelessWidget {
               ],
             ),
             if (isIn) microphone,
+            ProgramNews(session: session),
             ?seen,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
@@ -881,6 +883,7 @@ class CallBar extends StatelessWidget {
                     MicrophoneSign.isSilent(state)))
               microphone,
             if (isIn) opens(HeardByViewers(session: session)),
+            ProgramNews(session: session),
             ArrivalNews(checks: session.codeChecks),
             if (!isTyping)
               Wrap(

@@ -17,6 +17,7 @@ add_executable(${BINARY_NAME} WIN32
   "win32_window.cpp"
   "window_frame.cpp"
   "window_memory.cpp"
+  "${CMAKE_SOURCE_DIR}/../native/control_command/control_command.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
   "runner.exe.manifest"

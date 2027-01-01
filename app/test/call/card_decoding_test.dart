@@ -66,6 +66,7 @@ void main() {
               hasTray: false,
               hasDirect: false,
               hasStatuses: false,
+              hasControl: false,
             ),
           ),
         ),

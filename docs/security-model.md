@@ -562,6 +562,32 @@ A game that they add by hand counts as picked.
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
 
+## Programs that control Null9
+
+People can let scripts and button boxes press a few buttons of the app. [The guide](control-from-programs.md)
+lists the commands. This part comes after 0.5.0.
+
+- **It is no protection from a bad program.** Whatever runs as the person can press keys, read the screen and use the
+  app as they do. The keys are there so that the person sees what each program did, gives each only what it needs, and
+  takes out one alone. The app says so above the list, always.
+- **Nothing listens** until the person turns it on and adds a program. Then it is a named pipe on Windows and a socket
+  in the person's own folder on Linux. Only the same user of the computer can open it. It is no network address, not
+  even one of this computer alone, so no web page can reach it.
+- **A key is 140 random bits.** The app shows it once and keeps only its SHA-256 hash. The `null9` command reads it
+  from a file or from its input, and never takes it as an argument, because every user of a Linux computer can read those.
+  On Linux it refuses a file that others can open. It sends the key only after the system has confirmed that the same user
+  runs the other end.
+- **The list of commands is short.** None starts a share or a camera, reads or writes messages, changes settings, or does
+  anything to other people. Unmuting, joining with an open microphone and playing sounds are off for each program until the
+  person allows them. A mute by a moderator stays.
+- **A program learns only** whether the person is in a call and muted. Every refusal says the same. A refused channel
+  also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
+  still give away that there was a channel to ask for, which the person can join anyway.
+- **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **The link of an invite is never a command,** because a web page chooses what stands in it.
+- **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
+  a channel it joined. Nothing of it goes to the server or into a log.
+
 ## Settings for each game
 
 People can give a game a talk key, a way to open the microphone and volumes of its own. Null9 uses

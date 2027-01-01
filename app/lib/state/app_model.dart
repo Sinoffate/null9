@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../control/programs.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
@@ -54,6 +55,7 @@ class AppModel extends ChangeNotifier {
     this.games,
     this.plex,
     this.gameSwitcher,
+    this.programs,
     this.seerr,
     this.makeDirect,
     this.eraseDirect,
@@ -116,6 +118,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone too.
   final GameSwitcher? gameSwitcher;
+
+  /// The programs that may control Null9. Null on a phone.
+  final Programs? programs;
 
   /// Their sign-ins to the Seerr of each server.
   final SeerrAccounts? seerr;
@@ -442,6 +447,7 @@ class AppModel extends ChangeNotifier {
   void dispose() {
     session?.dispose();
     gameSwitcher?.dispose();
+    programs?.dispose();
     openRun.dispose();
     streamerMode.dispose();
     super.dispose();

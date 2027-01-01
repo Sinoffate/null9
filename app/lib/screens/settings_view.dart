@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_page.dart';
+import '../control/control_page.dart';
 import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
@@ -61,6 +62,13 @@ final activityPage = SettingsPage(
   'Activity',
   Icons.sports_esports_outlined,
   (_, session, _) => ActivityPage(games: session.games!),
+);
+
+/// Only on a computer, for who sees what comes after the next release.
+final controlPage = SettingsPage(
+  'Control pad',
+  Icons.grid_view_outlined,
+  (_, _, _) => const ControlPage(),
 );
 
 /// Only where the window can hide in the tray.
@@ -158,7 +166,10 @@ final filesPage = SettingsPage(
 final settingsHeadings = <(String, List<SettingsPage>)>[
   ('You', [accountPage, statusPage, directPage, verifiedPage]),
   ('Talking', [soundPage, soundboardPage, whispersPage]),
-  ('Playing and streaming', [activityPage, streamsPage, streamerPage]),
+  (
+    'Playing and streaming',
+    [activityPage, streamsPage, streamerPage, controlPage],
+  ),
   (
     'The app',
     [
@@ -188,6 +199,7 @@ class SettingsList extends StatelessWidget {
     required this.hasTray,
     required this.hasDirect,
     required this.hasStatuses,
+    required this.hasControl,
     this.selected,
   });
 
@@ -199,6 +211,7 @@ class SettingsList extends StatelessWidget {
   final bool hasTray;
   final bool hasDirect;
   final bool hasStatuses;
+  final bool hasControl;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -209,6 +222,7 @@ class SettingsList extends StatelessWidget {
       (page != activityPage || hasGames) &&
       (page != streamsPage || hasCardDecoding) &&
       (page != statusPage || hasStatuses) &&
+      (page != controlPage || hasControl) &&
       (page != windowPage || hasTray) &&
       (page != directPage || hasDirect);
 

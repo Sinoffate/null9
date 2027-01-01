@@ -2172,9 +2172,28 @@ class Session extends ChangeNotifier {
   /// why, because the person may have gone elsewhere in the meantime.
   ///
   /// Someone who moves here from another call stays as muted or deafened as they
-  /// were. The server can refuse before they have left that call.
-  Future<void> joinCall(Channel channel) =>
-      _enter(_serverOf(channel.id) ?? _serverId, channel);
+  /// were. The server can refuse before they have left that call. With [isMuted] they are
+  /// muted in any case.
+  Future<void> joinCall(Channel channel, {bool isMuted = false}) =>
+      _enter(_serverOf(channel.id) ?? _serverId, channel, isMuted: isMuted);
+
+  /// The voice channels called [name] that this person may join. Those of the server on
+  /// screen, or of all others if it has none.
+  List<Channel> joinableNamed(String name) {
+    final wanted = name.trim().toLowerCase();
+    List<Channel> on(Iterable<ServerDetails> servers) => [
+      for (final server in servers)
+        if (server.timedOutUntil == null)
+          for (final channel in server.channels)
+            if (channel.kind == ChannelKind.voice &&
+                channel.may('connect') &&
+                !channel.isTakenOut &&
+                channel.name.trim().toLowerCase() == wanted)
+              channel,
+    ];
+    final here = on([?server]);
+    return here.isNotEmpty ? here : on(_details.values);
+  }
 
   /// The channels for writing on a server that this person can see. Empty until it is loaded.
   Iterable<Channel> textChannelsOf(String serverId) =>
@@ -2228,6 +2247,7 @@ class Session extends ChangeNotifier {
     Channel channel, {
     _LeftCall? left,
     bool isSecondTry = false,
+    bool isMuted = false,
   }) async {
     if (serverId == null) return;
     _sayOfCall(null);
@@ -2236,7 +2256,7 @@ class Session extends ChangeNotifier {
     final joining = _tryJoin(
       serverId,
       channel,
-      isMuted: channel.isMutedHere,
+      isMuted: isMuted || channel.isMutedHere,
       onLeft: (call) => left = call,
     );
     final attempt = _callAttempt;
@@ -2249,7 +2269,10 @@ class Session extends ChangeNotifier {
     final back = left?.channelId == channel.id ? null : left;
     // Otherwise the state still tells how an older call ended.
     final isNews = !identical(calls.state.value, before);
-    if (isNews && _askOnceMore(serverId, channel, closed, left: back)) return;
+    if (isNews &&
+        _askOnceMore(serverId, channel, closed, left: back, isMuted: isMuted)) {
+      return;
+    }
     final (message, trouble) = problem;
     _sayOfCall(
       message,
@@ -2281,6 +2304,7 @@ class Session extends ChangeNotifier {
     Channel channel,
     _Closed? closed, {
     _LeftCall? left,
+    bool isMuted = false,
   }) {
     final sinceAsking = _sinceAsking;
     if (!calls.state.value.wasTakenOut ||
@@ -2301,7 +2325,15 @@ class Session extends ChangeNotifier {
       final now = _channel(_details[serverId], channel.id);
       if (now != null && !now.isTakenOut && now.may('connect')) {
         _closed = closed;
-        unawaited(_enter(serverId, now, left: left, isSecondTry: true));
+        unawaited(
+          _enter(
+            serverId,
+            now,
+            left: left,
+            isSecondTry: true,
+            isMuted: isMuted,
+          ),
+        );
       } else if (callNotice == text) {
         _sayOfCall(
           'You were taken out of the call in ${channel.name}.',

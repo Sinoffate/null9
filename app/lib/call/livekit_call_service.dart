@@ -1078,13 +1078,14 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> setDeafened(bool deafened) async {
+  Future<void> setDeafened(bool deafened, {bool staysMuted = false}) async {
     if (deafened == _isDeafened) return;
     if (_room == null && _openingFor != _attempt) return;
     if (deafened) _wasMutedBeforeDeafened = _isMuted;
     _isDeafened = deafened;
     await setMuted(
       deafened ||
+          staysMuted ||
           _wasMutedBeforeDeafened ||
           (_microphone?.isMutedByOthers ?? false),
     );
