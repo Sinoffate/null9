@@ -15,7 +15,10 @@ use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use null9_server::{
     config::Config,
-    spare::{Settings, Spare, sign_again, take_over},
+    spare::{
+        OldMachine, OldSays, Settings, Spare, Verdict, arrive, keep_record, open_door, sign_again,
+        sign_move, standing_of, take_back, take_over, who_answers,
+    },
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -76,6 +79,15 @@ const OLD: &str = "
     INSERT INTO direct_devices (session_id, user_id, device_key)
         SELECT id, user_id, sha256(id::text::bytea) FROM sessions;
     INSERT INTO conversations (id, kind, last_number) VALUES (gen_random_uuid(), 'own', 7);";
+
+/// A stand-in whose last day runs, and a change of owner from almost 30 days ago.
+const STAND_IN: &str = "
+    INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days, hours)
+        SELECT s.id, s.owner_id, u.id, 'stepping', 30, 336 FROM servers s, users u
+        WHERE username = 'bob';
+    INSERT INTO owner_changes (server_id, old_owner_id, new_owner_id, by_host, hours)
+        SELECT s.id, u.id, s.owner_id, true, 719 FROM servers s, users u
+        WHERE username = 'bob';";
 
 type SecondStep = Option<(Authenticator, Vec<String>)>;
 
@@ -220,6 +232,7 @@ impl Machine {
             dir: self.dir.clone(),
             list: self.dir.join("list"),
             database: self.spares.clone(),
+            roots: None,
         }
     }
 
@@ -352,6 +365,9 @@ const DEVICES: &str = "SELECT count(*) FROM direct_devices";
 const LAST_EVENT: &str = "SELECT last_event FROM servers";
 const EVENTS: &str = "SELECT count(*) FROM events";
 const LAST_NUMBER: &str = "SELECT last_number FROM conversations";
+/// Nobody gets a server because of days that were counted on another machine.
+const STAND_IN_IS_ANEW: &str = "SELECT (SELECT phase = 'waiting' AND hours = 0 AND ask_again
+        AND ended = 'started_anew' FROM stand_ins) AND (SELECT hours = 0 FROM owner_changes)";
 const TAKEOVERS: &str = "SELECT count(*) FROM takeovers";
 const SESSIONS: &str = "SELECT count(*) FROM sessions";
 
@@ -420,6 +436,7 @@ async fn the_button_needs_a_host_and_a_fresh_copy(db: PgPool) {
 #[sqlx::test]
 async fn a_spare_takes_the_place_of_a_main_that_is_off(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;
+    sql(&machines.options, &machines.on(2).data, STAND_IN.into()).await;
     machines.change(2).start();
     let spare = machines.on(2);
     spare.is("waiting").await;
@@ -443,6 +460,7 @@ async fn a_spare_takes_the_place_of_a_main_that_is_off(db: PgPool) {
     assert_eq!(ask().await, 401);
     assert_eq!(spare.status().await["record"], started["record"]);
 
+    assert!(spare.number::<bool>(STAND_IN_IS_ANEW).await);
     assert_eq!(spare.number::<i64>(CALL_GROUPS).await, 0);
     assert_eq!(spare.number::<i64>(DEVICES).await, 0);
     assert_eq!(spare.number::<i64>(LAST_EVENT).await, before + 1_000_000);
@@ -544,6 +562,7 @@ async fn a_place_can_be_taken_back_at_once(db: PgPool) {
 #[sqlx::test]
 async fn a_planned_change_loses_nothing(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;
+    sql(&machines.options, &machines.on(2).data, STAND_IN.into()).await;
     machines.change(1).start();
     machines.change(2).start();
     let (main, spare) = (machines.on(1), machines.on(2));
@@ -563,6 +582,8 @@ async fn a_planned_change_loses_nothing(db: PgPool) {
     spare.is("in_charge").await;
     main.is("closed").await;
     assert_eq!(main.status().await["record"], spare.status().await["record"]);
+    // But for this, which starts anew on any other machine.
+    assert!(spare.number::<bool>(STAND_IN_IS_ANEW).await);
     assert_eq!(spare.number::<i64>(CALL_GROUPS).await, 0);
     assert_eq!(spare.number::<i64>(LAST_EVENT).await, before);
     assert!(spare.number::<i64>(EVENTS).await > 0);
@@ -816,8 +837,10 @@ async fn a_new_key_signs_the_same_record_again(db: PgPool) {
         assert!(again().unwrap());
         assert_eq!(claims(&fs::read_to_string(&kept).unwrap()), claims(&record(3, 2)));
     }
-    assert!(Spare::open(main.settings()).is_err());
+    // The new key may not be in its place yet when the server starts again.
+    assert!(Spare::open(main.settings()).is_ok());
     assert!(Spare::open(Settings { key: NEW, ..main.settings() }).is_ok());
+    assert!(Spare::open(Settings { key: [7; 32], ..main.settings() }).is_err());
     let made_up = record_of([7; 32], GROUP, 4, 1);
     fs::write(&kept, &made_up).unwrap();
     assert!(again().is_err());
@@ -942,5 +965,233 @@ async fn members_learn_where_the_machines_are(db: PgPool) {
     assert!(spare["copied_until"].is_string());
     let nothing = main.with(&machines.bob).get("/machines/last-takeover").await.ok(200);
     assert_eq!(nothing, json!({ "takeover": null }));
+    machines.end().await;
+}
+
+/// What `deploy/move.sh` does on both machines, up to where the host has to say yes.
+impl Machines {
+    /// Two machines that know each other only from a move.
+    async fn apart(db: PgPool) -> Self {
+        let machines = Self::new(db, 2).await;
+        for machine in &machines.all {
+            let list: Vec<Value> = (1..=2)
+                .map(|number| {
+                    json!({
+                        "number": number,
+                        "address": "https://voice.example",
+                        "moved": number != machine.number,
+                    })
+                })
+                .collect();
+            let list = json!({ "group": GROUP, "machines": list });
+            fs::write(machine.dir.join("list"), list.to_string()).unwrap();
+        }
+        let new = machines.on(2);
+        let data = &new.data;
+        let whole = format!(
+            "ALTER DATABASE \"{data}\" SET test.is_copy = off;
+             ALTER DATABASE \"{data}\" RESET default_transaction_read_only;"
+        );
+        sql(&machines.options, "postgres", whole).await;
+        machines
+    }
+
+    async fn pack(&mut self) -> String {
+        let old = self.change(1);
+        let record = sign_move(old.settings(), 2).unwrap();
+        keep_record(old.settings(), &record).unwrap();
+        // Doing it again after a power cut changes nothing.
+        keep_record(old.settings(), &record).unwrap();
+        old.start();
+        old.is("closed").await;
+        record
+    }
+
+    async fn unpack(&mut self, record: &str) {
+        let at = self.on(1).address;
+        let old = OldMachine {
+            number: 1,
+            url: "https://voice.example".into(),
+            at: Some(at),
+            until: None,
+        };
+        let new = self.change(2);
+        arrive(new.settings(), record, old.clone()).unwrap();
+        arrive(new.settings(), record, old).unwrap();
+        // The servers of these tests have no certificate. `deploy/test_move.py` has some.
+        let kept = new.dir.join("old-machine");
+        let plain = fs::read_to_string(&kept).unwrap().replace("https:", "http:");
+        fs::write(kept, plain).unwrap();
+        new.start();
+        new.says("held").await;
+    }
+}
+
+impl Machine {
+    async fn standing(&self) -> Vec<String> {
+        let said = standing_of(self.settings(), self.address).await.unwrap();
+        said.split(' ').map(str::to_owned).collect()
+    }
+
+    async fn says(&self, state: &str) {
+        for _ in 0..100 {
+            if self.standing().await[0] == state {
+                return;
+            }
+            sleep(Duration::from_millis(300)).await;
+        }
+        panic!("machine {} is not {state}", self.number);
+    }
+
+    async fn open_door(&self, said: OldSays) -> Result<(), String> {
+        open_door(&self.dir, said).await
+    }
+}
+
+#[sqlx::test]
+async fn a_server_moves_to_another_machine(db: PgPool) {
+    let mut machines = Machines::apart(db).await;
+    machines.change(1).start();
+    machines.on(1).is("in_charge").await;
+    let about = machines.on(1).anyone().get("/about").await.ok(200);
+    assert_eq!(about["spares"], 0, "one that it moves to is no spare");
+    machines.change(1).stop().await;
+
+    let record = machines.pack().await;
+    let refused = machines.on(1).anyone().get("/me").await.ok(503);
+    assert_eq!(code(&refused), "not_in_charge");
+    assert_eq!(refused["error"]["message"], "This server moved to another machine.");
+
+    machines.unpack(&record).await;
+    let new = machines.on(2);
+    assert_eq!(new.status().await["state"], "opening");
+    assert_eq!(who_answers(new.settings()).await.unwrap(), Verdict::Off);
+    new.open_door(OldSays::Nothing).await.unwrap();
+    new.is("in_charge").await;
+
+    // Nobody signs in again, private messages go on, and nobody is in an old call.
+    let ann = new.with(&machines.ann);
+    ann.get("/me").await.ok(200);
+    assert_eq!(new.number::<i64>(CALL_GROUPS).await, 0);
+    assert!(new.number::<i64>(DEVICES).await > 0);
+    assert_eq!(new.number::<i64>(LAST_NUMBER).await, 7);
+    let last = ann.get("/machines/last-takeover").await.ok(200);
+    assert_eq!(last["takeover"]["moved"], true);
+    assert_eq!(last["takeover"]["planned"], true);
+    assert_eq!(ann.get("/about").await.ok(200)["spares"], 0);
+    let shown = ann.get("/machines").await.ok(200);
+    assert_eq!(shown["machines"][0]["moved"], true);
+    assert!(!shown.to_string().contains(&machines.on(1).address.to_string()));
+    let changed = changed(&ann, Method::PATCH, "/me", json!({ "display_name": "Anna" })).await;
+    assert_eq!(changed, (None, None), "there is no spare to wait for");
+
+    // It doesn't arrive a second time, and opens by itself from now on.
+    let old = OldMachine { number: 1, url: "https://voice.example".into(), at: None, until: None };
+    assert!(arrive(new.settings(), &record, old).unwrap_err().contains("open already"));
+    machines.change(2).stop().await;
+    machines.change(2).start();
+    machines.on(2).is("in_charge").await;
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn a_move_can_be_taken_back_before_the_new_door_opens(db: PgPool) {
+    let mut machines = Machines::apart(db).await;
+    let record = machines.pack().await;
+    machines.unpack(&record).await;
+    let (old, new) = (machines.on(1), machines.on(2));
+    let (back, opened) = tokio::join!(take_back(&old.dir, false), async {
+        old.is("in_charge").await;
+        new.open_door(OldSays::Gone).await
+    });
+    back.unwrap();
+    assert!(opened.is_err(), "both are open");
+    new.is("closed").await;
+    assert_eq!(old.number::<i64>(DEVICES).await, 2);
+    old.with(&machines.ann).get("/me").await.ok(200);
+    assert_eq!(old.status().await["machine"], 1);
+    // The next one is a move of its own.
+    machines.change(1).stop().await;
+    let again = sign_move(machines.on(1).settings(), 2).unwrap();
+    assert_ne!(again, record);
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn two_after_a_move_end_as_one(db: PgPool) {
+    let mut machines = Machines::apart(db).await;
+    let record = machines.pack().await;
+    machines.unpack(&record).await;
+    machines.on(2).open_door(OldSays::Nothing).await.unwrap();
+    machines.on(2).is("in_charge").await;
+    // The host insists, though the new one was open. It doesn't answer at the server's name.
+    take_back(&machines.on(1).dir, true).await.unwrap();
+    machines.on(1).is("in_charge").await;
+    machines.on(2).is("closed").await;
+    let old = machines.on(1);
+    assert_eq!(old.number::<i64>(SESSIONS).await, 0);
+    assert_eq!(old.number::<i64>(DEVICES).await, 0);
+    assert_eq!(old.number::<i64>(LAST_NUMBER).await, 1_000_007);
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn without_the_old_machine_the_host_has_to_say_more(db: PgPool) {
+    let mut machines = Machines::apart(db).await;
+    machines.change(1).start();
+    machines.on(1).is("in_charge").await;
+    machines.change(1).stop().await;
+    let record = machines.pack().await;
+    let word = machines.on(1).standing().await[3].clone();
+    machines.change(1).stop().await;
+    // The listener of the test is still open, but nobody answers there.
+    machines.unpack(&record).await;
+    let new = machines.on(2);
+    assert_eq!(who_answers(new.settings()).await.unwrap(), Verdict::Nobody);
+    let nothing = new.open_door(OldSays::Nothing).await.unwrap_err();
+    assert!(nothing.contains("doesn't answer"), "{nothing}");
+    let word_for_on = new.standing().await[3].clone();
+    assert_ne!(word, word_for_on);
+    for wrong in [&word_for_on, "", "off"] {
+        let wrong = new.open_door(OldSays::Word(wrong.into())).await.unwrap_err();
+        assert!(wrong.contains("not the word"), "{wrong}");
+    }
+    // A power cut doesn't open it either.
+    machines.change(2).stop().await;
+    machines.change(2).start();
+    machines.on(2).says("held").await;
+    machines.on(2).open_door(OldSays::Word(word.to_uppercase())).await.unwrap();
+    machines.on(2).is("in_charge").await;
+    machines.end().await;
+}
+
+#[sqlx::test]
+async fn only_the_right_record_moves_a_server(db: PgPool) {
+    let mut machines = Machines::apart(db).await;
+    let (old, new) = (machines.on(1), machines.on(2));
+    assert!(sign_move(old.settings(), 3).is_err());
+    assert!(sign_move(old.settings(), 1).is_err());
+    assert!(sign_move(new.settings(), 1).unwrap_err().contains("not in charge"));
+    for wrong in [record(1, 1), record(1, 3), record_of([6; 32], GROUP, 1, 2), "x".into()] {
+        assert!(keep_record(old.settings(), &wrong).is_err());
+    }
+    let from = |number, url: &str| OldMachine { number, url: url.into(), at: None, until: None };
+    let right = record(1, 2);
+    let url = "https://voice.example";
+    assert!(arrive(new.settings(), &right, from(3, url)).is_err());
+    assert!(arrive(new.settings(), &right, from(1, "http://voice.example")).is_err());
+    assert!(arrive(new.settings(), &record(1, 1), from(1, url)).is_err());
+    assert!(!new.dir.join("record").exists());
+    // A term is used up as soon as it was signed for.
+    sign_move(old.settings(), 2).unwrap();
+    assert_eq!(fs::read_to_string(old.dir.join("term")).unwrap(), "1");
+    sign_move(old.settings(), 2).unwrap();
+    assert_eq!(fs::read_to_string(old.dir.join("term")).unwrap(), "2");
+    assert!(!old.dir.join("record").exists());
+
+    machines.change(1).start();
+    machines.on(1).is("in_charge").await;
+    let nobody = open_door(&machines.on(1).dir, OldSays::Gone).await;
+    assert!(nobody.unwrap_err().contains("doesn't wait for that"));
     machines.end().await;
 }

@@ -317,7 +317,6 @@ pub enum WhisperEnd {
     Removed,
 }
 
-/// A message about a watch group.
 /// A format of a share's picture that not every app can play. All of them play H.264 and VP8.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -348,6 +347,7 @@ impl<'de> Deserialize<'de> for Formats {
     }
 }
 
+/// A message about a watch group.
 #[derive(Deserialize)]
 pub struct WatchFromApp {
     pub group_id: Uuid,

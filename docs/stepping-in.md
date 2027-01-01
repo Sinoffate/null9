@@ -1,7 +1,7 @@
 # Stepping in for an owner who is away
 
 How a server goes to a member whom its owner picked, if the owner is away for months. This is the security design for "Someone who can step in" in the
-[plan for newcomers and stepping in](plans/newcomers-and-stepping-in.md#someone-who-can-step-in), which has the rules that the project owner approved. **Nothing of it is built.**
+[plan for newcomers and stepping in](plans/newcomers-and-stepping-in.md#someone-who-can-step-in), which has the rules that the project owner approved. **The server part is built, and the app part is not.** [The interface](server-api.md#a-stand-in-for-the-owner) has the requests.
 [Decision 0030](decisions/0030-step-in-with-a-way-back.md) has the choice behind it.
 
 | Word | Meaning |
@@ -74,6 +74,7 @@ How a server goes to a member whom its owner picked, if the owner is away for mo
 
 What starting anew means depends on how far it was:
 
+- **While the question waits for an answer:** it gets all 14 days again. The owner is asked below too, because they may have taken it back since.
 - **While waiting:** the count is zero.
 - **In the 14 days:** they are called off, and the wait begins at zero. The stand-in has to press again.
 - **In the 30 days:** the old owner gets all 30 again.
@@ -98,7 +99,7 @@ For 30 days after the change, the server itself refuses these, for the new owner
 | Refused | Where |
 | --- | --- |
 | Kicking or banning the old owner | In `members::remove_member`, which all ways to remove someone use. Only leaving oneself and deleting one's own account go on |
-| Deleting the server | `DELETE /servers/{server}` |
+| Deleting the server | `POST /servers/{server}/delete` |
 | Giving it to anyone but the old owner | In the one function that changes the owner |
 | Picking a stand-in of one's own | Where one is picked |
 

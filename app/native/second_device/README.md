@@ -14,6 +14,8 @@ track is set to 0. Two things then need care:
   it at that. Nobody hears that difference. If one of the two stands still for a moment, as on
   a busy computer, this goes back to the same delay in one jump.
   Its thread goes before other work where the system allows that, like WebRTC's own.
+- **The system can stop taking sound**, without an error. After 5 seconds this says that it has
+  failed, and the app plays the streams where the voices are.
 
 | File | What is in it |
 | --- | --- |

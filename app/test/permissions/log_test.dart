@@ -101,6 +101,8 @@ void main() {
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
           'took off a decision that Tess marked in netcode',
+      entry('task_deleted', user: 'tess', channel: 'netcode'):
+          'deleted a task that Tess made in netcode',
       entry(
         'report_closed',
         user: 'tess',
@@ -185,6 +187,16 @@ void main() {
         },
       ): 'set the sound of Staff room to music and set the bitrate of Staff '
           'room to 192 kbps',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 0, 30),
+      ): 'set slow mode in netcode to 30 seconds',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 30, 0),
+      ): 'turned slow mode off in netcode',
       entry(
         'channel_updated',
         channel: 'room',

@@ -219,6 +219,17 @@ class ChannelTasks extends ChangeNotifier {
     }
   }
 
+  /// Deletes [task] for everyone. One that is gone already is no problem. Throws an
+  /// [ApiException] for everything else.
+  Future<void> remove(Task task) async {
+    try {
+      await _api.remove(task.id);
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.notFound) rethrow;
+    }
+    _noticed(task);
+  }
+
   void _noticed(Task task) {
     if (!_isDisposed) changed(task.channelId, task.id);
   }

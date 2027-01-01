@@ -587,16 +587,20 @@ pub(super) async fn bring_back(
     if let Some(question) = kept.free_times {
         free_times::bring_back(db, message_id, question).await?;
     }
-    let files: Vec<Uuid> = sqlx::query_scalar(
+    let files: Vec<(Uuid, bool)> = sqlx::query_as(
         "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
-         WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept) RETURNING id",
+         WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept)
+         RETURNING id, gif_id IS NULL",
     )
     .bind(&kept.files)
     .fetch_all(&mut *db)
     .await?;
-    picture_words::bring_back(db, &files, &kept.files).await?;
+    let all: Vec<Uuid> = files.iter().map(|(id, _)| *id).collect();
+    picture_words::bring_back(db, &all, &kept.files).await?;
     if let Some(store) = &app.files {
-        store.bring_back(db, &files).await?;
+        // A GIF of the server is still in its own place, unless someone removed it.
+        let own: Vec<Uuid> = files.into_iter().filter(|(_, own)| *own).map(|(id, _)| id).collect();
+        store.bring_back(db, &own).await?;
     }
     let event = Event::MessageUpdated { channel: channel_id, message: message_id };
     events::emit(db, server_id, event).await?;

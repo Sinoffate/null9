@@ -11,6 +11,8 @@ import '../events/event_post.dart';
 import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
+import '../gifs/gif_chooser.dart';
+import '../gifs/gif_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
 import '../files/line_link.dart' show countText;
@@ -19,6 +21,7 @@ import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../state/slow_wait.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
@@ -43,6 +46,7 @@ import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
 import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
+import 'slow_mode.dart';
 import 'typing_sign.dart';
 
 /// Lets an interface change how the messages below it look, without the field to write in.
@@ -260,6 +264,7 @@ class _TimelineViewState extends State<TimelineView>
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _timeline.takeSlowed().forEach(_writeAgain);
       if (isMoved && _scroll.hasClients) {
         // Leaves room to see a little of what came after.
         final low = _scroll.position.minScrollExtent;
@@ -312,6 +317,17 @@ class _TimelineViewState extends State<TimelineView>
     _writing.requestFocus();
   }
 
+  void _sendGif(ServerGif gif) {
+    final file = gifToSend(_session.api, gif);
+    if (_timeline.wait.isOn) {
+      // It goes with the next message, like any other file.
+      final files = _timeline.draftFiles;
+      files.value = [...files.value, file];
+      return;
+    }
+    unawaited(_timeline.send('', files: [file], comesBack: true));
+  }
+
   Future<void> _makePoll() async {
     if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
   }
@@ -323,6 +339,12 @@ class _TimelineViewState extends State<TimelineView>
 
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
+    _writeAgain(message);
+    _writing.requestFocus();
+  }
+
+  /// Puts [message] back to where it was written, before what was written since.
+  void _writeAgain(PendingMessage message) {
     final text = readMentions(message.body, _session.usernameOf);
     _text.text = [
       if (text.isNotEmpty) text,
@@ -330,7 +352,6 @@ class _TimelineViewState extends State<TimelineView>
     ].join('\n');
     final files = _timeline.draftFiles;
     files.value = [...message.files, ...files.value];
-    _writing.requestFocus();
   }
 
   Future<void> _attempt(Future<void> Function() action) async {
@@ -700,6 +721,25 @@ class _TimelineViewState extends State<TimelineView>
     );
   }
 
+  /// Says how long slow mode still lasts.
+  Widget _slowLine({bool isAlone = true}) => ListenableBuilder(
+    listenable: Listenable.merge([
+      _text,
+      _timeline.draftFiles,
+      _timeline.voiceDraft,
+    ]),
+    builder: (_, _) => SlowLine(
+      wait: _timeline.wait,
+      hasDraft:
+          _text.text.trim().isNotEmpty ||
+          _timeline.draftFiles.value.isNotEmpty ||
+          _timeline.voiceDraft.value != null,
+      padding: isAlone
+          ? const EdgeInsets.only(left: 4, bottom: 6)
+          : EdgeInsets.zero,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     _watchTasks();
@@ -742,6 +782,7 @@ class _TimelineViewState extends State<TimelineView>
               session: _session,
               channel: channel,
               timeline: _timeline,
+              slowLine: _slowLine(isAlone: false),
               onSent: _toNewest,
             ),
           ),
@@ -752,54 +793,64 @@ class _TimelineViewState extends State<TimelineView>
                 ? TourTarget(
                     // On a phone, the list of channels has it.
                     stop: _isThread ? null : TourStop.write,
-                    child: VoiceBar.of(
-                      _timeline,
-                      onSent: _toNewest,
-                      orElse: needsForm
-                          ? FormNeeded(
-                              session: _session,
-                              channel: channel,
-                              onSent: _toNewest,
-                            )
-                          : Composer(
-                              session: _session,
-                              channelId: widget.channel.id,
-                              controller: _text,
-                              focusNode: _writing,
-                              hint: _timeline.root?.isStream ?? false
-                                  ? 'Message the stream chat'
-                                  : _isThread
-                                  ? 'Reply'
-                                  : 'Message ${widget.channel.name}',
-                              files: _timeline.draftFiles,
-                              voiceDraft: _timeline.voiceDraft,
-                              maxFileBytes: widget.channel.may('attach_files')
-                                  ? _session.server?.maxFileBytes
-                                  : null,
-                              onMakePoll: _session.hasPolls
-                                  ? () => unawaited(_makePoll())
-                                  : null,
-                              onFindTime: _session.hasFreeTimes
-                                  ? () => unawaited(_findTime())
-                                  : null,
-                              onAddTask: _session.hasTasks(widget.channel)
-                                  ? () => unawaited(
-                                      makeTaskIn(
-                                        context,
-                                        _session,
-                                        widget.channel,
-                                      ),
-                                    )
-                                  : null,
-                              onSend: _send,
-                              // Otherwise it would take the keyboard from the command line.
-                              takesFocus:
-                                  _isThread || !context.palette.hasLines,
-                              onTyped: (text) => _session.typing.typed(
-                                _timeline,
-                                isEmpty: text.trim().isEmpty,
-                              ),
-                            ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!hasForms || needsForm) _slowLine(),
+                        VoiceBar.of(
+                          _timeline,
+                          onSent: _toNewest,
+                          orElse: needsForm
+                              ? FormNeeded(
+                                  session: _session,
+                                  channel: channel,
+                                  onSent: _toNewest,
+                                )
+                              : Composer(
+                                  session: _session,
+                                  channelId: widget.channel.id,
+                                  controller: _text,
+                                  focusNode: _writing,
+                                  hint: _timeline.root?.isStream ?? false
+                                      ? 'Message the stream chat'
+                                      : _isThread
+                                      ? 'Reply'
+                                      : 'Message ${widget.channel.name}',
+                                  files: _timeline.draftFiles,
+                                  voiceDraft: _timeline.voiceDraft,
+                                  wait: _timeline.wait,
+                                  maxFileBytes:
+                                      widget.channel.may('attach_files')
+                                      ? _session.server?.maxFileBytes
+                                      : null,
+                                  onMakePoll: _session.hasPolls
+                                      ? () => unawaited(_makePoll())
+                                      : null,
+                                  onFindTime: _session.hasFreeTimes
+                                      ? () => unawaited(_findTime())
+                                      : null,
+                                  onAddTask: _session.hasTasks(widget.channel)
+                                      ? () => unawaited(
+                                          makeTaskIn(
+                                            context,
+                                            _session,
+                                            widget.channel,
+                                          ),
+                                        )
+                                      : null,
+                                  onSendGif: _sendGif,
+                                  onSend: _send,
+                                  // Otherwise it would take the keyboard from the command line.
+                                  takesFocus:
+                                      _isThread || !context.palette.hasLines,
+                                  onTyped: (text) => _session.typing.typed(
+                                    _timeline,
+                                    isEmpty: text.trim().isEmpty,
+                                  ),
+                                ),
+                        ),
+                      ],
                     ),
                   )
                 : _session.server?.timedOutUntil != null
@@ -959,7 +1010,7 @@ class _ThreadTop extends StatelessWidget {
 const _longest = 8000;
 
 /// Sends what is written in [field] and the files beside it, and empties both. Answers false,
-/// and changes nothing, if there is nothing to send or too much of it.
+/// and changes nothing, if there is nothing to send, too much of it, or slow mode says to wait.
 bool sendWritten(
   Session session,
   Timeline timeline,
@@ -969,14 +1020,15 @@ bool sendWritten(
   final files = timeline.draftFiles.value;
   if (text.isEmpty && files.isEmpty ||
       files.length > filesPerMessage ||
-      tooLong(text) > 0) {
+      tooLong(text) > 0 ||
+      timeline.wait.isOn) {
     return false;
   }
   field.clear();
   session.typing.stopped(timeline);
   timeline.draftFiles.value = const [];
   final body = writeMentions(text, session.members);
-  unawaited(timeline.send(body, files: files));
+  unawaited(timeline.send(body, files: files, comesBack: true));
   return true;
 }
 
@@ -1011,14 +1063,19 @@ class Composer extends StatelessWidget {
     required this.voiceDraft,
     required this.maxFileBytes,
     required this.onMakePoll,
+    required this.onSendGif,
     required this.onFindTime,
     required this.onAddTask,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
+    this.wait,
   });
 
   final Session session;
+
+  /// How long slow mode still lasts. Null where there is none.
+  final SlowWait? wait;
 
   /// Whose people can be mentioned. Null where nobody is.
   final String? channelId;
@@ -1035,6 +1092,10 @@ class Composer extends StatelessWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Sends a GIF at once and by itself, or adds it to [files] while slow mode says to wait.
+  /// Null when none can be sent here.
+  final ValueChanged<ServerGif>? onSendGif;
 
   /// The same for asking when people are free.
   final VoidCallback? onFindTime;
@@ -1055,6 +1116,12 @@ class Composer extends StatelessWidget {
       title: 'Add an emoji',
       own: own,
       serverName: session.server?.name,
+      onGifs: switch (onSendGif) {
+        final send? when maxFileBytes != null => () => unawaited(
+          _chooseGif(context, send),
+        ),
+        _ => null,
+      },
     );
     if (chosen == null || !context.mounted) return;
     final TextEditingValue(:text, :selection) = controller.value;
@@ -1070,6 +1137,17 @@ class Composer extends StatelessWidget {
     focusNode.requestFocus();
   }
 
+  /// What someone has written stays in the box.
+  Future<void> _chooseGif(
+    BuildContext context,
+    ValueChanged<ServerGif> send,
+  ) async {
+    final gif = await chooseGif(context, session);
+    if (gif == null) return;
+    send(gif);
+    if (context.mounted) focusNode.requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) => LongPastes(
     files: files,
@@ -1083,7 +1161,7 @@ class Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, files]),
+      listenable: Listenable.merge([controller, files, wait]),
       builder: (context, _) {
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
@@ -1159,14 +1237,17 @@ class Composer extends StatelessWidget {
                               draft: voiceDraft,
                               maxFileBytes: max,
                             ),
-                          IconButton(
-                            tooltip: 'Send',
-                            color: palette.text,
-                            icon: const Icon(Icons.send_outlined),
-                            onPressed: over > 0 || tooMany || isEmpty
-                                ? null
-                                : onSend,
-                          ),
+                          if (wait case final wait? when wait.isOn)
+                            SlowSend(wait: wait)
+                          else
+                            IconButton(
+                              tooltip: 'Send',
+                              color: palette.text,
+                              icon: const Icon(Icons.send_outlined),
+                              onPressed: over > 0 || tooMany || isEmpty
+                                  ? null
+                                  : onSend,
+                            ),
                         ],
                       ),
                     ),

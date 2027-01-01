@@ -93,7 +93,7 @@ async fn groups_go_in_and_out_of_other_groups(db: PgPool) {
     assert_eq!(s.tree(&s.ann).await, "x a (y) (b) z");
 
     // Everything goes with the server.
-    s.ann.delete(&format!("/servers/{}", s.id)).await.ok(204);
+    s.ann.delete_server(&s.id).await.ok(204);
 }
 
 #[sqlx::test]

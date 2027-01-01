@@ -131,6 +131,12 @@ pub async fn new_token(db: &mut PgConnection, session_id: Uuid) -> Result<String
     Ok(token)
 }
 
+/// Whether the person is signed in on at least one device, also on one that rests.
+pub async fn is_signed_in(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT FROM sessions WHERE user_id = $1 AND lasts_until > now())";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
+}
+
 /// The person and device behind a request.
 #[derive(Clone, Copy)]
 pub struct Caller {

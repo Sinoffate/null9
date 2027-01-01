@@ -90,9 +90,9 @@ impl Scene {
         self.media.set(json!({ (self.lounge.as_str()): people }));
     }
 
-    /// Longer than it takes the server to look at every call.
+    /// Waits until the server has looked at every call.
     async fn look_around(&self) {
-        sleep(Duration::from_millis(2500)).await;
+        self.media.look_around().await;
     }
 
     fn passes(&self) -> String {
@@ -161,7 +161,7 @@ async fn people(live: &mut Live, is_right: impl Fn(&Value) -> bool) -> Value {
 }
 
 /// Reads every route that the server has from the only place where it lists them.
-fn addresses() -> Vec<(String, Vec<Method>)> {
+pub fn addresses() -> Vec<(String, Vec<Method>)> {
     let source = include_str!("../../src/lib.rs");
     let start = source.find("fn router(app: App)").unwrap();
     let routes = &source[start..start + source[start..].find("\n}\n").unwrap()];
@@ -881,6 +881,8 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     earlier(10).await;
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
+    // The log hears of it at the next look, which can be after the guest is out.
+    s.look_around().await;
     assert_eq!(s.reasons().await, ["nobody_there"]);
 }
 
@@ -921,7 +923,10 @@ async fn the_minute_alone_counts_only_while_it_matters(db: PgPool) {
     assert!(is_counting().await);
     s.media.fail();
     s.look_around().await;
+    // In the middle of a look, this would come after the server has set the minute back.
+    let between = s.media.between_looks().await;
     long_ago().await;
+    drop(between);
     s.look_around().await;
     tav.client.post("/guest/call", Value::Null).await.ok(200);
     // Ann was there all the time.
@@ -1000,8 +1005,8 @@ async fn a_ready_check_goes_on_without_guests(db: PgPool) {
     let people = round["people"].as_array().unwrap().iter();
     let asked: BTreeSet<String> = people.map(|one| text(&one["user_id"])).collect();
     assert_eq!(asked, [s.ann.id.clone(), bob.id.clone()].into());
-    // Long enough for the server to look again who is there.
-    s.look_around().await;
+    // Long enough for the rounds to look again who is there.
+    sleep(Duration::from_millis(2500)).await;
     let ready = format!("/channels/{}/rounds/{}/ready", s.lounge, text(&round["id"]));
     gus.client.put(&ready, Value::Null).await.ok(401);
     // Nor do they take part in a prediction.

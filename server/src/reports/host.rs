@@ -224,8 +224,10 @@ pub async fn open_file(app: &App, code: &str, number: i64) -> Result<tokio::fs::
     const MISSING: Error = Error::Conflict("The server doesn't have that file.");
     let mut tx = app.db.begin().await?;
     let report = find(&mut tx, code).await?;
-    let id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT file_id FROM report_files WHERE report_id = $1 ORDER BY position
+    let ids: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT k.file_id, coalesce(f.gif_id, k.file_id)
+         FROM report_files k LEFT JOIN files f ON f.id = k.file_id
+         WHERE k.report_id = $1 ORDER BY k.position
          OFFSET greatest($2 - 1, 0) LIMIT least($2, 1)",
     )
     .bind(report.id)
@@ -233,7 +235,8 @@ pub async fn open_file(app: &App, code: &str, number: i64) -> Result<tokio::fs::
     .fetch_optional(&mut *tx)
     .await?;
     let store = app.files.as_ref().ok_or(MISSING)?;
-    let file = store.open_kept(id.ok_or(MISSING)?).await.map_err(|_| MISSING)?;
+    let (id, content) = ids.ok_or(MISSING)?;
+    let file = store.open_kept(id, content).await.map_err(|_| MISSING)?;
     note(&mut tx, report.id, &format!("opened file {number}")).await?;
     tx.commit().await?;
     Ok(file)
@@ -265,7 +268,7 @@ pub async fn act(app: &App, code: &str, action: Action) -> Result<String> {
                 // Not in the server's log. The entry could only come from a report to the host.
                 Some(id) => {
                     // The space on the machine is theirs to use.
-                    set_kept(&mut tx, report.id, None).await?;
+                    set_kept(&mut tx, app, report.id, None).await?;
                     handling::hide_for_host(&mut tx, id, report.id, report.message_id).await?
                 }
                 None => HostHid::Nothing,

@@ -1016,6 +1016,8 @@ mod tests {
     /// and every part must follow the broad permission that it came from.
     #[sqlx::test(migrations = false)]
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
+        // On GitHub a new database has all tables already. See `empty` in tests/api/common.rs.
+        run(&db, "DROP SCHEMA public CASCADE; CREATE SCHEMA public".into()).await;
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and tables, which came later and are empty at first.

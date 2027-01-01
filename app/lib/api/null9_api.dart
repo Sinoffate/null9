@@ -14,6 +14,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
@@ -200,6 +201,21 @@ abstract interface class Null9Api implements FileSource {
   /// The picture of one. It is untrusted.
   Future<Uint8List> readEmoji(String emojiId);
 
+  /// The GIFs that a server keeps. Null from a server that can't.
+  Future<GifList?> serverGifs(String serverId);
+
+  /// Takes a GIF without anything in it but the picture.
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif);
+  Future<void> renameGif(String serverId, String gifId, String name);
+  Future<void> removeGif(String serverId, String gifId);
+
+  /// The content of one. It is untrusted.
+  Future<Uint8List> readGif(String gifId);
+
+  /// Makes a GIF of the server a file for a message in this channel, and answers with the id
+  /// of the file.
+  Future<String> shareGif(String channelId, String gifId);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
 
@@ -218,7 +234,7 @@ abstract interface class Null9Api implements FileSource {
     String password, {
     Proof? proof,
   });
-  Future<void> deleteServer(String serverId);
+  Future<void> deleteServer(String serverId, String password, {Proof? proof});
 
   /// Answers with the invite's code. Whoever joins with it gets the role.
   Future<String> createInvite(
@@ -428,6 +444,27 @@ abstract interface class Null9Api implements FileSource {
   /// For the reminders of all events.
   Future<void> setEventReminders(bool on);
 
+  /// The predictions in a channel that this device may see.
+  Future<List<Prediction>> predictions(String channelId);
+  Future<void> askPrediction(String channelId, NewPrediction asked);
+
+  /// Takes the place of what the person guessed before.
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  });
+  Future<void> closePrediction(String channelId, String predictionId);
+
+  /// Says which answer was right. It can't be taken back.
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  );
+  Future<void> callOffPrediction(String channelId, String predictionId);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
@@ -518,6 +555,9 @@ enum ApiProblem {
   notFound,
   tooFast,
 
+  /// The channel has slow mode, and this person wrote there a moment ago.
+  slowMode,
+
   /// It clashes with how things are now.
   conflict,
 
@@ -569,6 +609,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.waitSeconds,
     this.fields = const {},
   });
 
@@ -591,6 +632,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// How long to wait, with [ApiProblem.slowMode].
+  final int? waitSeconds;
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.
   final Map<String, String> fields;

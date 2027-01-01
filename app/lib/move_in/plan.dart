@@ -1,7 +1,15 @@
+import 'dart:convert';
+
 import '../api/models.dart';
 
 /// Where a group comes from. The server knows them by these names.
-enum MoveSource { discord, teamspeak }
+enum MoveSource {
+  discord('Discord'),
+  teamspeak('TeamSpeak');
+
+  const MoveSource(this.label);
+  final String label;
+}
 
 /// Everything found in the old server, in the words of Null9, for the preview.
 class MovePlan {
@@ -44,10 +52,14 @@ class MovePlan {
   /// [everyoneNow] is what everyone may do on a server that keeps that. If it is more than on
   /// the old one, every place is closed to it, so that nothing opens that was closed there.
   /// Null replaces it with [everyone].
+  ///
+  /// With [together], everything but the roles goes into one group of that name, with the old
+  /// groups inside.
   Json toJson({
     Set<Object> leftOut = const {},
     Set<String>? everyoneNow,
     Map<Object, String> names = const {},
+    String? together,
   }) {
     final taken = [
       for (final role in roles)
@@ -99,15 +111,49 @@ class MovePlan {
             'color': ?role.color,
           },
       ],
-      'rows': list(rows, inGroup: false),
+      ..._places(
+        rows: list(rows, inGroup: together != null),
+        groups: [
+          for (final group in groups)
+            if (!leftOut.contains(group))
+              {
+                'name': names[group] ?? group.name,
+                'overrides': overrides(group.access),
+                'rows': list(group.rows, inGroup: true),
+              },
+        ],
+        together: together,
+        open: overrides(null),
+      ),
+    };
+  }
+
+  /// [open] is what a place without rules of its own gets.
+  static Json _places({
+    required List<Json> rows,
+    required List<Json> groups,
+    required String? together,
+    required List<Json> open,
+  }) {
+    if (together == null || rows.isEmpty && groups.isEmpty) {
+      return {'rows': rows, 'groups': groups};
+    }
+    final same = jsonEncode(open);
+    return {
+      'rows': const <Json>[],
       'groups': [
-        for (final group in groups)
-          if (!leftOut.contains(group))
-            {
-              'name': names[group] ?? group.name,
-              'overrides': overrides(group.access),
-              'rows': list(group.rows, inGroup: true),
-            },
+        {
+          'name': together,
+          'overrides': open,
+          'rows': rows,
+          'groups': [
+            // One with the same rules follows the outer group, also when that changes later.
+            for (final group in groups)
+              jsonEncode(group['overrides']) == same
+                  ? ({...group}..remove('overrides'))
+                  : group,
+          ],
+        },
       ],
     };
   }

@@ -1,8 +1,8 @@
 # Quiz nights, campaigns and easier reading
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan and
-its places the same day. Of [pick and ban](#pick-and-ban), the server's part is built, and the app has
-both windows, which nothing opens yet. The
+its places the same day. Of [bingo](#bingo) and [pick and ban](#pick-and-ban), the server's part is built, and the
+app has the windows, which nothing opens yet. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -85,6 +85,8 @@ play it, like a show.
 - **A list can be saved** on the device and used again.
 - **Whoever runs the server can read the list,** and the app says so.
 - **Left out:** Null9 noticing by itself that something happened, and prizes.
+- **Still to come:** in the app, the entry in "Activities", the live round, and the block beside a film or a
+  stream. They need the app's part of rounds.
 
 ## Pick and ban
 
