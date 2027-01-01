@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
@@ -98,8 +99,19 @@ class _TurnOnState extends State<_TurnOn> {
   });
 
   Future<void> _copy() async {
-    await copySecret(_code!.text);
-    if (mounted) setState(() => _isCopied = true);
+    var isCopied = true;
+    try {
+      await copySecret(_code!.text);
+    } on PlatformException {
+      isCopied = false;
+    }
+    if (!mounted || _step != _Step.code) return;
+    setState(() {
+      _isCopied = isCopied;
+      _problem = isCopied
+          ? null
+          : 'Null9 could not copy it. Try again, or write it down.';
+    });
   }
 
   Future<void> _turnOn() async {
