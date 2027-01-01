@@ -1,8 +1,9 @@
 # Run your own server
 
 Null9's server runs in Docker, so it works the same on a home machine, a rented
-server or a virtual machine. It includes accounts, text chat and calls. The app is
-not ready yet, so for now this is for testing.
+server or a virtual machine. It includes accounts, text chat and calls. Null9 is
+still in testing, so expect faults. New to this? [Set up your first server](first-server.md) is the
+short way through this page.
 
 ## What you need
 
