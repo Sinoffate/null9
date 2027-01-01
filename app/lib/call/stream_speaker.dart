@@ -45,8 +45,8 @@ class StreamSpeaker<Track> {
 
   /// Plays them on [speaker] from now on, or where the voices play if that is null.
   Future<void> use(AudioDevice? speaker) => _inTurn(() async {
-    _isOn = speaker != null;
     if (speaker != null) await _tellSpeaker(speaker.id);
+    _isOn = speaker != null;
     for (final MapEntry(key: id, value: (track, volume))
         in _tracks.entries.toList()) {
       try {

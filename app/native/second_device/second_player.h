@@ -55,8 +55,8 @@ class Pace {
     }
     // Learns fast at first, and slowly once it knows the clock.
     const double turn = std::clamp(3 / (now - begin_ + 0.1), 0.1, 1.0);
-    line_ += off * std::min(1.0, 1.414 * turn * passed);
-    rate_ += off * std::min(1.0, turn * turn * passed);
+    line_ += off * (std::min)(1.0, 1.414 * turn * passed);
+    rate_ += off * (std::min)(1.0, turn * turn * passed);
     return false;
   }
   // How far the line is ahead of a count at a moment.
@@ -203,7 +203,7 @@ class SecondPlayer {
       return;
     const double late = Level(now) - kept_;
     if (late > 0)
-      at_ += std::clamp(late, 0.0, std::max(0.0, Held() - kLeast));
+      at_ += std::clamp(late, 0.0, (std::max)(0.0, Held() - kLeast));
     else
       rest_ = static_cast<size_t>(-late);
     ++jumps_;
