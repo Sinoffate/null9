@@ -144,7 +144,9 @@ def main():
 
             def evening(label):
                 began = now()
-                joins = [brief(app.do("join", channel=channels["voice"])) for app in apps]
+                # One is enough to see that it fails.
+                who = apps if options.always_there or label.startswith("with") else apps[:1]
+                joins = [brief(app.do("join", channel=channels["voice"])) for app in who]
                 result = {"join": joins, "system": one.last("system")}
                 if all(done["worked"] for done in joins):
                     result["share"] = brief(one.do("share"))
@@ -161,6 +163,10 @@ def main():
 
             evening("with the internet")
             cut = now()
+            # GitHub gives up on a machine that is away for too long, whatever happens here.
+            subprocess.Popen(["powershell", "-NoProfile", "-Command", "Start-Sleep 170; "
+                              f"New-NetRoute -DestinationPrefix 0.0.0.0/0 -NextHop {gateway} "
+                              f"-InterfaceIndex {index}"])
             HOSTS.write_text(usual)
             shell("Clear-DnsClientCache; Remove-NetRoute -DestinationPrefix 0.0.0.0/0 "
                   "-Confirm:$false")

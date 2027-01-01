@@ -1,6 +1,6 @@
 name: No internet trial
 
-# Never merged. Fourth run. It tries Null9 at home without the internet, for issue 971.
+# Never merged. Fifth run. It tries Null9 at home without the internet, for issue 971.
 on:
   push:
     branches: [claude/project-thread-75qg9c]
@@ -83,9 +83,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: phone}
+          - {os: windows-2025, webrtc: win-x64, how: "--hint"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,7 +110,7 @@ jobs:
           cmake -E tar xf lk.zip livekit-server.exe; cmake -E tar xf caddy.zip caddy.exe
           powershell -c "New-NetFirewallRule -DisplayName trial -Direction Inbound -Action Allow | Out-Null"
           export DATABASE_URL=postgres://postgres:root@127.0.0.1/n9 PYTHONUTF8=1
-          timeout 900 python -u windows.py $HOW ../../built/app/null9.exe ../../built/null9-server.exe "$PWD/livekit-server.exe" "$PWD/caddy.exe" 2>&1
+          timeout 420 python -u windows.py $HOW ../../built/app/null9.exe ../../built/null9-server.exe "$PWD/livekit-server.exe" "$PWD/caddy.exe" 2>&1
       - name: Get Linux ready
         if: runner.os == 'Linux'
         run: |
