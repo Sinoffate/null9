@@ -338,6 +338,24 @@ made, so the app treats it like any stranger's file:
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
 
+## Lists of mods
+
+Only the reading is built, for Minecraft. Nothing in the app uses it yet. Mods come from strangers, so the
+app treats each one as a hostile file:
+
+- **It only reads,** and only small files with facts about a mod. It never runs or writes anything.
+  Everything is unpacked in memory.
+- **A reader of its own.** The one for shared saves takes only zip files that Null9 made. Most
+  mods are written by Java or other programs, which it refuses. This one goes by the list at the end of the zip
+  file, and refuses a name that is there twice, passwords, and a file that is not where the
+  list says. It never looks into a zip file inside of another.
+- **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
+  512 MB for everything that is read and unpacked. Over a limit, the list says that it is not complete.
+- **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
+  that could not be read.
+- **A broken file is skipped** and named, and the others are still read.
+- **Checksums are not checked.** A damaged file can show a wrong name, and nothing else follows from it.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
@@ -453,6 +471,18 @@ A person can have Null9 join their usual voice channel when they start it. It is
   have left by then.
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
+
+## Short commands
+
+The texts that a person saves under a word of their own stay in the settings file of this device. The server
+is not told of them, and learns only what the person sends. The file is not encrypted, so the app
+says to keep no passwords there. Signing out keeps them, like themes.
+
+- **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
+  messages and mentions count then.
+- **Streamer mode covers them,** on their page and in the list that `/` opens.
+- **A private message can't be saved as one** from its menu, because short commands are meant to go
+  through the server to the person's other devices later, and the host could read them there.
 
 ## The app's debug log
 
