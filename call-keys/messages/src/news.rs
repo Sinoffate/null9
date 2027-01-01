@@ -122,6 +122,34 @@ impl Hole {
     }
 }
 
+/// Who was added, was taken out or left, in a copy of the history. Without it, a device that
+/// only has a copy would let someone back in who had left.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct NewsLine {
+    pub conversation_id: Uuid,
+    pub number: u64,
+    pub sent_at: i64,
+    news: String,
+    by: Option<Uuid>,
+    about: Vec<Uuid>,
+}
+
+impl NewsLine {
+    /// Nothing for what a copy doesn't say, or only a newer one.
+    pub fn kind(&self) -> Option<NewsKind> {
+        NewsKind::read(&self.news)
+            .filter(|kind| matches!(kind, NewsKind::Added | NewsKind::TakenOut | NewsKind::Left))
+    }
+
+    pub fn by(&self) -> Option<Uuid> {
+        self.by
+    }
+
+    pub fn about(&self) -> &[Uuid] {
+        &self.about
+    }
+}
+
 type Devices = Vec<(Uuid, Vec<u8>)>;
 
 fn users<'a>(devices: impl IntoIterator<Item = &'a (Uuid, Vec<u8>)>) -> BTreeSet<Uuid> {
@@ -182,6 +210,11 @@ impl Change<'_> {
         if self.was_here(id, user)? {
             return Ok(false);
         }
+        self.news_say_left(id, user)
+    }
+
+    /// The same, but only from the last news about this person.
+    fn news_say_left(&self, id: Uuid, user: Uuid) -> Result<bool> {
         let mut found = self.db.prepare_cached(
             "SELECT kind, by_user, about FROM news
              WHERE conversation = ?1 AND kind IN ('added', 'taken_out', 'left')
@@ -261,6 +294,53 @@ impl Change<'_> {
             })
         })?;
         Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Everyone in the last group who had left before, going by the news.
+    pub fn here_but_left(&self, id: Uuid) -> Result<BTreeSet<Uuid>> {
+        let mut all = BTreeSet::new();
+        for user in users(&self.who_was_here(id)?) {
+            if !self.is_me(user) && self.news_say_left(id, user)? {
+                all.insert(user);
+            }
+        }
+        Ok(all)
+    }
+
+    /// Hands over who was added, was taken out or left between these numbers.
+    pub fn pack_news(
+        &self,
+        id: Uuid,
+        (first, last): (u64, u64),
+        mut take: impl FnMut(&NewsLine) -> Result<()>,
+    ) -> Result<()> {
+        let mut found = self.db.prepare_cached(
+            "SELECT number, at, kind, by_user, about FROM news
+             WHERE conversation = ?1 AND number BETWEEN ?2 AND ?3
+                AND kind IN ('added', 'taken_out', 'left')
+             ORDER BY number, seq",
+        )?;
+        let mut rows = found.query(params![id, first, last])?;
+        while let Some(row) = rows.next()? {
+            take(&NewsLine {
+                conversation_id: id,
+                number: row.get(0)?,
+                sent_at: row.get(1)?,
+                news: row.get(2)?,
+                by: row.get(3)?,
+                about: serde_json::from_str(&row.get::<_, String>(4)?)?,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Forgets what a copy said about entries that this device is about to read itself.
+    pub fn forget_news_behind(&self, id: Uuid, number: u64) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM news WHERE conversation = ?1 AND number > ?2 AND first IS NULL",
+            params![id, number],
+        )?;
+        Ok(())
     }
 
     /// Says what a commit changed for the people here. `before` is who was here until then.

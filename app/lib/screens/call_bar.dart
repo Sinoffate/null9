@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
@@ -26,10 +27,12 @@ import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
@@ -106,10 +109,16 @@ Future<void> pickShare(
   Session session,
   Settings settings,
 ) async {
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
+  final aboutFollowers = aboutTellingOfShare(
+    session.callChannel?.name ?? 'the channel',
+  );
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      tellsFollowers: tellsFollowers ? false : null,
+      aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
       limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
@@ -122,6 +131,7 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
+  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -131,6 +141,10 @@ Future<void> pickShare(
         password: StreamPassword(SystemSecret.streamPassword(settings)),
         kbps: choice.maxKbps,
         limitsInWords: limitsInWords(session.screenLimits, isStream: true),
+        tellsFollowers: tellsFollowers ? choice.tellsFollowers : null,
+        aboutFollowers: aboutFollowers,
+        onTellsFollowers: (tells) =>
+            session.streams.tellsFollowersOfShare = tells,
       ),
     );
   }
@@ -650,7 +664,9 @@ class CallBar extends StatelessWidget {
         final buttons = [
           for (final control in controls)
             if (sends.isEmpty || !_sendsPicture(control))
-              CallButton(control, isIconOnly: isTyping || isLow),
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -817,6 +833,7 @@ class CallBar extends StatelessWidget {
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
@@ -1221,6 +1238,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';

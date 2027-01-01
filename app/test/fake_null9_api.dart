@@ -8,6 +8,7 @@ import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/health/machine_health.dart';
@@ -1012,8 +1013,11 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) async {
-    _check('stream $title in $channelId');
+    _check(
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+    );
     final message = Message(
       id: 'stream-$nonce',
       channelId: channelId,
@@ -1464,6 +1468,22 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   /// Answers at once, like a very fast connection.
+  /// Null as on an old server.
+  CheckPlace? checkPlace = const CheckPlace(
+    server: 'wss://calls.example.org',
+    sendToken: 'send',
+    hearToken: 'hear',
+  );
+
+  @override
+  Future<CheckPlace?> startSoundCheck() async {
+    _check('start a sound check');
+    return checkPlace;
+  }
+
+  @override
+  Future<void> endSoundCheck() async => _check('end the sound check');
+
   @override
   Future<void> testUpload(
     int size,
@@ -1756,6 +1776,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> muteChannel(String channelId, bool on) async {
     _check('mute $channelId $on');
     notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
+  Future<void> followStreams(String userId, bool on) async {
+    _check('follow streams of $userId $on');
+    notifications = notifications.withStreamFollow(userId, on);
   }
 
   @override

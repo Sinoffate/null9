@@ -63,6 +63,9 @@ class FakeDirectServer {
   /// Whether it can't answer yet, as right after it started.
   bool isStarting = false;
 
+  /// Messages take until this is over to get here.
+  Completer<void>? slowness;
+
   /// What was uploaded, by the id of the file.
   final files = <String, List<int>>{};
 
@@ -95,6 +98,7 @@ class FakeDirectServer {
     if (isOld) _refuse(ApiProblem.notFound);
     if (isStarting) _refuse(ApiProblem.notReady);
     log.add('${me.sessionId} $method $path');
+    if (method == 'POST' && path.endsWith('/messages')) await slowness?.future;
     // As it is after a journey over the network.
     final sent = jsonDecode(jsonEncode(body ?? const <String, Object?>{}));
     final answer = _answer(me, method, path, sent as Json, query ?? const {});

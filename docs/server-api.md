@@ -2670,8 +2670,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are six kinds: the
-ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The app does not use them yet.
+A round is something short that the people in one call do together. There are seven kinds: the
+ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2717,7 +2717,7 @@ ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The ap
   show nothing.
 - **There is one round at a time** in a channel. Starting another answers `409`.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
-  does. After joining, a lost connection or a `resync`, load the round again.
+  does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
   `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
@@ -2743,7 +2743,7 @@ ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The ap
 - A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
   last move.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
-  them without a message. It sends no sound, and never touches the call.
+  them without a message. It sends no sound. Only the night of a game with secret roles touches the call.
 
 #### Four in a row
 
@@ -2923,6 +2923,76 @@ The round then has `names`, `has_last` and `step_seconds` as they were sent, and
   were gone for a minute, a teammate can take over with `PUT …/decider`.
 - **After the last step** the round comes once more with `ended` as `finished`. The server keeps nothing, so
   an app that wants to post the result sends it as a normal message.
+
+#### Secret roles
+
+A kind of [round](#rounds) for games such as Werewolf. The server deals the roles, collects what
+people pick at night, and mutes everyone who plays meanwhile. It knows no rules, so whoever
+starts it leads the game. They don't play, aren't muted, and see every role and every pick.
+
+| Request | Body | Needs, besides this device in the call |
+| --- | --- | --- |
+| `POST /channels/{channel}/round/secret-roles` | `roles`, `others` | `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/player` | | `speak` and `send_messages`. Joins the game until the roles are dealt |
+| `DELETE /channels/{channel}/rounds/{round}/player` | | Nothing, not even the call. Leaves the game |
+| `PUT /channels/{channel}/rounds/{round}/pick` | `user_id` | Having a role that picks, at night |
+| `PUT /channels/{channel}/rounds/{round}/roles` | As at the start | Leading the game, before the roles are dealt |
+| `POST /channels/{channel}/rounds/{round}/deal` | | Leading the game |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/night` | | Leading the game. Starts or ends a night |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/players/{user}/out` | | Leading the game. Says that someone is out, or still plays |
+| `DELETE /channels/{channel}/rounds/{round}/players/{user}` | | Leading the game. Takes someone out of it |
+
+```json
+{
+  "roles": [
+    { "name": "Werewolf", "count": 2, "know_each_other": true, "picks": true },
+    { "name": "Seer", "count": 1, "picks": true }
+  ],
+  "others": "Villager"
+}
+```
+
+There are 1 to 10 `roles`, each for at least one person, with different names of up to 30 characters.
+Everyone else gets the role in `others`, and at least one person has to.
+
+**Before someone joins, the app has to say** that the game can mute them at night, that whoever
+leads sees every role and every pick, and that whoever runs the server could. Nobody else can make
+someone join.
+
+Besides what every round has, the round holds:
+
+| Key | What it is | Who gets it |
+| --- | --- | --- |
+| `phase` | `asking`, `day` or `night` | Everyone |
+| `roles` | `name` and `count` of each. The last one is for everyone else, and has no `count` | Everyone. Whoever leads also gets `know_each_other` and `picks` |
+| `needed` | How many have to join before the roles can be dealt | Everyone |
+| `people` | `user_id` and `is_out` of everyone in the game | Everyone |
+| `night` | How many nights have begun | Everyone |
+| `night_seconds_left` | When the night ends at the latest | Everyone, at night |
+| `night_ended` | How the last night ended: `by_leader`, `time_up` or `leader_gone` | Everyone, by day |
+| `kept_seconds` | How long the game still waits for whoever leads | Everyone, while that person's app is gone |
+| `you` | `role`, its place in `roles`. `know`, the others with that role if they know each other. `picks`, whether they pick a name | Everyone in the game, only about themselves |
+| `picked` | `by` and `user_id` of what was picked in this night, or in the last | Whoever picked, those who know each other with them, and whoever leads |
+| `all_roles` | `user_id` and `role` of everyone who got one, also if they left the game since | Whoever leads. At the end, everyone who got one |
+
+- **Nobody else learns that someone picked.** Only the devices of those who may see a pick get
+  `round_changed` for it.
+- **At night, the server mutes everyone in `people`,** whatever their role is and whether they are out.
+  Within about a second it takes away everything that carries sound, as a [mute by a moderator](#moderating-a-call)
+  does: the microphone, the sound of a share, the voice for those who watch it, and whispers into any
+  channel. The picture of a share goes on. The sound of a share comes back only when the app starts the
+  share again.
+- **That mute is kept nowhere but in the game,** so it ends within about a second when the night or the game does,
+  when the person leaves either, and when the server restarts. It is apart from a mute by a
+  moderator, and neither ends the other. `muted_by_game` in [who is in a call](#live-updates) shows it.
+- **After a night, the app must keep the microphone off** until the person turns it on, as after any mute.
+- **Leaving always works,** also during a night and from another device. It is how someone unmutes at
+  night. Leaving the call leaves the game too. Nobody joins once the roles are dealt.
+- **A night ends** when whoever leads ends it, after 5 minutes, or once their app has been gone for 30 seconds.
+- **The game ends** with `leader_gone` once their app has been gone for a minute, and with `stopped` when nobody plays any more or
+  someone ends it. While it asks for people, it ends 10 minutes after the last change, with `time_up`. After that,
+  the 10 minutes don't count while whoever leads is there, and `seconds_left` stays at 600.
+- Nothing about it is stored or logged.
 
 ### Dice and turns
 
@@ -3278,7 +3348,8 @@ start from now. The server then sends:
 - `guests` says who in `calls` is a [guest](#guests), with the name they typed, who made their pass, whether
   it lets them speak and when it ends. It is left out when there is none. Guests are never in `online`. An older app
   finds no name for the id, and must show the person all the same.
-- `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
+- `muted` means muted by a moderator. `muted_by_game` means muted by the night of a game with
+  [secret roles](#secret-roles), and is left out when it is not so. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
@@ -3556,7 +3627,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
 | `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
-| `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back |
+| `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back. If a record lies there and one of the other three settings is missing, the server doesn't start |
 | `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. The server reads it again each time |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach the LiveKit of this machine, such as `wss://voice.example`. It doesn't have to be `NULL9_DOMAIN`, which stays the same on a spare |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
