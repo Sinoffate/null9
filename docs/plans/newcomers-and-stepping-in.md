@@ -172,15 +172,15 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 
 **Done when:** someone who never used Null9 has found in under a minute where to talk, write and share.
 
-- **What it does:** the first time someone opens a server, four small notes point at real places in the window: the voice channels, the message box, "Share", and the settings. Each has one sentence and "Next".
-- **"Skip"** is on every note, and Escape does the same. It never comes back by itself. "Show the tour" in the settings, under "The app", starts it again.
-- **It presses nothing.** It joins no call and sends nothing. People can use the app meanwhile, and the notes step aside.
+- **What it does:** someone who just made an account sees four small notes that point at real places in the window: the voice channels, the message box, the line "Streams", and the settings. "Share" itself is only there during a call, so that note names both. Each has one sentence and "Next".
+- **"Skip"** is on every note, and Escape does the same while the note has the keyboard. It never comes back by itself. "Show the tour" on the page "Updates" in the settings starts it again.
+- **It presses nothing.** It joins no call and sends nothing. People can use the app meanwhile: a note goes away when they open a page or join a call, and the next one comes afterwards.
 - **Only what is there:** without the right to share, that note is left out.
 - **The microphone** is the one thing that newcomers get wrong most often, so the first note offers to test it, with the page that exists.
 - **After the [welcome page](chat-and-hosting.md#welcome-page),** not on top of it. Never during a call, and not for guests, who have one call and no time.
-- **On a phone** there are three, because the message box is on its own page. In the [other interfaces](../design/where-things-go.md#in-the-other-interfaces) the same sentences stand in one window without arrows.
+- **On a phone** the note about writing points at the first text channel, because the message box is on its own page. The one about sharing comes once Android can share a screen. In the [other interfaces](../design/where-things-go.md#in-the-other-interfaces) the same sentences stand in one window without arrows.
 - **With a screen reader** each note is read out and the keyboard is where it points.
-- **Once for a person,** not for each server or device.
+- **Only for new people.** Someone who uses Null9 already doesn't get it with an update, and neither does a second device. The device remembers it from the first note on.
 - **Nobody counts** who skipped it.
 - **Left out:** tours for hosts and for single features. The patch notes tell about new things.
 
