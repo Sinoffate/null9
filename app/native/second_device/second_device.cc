@@ -56,7 +56,9 @@ State SecondDevice::state() {
     return {Status::kOff, 0, 0};
   const auto player = playing_->player.state();
   const double late = playing_->late_ms;
-  return {playing_->status, late == 0 ? 0 : late + player.held_ms, player.gaps};
+  const Status status =
+      playing_->standstill.Look(Now(), playing_->taken) ? Status::kFailed : playing_->status.load();
+  return {status, late == 0 ? 0 : late + player.held_ms, player.gaps};
 }
 
 void SecondDevice::Run(const std::shared_ptr<Playing>& playing, const std::string& id) {
@@ -68,6 +70,7 @@ void SecondDevice::Run(const std::shared_ptr<Playing>& playing, const std::strin
   playing->status = Status::kPlaying;
   const auto fill = [&playing](int16_t* out, size_t frames) {
     playing->player.Pull(out, frames, Now());
+    playing->taken = playing->taken + static_cast<double>(frames);
   };
   for (int i = 0; !playing->is_stopped; ++i) {
     if (!output->Play(fill)) {

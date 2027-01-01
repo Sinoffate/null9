@@ -21,7 +21,7 @@ enum class Status : int32_t {
   kOff = 0,
   kOpening = 1,
   kPlaying = 2,
-  // There is no such speaker, it is gone, or something is wrong with the system's sound.
+  // There is no such speaker, it is gone, or the system takes no sound for it.
   kFailed = 3,
 };
 
@@ -30,6 +30,23 @@ struct State {
   // How long a sound takes until it is heard. 0 while that is not known.
   double late_ms;
   int gaps;
+};
+
+// Notices that the system takes no more sound, without an error.
+class Standstill {
+ public:
+  // True if `taken` has not changed for 5 seconds. `now` is in seconds. The time counts from
+  // the look that first saw it, so a computer that slept between two looks is no standstill.
+  bool Look(double now, double taken) {
+    if (taken != taken_ || since_ < 0) {
+      taken_ = taken;
+      since_ = now;
+    }
+    return now - since_ > 5;
+  }
+
+ private:
+  double since_ = -1, taken_ = 0;
 };
 
 class SecondDevice {
@@ -56,6 +73,10 @@ class SecondDevice {
     std::atomic<bool> is_stopped{false};
     std::atomic<Status> status{Status::kOpening};
     std::atomic<double> late_ms{0};
+    // How many frames the system took so far.
+    std::atomic<double> taken{0};
+    // Only under `mutex_`.
+    Standstill standstill;
   };
 
   static void Run(const std::shared_ptr<Playing>& playing, const std::string& id);

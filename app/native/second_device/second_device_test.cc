@@ -20,6 +20,7 @@ using second_device::kPiece;
 using second_device::SecondDevice;
 using second_device::SecondPlayer;
 using second_device::SoundSum;
+using second_device::Standstill;
 using second_device::Status;
 using second_device::TrackSound;
 
@@ -188,6 +189,18 @@ void TestEarlyStall() {
   }
 }
 
+// A system's sound can hang. Then nothing is heard, and the app has to know.
+void TestStandstill() {
+  Standstill standstill;
+  for (double now = 0; now < 10; now += 2)
+    Check(!standstill.Look(now, now * 48000), "nothing stands still while sound is taken");
+  // A laptop slept between two looks. The speaker has just begun to take sound again.
+  Check(!standstill.Look(3600, 500000), "a pause between two looks is no standstill");
+  Check(!standstill.Look(3602, 500000), "two seconds are no standstill yet");
+  Check(standstill.Look(3606, 500000), "six seconds are a standstill");
+  Check(!standstill.Look(3608, 500480), "it is over once sound is taken again");
+}
+
 void TestSum() {
   std::vector<std::vector<int16_t>> pieces;
   SoundSum sum([&](const int16_t* piece) {
@@ -288,6 +301,7 @@ int main(int count, char** arguments) {
   TestStall();
   TestShortStall();
   TestEarlyStall();
+  TestStandstill();
   TestNoDevice();
   if (count < 2) {
     printf("No speaker was named, so nothing was played.\n");
