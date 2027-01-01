@@ -186,6 +186,10 @@ class VoiceInput extends ChangeNotifier {
       !calls.state.value.isMuted &&
       (_settings.mode == VoiceMode.voiceActivation || _gate.isOpen);
 
+  /// Called when the person presses the key or button to talk in a call, also while they
+  /// are muted.
+  void Function()? onTalkKey;
+
   /// Says whether the person holds the button on the screen.
   void hold(bool held) => _gate.hold(held);
 
@@ -412,6 +416,7 @@ class VoiceInput extends ChangeNotifier {
     } on CallException catch (error) {
       _tell(error.message);
     }
+    if (open && _use == _Use.call && _gate.isHeldOpen) onTalkKey?.call();
   }
 
   Future<void> _checkDevices() async {

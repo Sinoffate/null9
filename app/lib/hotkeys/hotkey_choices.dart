@@ -39,6 +39,8 @@ enum HotkeyAction implements HotkeyUse {
   share('Share a screen or stop sharing', HotkeyReach.call),
   camera('Turn your camera on or off', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
+  hand('Raise or lower your hand', HotkeyReach.call),
+  rest('Be right back, or back again', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
   skipMessage('Skip the message that is read to me', HotkeyReach.call),
   readAloud('Read messages to me, or stop', HotkeyReach.call),

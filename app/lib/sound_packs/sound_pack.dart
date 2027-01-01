@@ -36,7 +36,7 @@ const _tooLarge = SoundPackException(
 );
 
 /// The names of the sounds in a file. The sounds of a recording and of whispers are no
-/// [Tone]s, so no pack can hold them.
+/// [Tone]s, so no pack can hold them. Servers and apps refuse a pack with any other name.
 const _names = {
   Tone.mute: 'mute',
   Tone.unmute: 'unmute',
@@ -47,6 +47,9 @@ const _names = {
   Tone.depart: 'depart',
   Tone.stillThere: 'still_there',
 };
+
+/// The sounds that a pack can hold. Those that came later stay as the person has them.
+final List<Tone> packTones = List.unmodifiable(_names.keys);
 
 /// A set of the app's own sounds, which can come from a stranger. Every sound in it is safe
 /// to play: none is too loud, and none that has to be heard is silent.

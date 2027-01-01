@@ -12,6 +12,7 @@ import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../call_signs/sign_parts.dart';
 import '../cameras/camera_signs.dart';
 import '../cameras/camera_window.dart';
 import '../control/program_news.dart';
@@ -284,6 +285,14 @@ class CallActions {
       messenger.showSnackBar(SnackBar(content: Text(problem)));
     }
   }
+
+  /// Raises this person's hand, or lowers it.
+  Future<void> Function()? get hand =>
+      _session.signs.isOffered ? _session.signs.toggleHand : null;
+
+  /// Starts a break, which closes the microphone first, or ends one.
+  Future<void> Function()? get rest =>
+      _session.signs.isOffered ? _session.signs.toggleBreak : null;
 
   /// Asks first, and then records the call on this device.
   Future<void> Function()? recordWith(Recordings recordings) =>
@@ -637,6 +646,14 @@ class CallBar extends StatelessWidget {
     final sleepTimer = CallPlaces.of(context).sleepTimer;
     final record = actions.recordWith(recordings);
     return [
+      if (actions.hand case final toggle?)
+        MoreEntry(icon: handIcon, text: handText(session.signs), onTap: toggle),
+      if (actions.rest case final toggle?)
+        MoreEntry(
+          icon: breakIcon,
+          text: breakText(session.signs),
+          onTap: toggle,
+        ),
       if (hasCamera)
         if (actions.camera case final open?)
           MoreEntry(icon: Icons.videocam_outlined, text: 'Camera', onTap: open),
@@ -716,6 +733,7 @@ class CallBar extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        session.signs,
         priority,
         recordings,
         whispers,
@@ -801,6 +819,7 @@ class CallBar extends StatelessWidget {
                   voice: session.voice,
                   state: state,
                   isCallOpen: isCallOpen,
+                  isStillMuted: session.signs.isStillMuted,
                 )
               : Text(
                   session.muteReason(channel),
@@ -845,6 +864,16 @@ class CallBar extends StatelessWidget {
             ? const StartSign()
             : null;
         final cameraProblems = CameraProblems(session: session);
+        final ownSigns = isIn ? OwnSigns(session: session) : null;
+        final question = isIn && session.signs.question != null
+            ? SignQuestionPanel(
+                session: session,
+                stopCamera: actions.stopCamera,
+                stopSharing:
+                    actions.stopSharing ??
+                    () => attemptCall(context, calls.streaming.stop),
+              )
+            : null;
         // A phone has a line of its own for it.
         final seen = isSeen && !isPhone
             ? opens(SeenSign(session: session))
@@ -913,6 +942,7 @@ class CallBar extends StatelessWidget {
             // A phone has it above, where it has the whole width.
             if (!isTitleAbove) ?sleeps,
             ?whisperReady,
+            if (!isTitleAbove) ?ownSigns,
             ArrivalNews(checks: session.codeChecks),
             ?prioritySign,
             if (isLarge && !isPhone) ?more,
@@ -992,6 +1022,7 @@ class CallBar extends StatelessWidget {
                                   MoreSheet(
                                     changes: Listenable.merge([
                                       session,
+                                      session.signs,
                                       calls.state,
                                       priority,
                                       recordings,
@@ -1038,6 +1069,8 @@ class CallBar extends StatelessWidget {
                     ArrivalNews(checks: session.codeChecks),
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
+                      ?question,
+                      ?ownSigns,
                       ?sleeps,
                       ?started,
                       ?trouble,
@@ -1123,6 +1156,7 @@ class CallBar extends StatelessWidget {
               ),
             WhoSign(checks: session.codeChecks),
             cameraProblems,
+            if (!isTyping) ...[?ownSigns, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
             if (isIn &&
                 isTyping &&
@@ -1208,6 +1242,7 @@ class CallBar extends StatelessWidget {
           // Never out of sight.
           if (!isRoomy) ?recorded,
           ...shares,
+          ?question,
           // On a phone, large text leaves no room outside of what scrolls.
           if (!isPhone) ?trouble,
         ];
@@ -1237,9 +1272,11 @@ class CallBar extends StatelessWidget {
                     if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?question,
                     ?seenLine,
                     ?sleeps,
                     ?started,
+                    ?ownSigns,
                     ?trouble,
                     Column(
                       children: [
@@ -1419,11 +1456,15 @@ class MicrophoneSign extends StatelessWidget {
     required this.voice,
     required this.state,
     this.isCallOpen = true,
+    this.isStillMuted = false,
   });
 
   final VoiceInput voice;
   final CallState state;
   final bool isCallOpen;
+
+  /// Whether they have just come back from a break, which leaves them muted.
+  final bool isStillMuted;
 
   static const noSound = 'Your microphone gives no sound';
 
@@ -1431,7 +1472,9 @@ class MicrophoneSign extends StatelessWidget {
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isChecking) return 'Muted during the check';
-    if (state.isMuted) return 'You are muted';
+    if (state.isMuted) {
+      return isStillMuted ? 'You are still muted' : 'You are muted';
+    }
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;

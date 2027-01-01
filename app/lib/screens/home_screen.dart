@@ -12,6 +12,7 @@ import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../call/card_decoding.dart';
 import '../call/watching.dart';
+import '../call_signs/call_signs.dart';
 import '../control/commands.dart';
 import '../control/program_news.dart';
 import '../control/programs.dart';
@@ -231,6 +232,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ReadyMatch? _shownMatch;
   Timer? _matchGoes;
   late final StreamSubscription<LivePoke> _fromPokes;
+  late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
   final _pokes = ReceivedPokes();
@@ -359,6 +361,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
     );
     _recordings.stops.listen(_say);
+    _fromSigns = _session.signs.news.listen((news) {
+      _say(news.words);
+      if (news.hasSound) widget.app.sayHandUp?.call();
+    });
     if (_hotkeys case final hotkeys?) {
       _whispers = Whispers(
         _session,
@@ -663,6 +669,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromReports.cancel());
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
+    unawaited(_fromSigns.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _starter.removeListener(_onStarter);
     _pokes.dispose();
@@ -778,6 +785,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
+      case HotkeyAction.hand:
+        unawaited(call.hand?.call());
+      case HotkeyAction.rest:
+        unawaited(call.rest?.call());
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
       case HotkeyAction.skipMessage:

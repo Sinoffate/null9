@@ -38,6 +38,9 @@ class ToneSettings extends StatefulWidget {
     [Tone.deafen, Tone.undeafen],
     [Tone.stillThere],
   ];
+  static const signs = [
+    [Tone.hand],
+  ];
   static const joining = [
     [Tone.join, Tone.arrive, Tone.depart],
   ];

@@ -58,6 +58,7 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.now = DateTime.now,
+    this.sayHandUp,
     this.games,
     this.plex,
     this.gameSwitcher,
@@ -118,6 +119,9 @@ class AppModel extends ChangeNotifier {
 
   /// The time of the day, for the sleep timer.
   final DateTime Function() now;
+
+  /// Plays the sound for someone else who raised a hand in the call.
+  final void Function()? sayHandUp;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;

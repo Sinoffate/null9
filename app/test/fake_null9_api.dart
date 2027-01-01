@@ -1920,6 +1920,18 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       _check('priority $channelId $on');
 
   @override
+  Future<void> setHand(String channelId, {required bool isUp}) async =>
+      _check('hand $channelId $isUp');
+
+  @override
+  Future<void> lowerHand(String channelId, String userId) async =>
+      _check('lower $channelId $userId');
+
+  @override
+  Future<void> setBreak(String channelId, {required bool isOn}) async =>
+      _check('break $channelId $isOn');
+
+  @override
   Future<void> poke(
     String serverId,
     String userId, {
