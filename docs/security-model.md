@@ -451,6 +451,13 @@ A person can have Null9 join their usual voice channel when they start it. It is
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
 
+## The app's debug log
+
+The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
+of its own. The file is not encrypted, and says when this device was in a call. It takes no free text,
+so it can't hold messages, names, keys or addresses. The app never sends it. Turning the log off,
+signing out or deleting the account deletes it. [Debug logs](debug-logs.md) has the rules.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place that it contacts for everyone is

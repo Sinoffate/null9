@@ -7,6 +7,8 @@ import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../debug_log/debug_log.dart';
+import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
@@ -98,6 +100,24 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   /// the way into an [ApiException].
   Future<T> _guard<T>(Future<T> Function(_Send request) work) async {
     HttpClientRequest? request;
+    var asked = (method: '', path: '');
+    final since = Stopwatch()..start();
+    void log({
+      int? status,
+      String? number,
+      RequestProblem? problem,
+      int? systemError,
+    }) => debugLog.add(
+      RequestEntry(
+        method: asked.method,
+        path: asked.path,
+        took: since.elapsed,
+        status: status,
+        number: number,
+        problem: problem,
+        systemError: systemError,
+      ),
+    );
     Future<HttpClientResponse> send(
       String method,
       String path, {
@@ -105,6 +125,8 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       Map<String, String>? query,
       _Content? content,
     }) async {
+      asked = (method: method, path: path);
+      since.reset();
       final opened = await _client.openUrl(method, address.api(path, query));
       request = opened;
       // A redirect could carry the token to another server.
@@ -116,25 +138,46 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         opened.headers.contentType = ContentType.json;
         opened.add(utf8.encode(jsonEncode(body)));
       }
-      if (content != null) await _upload(opened, content);
-      return opened.close();
+      if (content != null) {
+        await _upload(opened, content);
+        // How long that took says more about the file than about the server.
+        since.reset();
+      }
+      final response = await opened.close();
+      if (RequestEntry.isNews(response.statusCode, since.elapsed)) {
+        log(
+          status: response.statusCode,
+          number: response.headers.value('x-request-id'),
+        );
+      }
+      return response;
     }
 
     try {
       return await work(send);
     } on TimeoutException {
       request?.abort();
+      log(problem: RequestProblem.tookTooLong);
       throw ApiException.offline;
-    } on HandshakeException {
+    } on HandshakeException catch (error) {
+      log(
+        problem: RequestProblem.notSecure,
+        systemError: error.osError?.errorCode,
+      );
       throw const ApiException(
         ApiProblem.notNull9,
         'The connection to that server is not secure, so it was stopped.',
       );
     } on FileSystemException {
       rethrow;
-    } on IOException {
+    } on IOException catch (error) {
+      log(
+        problem: RequestProblem.noConnection,
+        systemError: systemErrorOf(error),
+      );
       throw ApiException.offline;
     } on FormatException {
+      log(problem: RequestProblem.notNull9);
       throw ApiException.notNull9;
     }
   }

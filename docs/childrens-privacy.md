@@ -94,6 +94,9 @@ deleted after up to 4 weeks, unless the host chose another time. People's own de
   find out why someone sounds bad. The numbers are rounded, and come without a network address.
   The app says so where it shows people their own numbers. The server holds them in memory
   during the call, and never stores or logs them.
+  The [app's debug log](debug-logs.md) also starts turned on, agreed with `security-engineer`,
+  because a fault rarely waits until someone turns a log on. It shares nothing: it stays on the
+  device, holds no names or messages, and its page says that it is on and how to turn it off.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
   starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
   [being shown as away](security-model.md#a-status) when someone uses none of their devices.
