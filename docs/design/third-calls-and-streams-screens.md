@@ -1,7 +1,8 @@
 # Screens for bad sound, car mode and planned streams
 
 **Status:** Proposals for [#821](https://github.com/Sinoffate/null9/issues/821). Only [finding out why it sounds
-bad](#find-out-why-it-sounds-bad) is built. The project owner has not seen the drawings yet. What each part does comes from the plan in
+bad](#find-out-why-it-sounds-bad) and [planned streams](#planned-streams) are built. The project owner has not seen the
+drawings yet. What each part does comes from the plan in
 [pull request 837](https://github.com/Sinoffate/null9/pull/837), which the project owner agreed to. What the screens
 added is listed under [beyond the plan](#beyond-the-plan).
 
@@ -266,6 +267,9 @@ It needs nothing from the server.
 
 - **"Start it"** is there from an hour before. It opens the usual window with the title and the channel, and shares nothing by itself.
 - **Starting a stream the usual way** asks with a switch whether it is the planned one, if a plan for this channel is within an hour. It starts on.
+  The window for a share in a call asks the same, and starts off, because such a share is often meant for the people there.
+- **Without a reminder to come,** the message after "Remind me" says so: that the person is told at the start, when less than 15
+  minutes are left, or that their reminders are off in the settings.
 - **While it is live,** it moves up to the live ones, and is no longer below.
 - **Someone who may not stream** sees plans and "Remind me", but no "Plan a stream". If nothing is planned, they don't see the part at all.
 - **In streamer mode** the reminder and the notice follow the [rules for live alerts](everyday-call-screens.md#when-it-happens): nothing comes, or it names nobody.

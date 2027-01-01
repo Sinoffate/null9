@@ -97,6 +97,7 @@ sealed class LiveUpdate {
       userId: json['user_id'] as String?,
       tournamentId: json['tournament_id'] as String?,
       channelId: json['channel_id'] as String?,
+      taskId: json['task_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -178,6 +179,11 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'reports_changed' => LiveReportsChanged(
+      json['server_id'] as String,
+      isNew: json['is_new'] as bool,
+    ),
+    'report_handled' => LiveReportHandled(json['server_id'] as String),
     'stream_started' => LiveStreamStarted(
       serverId: json['server_id'] as String,
       channelId: json['channel_id'] as String,
@@ -199,6 +205,12 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
+    'task_given' => LiveTaskGiven(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      taskId: json['task_id'] as String,
+    ),
+    'task_seen' => LiveTaskSeen(json['task_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -327,6 +339,7 @@ class LiveEvent extends LiveUpdate {
     this.userId,
     this.tournamentId,
     this.channelId,
+    this.taskId,
   });
 
   final String serverId;
@@ -342,6 +355,9 @@ class LiveEvent extends LiveUpdate {
 
   /// The channel that it is about, if it is about one.
   final String? channelId;
+
+  /// The task that it is about, if it is about one.
+  final String? taskId;
 }
 
 /// Too much was missed: load the server again.
@@ -393,6 +409,23 @@ class LiveTyping extends LiveUpdate {
   final String? rootId;
   final String userId;
   final bool isTyping;
+}
+
+/// The reports on a server that this person can read are no longer as they were.
+class LiveReportsChanged extends LiveUpdate {
+  const LiveReportsChanged(this.serverId, {this.isNew = false});
+
+  final String serverId;
+
+  /// Whether someone just sent one.
+  final bool isNew;
+}
+
+/// Someone looked at a report that this person sent.
+class LiveReportHandled extends LiveUpdate {
+  const LiveReportHandled(this.serverId);
+
+  final String serverId;
 }
 
 /// Someone wants this person's attention.
@@ -460,6 +493,25 @@ class LiveEventReminderChanged extends LiveUpdate {
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
+}
+
+/// Someone gave this person a task.
+class LiveTaskGiven extends LiveUpdate {
+  const LiveTaskGiven({
+    required this.serverId,
+    required this.channelId,
+    required this.taskId,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String taskId;
+}
+
+/// This person saw a task that was new for them, or it is no longer theirs.
+class LiveTaskSeen extends LiveUpdate {
+  const LiveTaskSeen(this.taskId);
+  final String taskId;
 }
 
 /// Another device of this person changed whose whispers they accept.
