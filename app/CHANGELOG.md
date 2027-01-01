@@ -288,8 +288,8 @@ The first version of the app, for testing calls between a few people.
   server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
-- Handing a server over to someone else asks for your password, and for your second step if you
-  have one.
+- Handing a server over to someone else, or deleting it, asks for your password, and for your
+  second step if you have one.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or

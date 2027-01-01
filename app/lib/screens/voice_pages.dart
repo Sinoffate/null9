@@ -133,6 +133,7 @@ class _SoundPageState extends State<SoundPage> {
               _ => null,
             },
             usesButton: voice.usesButton,
+            hasSigns: widget.settings.triesLater,
           ),
           if (VoiceScope.headsetOf(context) case (
             final headset,
@@ -168,6 +169,7 @@ class HotkeysPage extends StatelessWidget {
           hotkeys: VoiceScope.hotkeysOf(context)!,
           system: KeySystem.current,
           hasCameras: settings.triesNext,
+          hasSigns: settings.triesLater,
           sounds: hotkeysOn(SoundboardScope.of(context)),
           whispers: WhisperScope.of(context)?.keys ?? const [],
           showsLater: settings.triesLater,

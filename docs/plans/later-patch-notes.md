@@ -20,6 +20,11 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **Raise your hand.** "Raise hand" on the page of a call, under "More" or with a key of your own shows
+  everyone who is next. After you have talked, Null9 asks whether to lower it. Someone who may mute
+  people can lower any hand. The sound for it has its own volume, and can be turned off.
+- **Be right back.** One press mutes you and shows others a cup, with how long you have been gone. It
+  ends when you unmute or press your talk key. "I'm back" ends it and leaves you muted.
 - **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show

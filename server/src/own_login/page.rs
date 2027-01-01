@@ -122,6 +122,9 @@ pub fn ask(asked: &Asked, value: &str, own_host: &str) -> Response {
         Purpose::GiveServer { .. } => {
             confirm(format!("Give a server of the Null9 account {name} to someone else?"))
         }
+        Purpose::DeleteServer { .. } => {
+            confirm(format!("Delete a server of the Null9 account {name}?"))
+        }
     };
     let words = if words.is_empty() { String::new() } else { format!("<p>{words}</p>\n") };
     let device = match &*asked.device_name {
