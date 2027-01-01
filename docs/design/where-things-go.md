@@ -101,8 +101,8 @@ Below them come these parts. Each can be closed like a group of channels, and th
    comes first, then unread ones, then recent ones. Unread ones that don't fit are counted at "All
    conversations". The heading
    counts new messages and requests while it is closed.
-2. **Moderation,** which is closed at first. Its heading has the number of new reports in
-   yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
+2. **Moderation,** which is closed at first. Its heading has the number of new reports, and of people who
+   [wait to join](new-member-screens.md), in yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
    [History, warnings and notes](member-history-screens.md) are on "People".
 3. **Favorites,** if there are any.
 4. **The channels.** A channel that belongs to a linked server has a mark. What broke stands
@@ -292,11 +292,11 @@ The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad"
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: the page, its questions, the message of the day, rules to accept, approval |
-| **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
-| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
+| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: [rules to accept, approval and the time before writing](new-member-screens.md), the page, its questions, the message of the day |
+| **People** | People, Roles, Channel permissions, Invites, Badges | People: members, who waits to join, who is banned. Invites: picture code, guest pass |
+| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: [the automatic ones](message-rule-screens.md), and how long messages are kept on the whole server |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Accounts: [all accounts, the reports that only hosts can read, and what hosts did](host-account-screens.md). Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
 
 ## In the other interfaces
 
