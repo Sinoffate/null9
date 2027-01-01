@@ -384,7 +384,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         calls: _session.calls,
         settings: widget.settings,
         player: widget.app.soundPlayer,
-        speakerId: () => _session.voice.settings.speakerId,
+        speakerId: () => _session.voice.speakerForStreams,
         files: widget.app.soundFiles,
       );
     }
@@ -651,7 +651,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await widget.app.soundPlayer?.play(switch (news) {
       WhisperNews.heard => whisperSound(),
       WhisperNews.nobodyHears => nobodyHearsSound(),
-    }, speakerId: choices.speakerId);
+    }, speakerId: _session.voice.speakerForSounds);
   }
 
   /// Tells someone who does not look at Null9.
@@ -2200,6 +2200,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasDirect: _hasDirect,
                           hasStatuses: _session.showsStatuses,
                           hasControl: _hasControl,
+                          hasShortCommands: _session.shortCommands != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -2669,6 +2670,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasDirect: _hasDirect,
                       hasStatuses: _session.showsStatuses,
                       hasControl: _hasControl,
+                      hasShortCommands: _session.shortCommands != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -2869,6 +2871,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           builder: (context, _) => ServerNavigation(
             open: _openServer,
             openMessage: _openMessage,
+            openShortCommands: () => _showSettings(shortCommandsPage),
             child: TasksScope(
               show: _showTasks,
               child: PinsScope(

@@ -334,6 +334,11 @@ as the sounds for muting.
   person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
+- **They can have a speaker of their own,** as "Null9's own sounds" under "Voice and sound".
+  "Streams and the soundboard" is the choice beside it, on Windows and Linux.
+  So can the sound that a recording begins with and messages that are read out, because this
+  is one choice for all of them. At first they play where the call does. If their speaker is
+  unplugged during a call, they go back there within 2 seconds.
 
 ### How the built-in sounds sound
 

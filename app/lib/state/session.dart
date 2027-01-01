@@ -42,6 +42,7 @@ import '../stream_log/stream_log.dart';
 import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
+import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
 import '../tasks/channel_tasks.dart';
 import '../two_factor/models.dart' show Proof;
@@ -289,6 +290,13 @@ class Session extends ChangeNotifier {
 
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
+
+  /// The texts that the person saved for the message box. Null while they don't see what comes
+  /// after the next release.
+  ShortCommands? get shortCommands => switch (_settings) {
+    final settings? when triesLater => ShortCommands(settings),
+    _ => null,
+  };
 
   final DirectMessages? Function(Session session)? _makeDirect;
   DirectMessages? _direct;

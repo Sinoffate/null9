@@ -8,10 +8,18 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Calls
 
+- **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
+  the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
+  Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
+  H.264, and AV1 comes back by itself.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
+  settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
+  Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
+  the app then tells you.
 - **Use calls with one hand.** On an Android phone, "Look" in the settings has "Arrange the app". Pick
   "Left thumb" or "Right thumb", and the buttons of a call gather in the lower corner on that side.
   Mute, deafen and leave stay in view on every page you open from the call, also while you type. It is
@@ -98,6 +106,10 @@ without the switch "Try what comes after 0.5.0", which
   only while Null9 runs. Everyone who can see the channel reads what you send, so put no passwords in it.
 - Make a form in the settings of a channel. A bug report and a request are ready to use, and "Only with the
   form" lets nothing else start there. Threads stay free. Whoever runs the server has to update it first.
+- **Your own short commands.** Save a text that you need often under a short word, such as the rules of your
+  server under `/rules`. Type it at the start of a message, and the text stands in the message box. Nothing is sent
+  before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
+  "Keep". You can have 50, and say where the cursor goes. For now they stay on the device where you made them.
 
 ## Game nights
 
