@@ -89,7 +89,9 @@ jobs:
           (cd tests/media && python3 -m venv .venv && .venv/bin/pip install -q --require-hashes -r requirements.txt)
           docker run -d --name db -e POSTGRES_PASSWORD=trial -v /tmp/db:/var/run/postgresql postgres:17 > /dev/null
           sudo mkdir -p -m 700 /run/null9-sound
-          sudo XDG_RUNTIME_DIR=/run/null9-sound pulseaudio --daemonize --exit-idle-time=-1 --disallow-exit 2> /dev/null
+          sudo -H env HOME=/root XDG_RUNTIME_DIR=/run/null9-sound nohup pulseaudio -v --daemonize=no --exit-idle-time=-1 --disallow-exit > /tmp/pulse.log 2>&1 &
+          for _ in $(seq 20); do ! sudo XDG_RUNTIME_DIR=/run/null9-sound pactl info > /dev/null 2>&1 || break; sleep 1; done
+          sudo XDG_RUNTIME_DIR=/run/null9-sound pactl info || { tail -40 /tmp/pulse.log; exit 1; }
       - name: Start the emulator
         if: matrix.device == 'phone'
         run: |
