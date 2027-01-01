@@ -18,6 +18,7 @@ import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
@@ -899,7 +900,19 @@ class Composer extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LongPastes(
+    files: files,
+    text: controller,
+    maxFileBytes: maxFileBytes,
+    fits: (text) => tooLong(text) <= 0,
+    builder: _box,
+  );
+
+  Widget _box(
+    BuildContext context,
+    List<TextInputFormatter> formatters,
+    VoidCallback? Function(OutgoingFile file) asText,
+  ) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
@@ -915,7 +928,8 @@ class Composer extends StatelessWidget {
             if (over > 0) Problem('$over characters too long to send.'),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
-            if (files.value.isNotEmpty) AttachedFiles(files: files),
+            if (files.value.isNotEmpty)
+              AttachedFiles(files: files, asText: asText),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -931,6 +945,7 @@ class Composer extends StatelessWidget {
                   focusNode: focusNode,
                   child: TextField(
                     controller: controller,
+                    style: ReadingScope.messageStyle(context),
                     focusNode: focusNode,
                     onChanged: onTyped,
                     autofocus: takesFocus && hasKeyboard,
@@ -938,6 +953,7 @@ class Composer extends StatelessWidget {
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
+                    inputFormatters: formatters,
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
@@ -1061,6 +1077,7 @@ class _EditDialogState extends State<EditDialog> {
               controller: _text,
               child: TextField(
                 controller: _text,
+                style: ReadingScope.messageStyle(context),
                 autofocus: true,
                 minLines: 2,
                 maxLines: 12,

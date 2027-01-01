@@ -12,6 +12,7 @@ import '../state/settings.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/backdrop.dart';
+import '../theme/reading.dart';
 import 'app_interface.dart';
 import 'title_trims.dart';
 import 'interface_host.dart';
@@ -165,7 +166,7 @@ class _CommandLineViewState extends State<CommandLineView> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: SceneTheme.themeOf(_linesOf(_host.settings)),
+    data: SceneTheme.themeIn(context, _linesOf(_host.settings)),
     child: LayoutBuilder(
       builder: (context, box) =>
           widget.isPhone ? _small(context, box) : _columns(context, box),
@@ -176,7 +177,7 @@ class _CommandLineViewState extends State<CommandLineView> {
   Widget _small(BuildContext context, BoxConstraints box) {
     final palette = context.palette;
     // With a warning about the call there can be very little room. Then all of it scrolls.
-    final least = MediaQuery.textScalerOf(context).scale(220);
+    final least = ReadingScope.room(context, 220);
     final height = max(box.maxHeight, least);
     final view = Material(
       color: palette.main,

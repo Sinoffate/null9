@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, servers, tasks,
+    friends, members, reports, servers, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -201,6 +201,7 @@ async fn erase_all(app: &App) -> Result<()> {
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
         app.tables.forget(user_id);
+        app.passes.forget(user_id);
         // One that keeps failing must not hold up the others.
         match erase(&app.db, user_id).await {
             Ok(()) => app.wake_file_removal(),
@@ -218,6 +219,7 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         while !erase_some(db, server_id, user_id).await? {}
     }
     let mut tx = db.begin().await?;
+    reports::forget(&mut tx, user_id).await?;
     for query in [
         // Moderators may have named the person in it.
         "UPDATE log SET details = details - 'reason' - 'old_reason' WHERE user_id = $1",
@@ -285,6 +287,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM mentions WHERE message_id = ANY($1)",
         "DELETE FROM files WHERE message_id = ANY($1)",
         "DELETE FROM reactions WHERE message_id = ANY($1)",
+        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
         "DELETE FROM polls WHERE message_id = ANY($1)",
         "DELETE FROM free_times WHERE message_id = ANY($1)",

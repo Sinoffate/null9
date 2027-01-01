@@ -18,7 +18,14 @@ without the switch "Try what comes after 0.5.0", which
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
-  and on are under Hotkeys. They work during a call.
+  and on are under Hotkeys. They work during a call. Private messages are read only if you turn that
+  on too, and never in streamer mode.
+
+- **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. You can also
+  give the file another name.
+- **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
+  copy it. Press a line number to copy a link that leads others to that line.
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
@@ -48,6 +55,16 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Streams
+
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- This needs an update of the server.
 
 ## Make it yours
 

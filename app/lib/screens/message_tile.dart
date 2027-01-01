@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../files/line_link.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
@@ -389,6 +390,12 @@ class MessageContent extends StatelessWidget {
           api: session.api,
           files: message.files,
           author: session.nameOf(message.authorId),
+          linkTo: (file, line) => LineLink(
+            server: session.address.authority,
+            messageId: message.id,
+            fileId: file.id,
+            line: line,
+          ),
         ),
     ],
   );

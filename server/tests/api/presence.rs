@@ -11,13 +11,24 @@ use tokio::sync::Notify;
 use crate::common::{Client, TestServer, text};
 
 /// Stands in for LiveKit. Holds the participants of each room, or nothing when it is
-/// failing. Disconnecting a device takes as long as the second part says.
+/// failing. Disconnecting a device takes as long as the second part says. The last part has
+/// what the server asked for when it made a room.
 #[derive(Clone, Default)]
-pub struct Media(Arc<Mutex<Option<Value>>>, Arc<Mutex<Duration>>, Arc<Notify>);
+pub struct Media(
+    Arc<Mutex<Option<Value>>>,
+    Arc<Mutex<Duration>>,
+    Arc<Notify>,
+    Arc<Mutex<Vec<Value>>>,
+);
 
 impl Media {
     pub async fn start() -> (Self, String) {
-        let media = Self(Arc::new(Mutex::new(Some(json!({})))), Arc::default(), Arc::default());
+        let media = Self(
+            Arc::new(Mutex::new(Some(json!({})))),
+            Arc::default(),
+            Arc::default(),
+            Arc::default(),
+        );
         let rooms = async |State(media): State<Media>| {
             let rooms = media.0.lock().unwrap().clone().ok_or(StatusCode::BAD_GATEWAY)?;
             let names = rooms.as_object().unwrap().keys().map(|name| json!({ "name": name }));
@@ -40,7 +51,23 @@ impl Media {
         let update = async |State(media): State<Media>, Json(body): Json<Value>| {
             media.edit(&body, |people, at| people[at]["permission"] = body["permission"].clone())
         };
+        let create = async |State(media): State<Media>, Json(body): Json<Value>| {
+            let mut rooms = media.0.lock().unwrap();
+            let rooms = rooms.as_mut().ok_or(StatusCode::BAD_GATEWAY)?;
+            rooms[body["name"].as_str().unwrap()] = json!([]);
+            media.3.lock().unwrap().push(body);
+            Ok::<_, StatusCode>(Json(json!({})))
+        };
+        let delete = async |State(media): State<Media>, Json(body): Json<Value>| {
+            let mut rooms = media.0.lock().unwrap();
+            let rooms = rooms.as_mut().ok_or(StatusCode::BAD_GATEWAY)?;
+            let room = body["room"].as_str().unwrap();
+            let gone = rooms.as_object_mut().unwrap().remove(room);
+            gone.map(|_| Json(json!({}))).ok_or(StatusCode::NOT_FOUND)
+        };
         let router = Router::new()
+            .route("/twirp/livekit.RoomService/CreateRoom", post(create))
+            .route("/twirp/livekit.RoomService/DeleteRoom", post(delete))
             .route("/twirp/livekit.RoomService/ListRooms", post(rooms))
             .route("/twirp/livekit.RoomService/ListParticipants", post(people))
             .route("/twirp/livekit.RoomService/RemoveParticipant", post(remove))
@@ -59,6 +86,28 @@ impl Media {
     /// The devices in a room at this moment.
     pub fn now(&self, room: &str) -> Value {
         self.0.lock().unwrap().as_ref().unwrap()[room].clone()
+    }
+
+    /// What the server asked for when it made rooms, in order.
+    pub fn made(&self) -> Vec<Value> {
+        self.3.lock().unwrap().clone()
+    }
+
+    /// The names of all rooms at this moment.
+    pub fn names(&self) -> Vec<String> {
+        let rooms = self.0.lock().unwrap();
+        rooms.as_ref().unwrap().as_object().unwrap().keys().cloned().collect()
+    }
+
+    /// Waits until exactly these rooms are left.
+    pub async fn wait_for_rooms(&self, wanted: &[&str]) {
+        for _ in 0..100 {
+            if self.names() == wanted {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(self.names(), wanted);
     }
 
     pub fn slow_down(&self, delay: Duration) {

@@ -68,6 +68,7 @@ const EVENTS_ARE_NEEDED: &str = "
             ['overrides', 'INSERT OR UPDATE OR DELETE'],
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
+            ['place_roles', 'INSERT OR UPDATE OR DELETE'],
             ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,

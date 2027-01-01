@@ -137,11 +137,26 @@ void main() {
     final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
     expect(requests.last.$2, endsWith('/channels/c1/streams'));
     expect(requests.last.$3, {'title': 'Hills', 'nonce': 'n'});
+    await api.startStream('c1', title: '', nonce: 'n', tellFollowers: true);
+    expect(requests.last.$3, {
+      'title': '',
+      'nonce': 'n',
+      'tell_followers': true,
+    });
     expect(started.serverKey, [9]);
 
     answer = (request, _) => reply(request, 204);
     await api.endStream('m1');
     expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
+  test('follows the streams of a person', () async {
+    answer = (request, _) => reply(request, 204);
+    await api.followStreams('u1', true);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/me/stream-follows/u1'));
+    await api.followStreams('u1', false);
+    expect(requests.last.$1, 'DELETE');
   });
 
   test('asks for sound beside a share only when it is wanted', () async {
@@ -567,6 +582,19 @@ void main() {
         api.readFile('f1', limit: 199999),
         throwsA(isA<ApiException>()),
       );
+    });
+
+    test('stops where the app has enough of it', () async {
+      final never = Completer<void>();
+      addTearDown(never.complete);
+      answer = (request, _) async {
+        request.response.add(List.filled(200000, 1));
+        await request.response.flush();
+        await never.future;
+      };
+      expect(await api.readStart('f1', bytes: 1000), List.filled(1000, 1));
+      answer = (request, _) => send(request, [1, 2]);
+      expect(await api.readStart('f1', bytes: 1000), [1, 2]);
     });
 
     test('says why the server refused', () async {

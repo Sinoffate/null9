@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../permissions/parts.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'match_card.dart';
 import 'models.dart';
 import 'tournament_parts.dart';
@@ -134,10 +135,9 @@ class _TableViewState extends State<TableView> {
     final palette = context.palette;
     final words = widget.words;
     final small = TextStyle(fontSize: 14, color: palette.muted);
-    final scaler = MediaQuery.textScalerOf(context);
-    final numberWidth = scaler.scale(widget.isNarrow ? 48 : 58);
+    final numberWidth = ReadingScope.room(context, widget.isNarrow ? 48 : 58);
     // The numbers would leave no room for the name beside them.
-    final isStacked = widget.isNarrow && scaler.scale(10) > 13;
+    final isStacked = widget.isNarrow && ReadingScope.room(context, 10) > 13;
     Widget number(int count, {required bool isOwn}) => Text(
       '$count',
       textAlign: TextAlign.end,

@@ -6,12 +6,14 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart';
+import '../live_alerts/live_follows.dart';
 import '../share_check/share_picks.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../ui/share_dialog.dart';
 import '../permissions/person_menu.dart';
 import 'call_bar.dart';
@@ -45,6 +47,7 @@ Future<Message?> startStream(
       channels.where((one) => one.id == session.callChannel?.id).firstOrNull ??
       channels.first;
   final title = TextEditingController();
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
   try {
     final choice = await showDialog<ShareChoice>(
       context: context,
@@ -60,6 +63,9 @@ Future<Message?> startStream(
           maySpeak: channel.may('speak'),
           maySendSound: channel.may('share_sound'),
           title: 'Start a stream',
+          tellsFollowers: tellsFollowers ? true : null,
+          aboutFollowers:
+              'They hear of it only if they can see ${channel.name}.',
           button: 'Start streaming',
           header: _About(
             title: title,
@@ -89,6 +95,7 @@ Future<Message?> startStream(
         maxKbps: choice.maxKbps,
         encoder: choice.encoder ?? const EncoderChoice(),
         withSound: choice.withSound ?? false,
+        tellFollowers: choice.tellsFollowers,
       );
     });
     return made;
@@ -333,7 +340,7 @@ class _StreamsViewState extends State<StreamsView> {
 
   Widget _ended(Message stream, double width) {
     final palette = context.palette;
-    final isNarrow = width < MediaQuery.textScalerOf(context).scale(480);
+    final isNarrow = width < ReadingScope.room(context, 480);
     final chat = OutlinedButton.icon(
       onPressed: () => widget.onOpen(stream),
       icon: const Icon(Icons.chat_bubble_outline, size: 16),

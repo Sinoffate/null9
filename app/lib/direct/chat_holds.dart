@@ -66,6 +66,11 @@ Widget? insteadOfWriting(
       chat: chat,
       hold: hold,
     ),
+    final HoldReturned hold when chat.state == DirectState.open => _Returned(
+      session: session,
+      chat: chat,
+      hold: hold,
+    ),
     HoldNotPrivate() => DirectCard(
       icon: Icons.warning_amber_rounded,
       title: 'This conversation is not private any more',
@@ -151,6 +156,53 @@ class _NewDevice extends StatelessWidget {
                 unawaited(tryDirect(context, () => chat.sendAnyway(hold))),
             child: const Text('Send anyway'),
           ),
+      ],
+    );
+  }
+}
+
+class _Returned extends StatelessWidget {
+  const _Returned({
+    required this.session,
+    required this.chat,
+    required this.hold,
+  });
+
+  final Session session;
+  final DirectChat chat;
+  final HoldReturned hold;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = listed({for (final person in hold.people) person.name});
+    final isOne = hold.people.length == 1;
+    final mayTakeOut = chat.runBy == session.account.id;
+    final runner = chat.others.where((one) => one.id == chat.runBy).firstOrNull;
+    return DirectCard(
+      icon: Icons.warning_amber_rounded,
+      isWarning: true,
+      title: '$who ${isOne ? 'is' : 'are'} in this group again',
+      text: [
+        '${isOne ? 'They' : 'All of them'} had left or were taken out, and Null9 '
+            "can't tell whether someone added them again.",
+        if (!mayTakeOut && runner != null && !hold.people.contains(runner))
+          '${runner.name} can take them out.',
+        'Nothing is sent until you decide.',
+      ].join(' '),
+      actions: [
+        OutlinedButton(
+          onPressed: () =>
+              unawaited(tryDirect(context, () => chat.letStay(hold))),
+          child: Text(isOne ? 'Let them stay' : 'Let all of them stay'),
+        ),
+        if (mayTakeOut)
+          for (final person in hold.people)
+            FilledButton(
+              style: harmful(context),
+              onPressed: () =>
+                  unawaited(tryDirect(context, () => chat.takeOut(person.id))),
+              child: Text('Take ${person.name} out'),
+            ),
       ],
     );
   }
