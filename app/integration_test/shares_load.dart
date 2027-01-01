@@ -6,7 +6,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart' hide ConnectionState;
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/watching.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
 import 'load_numbers.dart';
 import 'test_server.dart';
@@ -15,37 +17,65 @@ import 'watch_person.dart';
 /// How many shares there are in each part of the measurement.
 const _steps = [0, 4, 15];
 
-Future<WatchPerson> _join(TestCall call) async {
-  final one = await WatchPerson.start(await call.person());
+/// So many people on one machine keep the processor busy.
+const _patience = Duration(seconds: 90);
+
+Future<WatchPerson> _join(TestCall call, {bool isSilent = false}) async {
+  final one = await WatchPerson.start(
+    await call.person(),
+    // The pieces of sound from fifteen microphones that wait for a voice would take all of
+    // the time of their one program.
+    settings: isSilent
+        ? const VoiceSettings(
+            mode: VoiceMode.pushToTalk,
+            noise: NoiseSuppression.off,
+            microphoneAlerts: false,
+          )
+        : const VoiceSettings(threshold: 0),
+  );
   await one.join(call.channel);
-  await until('they are in the call', () => one.service.state.value.isPrivate);
+  await until(
+    'they are in the call',
+    () => one.service.state.value.isPrivate,
+    one.describe,
+    _patience,
+  );
   return one;
 }
 
 Future<void> _send() async {
   final call = await TestCall.create();
-  file('call.part').writeAsStringSync(jsonEncode(call));
-  file('call.part').renameSync(file('call').path);
+  _write('call', call);
   final people = <WatchPerson>[];
   for (var i = 0; i < _steps.last; i++) {
-    people.add(await _join(call));
+    final one = await _join(call, isSilent: i > 0);
+    if (i > 0) await one.service.setDeafened(true);
+    people.add(one);
   }
   // Someone talks the whole time, so that it shows whether their sound arrives well.
   await people.first.service.setMuted(false);
-  var sharing = 0;
-  for (final step in _steps) {
-    while (sharing < step) {
-      await people[sharing++].share(maxKbps: 1200);
-    }
-    file('on$step')
-      ..writeAsStringSync(
-        jsonEncode([for (final one in people.take(step)) one.id]),
-      )
-      ..createSync();
-    await wait('seen$step');
+  // All share before anyone watches: it takes much longer once the processor is busy.
+  for (final one in people) {
+    await one.share(maxKbps: 1200);
   }
+  _write('on', [for (final one in people) one.id]);
+  await wait('seen');
   exit(0);
 }
+
+/// Writes it in one go, because others wait for the file.
+void _write(String name, Object what) {
+  file('$name.part').writeAsStringSync(jsonEncode(what));
+  file('$name.part').renameSync(file(name).path);
+}
+
+Future<Object?> _read(String name) async {
+  await wait(name);
+  return jsonDecode(file(name).readAsStringSync());
+}
+
+Future<TestCall> _call() async =>
+    TestCall.from(await _read('call') as Map<String, Object?>);
 
 /// Which pictures are on the screen: each in a tile, in a window that can be too small.
 final _height = ValueNotifier<double>(720);
@@ -84,24 +114,21 @@ Widget _tiles(Watching watching) => Directionality(
 );
 
 Future<void> _watch() async {
-  await wait('call');
-  final call = TestCall.from(
-    jsonDecode(file('call').readAsStringSync()) as Map<String, Object?>,
-  );
+  final call = await _call();
   final who = await _join(call);
   final watching = who.watching;
   runApp(_tiles(watching));
-  final open = <String>{};
+  final sharers = (await _read('on') as List).cast<String>();
+  var open = 0;
   for (final step in _steps) {
-    await wait('on$step');
-    await Future<void>.delayed(const Duration(seconds: 1));
-    final sharers = jsonDecode(file('on$step').readAsStringSync()) as List;
-    for (final id in sharers.cast<String>().where(open.add)) {
+    for (final id in sharers.sublist(open, step)) {
       await until(
         'there is something to watch',
         () =>
             who.session.callers(call.channel)[id]?.watchGroups.isNotEmpty ??
             false,
+        who.describe,
+        _patience,
       );
       watching.watch(call.channel, id);
     }
@@ -111,7 +138,9 @@ Future<void> _watch() async {
           watching.state.value.watched.where((one) => one.hasPicture).length ==
           step,
       who.describe,
+      _patience,
     );
+    open = step;
     await measure(who, '$step shares of others');
     if (step == _steps.last) {
       _height.value = 150;
@@ -119,8 +148,8 @@ Future<void> _watch() async {
       _height.value = 0;
       await measure(who, '$step shares, none on the screen');
     }
-    file('seen$step').createSync();
   }
+  file('seen').createSync();
   exit(0);
 }
 

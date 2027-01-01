@@ -27,8 +27,9 @@ Future<void> until(
   String what,
   bool Function() isTrue, [
   String Function()? seen,
+  Duration patience = const Duration(seconds: 25),
 ]) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 25));
+  final deadline = DateTime.now().add(patience);
   while (!isTrue()) {
     if (DateTime.now().isAfter(deadline)) {
       fail('Timed out waiting until $what. ${seen?.call() ?? ''}');
@@ -144,6 +145,7 @@ class WatchPerson {
     String? onCard,
     WatchingShares? watching,
     CallCameras? cameras,
+    VoiceSettings settings = const VoiceSettings(threshold: 0),
   }) async {
     // Only the app's own connection may speak for them.
     await made.disconnect();
@@ -182,7 +184,7 @@ class WatchPerson {
           await connectLive(address, made.token),
         );
       },
-      voice: voiceFor(service, settings: const VoiceSettings(threshold: 0)),
+      voice: voiceFor(service, settings: settings),
       onEnded: (end) => fail('$end'),
     );
     person = WatchPerson(session, service);
