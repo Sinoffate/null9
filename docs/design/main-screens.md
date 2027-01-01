@@ -21,6 +21,31 @@ interface: the service's own documentation decides the shape.
 
 A new feature gets its place from [where things go](where-things-go.md).
 
+## The first tour
+
+![A note of the tour beside the first voice channel](desktop-tour.png)
+
+Someone who just made an account gets up to four short notes: the first voice channel, the message box,
+the line "Streams", and the settings. People who had an account before the tour existed, or who sign in
+on another device, don't get it. `app/lib/tour/` has it.
+
+- **A small card** with an arrow stands beside its place, and a line goes around that place. The card never covers
+  it. The rest of the window isn't darkened and works as always. Nothing slides.
+- **It presses nothing,** joins no call and sends nothing.
+- **Only what is there:** a note is left out without the permission, on an older server, or where this device
+  can't share.
+- **"Skip"** is on every note but the last, which has "Done". Escape does the same while the
+  card has the keyboard. The card takes the keyboard only if nobody is typing, and gives it back.
+- **Opening something or joining a call is not "Skip".** The card goes away, and the next note comes once the
+  channels are on screen again without a call.
+- **It counts as seen** from the first note on, also if the app closes. This is kept on the device, and the server
+  doesn't learn of it. "Show the tour" under "Updates" starts it again.
+- **The first note** has "Test your microphone", which opens "Voice and sound".
+- **On a phone** the second note points at the first text channel, because the message box is on its own page.
+- **In another interface** the same sentences stand in one window without arrows.
+
+![The tour on a phone](android-tour.png)
+
 ## Using the room
 
 ![A channel in the tighter layout](desktop-tight-chat.png)

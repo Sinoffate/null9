@@ -2123,12 +2123,14 @@ class Session extends ChangeNotifier {
   /// Whether choosing [channel] would bring this person into its call. Not if
   /// they are there, or on their way.
   bool canJoin(Channel channel) =>
+      mayTalkIn(channel) && _callChannelId != channel.id && !isJoining(channel);
+
+  /// Whether this person may join the call in [channel].
+  bool mayTalkIn(Channel channel) =>
       channel.kind == ChannelKind.voice &&
       channel.may('connect') &&
       !channel.isTakenOut &&
-      server?.timedOutUntil == null &&
-      _callChannelId != channel.id &&
-      !isJoining(channel);
+      server?.timedOutUntil == null;
 
   String? get callServerId => _callServerId;
 
