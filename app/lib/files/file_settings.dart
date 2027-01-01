@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../picture_words/words_scope.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 
 const _loadsPictures = 'pictures.load';
 const _cleansPhotos = 'photos.clean';
+const _readsWords = 'pictures.words';
 
 /// Gives everything below it the choices about files.
 class FileSettings extends InheritedNotifier<Settings> {
@@ -22,6 +24,14 @@ class FileSettings extends InheritedNotifier<Settings> {
   static bool loadsPictures(BuildContext context) =>
       of(context)?.choice<bool>(_loadsPictures) ?? true;
 
+  /// Whether this device reads the words in pictures before they are sent.
+  static bool readsWords(BuildContext context) {
+    final settings = of(context);
+    return settings != null &&
+        settings.triesLater &&
+        (settings.choice<bool>(_readsWords) ?? true);
+  }
+
   /// Whether photos lose their place, time and camera before they are sent. For use
   /// when something happens, not while building.
   static bool cleansPhotos(BuildContext context) =>
@@ -30,6 +40,18 @@ class FileSettings extends InheritedNotifier<Settings> {
           ?.notifier
           ?.choice<bool>(_cleansPhotos) ??
       true;
+
+  /// Whether a long paste becomes a file. For use when something happens, not while building.
+  static bool takesPastes(BuildContext context) =>
+      context
+          .getInheritedWidgetOfExactType<FileSettings>()
+          ?.notifier
+          ?.triesLater ??
+      false;
+
+  /// Whether text files show what is in them.
+  static bool showsText(BuildContext context) =>
+      of(context)?.triesLater ?? false;
 }
 
 /// The page of the settings about files.
@@ -72,7 +94,8 @@ class FilesPage extends StatelessWidget {
                 title: 'Load pictures by themselves',
                 about:
                     'When this is off, each picture shows its name and size '
-                    'until you ask for it. So does each theme.',
+                    'until you ask for it. So does each theme'
+                    '${settings.triesLater ? ' and text file' : ''}.',
               ),
               _choice(
                 context,
@@ -83,6 +106,13 @@ class FilesPage extends StatelessWidget {
                     'with which camera. The color profile stays, and it can '
                     'name a screen or a camera. Videos are sent as they are.',
               ),
+              if (settings.triesLater && WordsScope.of(context) != null)
+                _choice(
+                  context,
+                  name: _readsWords,
+                  title: 'Read the words in pictures that I send',
+                  about: 'On this device. Then a search finds the picture.',
+                ),
             ],
           ),
         ),

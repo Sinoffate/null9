@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
+import '../own_login/signing_in.dart';
 import '../profiles/profile_editor.dart';
+import '../reports/sent_reports_page.dart';
 import '../sounds/join_sound_editor.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -29,6 +31,7 @@ class AccountPage extends StatefulWidget {
 
 class _AccountPageState extends State<AccountPage> {
   bool _isDeleting = false;
+  bool _isInReports = false;
   HostInfo? _host;
   bool _hasFailed = false;
   late final StreamSubscription<void> _reconnections;
@@ -58,6 +61,12 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isInReports) {
+      return SentReportsPage(
+        session: widget.session,
+        onBack: () => setState(() => _isInReports = false),
+      );
+    }
     final account = widget.session.account;
     final voice = VoiceScope.of(context);
     final muted = TextStyle(fontSize: 16, color: context.palette.muted);
@@ -85,6 +94,7 @@ class _AccountPageState extends State<AccountPage> {
               speakerId: voice.settings.speakerId,
             ),
             const SizedBox(height: 28),
+            SigningIn(session: widget.session, service: _host?.loginService),
             TwoFactorSection(session: widget.session),
             const SizedBox(height: 28),
             const PageHeading('About this server'),
@@ -101,6 +111,16 @@ class _AccountPageState extends State<AccountPage> {
               )
             else
               Text('Loading…', style: muted),
+            if (widget.session.triesNext) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton(
+                  onPressed: () => setState(() => _isInReports = true),
+                  child: const Text('Reports you sent'),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             ListenableBuilder(
               listenable: widget.settings,

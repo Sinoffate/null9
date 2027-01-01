@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../theme/reading.dart';
 import 'interface_host.dart';
 
 /// A text channel on something that is part of a scene, as large as there is room.
@@ -22,7 +23,7 @@ class SceneChannel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final height = _least * MediaQuery.textScalerOf(context).scale(1);
+      final height = _least * ReadingScope.room(context);
       final part = host.channelPart(
         channel,
         onClose: onClose,

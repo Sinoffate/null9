@@ -4,15 +4,8 @@
 use std::sync::LazyLock;
 
 use serde::Serialize;
-use sqlx::PgExecutor;
 
-use crate::{
-    App,
-    auth::Caller,
-    error::{Error, Result},
-    extract::Json,
-    updates,
-};
+use crate::{App, accounts, auth::Caller, error::Result, extract::Json, updates};
 
 /// The app and the server share their versions, and a release is refused if this file does
 /// not fit its tag.
@@ -42,6 +35,11 @@ impl Version {
     }
 }
 
+/// The version that runs, for the log.
+pub fn running() -> &'static str {
+    VERSION.version
+}
+
 #[derive(Serialize)]
 pub struct Shown {
     #[serde(flatten)]
@@ -51,21 +49,8 @@ pub struct Shown {
 }
 
 pub async fn show(app: axum::extract::State<App>, caller: Caller) -> Result<Json<Shown>> {
-    require_admin(&app, caller).await?;
+    accounts::require_admin(&app.db, caller.user_id).await?;
     Ok(Json(Shown { version: &VERSION, update: updates::status(&app).await }))
-}
-
-/// Whether the caller is one of the people who run the installation.
-pub async fn is_admin(db: impl PgExecutor<'_>, caller: Caller) -> Result<bool> {
-    let query = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1");
-    Ok(query.bind(caller.user_id).fetch_one(db).await?)
-}
-
-pub async fn require_admin(app: &App, caller: Caller) -> Result<()> {
-    if !is_admin(&app.db, caller).await? {
-        return Err(Error::Forbidden("Only the people who run this server can see its version."));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

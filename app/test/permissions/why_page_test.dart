@@ -140,7 +140,7 @@ void main() {
       for (final part in ['People', 'Invites', 'Log']) {
         if (part != 'People') {
           if (size.width < 760) await tapOn(tester, find.byTooltip('Back'));
-          await tapOn(tester, find.text(part).first);
+          await tapOn(tester, settingsPage(part));
         }
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));

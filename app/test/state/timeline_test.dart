@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
+import 'package:null9/state/slow_wait.dart';
 import 'package:null9/state/timeline.dart';
 
 import '../fake_null9_api.dart';
@@ -201,6 +204,62 @@ void main() {
     });
   });
 
+  group('sending with slow mode', () {
+    const tooEarly = ApiException(
+      ApiProblem.slowMode,
+      'You can write again in 12 seconds.',
+      waitSeconds: 12,
+    );
+    late SlowWait wait;
+    setUp(() {
+      wait = SlowWait(() => 30);
+      timeline = Timeline.channel(api, 'netcode', wait: wait);
+      addTearDown(wait.dispose);
+    });
+
+    test('starts the wait at once', () async {
+      final sending = timeline.send('Hi');
+      expect(wait.left, 30);
+      await sending;
+      expect(wait.left, 30);
+    });
+
+    test('gives the message back when the server says to wait', () async {
+      api.failure = tooEarly;
+      await timeline.send('Hi', comesBack: true);
+      expect(timeline.pending, isEmpty);
+      expect(wait.left, 12);
+      expect(timeline.takeSlowed().single.body, 'Hi');
+      expect(timeline.takeSlowed(), isEmpty);
+    });
+
+    test('says why when nothing can take the message back', () async {
+      api.failure = tooEarly;
+      await timeline.send('Hi');
+      expect(timeline.pending.single.problem, tooEarly.message);
+      expect(wait.left, 12);
+      expect(timeline.takeSlowed(), isEmpty);
+    });
+
+    test('drops the wait when a message is refused or taken back', () async {
+      api.failure = const ApiException(ApiProblem.forbidden, 'Not here.');
+      await timeline.send('Hi', comesBack: true);
+      expect(timeline.pending.single.problem, 'Not here.');
+      expect(wait.isOn, isFalse);
+      api.failure = ApiException.offline;
+      await timeline.send('Ho');
+      expect(wait.isOn, isTrue);
+      timeline.discard(timeline.pending.last);
+      expect(wait.isOn, isFalse);
+    });
+  });
+
+  test('shows a refusal for slow mode as any other without it', () async {
+    api.failure = const ApiException(ApiProblem.slowMode, 'Too early.');
+    await timeline.send('Hi', comesBack: true);
+    expect(timeline.pending.single.problem, 'Too early.');
+  });
+
   group('sending', () {
     test('shows the message at once and then the real one', () async {
       await timeline.load();
@@ -281,6 +340,69 @@ void main() {
         for (final byte in content) [byte],
       ]),
     );
+
+    group('with words', () {
+      late Completer<String> read;
+      late OutgoingFile picture;
+      setUp(() {
+        read = Completer();
+        picture = OutgoingFile(
+          name: 'a.png',
+          size: 2,
+          open: () => Stream.value([1, 2]),
+        );
+        picture.words = OutgoingWords(WordsReader((_) => read.future), picture);
+      });
+
+      List<String> requests() => [
+        for (final line in api.log)
+          if (line.startsWith(RegExp('upload|words|send'))) line.split(' ')[0],
+      ];
+
+      test('gives them to the server before the message', () async {
+        read.complete('Route test');
+        await timeline.send('Look', files: [picture]);
+        expect(requests(), ['upload', 'words', 'send']);
+        expect(api.words.values, ['Route test']);
+      });
+
+      test('waits for them, but not for more than 3 seconds', () {
+        fakeAsync((time) {
+          final slow = OutgoingFile(
+            name: 'a.png',
+            size: 2,
+            open: () => Stream.value([1, 2]),
+          );
+          slow.words = OutgoingWords(
+            WordsReader((_) => Completer<String>().future),
+            slow,
+          );
+          final here = Timeline.channel(api, 'netcode');
+          unawaited(here.send('Look', files: [slow]));
+          time.elapse(const Duration(milliseconds: 2900));
+          expect(requests(), ['upload']);
+          time.elapse(const Duration(milliseconds: 200));
+          expect(requests(), ['upload', 'send']);
+          here.dispose();
+        });
+      });
+
+      test('says nothing when they were taken out', () async {
+        read.complete('Route test');
+        await picture.words!.settled;
+        picture.words!.areOut = true;
+        await timeline.send('Look', files: [picture]);
+        expect(requests(), ['upload', 'send']);
+      });
+
+      test('sends the picture anyway when the server takes no words', () async {
+        read.complete('Route test');
+        api.wordsFailure = const ApiException(ApiProblem.notFound, 'No.');
+        await timeline.send('Look', files: [picture]);
+        expect(requests(), ['upload', 'words', 'send']);
+        expect(timeline.pending, isEmpty);
+      });
+    });
 
     test('uploads files first, and says how far it is', () async {
       await timeline.load();

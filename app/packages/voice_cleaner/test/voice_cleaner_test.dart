@@ -92,4 +92,71 @@ void main() {
     cleaner.stop();
     expect(cleaner.status, CleanerStatus.off);
   });
+
+  group('listening for trouble', () {
+    test('is there on desktops only', () {
+      final listener = TroubleListener(
+        system: 'android',
+        connect: (_) => fail('there is nothing to connect to'),
+      )..listen(true);
+      expect(listener.heard, isNull);
+    });
+
+    test('has nothing to say when it cannot reach the microphone', () {
+      final listener = TroubleListener(system: 'linux', connect: (_) => false)
+        ..listen(true);
+      expect(listener.heard, isNull);
+    });
+
+    test('connects only once someone wants it', () {
+      var connected = 0;
+      final listener = TroubleListener(
+        system: 'linux',
+        connect: (_) {
+          connected++;
+          return true;
+        },
+      )..listen(false);
+      expect(connected, 0);
+      listener
+        ..listen(true)
+        ..listen(false)
+        ..listen(true)
+        ..listen(false);
+      expect(connected, 1);
+    });
+
+    test('hears a voice that is cut off, and only while it listens', () {
+      late Pointer<NativeFunction<rust.ProcessFunction>> process;
+      final listener = TroubleListener(
+        system: 'linux',
+        connect: (function) {
+          process = function;
+          return true;
+        },
+      )..listen(true);
+      final sound = calloc<Float>(480);
+      addTearDown(() => calloc.free(sound));
+      Heard play() {
+        for (var time = 0; time < 48000; time++) {
+          sound[time % 480] = time ~/ 160 % 2 == 0 ? 9000 : -9000;
+          if (time % 480 == 479) {
+            process.asFunction<void Function(Pointer<Float>, int)>()(
+              sound,
+              480,
+            );
+          }
+        }
+        return listener.heard!;
+      }
+
+      final before = listener.heard!;
+      final after = play();
+      expect(after.loud - before.loud, greaterThan(45));
+      expect(after.flat - before.flat, greaterThan(45));
+      expect(after.voiced - before.voiced, greaterThan(45));
+      listener.listen(false);
+      expect(play(), after);
+    });
+  });
 }

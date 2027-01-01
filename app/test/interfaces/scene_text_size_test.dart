@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/interfaces/arcade/arcade_interface.dart';
+import 'package:null9/interfaces/bridge/bridge_interface.dart';
 import 'package:null9/interfaces/campfire/campfire_interface.dart';
 import 'package:null9/interfaces/dive/dive_interface.dart';
 import 'package:null9/interfaces/radio/radio_interface.dart';
@@ -14,12 +16,25 @@ void main() {
     () => Future.wait([for (final font in SceneFont.values) font.load()]),
   );
 
-  for (final scene in [radioInterface, diveInterface, campfireInterface]) {
-    for (final size in sceneSizes) {
-      testDesktop('${scene.name} fits large text and a warning at $size', (
+  for (final scene in [
+    radioInterface,
+    diveInterface,
+    campfireInterface,
+    bridgeInterface,
+    arcadeInterface,
+  ]) {
+    for (final (size, text) in [
+      for (final size in sceneSizes)
+        for (final text in [
+          1.5,
+          if (scene == bridgeInterface || scene == arcadeInterface) 2.0,
+        ])
+          (size, text),
+    ]) {
+      testDesktop('${scene.name} fits text $text and a warning at $size', (
         tester,
       ) async {
-        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        tester.platformDispatcher.textScaleFactorTestValue = text;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final it = SceneApp(scene.id);
         await it.open(tester, size: size);

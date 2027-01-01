@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
@@ -42,13 +43,44 @@ class WhyPage extends StatelessWidget {
         place,
         Subject.role(everyone.id),
       ),
-      'roles' || 'administrator' when role != null => RolesPlace(role),
+      'roles' ||
+      'role_held_here' ||
+      'administrator' ||
+      'never' ||
+      'always' when role != null => RolesPlace(role),
       _ => null,
     };
     if (source is ChannelsPlace && !session.manageablePlaces.contains(place)) {
       return null;
     }
     return source != null && session.mayOpen(source) ? source : null;
+  }
+
+  Widget _limit(BuildContext context, RoleLimit limit, LimitReason reason) {
+    final roles = listed([
+      for (final id in reason.roleIds) session.roleName(id),
+    ]);
+    final source = switch (reason.roleIds.firstOrNull) {
+      final id? when session.mayOpen(RolesPlace(id)) => RolesPlace(id),
+      _ => null,
+    };
+    return PermissionRow(
+      title: limit.title,
+      detail: switch (reason.most) {
+        final most? => '${limit.inWords(most)}, from the role $roles',
+        null => "The server's limit",
+      },
+      keepsBeside: true,
+      control: source == null
+          ? null
+          : OutlinedButton(
+              onPressed: () => ServerNavigation.of(context)(source),
+              child: Text(
+                'Open',
+                semanticsLabel: 'Open the setting for: ${limit.title}',
+              ),
+            ),
+    );
   }
 
   Widget _reasons(BuildContext context, Reasons reasons, String channelId) {
@@ -62,6 +94,10 @@ class WhyPage extends StatelessWidget {
       for (final role in session.rolesOf(userId!)) role.name,
       'Everyone',
     ];
+    final onlyHere = [
+      for (final role in session.rolesOnlyIn(Place.channel(channelId), userId!))
+        role.name,
+    ];
     Widget row(PermissionInfo permission, Reason reason) {
       final source = _source(reason, reasons.groupId, channelId);
       final colour = reason.isAllowed ? palette.text : palette.danger;
@@ -72,6 +108,7 @@ class WhyPage extends StatelessWidget {
           reason,
           name: name,
           groupId: reasons.groupId,
+          isHeldInGroup: session.isHeldInGroup(reason, userId!, channelId),
         ),
         keepsBeside: true,
         control: Row(
@@ -121,12 +158,21 @@ class WhyPage extends StatelessWidget {
         for (final permission in session.permissionRows.forPlace(kind).each)
           if (byName[permission.name] case final reason?)
             row(permission, reason),
+        if (reasons.limits.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const SectionTitle('Limits'),
+          for (final reason in reasons.limits)
+            if (RoleLimit.named(reason.limit) case final limit?)
+              _limit(context, limit, reason),
+        ],
         const SizedBox(height: 18),
         Muted(
           '$name has the ${roles.length == 1 ? 'role' : 'roles'} '
           '${listed(roles)}.',
           size: 15,
         ),
+        if (onlyHere.isNotEmpty)
+          Muted('Only here: ${listed(onlyHere)}.', size: 15),
       ],
     );
   }

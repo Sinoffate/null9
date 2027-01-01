@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::{
+    backup_code::BackupKey,
+    error::{Error, Result},
+};
 
 const VERSION: u64 = 1;
 /// Largest readable message, in bytes.
@@ -21,7 +24,7 @@ pub fn base64(bytes: &[u8]) -> String {
     Base64::encode_string(bytes)
 }
 
-mod key {
+pub(crate) mod key {
     use super::*;
 
     pub fn serialize<S: serde::Serializer>(
@@ -106,6 +109,16 @@ pub enum Content {
     DeviceRevoked {
         device_keys: Vec<DeviceKey>,
     },
+    /// A copy of the history for one device. Made by [`crate::Messages::send_history`] only.
+    History {
+        session_id: Uuid,
+        file: File,
+    },
+    /// The key of the locked backup, or nothing once there is none to add to. Made by
+    /// [`crate::Messages::turn_on_backup`] and its like only.
+    Backup {
+        key: Option<BackupKey>,
+    },
 }
 
 impl Content {
@@ -119,17 +132,41 @@ impl Content {
     }
 
     /// Whether it says whose a device is. That goes out even while everything else waits,
-    /// because it is what others wait for.
+    /// because it is what others wait for. That a key is given up is as urgent, and tells
+    /// nobody anything.
     pub fn is_about_devices(&self) -> bool {
         matches!(
             self,
-            Self::DeviceApproved { .. } | Self::MyDevices { .. } | Self::DeviceRevoked { .. }
+            Self::DeviceApproved { .. }
+                | Self::MyDevices { .. }
+                | Self::DeviceRevoked { .. }
+                | Self::Backup { key: None }
         )
+    }
+
+    /// Whether only a call of its own may write it, because that one checks more.
+    pub(crate) fn has_own_call(&self) -> bool {
+        self.is_about_devices() || matches!(self, Self::History { .. } | Self::Backup { .. })
+    }
+
+    /// How the history sorts it, and the message that it is about.
+    pub(crate) fn place(&self) -> (&'static str, Option<Uuid>) {
+        match self {
+            Self::Text(_) => ("text", None),
+            Self::Edit { of, .. } => ("edit", Some(*of)),
+            Self::Delete { of } => ("delete", Some(*of)),
+            Self::React { of, .. } => ("react", Some(*of)),
+            Self::Name { .. } => ("name", None),
+            Self::History { .. } => ("history", None),
+            Self::Backup { .. } => ("backup", None),
+            _ => ("other", None),
+        }
     }
 
     pub(crate) fn file_ids(&self) -> Vec<Uuid> {
         match self {
             Self::Text(text) => text.files.iter().map(|file| file.id).collect(),
+            Self::History { file, .. } => vec![file.id],
             _ => vec![],
         }
     }
@@ -155,6 +192,8 @@ pub(crate) struct Opened {
     pub id: Option<Uuid>,
     pub count: Option<u64>,
     pub quiet: bool,
+    /// The time by the sender's clock, as they wrote it.
+    pub said_at: Option<String>,
     /// `None` for what this version doesn't know, and for what is broken.
     pub content: Option<Content>,
 }
@@ -166,6 +205,8 @@ struct Outside {
     count: u64,
     #[serde(default)]
     quiet: bool,
+    #[serde(default)]
+    sent_at: Option<String>,
 }
 
 /// The bytes to encrypt. `body` holds the kind and what belongs to it.
@@ -190,7 +231,7 @@ pub(crate) fn seal(
 }
 
 pub(crate) fn open(text: &[u8]) -> Opened {
-    let broken = Opened { id: None, count: None, quiet: false, content: None };
+    let broken = Opened { id: None, count: None, quiet: false, said_at: None, content: None };
     if text.len() > MAX_MESSAGE {
         return broken;
     }
@@ -207,7 +248,9 @@ pub(crate) fn open(text: &[u8]) -> Opened {
     // SQLite counts only this far.
     let count = Some(outside.count).filter(|count| i64::try_from(*count).is_ok());
     let quiet = content.as_ref().map_or(outside.quiet, Content::is_quiet);
-    Opened { id: Some(outside.id), count, quiet, content }
+    // Only a time, and nothing longer.
+    let said_at = outside.sent_at.filter(|time| time.len() <= 40);
+    Opened { id: Some(outside.id), count, quiet, said_at, content }
 }
 
 /// Milliseconds since 1970 as `2026-12-30T08:00:00Z`.

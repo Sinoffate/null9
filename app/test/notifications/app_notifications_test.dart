@@ -22,6 +22,7 @@ import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
+import '../health/health_samples.dart';
 import 'fake_notices.dart';
 
 void main() {
@@ -81,8 +82,8 @@ void main() {
     'message': messageJson(message, createdAt: DateTime.now()),
   });
 
-  Future<Message> arrive(String body, {String? root}) async {
-    final message = api.post('releases', body, root: root);
+  Future<Message> arrive(String body, {String? root, NewPoll? poll}) async {
+    final message = api.post('releases', body, root: root, poll: poll);
     push(message);
     await pumpEventQueue();
     return message;
@@ -105,6 +106,116 @@ void main() {
     calls.state.value = const CallState(phase: CallPhase.inCall);
     await arrive('<@ann> after');
     expect(system.visible.values.single.body, contains('after'));
+  });
+
+  group('a warning about the machine', () {
+    Future<void> warn(List<Json> warnings) async {
+      live.push({'type': 'health', 'warnings': warnings});
+      await pumpEventQueue();
+    }
+
+    setUp(
+      () => device
+        ..isTestVersion = true
+        ..triesLater = true,
+    );
+
+    test('comes once, and goes when it is over', () async {
+      await connect();
+      await warn([warningJson()]);
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Your Null9 server runs short of space');
+      expect(notice.body, 'The disk for files has 15% or less left.');
+
+      // The person took it away, and the app connects again.
+      system.visible.clear();
+      live.drop();
+      app.session!.pause();
+      app.session!.resume();
+      await pumpEventQueue();
+      live.ready({'s1': 100});
+      await warn([warningJson()]);
+      expect(system.visible, isEmpty);
+
+      await warn([warningJson(id: 'w2', level: 'act')]);
+      expect(
+        system.visible.values.single.title,
+        'The disk for files is almost full',
+      );
+      await warn([]);
+      expect(system.visible, isEmpty);
+      await warn([warningJson(id: 'w3')]);
+      expect(system.visible, hasLength(1));
+    });
+
+    test('does not come again after a restart of the app', () async {
+      await connect();
+      await warn([warningJson()]);
+      expect(system.visible, hasLength(1));
+      final others = FakeNotices();
+      notifications.dispose();
+      notifications = AppNotifications(
+        app: app,
+        device: device,
+        system: others,
+        isInFront: () => true,
+      );
+      await connect();
+      await warn([warningJson(), warningJson(about: 'memory', id: 'w2')]);
+      expect(others.visible.values.single.title, 'Memory is short');
+    });
+
+    test('needs the switch', () async {
+      device.triesLater = false;
+      await connect();
+      await warn([warningJson()]);
+      expect(system.visible, isEmpty);
+    });
+
+    test('waits for the end of do not disturb and of streaming', () async {
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      await connect();
+      await warn([warningJson()]);
+      expect(system.visible, isEmpty);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        shares: [
+          CallShare(id: '1', name: 'Ann', isMine: true, isEncrypted: true),
+        ],
+      );
+      api.notifications = const NotificationSettings();
+      live.push({'type': 'notifications_changed'});
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      calls.state.value = const CallState();
+      await pumpEventQueue();
+      expect(system.visible, hasLength(1));
+    });
+
+    test('opens the page when it is clicked', () async {
+      await connect();
+      await warn([warningJson(about: 'upload')]);
+      expect(system.visible.values.single.title, 'Your line is almost full');
+      system.click(system.visible.keys.single);
+      await pumpEventQueue();
+      // Also when there was no screen yet to open it on.
+      var opened = 0;
+      final listening = notifications.healthOpened.listen((_) => opened++);
+      addTearDown(listening.cancel);
+      await pumpEventQueue();
+      expect(opened, 1);
+      system.click(system.visible.keys.single);
+      await pumpEventQueue();
+      expect(opened, 2);
+    });
+
+    test('goes with the session', () async {
+      await connect();
+      await warn([warningJson()]);
+      await app.signOut();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
   });
 
   group('a call that the app ended', () {
@@ -175,6 +286,15 @@ void main() {
     },
   );
 
+  test('a poll that mentions someone is shown by its question', () async {
+    await connect();
+    await arrive(
+      'When, <@ann>?',
+      poll: (answers: ['Now', 'Later'], several: false, minutes: 60),
+    );
+    expect(system.visible.values.single.body, 'When, @Ann?');
+  });
+
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();
     await arrive('nothing special');
@@ -223,11 +343,55 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
     expect(system.visible, isEmpty);
     expect(notifications.store.isLoaded.value, isFalse);
+  });
+
+  group('a report', () {
+    Future<void> hear(String type) async {
+      live.push({'type': type, 'server_id': 's1', 'is_new': true});
+      await pumpEventQueue();
+    }
+
+    test('is told to whoever handles it and to whoever sent it', () async {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+      await connect();
+      await hear('reports_changed');
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await hear('reports_changed');
+      expect(
+        system.visible.values.single.title,
+        startsWith('There is a new report in '),
+      );
+      await hear('report_handled');
+      expect(system.visible.values.last.title, 'Your report was looked at');
+    });
+
+    test('waits for the next release', () async {
+      isInFront = false;
+      await connect();
+      await hear('reports_changed');
+      await hear('report_handled');
+      expect(system.visible, isEmpty);
+    });
+
+    test('is silent during do not disturb', () async {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await hear('reports_changed');
+      expect(system.visible, isEmpty);
+    });
   });
 
   group('a poke', () {

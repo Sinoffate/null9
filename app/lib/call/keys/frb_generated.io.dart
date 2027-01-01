@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 
 import 'frb_generated.dart';
+import 'messages.dart';
 import 'names.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
@@ -26,6 +27,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BackupCodePtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCodePtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BackupDraftPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraftPtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_CallDevicePtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallDevicePtr;
 
@@ -34,12 +43,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallGroupPtr;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_FileOpenerPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpenerPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_FileSealerPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealerPtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_ListenerGroupPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroupPtr;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_MessageStorePtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStorePtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_SpeakerGroupPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroupPtr;
+
+  @protected
+  BackupCode
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    dynamic raw,
+  );
+
+  @protected
+  BackupDraft
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    dynamic raw,
+  );
 
   @protected
   CallDevice
@@ -54,8 +87,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FileOpener
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    dynamic raw,
+  );
+
+  @protected
+  FileSealer
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    dynamic raw,
+  );
+
+  @protected
   ListenerGroup
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
+    dynamic raw,
+  );
+
+  @protected
+  MessageStore
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
     dynamic raw,
   );
 
@@ -66,8 +117,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BackupDraft
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    dynamic raw,
+  );
+
+  @protected
   CallGroup
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallGroup(
+    dynamic raw,
+  );
+
+  @protected
+  FileOpener
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    dynamic raw,
+  );
+
+  @protected
+  FileSealer
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
     dynamic raw,
   );
 
@@ -78,8 +147,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MessageStore
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    dynamic raw,
+  );
+
+  @protected
   SpeakerGroup
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
+    dynamic raw,
+  );
+
+  @protected
+  BackupCode
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    dynamic raw,
+  );
+
+  @protected
+  BackupDraft
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
     dynamic raw,
   );
 
@@ -96,14 +183,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FileSealer
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    dynamic raw,
+  );
+
+  @protected
   ListenerGroup
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
     dynamic raw,
   );
 
   @protected
+  MessageStore
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    dynamic raw,
+  );
+
+  @protected
   SpeakerGroup
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
+    dynamic raw,
+  );
+
+  @protected
+  BackupCode
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    dynamic raw,
+  );
+
+  @protected
+  BackupDraft
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
     dynamic raw,
   );
 
@@ -120,8 +231,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FileOpener
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    dynamic raw,
+  );
+
+  @protected
+  FileSealer
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    dynamic raw,
+  );
+
+  @protected
   ListenerGroup
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
+    dynamic raw,
+  );
+
+  @protected
+  MessageStore
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
     dynamic raw,
   );
 
@@ -135,7 +264,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  BackupPart dco_decode_backup_part(dynamic raw);
+
+  @protected
+  BackupPlan dco_decode_backup_plan(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  OfferedDevice dco_decode_box_autoadd_offered_device(dynamic raw);
+
+  @protected
+  ReceivedWelcome dco_decode_box_autoadd_received_welcome(dynamic raw);
+
+  @protected
+  SealedFile dco_decode_box_autoadd_sealed_file(dynamic raw);
+
+  @protected
+  StoredConversation dco_decode_box_autoadd_stored_conversation(dynamic raw);
+
+  @protected
+  StoredMessage dco_decode_box_autoadd_stored_message(dynamic raw);
+
+  @protected
+  StoredNews dco_decode_box_autoadd_stored_news(dynamic raw);
+
+  @protected
+  WrittenText dco_decode_box_autoadd_written_text(dynamic raw);
 
   @protected
   CallKeyError dco_decode_call_key_error(dynamic raw);
@@ -147,19 +306,85 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommitResult dco_decode_commit_result(dynamic raw);
 
   @protected
+  ConversationKind dco_decode_conversation_kind(dynamic raw);
+
+  @protected
+  ConversationMember dco_decode_conversation_member(dynamic raw);
+
+  @protected
+  ConversationState dco_decode_conversation_state(dynamic raw);
+
+  @protected
+  DeviceStanding dco_decode_device_standing(dynamic raw);
+
+  @protected
+  DraftPart dco_decode_draft_part(dynamic raw);
+
+  @protected
+  FoundMessage dco_decode_found_message(dynamic raw);
+
+  @protected
+  HistoryCopy dco_decode_history_copy(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  KnownFile dco_decode_known_file(dynamic raw);
+
+  @protected
+  LineEntry dco_decode_line_entry(dynamic raw);
+
+  @protected
+  LineEvent dco_decode_line_event(dynamic raw);
+
+  @protected
+  LineEventKind dco_decode_line_event_kind(dynamic raw);
+
+  @protected
+  LineKind dco_decode_line_kind(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<BackupPart> dco_decode_list_backup_part(dynamic raw);
 
   @protected
   List<CallMember> dco_decode_list_call_member(dynamic raw);
 
   @protected
+  List<ConversationMember> dco_decode_list_conversation_member(dynamic raw);
+
+  @protected
+  List<DraftPart> dco_decode_list_draft_part(dynamic raw);
+
+  @protected
+  List<FoundMessage> dco_decode_list_found_message(dynamic raw);
+
+  @protected
+  List<HistoryCopy> dco_decode_list_history_copy(dynamic raw);
+
+  @protected
+  List<KnownFile> dco_decode_list_known_file(dynamic raw);
+
+  @protected
+  List<LineEntry> dco_decode_list_line_entry(dynamic raw);
+
+  @protected
+  List<LineEvent> dco_decode_list_line_event(dynamic raw);
+
+  @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<LoadedPart> dco_decode_list_loaded_part(dynamic raw);
+
+  @protected
+  List<OfferedDevice> dco_decode_list_offered_device(dynamic raw);
 
   @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
@@ -171,10 +396,108 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<SealedFile> dco_decode_list_sealed_file(dynamic raw);
+
+  @protected
+  List<StartedGroup> dco_decode_list_started_group(dynamic raw);
+
+  @protected
+  List<StoredConversation> dco_decode_list_stored_conversation(dynamic raw);
+
+  @protected
+  List<StoredEntry> dco_decode_list_stored_entry(dynamic raw);
+
+  @protected
+  List<StoredMessage> dco_decode_list_stored_message(dynamic raw);
+
+  @protected
+  List<StoredReaction> dco_decode_list_stored_reaction(dynamic raw);
+
+  @protected
+  List<VerifiedKey> dco_decode_list_verified_key(dynamic raw);
+
+  @protected
+  List<WaitingMessage> dco_decode_list_waiting_message(dynamic raw);
+
+  @protected
+  LoadedPart dco_decode_loaded_part(dynamic raw);
+
+  @protected
+  MessageError dco_decode_message_error(dynamic raw);
+
+  @protected
   NewCommit dco_decode_new_commit(dynamic raw);
 
   @protected
+  NewPackages dco_decode_new_packages(dynamic raw);
+
+  @protected
+  NextKind dco_decode_next_kind(dynamic raw);
+
+  @protected
+  NextStep dco_decode_next_step(dynamic raw);
+
+  @protected
+  OfferedDevice dco_decode_offered_device(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  StoredConversation? dco_decode_opt_box_autoadd_stored_conversation(
+    dynamic raw,
+  );
+
+  @protected
+  StoredMessage? dco_decode_opt_box_autoadd_stored_message(dynamic raw);
+
+  @protected
+  StoredNews? dco_decode_opt_box_autoadd_stored_news(dynamic raw);
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  PackedHistory dco_decode_packed_history(dynamic raw);
+
+  @protected
+  ReceivedWelcome dco_decode_received_welcome(dynamic raw);
+
+  @protected
+  SealedFile dco_decode_sealed_file(dynamic raw);
+
+  @protected
+  SealedIndex dco_decode_sealed_index(dynamic raw);
+
+  @protected
+  StartedGroup dco_decode_started_group(dynamic raw);
+
+  @protected
+  StoredConversation dco_decode_stored_conversation(dynamic raw);
+
+  @protected
+  StoredEntry dco_decode_stored_entry(dynamic raw);
+
+  @protected
+  StoredMessage dco_decode_stored_message(dynamic raw);
+
+  @protected
+  StoredNews dco_decode_stored_news(dynamic raw);
+
+  @protected
+  StoredNewsKind dco_decode_stored_news_kind(dynamic raw);
+
+  @protected
+  StoredPage dco_decode_stored_page(dynamic raw);
+
+  @protected
+  StoredReaction dco_decode_stored_reaction(dynamic raw);
+
+  @protected
+  TakenBack dco_decode_taken_back(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -189,7 +512,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  VerifiedKey dco_decode_verified_key(dynamic raw);
+
+  @protected
+  WaitingMessage dco_decode_waiting_message(dynamic raw);
+
+  @protected
   WhisperOffer dco_decode_whisper_offer(dynamic raw);
+
+  @protected
+  WrittenText dco_decode_written_text(dynamic raw);
+
+  @protected
+  BackupCode
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BackupDraft
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CallDevice
@@ -204,8 +548,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FileOpener
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FileSealer
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ListenerGroup
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MessageStore
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
     SseDeserializer deserializer,
   );
 
@@ -216,8 +578,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BackupDraft
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CallGroup
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallGroup(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FileOpener
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FileSealer
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
     SseDeserializer deserializer,
   );
 
@@ -228,8 +608,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MessageStore
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpeakerGroup
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BackupCode
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BackupDraft
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
     SseDeserializer deserializer,
   );
 
@@ -246,14 +644,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FileSealer
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ListenerGroup
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
     SseDeserializer deserializer,
   );
 
   @protected
+  MessageStore
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SpeakerGroup
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BackupCode
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BackupDraft
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
     SseDeserializer deserializer,
   );
 
@@ -270,8 +692,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FileOpener
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FileSealer
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ListenerGroup
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MessageStore
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
     SseDeserializer deserializer,
   );
 
@@ -285,7 +725,45 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  BackupPart sse_decode_backup_part(SseDeserializer deserializer);
+
+  @protected
+  BackupPlan sse_decode_backup_plan(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  OfferedDevice sse_decode_box_autoadd_offered_device(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ReceivedWelcome sse_decode_box_autoadd_received_welcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SealedFile sse_decode_box_autoadd_sealed_file(SseDeserializer deserializer);
+
+  @protected
+  StoredConversation sse_decode_box_autoadd_stored_conversation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StoredMessage sse_decode_box_autoadd_stored_message(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StoredNews sse_decode_box_autoadd_stored_news(SseDeserializer deserializer);
+
+  @protected
+  WrittenText sse_decode_box_autoadd_written_text(SseDeserializer deserializer);
 
   @protected
   CallKeyError sse_decode_call_key_error(SseDeserializer deserializer);
@@ -297,19 +775,93 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CommitResult sse_decode_commit_result(SseDeserializer deserializer);
 
   @protected
+  ConversationKind sse_decode_conversation_kind(SseDeserializer deserializer);
+
+  @protected
+  ConversationMember sse_decode_conversation_member(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConversationState sse_decode_conversation_state(SseDeserializer deserializer);
+
+  @protected
+  DeviceStanding sse_decode_device_standing(SseDeserializer deserializer);
+
+  @protected
+  DraftPart sse_decode_draft_part(SseDeserializer deserializer);
+
+  @protected
+  FoundMessage sse_decode_found_message(SseDeserializer deserializer);
+
+  @protected
+  HistoryCopy sse_decode_history_copy(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  KnownFile sse_decode_known_file(SseDeserializer deserializer);
+
+  @protected
+  LineEntry sse_decode_line_entry(SseDeserializer deserializer);
+
+  @protected
+  LineEvent sse_decode_line_event(SseDeserializer deserializer);
+
+  @protected
+  LineEventKind sse_decode_line_event_kind(SseDeserializer deserializer);
+
+  @protected
+  LineKind sse_decode_line_kind(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<BackupPart> sse_decode_list_backup_part(SseDeserializer deserializer);
 
   @protected
   List<CallMember> sse_decode_list_call_member(SseDeserializer deserializer);
 
   @protected
+  List<ConversationMember> sse_decode_list_conversation_member(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DraftPart> sse_decode_list_draft_part(SseDeserializer deserializer);
+
+  @protected
+  List<FoundMessage> sse_decode_list_found_message(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<HistoryCopy> sse_decode_list_history_copy(SseDeserializer deserializer);
+
+  @protected
+  List<KnownFile> sse_decode_list_known_file(SseDeserializer deserializer);
+
+  @protected
+  List<LineEntry> sse_decode_list_line_entry(SseDeserializer deserializer);
+
+  @protected
+  List<LineEvent> sse_decode_list_line_event(SseDeserializer deserializer);
+
+  @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LoadedPart> sse_decode_list_loaded_part(SseDeserializer deserializer);
+
+  @protected
+  List<OfferedDevice> sse_decode_list_offered_device(
     SseDeserializer deserializer,
   );
 
@@ -323,10 +875,124 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<SealedFile> sse_decode_list_sealed_file(SseDeserializer deserializer);
+
+  @protected
+  List<StartedGroup> sse_decode_list_started_group(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<StoredConversation> sse_decode_list_stored_conversation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<StoredEntry> sse_decode_list_stored_entry(SseDeserializer deserializer);
+
+  @protected
+  List<StoredMessage> sse_decode_list_stored_message(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<StoredReaction> sse_decode_list_stored_reaction(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<VerifiedKey> sse_decode_list_verified_key(SseDeserializer deserializer);
+
+  @protected
+  List<WaitingMessage> sse_decode_list_waiting_message(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LoadedPart sse_decode_loaded_part(SseDeserializer deserializer);
+
+  @protected
+  MessageError sse_decode_message_error(SseDeserializer deserializer);
+
+  @protected
   NewCommit sse_decode_new_commit(SseDeserializer deserializer);
 
   @protected
+  NewPackages sse_decode_new_packages(SseDeserializer deserializer);
+
+  @protected
+  NextKind sse_decode_next_kind(SseDeserializer deserializer);
+
+  @protected
+  NextStep sse_decode_next_step(SseDeserializer deserializer);
+
+  @protected
+  OfferedDevice sse_decode_offered_device(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  StoredConversation? sse_decode_opt_box_autoadd_stored_conversation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StoredMessage? sse_decode_opt_box_autoadd_stored_message(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StoredNews? sse_decode_opt_box_autoadd_stored_news(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  PackedHistory sse_decode_packed_history(SseDeserializer deserializer);
+
+  @protected
+  ReceivedWelcome sse_decode_received_welcome(SseDeserializer deserializer);
+
+  @protected
+  SealedFile sse_decode_sealed_file(SseDeserializer deserializer);
+
+  @protected
+  SealedIndex sse_decode_sealed_index(SseDeserializer deserializer);
+
+  @protected
+  StartedGroup sse_decode_started_group(SseDeserializer deserializer);
+
+  @protected
+  StoredConversation sse_decode_stored_conversation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StoredEntry sse_decode_stored_entry(SseDeserializer deserializer);
+
+  @protected
+  StoredMessage sse_decode_stored_message(SseDeserializer deserializer);
+
+  @protected
+  StoredNews sse_decode_stored_news(SseDeserializer deserializer);
+
+  @protected
+  StoredNewsKind sse_decode_stored_news_kind(SseDeserializer deserializer);
+
+  @protected
+  StoredPage sse_decode_stored_page(SseDeserializer deserializer);
+
+  @protected
+  StoredReaction sse_decode_stored_reaction(SseDeserializer deserializer);
+
+  @protected
+  TakenBack sse_decode_taken_back(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -341,7 +1007,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  VerifiedKey sse_decode_verified_key(SseDeserializer deserializer);
+
+  @protected
+  WaitingMessage sse_decode_waiting_message(SseDeserializer deserializer);
+
+  @protected
   WhisperOffer sse_decode_whisper_offer(SseDeserializer deserializer);
+
+  @protected
+  WrittenText sse_decode_written_text(SseDeserializer deserializer);
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    BackupCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    BackupDraft self,
+    SseSerializer serializer,
+  );
 
   @protected
   void
@@ -359,8 +1048,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    FileOpener self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    FileSealer self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
     ListenerGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    MessageStore self,
     SseSerializer serializer,
   );
 
@@ -373,8 +1083,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    BackupDraft self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallGroup(
     CallGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    FileOpener self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    FileSealer self,
     SseSerializer serializer,
   );
 
@@ -387,8 +1118,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    MessageStore self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
     SpeakerGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    BackupCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    BackupDraft self,
     SseSerializer serializer,
   );
 
@@ -408,6 +1160,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    FileSealer self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
     ListenerGroup self,
     SseSerializer serializer,
@@ -415,8 +1174,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    MessageStore self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
     SpeakerGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    BackupCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    BackupDraft self,
     SseSerializer serializer,
   );
 
@@ -436,8 +1216,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    FileOpener self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    FileSealer self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
     ListenerGroup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    MessageStore self,
     SseSerializer serializer,
   );
 
@@ -452,7 +1253,61 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_backup_part(BackupPart self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_backup_plan(BackupPlan self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_offered_device(
+    OfferedDevice self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_received_welcome(
+    ReceivedWelcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_sealed_file(
+    SealedFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_stored_conversation(
+    StoredConversation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_stored_message(
+    StoredMessage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_stored_news(
+    StoredNews self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_written_text(
+    WrittenText self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_call_key_error(CallKeyError self, SseSerializer serializer);
@@ -464,13 +1319,67 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_commit_result(CommitResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_conversation_kind(
+    ConversationKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_conversation_member(
+    ConversationMember self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_conversation_state(
+    ConversationState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_device_standing(
+    DeviceStanding self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_draft_part(DraftPart self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_found_message(FoundMessage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_copy(HistoryCopy self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_known_file(KnownFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_line_entry(LineEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_line_event(LineEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_line_event_kind(LineEventKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_line_kind(LineKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_backup_part(
+    List<BackupPart> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_call_member(
@@ -479,8 +1388,62 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_conversation_member(
+    List<ConversationMember> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_draft_part(
+    List<DraftPart> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_found_message(
+    List<FoundMessage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_history_copy(
+    List<HistoryCopy> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_known_file(
+    List<KnownFile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_line_entry(
+    List<LineEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_line_event(
+    List<LineEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_list_prim_u_8_strict(
     List<Uint8List> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_loaded_part(
+    List<LoadedPart> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_offered_device(
+    List<OfferedDevice> self,
     SseSerializer serializer,
   );
 
@@ -500,13 +1463,157 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_sealed_file(
+    List<SealedFile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_started_group(
+    List<StartedGroup> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_stored_conversation(
+    List<StoredConversation> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_stored_entry(
+    List<StoredEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_stored_message(
+    List<StoredMessage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_stored_reaction(
+    List<StoredReaction> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_verified_key(
+    List<VerifiedKey> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_waiting_message(
+    List<WaitingMessage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_loaded_part(LoadedPart self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_message_error(MessageError self, SseSerializer serializer);
+
+  @protected
   void sse_encode_new_commit(NewCommit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_new_packages(NewPackages self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_next_kind(NextKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_next_step(NextStep self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_offered_device(OfferedDevice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_stored_conversation(
+    StoredConversation? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_stored_message(
+    StoredMessage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_stored_news(
+    StoredNews? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_packed_history(PackedHistory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_received_welcome(
+    ReceivedWelcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sealed_file(SealedFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sealed_index(SealedIndex self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_started_group(StartedGroup self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stored_conversation(
+    StoredConversation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_stored_entry(StoredEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stored_message(StoredMessage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stored_news(StoredNews self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stored_news_kind(
+    StoredNewsKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_stored_page(StoredPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_stored_reaction(
+    StoredReaction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_taken_back(TakenBack self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
@@ -521,7 +1628,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_verified_key(VerifiedKey self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_waiting_message(
+    WaitingMessage self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_whisper_offer(WhisperOffer self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_written_text(WrittenText self, SseSerializer serializer);
 }
 
 // Section: wire_class
@@ -537,6 +1656,74 @@ class RustLibWire implements BaseWire {
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
     : _lookup = dynamicLibrary.lookup;
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCodePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCodePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCodePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCode =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupCodePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraftPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraftPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraftPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraft =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBackupDraftPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallDevice(
@@ -607,6 +1794,74 @@ class RustLibWire implements BaseWire {
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpenerPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpenerPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpenerPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpener =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileOpenerPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealerPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealerPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealerPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealer =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerFileSealerPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
     ffi.Pointer<ffi.Void> ptr,
   ) {
@@ -638,6 +1893,40 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroupPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStorePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStorePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStorePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_null9_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStore =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMessageStorePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
