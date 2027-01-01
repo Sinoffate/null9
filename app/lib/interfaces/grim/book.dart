@@ -8,6 +8,7 @@ import '../../profiles/person_picture.dart';
 import '../../screens/timeline_view.dart';
 import '../../state/timeline.dart';
 import '../../theme/palette.dart';
+import '../../theme/reading.dart';
 import '../scene_fonts.dart';
 import '../text_channels.dart';
 import 'breakable.dart';
@@ -182,7 +183,7 @@ class _Tabs extends StatelessWidget {
     final GrimScope(:host, :state) = GrimScope.of(context);
     final session = host.session;
     return SizedBox(
-      height: MediaQuery.textScalerOf(context).scale(_height).clamp(44, 60),
+      height: ReadingScope.room(context, _height).clamp(44, 60),
       child: ListenableBuilder(
         listenable: session,
         builder: (context, _) => LayoutBuilder(
@@ -297,7 +298,7 @@ class Canticles extends StatelessWidget {
                 ),
               ),
           ];
-          final text = MediaQuery.textScalerOf(context).scale(1);
+          final text = ReadingScope.room(context);
           final across = text > 1.4 ? 1 : 2;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

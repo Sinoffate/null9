@@ -16,3 +16,10 @@ abstract interface class FileSource {
     void Function(int received)? onProgress,
   });
 }
+
+/// A [FileSource] that can stop early. Files of private conversations can't: all of one has to
+/// be here before the app knows that nobody changed it.
+abstract interface class PartialFileSource {
+  /// The first [bytes] of a shared file, or all of a shorter one.
+  Future<Uint8List> readStart(String fileId, {required int bytes});
+}

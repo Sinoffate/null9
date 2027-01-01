@@ -13,6 +13,7 @@ import 'open_app.dart';
 /// Those that no channel can deny, as docs/server-api.md lists them, and `manage_roles`, which
 /// means nothing in a channel.
 const _serverOnly = {
+  'handle_reports',
   'manage_emoji',
   'administrator',
   'manage_roles',
@@ -29,7 +30,6 @@ const _serverOnly = {
   'time_out_members',
   'turn_off_join_sounds',
   'view_log',
-  'give_roles',
   'share_themes',
   'remove_themes',
   'use_join_sound',

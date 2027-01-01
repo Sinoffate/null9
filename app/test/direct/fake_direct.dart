@@ -7,6 +7,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/two_factor/models.dart';
+import 'package:null9/voice_messages/voice_draft.dart';
 
 const tess = DirectPerson(id: 'tess', name: 'Tess', username: 'tess');
 const mako = DirectPerson(id: 'mako', name: 'Mako', username: 'mako');
@@ -42,6 +43,9 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   final clearing = StreamController<String>.broadcast();
   ApiException? problem;
   bool? hasErased;
+
+  /// Why closing goes wrong.
+  Exception? closeFailure;
 
   void change(void Function() how) {
     how();
@@ -144,15 +148,39 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   final letIn = <String, List<OwnDevice>>{};
 
   @override
+  List<DirectCopy> copies = const [];
+
+  @override
+  Future<void> copyTo(OwnDevice device) => did('copy to ${device.sessionId}');
+
+  @override
+  Future<void> closeCopy(DirectCopy copy) async {
+    await did('close copy ${copy.sessionId}');
+    change(() => copies = [...copies]..remove(copy));
+  }
+
+  @override
   Future<void> startOver({required String password, Proof? proof}) =>
       did('start over with $password');
 
   @override
-  Future<void> close({required bool erases}) async => hasErased = erases;
+  Future<void> close({required bool erases}) async {
+    hasErased = erases;
+    if (closeFailure case final failure?) throw failure;
+  }
 
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async =>
-      throw const ApiException(ApiProblem.notFound, 'It is not here.');
+      switch (contents[fileId]) {
+        final content? => Uint8List.fromList(content),
+        null => throw const ApiException(
+          ApiProblem.notFound,
+          'It is not here.',
+        ),
+      };
+
+  /// What is in shared files, by their id.
+  final contents = <String, List<int>>{};
 
   @override
   Future<void> downloadFile(
@@ -229,6 +257,8 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   @override
   final draftFiles = ValueNotifier<List<OutgoingFile>>([]);
   @override
+  final voiceDraft = ValueNotifier<VoiceDraft?>(null);
+  @override
   DirectHold? hold;
   @override
   late List<DirectDevice> devices;
@@ -259,6 +289,16 @@ class FakeChat extends ChangeNotifier implements DirectChat {
 
   @override
   Future<void> loadTo(String id) async => direct.log.add('load to $id');
+
+  @override
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) async => [
+    for (final entry in entries.reversed)
+      if (entry is DirectMessage &&
+          entry.files.isNotEmpty &&
+          entry.voiceLength == null &&
+          (before == null || entry.number < before))
+        entry,
+  ].take(50).toList();
 
   @override
   void send(
@@ -361,6 +401,12 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   @override
   Future<void> sendAnyway(HoldNewDevice hold) async {
     await did('send anyway');
+    change(() => this.hold = null);
+  }
+
+  @override
+  Future<void> letStay(HoldReturned hold) async {
+    await did('let stay ${hold.people.map((one) => one.id).join(',')}');
     change(() => this.hold = null);
   }
 

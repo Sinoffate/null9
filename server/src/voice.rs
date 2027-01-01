@@ -239,6 +239,7 @@ pub async fn move_to(
         return Err(Error::NotFound);
     }
     access.require_in(to, Permissions::MOVE_MEMBERS)?;
+    access.require_above_member_in(&mut tx, Place::Channel(to), user_id).await?;
     require_voice(&mut tx, to).await?;
     if to == channel_id {
         return Err(Error::Conflict("They are in that channel already."));
@@ -286,7 +287,7 @@ async fn control(
 ) -> Result<Access> {
     let access = access::lock_for_channel(db, channel_id, caller.user_id).await?;
     access.require_in(channel_id, permission)?;
-    access.require_above_member(db, user_id).await?;
+    access.require_above_member_in(db, Place::Channel(channel_id), user_id).await?;
     Ok(access)
 }
 

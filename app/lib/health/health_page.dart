@@ -10,6 +10,7 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'health_card.dart';
+import 'health_chart.dart';
 import 'health_text.dart';
 import 'health_week.dart';
 import 'machine_health.dart';
@@ -155,7 +156,8 @@ class _HealthPageState extends State<HealthPage> {
         child: Muted(_lookedAt(health.at)),
       ),
       for (final warning in health.warnings) _note(warning, health, rows),
-      _cards(health),
+      _grid(_cards(health)),
+      if (health.knowsBackups) ..._backups(context, health),
       if (isPhone)
         OutlinedButton(
           onPressed: () =>
@@ -196,78 +198,147 @@ class _HealthPageState extends State<HealthPage> {
     );
   }
 
-  Widget _cards(MachineHealth health) {
-    final cards = [
+  static List<Widget> _cards(MachineHealth health) => [
+    HealthCard.space(
+      health.isSameDisk ? 'Files and database' : 'Files',
+      health.files,
+      write: diskText,
+    ),
+    if (!health.isSameDisk)
       HealthCard.space(
-        health.isSameDisk ? 'Files and database' : 'Files',
-        health.files,
+        'Database',
+        health.database,
         write: diskText,
+        more: ', on its own disk',
       ),
-      if (!health.isSameDisk)
-        HealthCard.space(
-          'Database',
-          health.database,
-          write: diskText,
-          more: ', on its own disk',
+    HealthCard.space('Memory', health.memory, write: memoryText),
+    switch (health.processor) {
+      (:final used, :final state) => HealthCard(
+        title: 'Processor',
+        value: '${used.round()}% busy',
+        detail: 'Now',
+        part: used / 100,
+        state: state,
+      ),
+      null => const HealthCard.unknown('Processor'),
+    },
+    switch (health.network) {
+      (:final sent, received: _, :final most?, :final state) => HealthCard(
+        title: 'Upload',
+        value: rateText(sent),
+        detail: 'Of ${numberText(most * 8 / 1e6)} that your line can send',
+        part: sent / max(most, 1),
+        state: state,
+      ),
+      (:final sent, received: _, most: null, state: _) => HealthCard(
+        title: 'Upload',
+        value: rateText(sent),
+        detail: 'To be warned, set NULL9_UPLOAD_MBPS',
+      ),
+      null => const HealthCard.unknown('Upload'),
+    },
+    HealthCard(
+      title: 'In calls',
+      value: health.people == 1 ? '1 person' : '${health.people} people',
+      detail: health.streams == 1 ? '1 stream' : '${health.streams} streams',
+    ),
+  ];
+
+  /// How the nightly backups do.
+  List<Widget> _backups(BuildContext context, MachineHealth health) {
+    const title = SectionTitle('Backups');
+    final backups = health.backups;
+    if (backups == null) {
+      return const [
+        title,
+        Note(
+          title: 'Nightly backups are off.',
+          text:
+              "To turn them on, go to your server's deploy folder and run "
+              './backups.sh on.',
         ),
-      HealthCard.space('Memory', health.memory, write: memoryText),
-      switch (health.processor) {
-        (:final used, :final state) => HealthCard(
-          title: 'Processor',
-          value: '${used.round()}% busy',
-          detail: 'Now',
-          part: used / 100,
-          state: state,
+      ];
+    }
+    String when(DateTime? time) =>
+        time == null ? 'Never' : dateText(context, time);
+    final (:last, :lastTest, :copy, :lostFiles) = (
+      last: backups.last,
+      lastTest: backups.lastTest,
+      copy: backups.copy,
+      lostFiles: backups.lostFiles,
+    );
+    return [
+      title,
+      if (lostFiles > 0)
+        Note(
+          icon: Icons.warning_amber_rounded,
+          title: lostFiles == 1
+              ? 'The server lost a shared file.'
+              : 'The server lost $lostFiles shared files.',
+          text:
+              'Its disk may be failing. If an earlier backup had what is '
+              'missing, restore.sh brings it back.',
         ),
-        null => const HealthCard.unknown('Processor'),
-      },
-      switch (health.network) {
-        (:final sent, received: _, :final most?, :final state) => HealthCard(
-          title: 'Upload',
-          value: rateText(sent),
-          detail: 'Of ${numberText(most * 8 / 1e6)} that your line can send',
-          part: sent / max(most, 1),
-          state: state,
+      _grid([
+        HealthCard(
+          title: 'Last good backup',
+          value: when(last),
+          detail: 'One each night',
+          state: health.stateOf(const {HealthPart.backup}),
         ),
-        (:final sent, received: _, most: null, state: _) => HealthCard(
-          title: 'Upload',
-          value: rateText(sent),
-          detail: 'To be warned, set NULL9_UPLOAD_MBPS',
+        HealthCard(
+          title: 'Last good test',
+          value: when(lastTest),
+          detail: 'Restores one each week, to see that it works',
+          state: health.stateOf(const {HealthPart.backupTest}),
         ),
-        null => const HealthCard.unknown('Upload'),
-      },
-      HealthCard(
-        title: 'In calls',
-        value: health.people == 1 ? '1 person' : '${health.people} people',
-        detail: health.streams == 1 ? '1 stream' : '${health.streams} streams',
+        if (copy == null)
+          const HealthCard(
+            title: 'Second folder',
+            value: 'None',
+            detail: 'A broken disk takes the backups with it',
+          )
+        else
+          HealthCard(
+            title: 'Second folder',
+            value: when(copy.last),
+            detail: 'The last backup that got there',
+            state: health.stateOf(const {HealthPart.backupCopy}),
+          ),
+      ]),
+      const Muted(
+        'What people delete stays in backups for up to 4 weeks, unless you '
+        'changed that. The key for two-factor sign-in is in no backup: keep a '
+        'copy of secrets/two-factor-key yourself.',
       ),
     ];
-    return LayoutBuilder(
-      builder: (context, box) {
-        final columns = box.maxWidth >= 660
-            ? 3
-            : box.maxWidth >= 440
-            ? 2
-            : 1;
-        return Column(
-          spacing: 12,
-          children: [
-            for (var i = 0; i < cards.length; i += columns)
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    for (var j = i; j < i + columns; j++)
-                      Expanded(child: cards.elementAtOrNull(j) ?? const Row()),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
   }
+
+  static Widget _grid(List<Widget> cards) => LayoutBuilder(
+    builder: (context, box) {
+      final columns = box.maxWidth >= 660
+          ? 3
+          : box.maxWidth >= 440
+          ? 2
+          : 1;
+      return Column(
+        spacing: 12,
+        children: [
+          for (var i = 0; i < cards.length; i += columns)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  for (var j = i; j < i + columns; j++)
+                    Expanded(child: cards.elementAtOrNull(j) ?? const Row()),
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 /// For the first minute after the server started.

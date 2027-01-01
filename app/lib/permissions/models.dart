@@ -30,6 +30,7 @@ class Role {
     this.always = const {},
     this.never,
     this.color,
+    this.isHiddenInList,
     this.limits = const {},
   });
 
@@ -47,6 +48,7 @@ class Role {
         final String code => readColour(code),
         _ => null,
       },
+      isHiddenInList = json['hidden_in_list'] as bool?,
       limits = limitsIn(json['limits']);
 
   final String id;
@@ -67,6 +69,9 @@ class Role {
 
   /// The colour that names have, as it was picked. `Palette` makes it readable.
   final Color? color;
+
+  /// Whether the people list puts nobody under it. Null on a server that is too old for that.
+  final bool? isHiddenInList;
 
   /// The most that it lets its people do. Only those that are set.
   final Map<String, int> limits;
@@ -147,6 +152,34 @@ class Place implements Movable {
 
   @override
   int get hashCode => Object.hash(id, isGroup);
+}
+
+/// A role that someone holds in one channel or group only.
+@immutable
+class PlaceRole {
+  const PlaceRole(this.place, {required this.userId, required this.roleId});
+
+  PlaceRole.fromJson(Json json)
+    : place = switch (json['group_id']) {
+        final String groupId => Place.group(groupId),
+        _ => Place.channel(json['channel_id'] as String),
+      },
+      userId = json['user_id'] as String,
+      roleId = json['role_id'] as String;
+
+  final Place place;
+  final String userId;
+  final String roleId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaceRole &&
+      other.place == place &&
+      other.userId == userId &&
+      other.roleId == roleId;
+
+  @override
+  int get hashCode => Object.hash(place, userId, roleId);
 }
 
 /// What a role or person is allowed or denied in one place. Anything in neither
@@ -402,6 +435,7 @@ class ChannelChange {
     this.followsGroup,
     this.after,
     this.sound,
+    this.isFormOnly,
   }) : isMove = false,
        groupId = null;
 
@@ -413,7 +447,8 @@ class ChannelChange {
       emoji = null,
       color = null,
       topic = null,
-      sound = null;
+      sound = null,
+      isFormOnly = null;
 
   final String? name;
   final String? topic;
@@ -425,6 +460,9 @@ class ChannelChange {
   final ({Color? value})? color;
   final bool? followsGroup;
   final VoiceSound? sound;
+
+  /// Whether new messages need a form of the channel.
+  final bool? isFormOnly;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -448,6 +486,7 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+    'form_only': ?isFormOnly,
   };
 }
 

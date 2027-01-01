@@ -56,8 +56,9 @@ class FakePermissionApi implements PermissionApi {
     CameraLimits? cameraLimits,
     (Away?,)? away,
     (String?,)? seerrAddress,
+    (String?,)? temporaryRoleId,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
   );
 
   @override
@@ -87,6 +88,7 @@ class FakePermissionApi implements PermissionApi {
     Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) async => _save(
@@ -105,6 +107,7 @@ class FakePermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (isHiddenInList != null) 'hidden $isHiddenInList',
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
@@ -135,6 +138,44 @@ class FakePermissionApi implements PermissionApi {
     required String roleId,
     required bool isGiven,
   }) async => _save('${isGiven ? 'give' : 'take'} $roleId $userId');
+
+  List<PlaceRole> held = [];
+
+  /// Thrown by the next trial of a role in one place.
+  ApiException? trialRefusal;
+
+  @override
+  Future<List<PlaceRole>> placeRoles(String serverId) async {
+    _note('place roles');
+    return [...held];
+  }
+
+  String _ofRole(PlaceRole role) =>
+      '${role.roleId} ${role.userId} only in ${_of(role.place)}';
+
+  @override
+  Future<RoleEffect> tryPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  }) async {
+    _note('try ${isGiven ? 'give' : 'take'} ${_ofRole(role)}');
+    if (trialRefusal case final refusal?) {
+      trialRefusal = null;
+      throw refusal;
+    }
+    return roleEffect;
+  }
+
+  @override
+  Future<void> setPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  }) async {
+    _save('${isGiven ? 'give' : 'take'} ${_ofRole(role)}');
+    isGiven ? held.add(role) : held.remove(role);
+  }
 
   @override
   Future<List<PermissionOverride>> overrides(
@@ -259,8 +300,15 @@ class FakePermissionApi implements PermissionApi {
   }
 
   @override
-  Future<Preview> preview(String serverId, Subject subject) async {
-    _note('preview ${subject.id}');
+  Future<Preview> preview(
+    String serverId,
+    Subject subject, {
+    Place? heldIn,
+  }) async {
+    _note(
+      'preview ${subject.id}'
+      '${heldIn == null ? '' : ' only in ${_of(heldIn)}'}',
+    );
     return seen;
   }
 

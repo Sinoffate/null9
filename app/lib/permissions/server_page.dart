@@ -1,14 +1,26 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../move_in/move_in_page.dart';
+import '../message_body/message_body.dart' show openInBrowser;
 import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/covered.dart';
+import 'models.dart';
 import 'parts.dart';
+import 'ranks.dart';
 import 'timeouts.dart' show minutesText;
+
+/// How whoever runs a server reads the reports that go only to them. Never taken from the
+/// network.
+final hostReportsGuide = Uri.https(
+  'github.com',
+  '/Sinoffate/null9/blob/main/docs/self-hosting.md',
+).replace(fragment: 'reports-that-only-you-can-read');
 
 /// The server's name, how much people may send when they share a screen, whether they may
 /// record calls, and where those go who are away.
@@ -41,6 +53,7 @@ class _ServerPageState extends State<ServerPage> {
   int? _viewers;
   int? _cameras;
   _Choice? _cameraHeight;
+  (String?,)? _temporaryRole;
   bool _isBusy = false;
 
   ServerDetails get _server => widget.session.server!;
@@ -71,6 +84,7 @@ class _ServerPageState extends State<ServerPage> {
     bool? mayRecord,
     CameraLimits? cameras,
     (String?,)? seerr,
+    (String?,)? temporaryRole,
   }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
@@ -86,6 +100,7 @@ class _ServerPageState extends State<ServerPage> {
         cameraLimits: cameras,
         isRecordingAllowed: mayRecord,
         seerrAddress: seerr,
+        temporaryRoleId: temporaryRole,
       ),
     );
     if (!mounted) return;
@@ -100,10 +115,26 @@ class _ServerPageState extends State<ServerPage> {
         _viewers = null;
         _cameras = null;
         _cameraHeight = null;
+        _temporaryRole = null;
         // As the server wrote it.
         if (seerr != null) _seerr.text = _server.seerrAddress ?? '';
       }
     });
+  }
+
+  Future<void> _openGuide() async {
+    final messenger = ScaffoldMessenger.of(context);
+    var isOpen = false;
+    try {
+      isOpen = await openInBrowser(hostReportsGuide);
+    } on Exception {
+      // The message below covers it.
+    }
+    if (!isOpen) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open a browser.')),
+      );
+    }
   }
 
   @override
@@ -156,6 +187,9 @@ class _ServerPageState extends State<ServerPage> {
     final isAwayChanged = away != savedSetting;
     final hasSeerr =
         widget.session.triesNext && _server.knowsSeerr && may('manage_server');
+    final savedRole = _server.temporaryRoleId;
+    final temporaryRole = (_temporaryRole ?? (savedRole,)).$1;
+    final isRoleChanged = temporaryRole != savedRole;
     final typedSeerr = _seerr.text.trim();
     final seerr = cleanSeerrAddress(typedSeerr);
     final isSeerrWrong = typedSeerr.isNotEmpty && seerr == null;
@@ -166,6 +200,7 @@ class _ServerPageState extends State<ServerPage> {
         !(hasSeerr && isSeerrWrong) &&
         (isRenamed ||
             isSeerrChanged ||
+            isRoleChanged ||
             isLimited ||
             isOther ||
             isAwayChanged ||
@@ -342,6 +377,34 @@ class _ServerPageState extends State<ServerPage> {
                 'A phone needs its screen off and notifications turned on.',
               ),
             ],
+            if (_server.knowsPlaceRoles && may('manage_server')) ...[
+              const SectionTitle('Temporary channels'),
+              DropdownButtonFormField<String?>(
+                key: ValueKey(temporaryRole),
+                initialValue: temporaryRole,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Role for whoever makes a temporary channel',
+                ),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('None')),
+                  for (final role in _server.roles)
+                    if (role.id == savedRole ||
+                        !role.isEveryone &&
+                            may('give_roles') &&
+                            widget.session.outranks(Subject.role(role.id)))
+                      DropdownMenuItem(
+                        value: role.id,
+                        child: Text(role.name, overflow: TextOverflow.ellipsis),
+                      ),
+                ],
+                onChanged: (id) => setState(() => _temporaryRole = (id,)),
+              ),
+              const Muted(
+                'They hold it only in that channel, until it goes away. Channels that '
+                'are there already stay as they are.',
+              ),
+            ],
             if (hasSeerr) ...[
               const SectionTitle('Films and series'),
               Covered(
@@ -380,6 +443,7 @@ class _ServerPageState extends State<ServerPage> {
                       cameras: areCamerasChanged ? cameras : null,
                       mayRecord: isRecordingChanged ? mayRecord : null,
                       seerr: isSeerrChanged ? (seerr,) : null,
+                      temporaryRole: isRoleChanged ? (temporaryRole,) : null,
                     )
                   : null,
               child: const Text('Save'),
@@ -396,6 +460,21 @@ class _ServerPageState extends State<ServerPage> {
                 onPressed: () =>
                     showMoveIn(context, widget.session, toNewServer: false),
                 child: const Text('Move in from Discord or TeamSpeak'),
+              ),
+            ],
+            // Always there, so that it never says whether such a report exists.
+            if (widget.session.triesNext &&
+                _server.ownerId == widget.session.account.id) ...[
+              const SectionTitle('Reports that only the host can read'),
+              const Text(
+                'Whoever runs this server should look for reports regularly. '
+                'The most serious ones, and those about you, go only to them, '
+                'and nothing notifies them.',
+                style: TextStyle(fontSize: 16),
+              ),
+              OutlinedButton(
+                onPressed: () => unawaited(_openGuide()),
+                child: const Text('How to look for them'),
               ),
             ],
           ],

@@ -18,6 +18,7 @@ abstract interface class PermissionApi {
     int? maxViewers,
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
+    (String?,)? temporaryRoleId,
   });
 
   Future<void> createRole(
@@ -46,6 +47,7 @@ abstract interface class PermissionApi {
     Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits,
     Map<String, int?> expectedLimits,
   });
@@ -57,6 +59,22 @@ abstract interface class PermissionApi {
     String serverId, {
     required String userId,
     required String roleId,
+    required bool isGiven,
+  });
+
+  /// The roles held in one place only, in the places that the person can see. Only for a server
+  /// that knows them, like the two below.
+  Future<List<PlaceRole>> placeRoles(String serverId);
+
+  /// What giving or taking [role] would do. Saves nothing.
+  Future<RoleEffect> tryPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  });
+  Future<void> setPlaceRole(
+    String serverId,
+    PlaceRole role, {
     required bool isGiven,
   });
 
@@ -124,7 +142,9 @@ abstract interface class PermissionApi {
 
   /// Why one person can or cannot do each thing in a channel.
   Future<Reasons> reasons(String channelId, String userId);
-  Future<Preview> preview(String serverId, Subject subject);
+
+  /// [heldIn] is for a role: as if someone held it only there.
+  Future<Preview> preview(String serverId, Subject subject, {Place? heldIn});
 
   Future<List<Timeout>> timeouts(String serverId);
   Future<void> timeOut(

@@ -4,7 +4,7 @@ The exact messages behind [direct-messages.md](direct-messages.md), which explai
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
-is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls).
+is built, apart from [calls](#calls).
 That includes the server's part of [direct connections](direct-connections.md).
 
 ## Basics
@@ -145,7 +145,8 @@ A conversation:
   Whoever was left out is in `waiting`. A pair always needs both people.
 - **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
   conversation, only an approved device may make the new group. An app that was never in the
-  group before has no list to compare, so it treats every device as one that it never saw.
+  group before has no list to compare, so it treats every device as one that it never saw. If it has a copy, it still
+  leaves out those who had left.
 - **`leave` without `group_id`, `epoch` and `proposal`** is only for when the group is lost, or no device of this
   person is in it, not counting those that the server already proposed to remove. Otherwise the answer is `409` with `stale`.
 - **In a closed pair** the server takes `leave`, and makes its own proposals, but takes no commits. They come before the
@@ -334,6 +335,7 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 ```json
 { "conversation_id": "<id>", "kind": "pair", "people": ["<user id>", "<user id>"], "number": 340, "seen_at": 1798617600000, "read": 331, "missing": [] }
 { "conversation_id": "<id>", "number": 1, "sent_at": 1798617600000, "from": { "user_id": "<user id>", "session_id": "<session id>" }, "device_key": "<base64>", "message": "{\"v\":1, ...}" }
+{ "conversation_id": "<id>", "number": 12, "sent_at": 1798617600000, "news": "taken_out", "by": "<user id>", "about": ["<user id>"] }
 ```
 
 - Times are in milliseconds since 1970.
@@ -344,7 +346,10 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 - `message` is the text that was in the MLS message, letter for letter. `doubtful` is `true` for one from a device that nobody
   vouched for, if it would change something older. It is left out otherwise.
 - Only messages that people see go along, and what corrects, deletes or reacts to them. Deleted ones don't.
-- The new device skips ids and numbers that it has. It ignores a line without `kind` and `message`. Anything else
+- `news` says who came and went in a group: `added`, `taken_out` or `left`. `by` did it, or is the one who left, and is `null` for the
+  server. `about` has the others that it happened to. Several can have the same number, and their order counts.
+- The new device takes `news` only for entries that it said were missing, and ignores any other word there.
+- The new device skips ids and numbers that it has. It ignores a line without `kind`, `message` and `news`. Anything else
   that doesn't fit makes the whole file unusable.
 
 ## The locked backup
@@ -361,8 +366,13 @@ Explained in [direct-messages.md](direct-messages.md#the-locked-backup). For app
 
 - **`replaces`** is the `version` that the app saw, or 0 if there was none. If another device was faster, the answer is `409` with
   `stale`: read the new index and try again. `version` goes up by one each time, also after `DELETE`.
-- The server puts the new index in place and deletes the parts that it doesn't name, in one transaction. A part that no index names
-  goes after 24 hours.
+- The server puts the new index in place and deletes the parts that only the last one named, in one transaction. A part that no index has
+  named yet stays for 24 hours, so another device can still use it. `DELETE` takes those too.
+- **Without a backup,** also after `DELETE`, `replaces` is 0, and the next `version` goes on from the last one.
+- **`parts`** must be uploaded already. If one is missing, for example because it waited too long, or is there twice, the answer is
+  `400` with `invalid`.
+- `size` in the answer is that of the index and all parts together, sealed.
+- The parts are not reached under `/files`, and nobody else can load them.
 
 **The keys.** The code is 20 random bytes, written in Crockford's Base32 as 32 characters. When reading it, the app ignores
 spaces, hyphens and capitals, and takes an O for a 0 and an I or L for a 1. All keys are made with HKDF-SHA256, and have 32 bytes:
@@ -387,6 +397,7 @@ random bytes are new each time that anything is sealed, so no key seals two thin
 - `sha256` and `size` are those of the sealed part.
 - `numbers` are the entries that the part covers, as a list of `[from, to]` for each conversation. That includes entries without a
   line in it, such as commits.
+- Lines with `news` go with the entry of their `number`, like messages.
 - `deleted` are those among them that the part leaves out because they were deleted. It is left out when empty.
 - The line of a conversation about itself can come more than once in a part. `numbers` counts instead of its `number` and `missing`.
 
@@ -472,7 +483,8 @@ An answer never says more, and the server logs neither the contents nor which co
 | Signals by one device | 60, then 2 a second |
 | `put-back` by one device in one conversation | 3, then 1 an hour |
 | Starting over, by one person | 3 a day |
-| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files. Parts that no index names yet have the same limit of their own, so that a new backup fits next to the old one |
+| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files. Parts that no index names yet have the same limit of their own, so that a new backup fits next to the old one. The space of the whole server still counts |
+| Parts of a locked backup | 1,000 in the index, and 1,000 that it doesn't name yet |
 | Changing the locked backup, by one person | 10, then 1 every 5 minutes |
 
 ## What the server keeps

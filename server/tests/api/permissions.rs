@@ -293,12 +293,17 @@ async fn screen_limits_are_off_until_a_manager_sets_them(db: PgPool) {
 
 /// What a call token says, once its signature and times are checked.
 pub fn claims(call: &Value) -> Value {
-    let token = text(&call["token"]);
+    claims_for(&call["token"], 300)
+}
+
+/// The same for a token that lasts so many seconds.
+pub fn claims_for(token: &Value, seconds: u64) -> Value {
+    let token = text(token);
     let key = DecodingKey::from_secret(CALL_SECRET.as_bytes()).unwrap();
     let rules = Validation::new(Algorithm::HS256);
     let claims = decode::<Value>(&token, &key, &rules).unwrap().claims;
     let left = claims["exp"].as_u64().unwrap() - get_current_timestamp();
-    assert!((240..=300).contains(&left), "{left}");
+    assert!((seconds * 4 / 5..=seconds).contains(&left), "{left}");
     claims
 }
 
@@ -412,6 +417,33 @@ async fn a_role_can_have_a_color(db: PgPool) {
     let base = format!("{roles}/{}", everyone(&ann, &id).await);
     ann.patch(&base, json!({ "color": "#000000" })).await.ok(400);
     ann.patch(&base, json!({ "color": null })).await.ok(200);
+}
+
+#[sqlx::test]
+async fn a_role_can_be_hidden_in_the_list_of_people(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let roles = format!("/servers/{id}/roles");
+    let role = ann.post(&roles, json!({ "name": "Quiet" })).await.ok(201);
+    assert_eq!(role["hidden_in_list"], false);
+    let path = format!("{roles}/{}", text(&role["id"]));
+
+    let hide = json!({ "hidden_in_list": true });
+    bob.patch(&path, hide.clone()).await.ok(403);
+    assert_eq!(ann.patch(&path, hide.clone()).await.ok(200)["hidden_in_list"], true);
+    // Leaving it out keeps it, and every member still sees the role.
+    assert_eq!(ann.patch(&path, json!({ "name": "Calm" })).await.ok(200)["hidden_in_list"], true);
+    let seen = bob.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
+    assert_eq!((&seen[0]["name"], &seen[0]["hidden_in_list"]), (&json!("Calm"), &json!(true)));
+    let log = ann.get(&format!("/servers/{id}/log?action=role_updated")).await.ok(200);
+    assert!(log.to_string().contains(r#""hidden_in_list":{"from":false,"to":true}"#), "{log}");
+    ann.patch(&path, json!({ "hidden_in_list": false })).await.ok(200);
+
+    let base = format!("{roles}/{}", everyone(&ann, &id).await);
+    ann.patch(&base, hide).await.ok(400);
+    ann.patch(&base, json!({ "hidden_in_list": false })).await.ok(200);
 }
 
 #[sqlx::test]

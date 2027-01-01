@@ -5,9 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../free_times/free_times.dart';
+import '../free_times/free_words.dart' show namesText;
 import '../permissions/parts.dart';
+import '../profiles/person_picture.dart';
 import '../random_id.dart';
 import '../screens/call_places.dart';
+import '../screens/mentions.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -15,25 +19,49 @@ import '../theme/palette.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
 
-/// Plans an event on the server on screen, or changes [before].
-Future<void> showPlanWindow(
+/// A time that people found together, to plan an event for it.
+class FoundTime {
+  const FoundTime({
+    required this.messageId,
+    required this.times,
+    required this.start,
+    required this.end,
+  });
+
+  /// The message that asked when people are free.
+  final String messageId;
+
+  /// With all answers.
+  final FreeTimes times;
+  final DateTime start, end;
+}
+
+/// Plans an event on the server on screen, or changes [before]. Answers whether the person did.
+Future<bool> showPlanWindow(
   BuildContext context,
   Session session, {
   PlannedEvent? before,
-}) => showCallWindow(
-  context,
-  PlanWindow(session: session, before: before),
-  // That would lose what was typed.
-  closesBeside: false,
-);
+  FoundTime? from,
+}) async {
+  final isDone = await showCallWindow<bool>(
+    context,
+    PlanWindow(session: session, before: before, from: from),
+    // That would lose what was typed.
+    closesBeside: false,
+  );
+  return isDone ?? false;
+}
 
 class PlanWindow extends StatefulWidget {
-  const PlanWindow({super.key, required this.session, this.before});
+  const PlanWindow({super.key, required this.session, this.before, this.from});
 
   final Session session;
 
   /// Null for a new event.
   final PlannedEvent? before;
+
+  /// What people answered, if the event comes from that.
+  final FoundTime? from;
 
   @override
   State<PlanWindow> createState() => _PlanWindowState();
@@ -45,11 +73,22 @@ class _PlanWindowState extends State<PlanWindow> {
   static const _longestEvent = Duration(days: 7);
 
   late final String _serverId = widget.session.serverId!;
-  late final _title = TextEditingController(text: widget.before?.title);
+  late final _title = TextEditingController(
+    text:
+        widget.before?.title ??
+        switch (widget.from) {
+          final from? => readMentions(from.times.title, _session.usernameOf),
+          null => null,
+        },
+  );
   late final _words = TextEditingController(text: widget.before?.words);
-  late DateTime _start = widget.before?.startsAt ?? _firstStart();
-  late DateTime? _end = widget.before?.endsAt;
+  late DateTime _start =
+      widget.before?.startsAt ?? widget.from?.start ?? _firstStart();
+  late DateTime? _end = widget.before?.endsAt ?? widget.from?.end;
   late String? _channelId = widget.before?.channelId ?? _firstChannel();
+
+  /// The text channel to post it in. Null for none.
+  late String? _postIn = widget.before?.post?.channelId;
 
   /// So that it is seen when the start passes while the window is open.
   late final Timer _clock;
@@ -83,6 +122,7 @@ class _PlanWindowState extends State<PlanWindow> {
   @override
   void initState() {
     super.initState();
+    _showPeople(_channelId, null);
     _clock = Timer.periodic(
       const Duration(seconds: 30),
       (_) => setState(() {}),
@@ -91,10 +131,75 @@ class _PlanWindowState extends State<PlanWindow> {
 
   @override
   void dispose() {
+    _showPeople(null, _channelId);
     _clock.cancel();
     _title.dispose();
     _words.dispose();
     super.dispose();
+  }
+
+  /// Looks who can see one voice channel, and no longer who can see the other one.
+  void _showPeople(String? channelId, String? before) {
+    if (widget.from == null) return;
+    if (channelId != null) _session.channelPeople.show(channelId);
+    if (before != null) _session.channelPeople.hide(before);
+  }
+
+  void _choosePlace(String? id) => setState(() {
+    _showPeople(id, _channelId);
+    _channelId = id;
+  });
+
+  /// Who comes at once, because they said that they are free.
+  Widget _comers(FreeTimes times, Channel? place) {
+    final (:coming, :asked) = whoComes(times, _start, _end);
+    final viewers = _session.channelPeople.of(place?.id ?? '');
+    bool sees(FreeAnswer one) => viewers?.contains(one.id) ?? true;
+    final there = coming.where(sees).toList();
+    final others = [...coming, ...asked].where((one) => !sees(one)).length;
+    final maybe = [
+      for (final one in asked)
+        if (sees(one)) one.id == _session.account.id ? 'you' : one.name,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        Text(
+          there.isEmpty
+              ? 'Nobody said that they are free for all of this time.'
+              : 'They are coming, because they said they can',
+          style: const TextStyle(fontSize: 15),
+        ),
+        if (there.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final one in there)
+                Tooltip(
+                  message: one.name,
+                  child: PersonPicture(
+                    id: one.id,
+                    name: one.name,
+                    size: 30,
+                    takesFocus: false,
+                  ),
+                ),
+            ],
+          ),
+        Muted(
+          [
+            if (maybe.isNotEmpty)
+              '${namesText(maybe)} can if need be, and can say yes on the event.',
+            if (others > 0)
+              "$others of those who can don't see ${place?.name}, so they are "
+                  'not put down.',
+            if (there.isNotEmpty) 'Everyone can say no on the event.',
+          ].join(' '),
+        ),
+      ],
+    );
   }
 
   Future<DateTime?> _pickDay(
@@ -192,6 +297,10 @@ class _PlanWindowState extends State<PlanWindow> {
       startsAt: _start,
       endsAt: _end,
       channelId: _channelId!,
+      fromMessage: widget.from?.messageId,
+      postIn: _postIn,
+      // Left out, it stays as it is, also where this person can't see it.
+      setsPost: _postIn != widget.before?.post?.channelId,
     );
     final content = plan.toJson().toString();
     if (_sent != null && _sent != content) _nonce = randomId();
@@ -206,7 +315,7 @@ class _PlanWindowState extends State<PlanWindow> {
       } else {
         await _session.events.plan(_serverId, plan, nonce: _nonce);
       }
-      if (mounted) Navigator.pop(context);
+      if (mounted) Navigator.pop(context, true);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -220,6 +329,15 @@ class _PlanWindowState extends State<PlanWindow> {
     final now = _now;
     final place = channels.where((one) => one.id == _channelId).firstOrNull;
     final end = _end;
+    final before = widget.before?.post?.channelId;
+    // It stays where it is, even if this person may no longer write there.
+    final posts = [
+      ..._session.channelsForPosts,
+      if (_session.channelHere(before) case final channel?
+          when !channel.may('send_messages'))
+        channel,
+    ];
+    final postIn = posts.any((one) => one.id == _postIn) ? _postIn : null;
     return [
       _TextPart(
         label: 'What',
@@ -290,8 +408,25 @@ class _PlanWindowState extends State<PlanWindow> {
               child: Text(one.name, overflow: TextOverflow.ellipsis),
             ),
         ],
-        onChanged: (id) => setState(() => _channelId = id),
+        onChanged: _choosePlace,
       ),
+      if (posts.isNotEmpty)
+        DropdownButtonFormField<String?>(
+          key: ValueKey('post $postIn'),
+          initialValue: postIn,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Tell people in'),
+          items: [
+            const DropdownMenuItem(child: Text('Nobody')),
+            for (final one in posts)
+              DropdownMenuItem(
+                value: one.id,
+                child: Text(one.name, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (id) => setState(() => _postIn = id),
+        ),
+      if (widget.from case final from?) _comers(from.times, place),
       _TextPart(
         label: 'More about it',
         controller: _words,
@@ -310,7 +445,7 @@ class _PlanWindowState extends State<PlanWindow> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_session, _title]),
+    listenable: Listenable.merge([_session, _title, _session.channelPeople]),
     builder: (context, _) {
       final channels = _session.channelsForEvents;
       final maySave =
@@ -332,7 +467,7 @@ class _PlanWindowState extends State<PlanWindow> {
       );
       final cancel = OutlinedButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(widget.from == null ? 'Cancel' : 'Back'),
       );
       final save = FilledButton(
         onPressed: maySave ? _save : null,

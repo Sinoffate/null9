@@ -7,6 +7,7 @@ import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
 import '../soundboard/soundboard_page.dart';
+import '../start/start_settings.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../status/status_page.dart';
@@ -70,6 +71,29 @@ final windowPage = SettingsPage(
   (settings, _, _) => WindowPage(settings: settings),
 );
 
+/// The same page, for who can choose where Null9 starts.
+final startAndWindowPage = SettingsPage(
+  'Start and window',
+  Icons.web_asset,
+  _buildStart,
+);
+
+/// The same without a window, as on a phone.
+final startPage = SettingsPage(
+  'Start',
+  Icons.rocket_launch_outlined,
+  _buildStart,
+);
+
+Widget _buildStart(
+  Settings settings,
+  Session session,
+  AppNotifications notifications,
+) => WindowPage(
+  settings: settings,
+  start: StartSettings(settings: settings, session: session),
+);
+
 final verifiedPage = SettingsPage(
   'Verified people',
   Icons.verified_user_outlined,
@@ -85,7 +109,7 @@ final updatesPage = SettingsPage(
 final soundPage = SettingsPage(
   'Voice and sound',
   Icons.mic_none,
-  (settings, _, _) => SoundPage(settings: settings),
+  (settings, session, _) => SoundPage(settings: settings, session: session),
 );
 
 /// Only for who sees what comes in the next release, on a server that knows a status.
@@ -116,54 +140,67 @@ final directPage = SettingsPage(
   (_, session, _) => DirectPage(session: session),
 );
 
-/// Every page of the settings. Add one here to show it.
-final settingsPages = [
-  SettingsPage(
-    'Account',
-    Icons.person_outline,
-    (settings, session, _) => AccountPage(session: session, settings: settings),
+final accountPage = SettingsPage(
+  'Account',
+  Icons.person_outline,
+  (settings, session, _) => AccountPage(session: session, settings: settings),
+);
+
+final lookPage = SettingsPage(
+  'Look',
+  Icons.palette_outlined,
+  (settings, session, _) => LookPage(settings: settings, session: session),
+);
+
+final notificationsPage = SettingsPage(
+  'Notifications',
+  Icons.notifications_outlined,
+  (settings, session, notifications) => NotificationsPage(
+    store: notifications.store,
+    working: notifications.working,
+    phone: notifications.phone,
+    showsEvents: session.triesLater,
+    findFollowed: settings.triesLater ? session.findPerson : null,
+    servers: {for (final server in session.servers) server.id: server.name},
+    readAloud: switch (notifications.readAloud) {
+      final readAloud? => ReadAloudSettings(
+        readAloud: readAloud,
+        session: session,
+      ),
+      null => null,
+    },
   ),
-  statusPage,
-  SettingsPage(
-    'Look',
-    Icons.palette_outlined,
-    (settings, session, _) => LookPage(settings: settings, session: session),
+);
+
+final filesPage = SettingsPage(
+  'Files',
+  Icons.image_outlined,
+  (settings, _, _) => FilesPage(settings: settings),
+);
+
+/// Every page of the settings under its heading. Add one here to show it. Which page a new
+/// setting joins is in docs/design/where-things-go.md.
+final settingsHeadings = <(String, List<SettingsPage>)>[
+  ('You', [accountPage, statusPage, directPage, verifiedPage]),
+  ('Talking', [soundPage, soundboardPage, whispersPage]),
+  ('Playing and streaming', [activityPage, streamsPage, streamerPage]),
+  (
+    'The app',
+    [
+      lookPage,
+      notificationsPage,
+      hotkeysPage,
+      filesPage,
+      windowPage,
+      startAndWindowPage,
+      startPage,
+      updatesPage,
+    ],
   ),
-  SettingsPage(
-    'Notifications',
-    Icons.notifications_outlined,
-    (_, session, notifications) => NotificationsPage(
-      store: notifications.store,
-      working: notifications.working,
-      phone: notifications.phone,
-      showsEvents: session.triesLater,
-      servers: {for (final server in session.servers) server.id: server.name},
-      readAloud: switch (notifications.readAloud) {
-        final readAloud? => ReadAloudSettings(
-          readAloud: readAloud,
-          session: session,
-        ),
-        null => null,
-      },
-    ),
-  ),
-  directPage,
-  SettingsPage(
-    'Files',
-    Icons.image_outlined,
-    (settings, _, _) => FilesPage(settings: settings),
-  ),
-  soundPage,
-  soundboardPage,
-  streamsPage,
-  streamerPage,
-  hotkeysPage,
-  whispersPage,
-  activityPage,
-  windowPage,
-  verifiedPage,
-  updatesPage,
 ];
+
+/// The same without the headings. The first one opens with the settings.
+final settingsPages = [for (final (_, pages) in settingsHeadings) ...pages];
 
 /// The pages to choose from, in place of the channels.
 class SettingsList extends StatelessWidget {
@@ -176,6 +213,7 @@ class SettingsList extends StatelessWidget {
     required this.hasGames,
     required this.hasCardDecoding,
     required this.hasTray,
+    required this.hasStart,
     required this.hasDirect,
     required this.hasStatuses,
     this.selected,
@@ -187,10 +225,23 @@ class SettingsList extends StatelessWidget {
   final bool hasGames;
   final bool hasCardDecoding;
   final bool hasTray;
+  final bool hasStart;
   final bool hasDirect;
   final bool hasStatuses;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
+
+  bool _isThere(SettingsPage page) =>
+      (page != hotkeysPage || hasHotkeys) &&
+      (page != whispersPage || hasWhispers) &&
+      (page != soundboardPage || hasSoundboard) &&
+      (page != activityPage || hasGames) &&
+      (page != streamsPage || hasCardDecoding) &&
+      (page != statusPage || hasStatuses) &&
+      (page != windowPage || hasTray && !hasStart) &&
+      (page != startAndWindowPage || hasTray && hasStart) &&
+      (page != startPage || hasStart && !hasTray) &&
+      (page != directPage || hasDirect);
 
   @override
   Widget build(BuildContext context) {
@@ -208,23 +259,21 @@ class SettingsList extends StatelessWidget {
             ),
           ),
         ),
-        for (final page in settingsPages)
-          if ((page != hotkeysPage || hasHotkeys) &&
-              (page != whispersPage || hasWhispers) &&
-              (page != soundboardPage || hasSoundboard) &&
-              (page != activityPage || hasGames) &&
-              (page != streamsPage || hasCardDecoding) &&
-              (page != statusPage || hasStatuses) &&
-              (page != windowPage || hasTray) &&
-              (page != directPage || hasDirect))
-            ListButton(
-              icon: page.icon,
-              text: page.title,
-              colour: page == selected ? palette.listText : palette.listMuted,
-              isBold: page == selected,
-              isSelected: page == selected,
-              onTap: () => onSelected(page),
-            ),
+        for (final (heading, pages) in settingsHeadings)
+          ...underHeading(heading, [
+            for (final page in pages)
+              if (_isThere(page))
+                ListButton(
+                  icon: page.icon,
+                  text: page.title,
+                  colour: page == selected
+                      ? palette.listText
+                      : palette.listMuted,
+                  isBold: page == selected,
+                  isSelected: page == selected,
+                  onTap: () => onSelected(page),
+                ),
+          ]),
       ],
     );
   }

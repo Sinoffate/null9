@@ -282,7 +282,10 @@ class _LogViewState extends State<LogView> {
                   // They come with later releases.
                   if ((_session.triesNext || !key.startsWith('emoji_')) &&
                       (_session.triesLater ||
-                          key != 'moved_in' && !key.startsWith('event_')))
+                          key != 'moved_in' &&
+                              !key.startsWith('event_') &&
+                              !key.startsWith('form_') &&
+                              !key.startsWith('tournament_')))
                     key: value,
               },
               (action) {

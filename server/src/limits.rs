@@ -78,6 +78,9 @@ pub struct Limits {
     table_changes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
+    reports: Bucket<Uuid>,
+    /// Apart from the others, so that nothing stands in the way of a serious one.
+    host_reports: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
     idle: Bucket<Uuid>,
@@ -91,6 +94,9 @@ pub struct Limits {
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    rounds: Bucket<Uuid>,
+    round_answers: Bucket<Uuid>,
+    round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
@@ -101,9 +107,11 @@ pub struct Limits {
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     signals: Bucket<Uuid>,
+    backups: Bucket<Uuid>,
     direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
+    sound_checks: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -141,6 +149,8 @@ impl Default for Limits {
             dice: Bucket::new(30.0, 1.0),
             table_changes: Bucket::new(30.0, 1.0),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
+            reports: Bucket::new(10.0, 1.0 / 300.0),
+            host_reports: Bucket::new(10.0, 1.0 / 300.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
             idle: Bucket::new(5.0, 0.1),
@@ -157,6 +167,9 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            rounds: Bucket::new(5.0, 1.0 / 20.0),
+            round_answers: Bucket::new(20.0, 1.0),
+            round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
@@ -168,10 +181,12 @@ impl Default for Limits {
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             // Each address that a device finds can be one.
             signals: Bucket::new(60.0, 2.0),
+            backups: Bucket::new(10.0, 1.0 / 300.0),
             // Everyone whom this person writes with may be told.
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
+            sound_checks: Bucket::new(10.0, 1.0 / 30.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -300,6 +315,10 @@ impl Limits {
         self.pokes.take(user)
     }
 
+    pub fn report(&self, user: Uuid, is_for_host: bool) -> Result<()> {
+        if is_for_host { self.host_reports.take(user) } else { self.reports.take(user) }
+    }
+
     /// Planning or changing an event, which tells the people who come.
     pub fn plan(&self, user: Uuid) -> Result<()> {
         self.plans.take(user)
@@ -368,6 +387,21 @@ impl Limits {
         self.whisper_changes.take(session)
     }
 
+    /// For starting something in a call. Everyone there hears a sound.
+    pub fn round(&self, user: Uuid) -> Result<()> {
+        self.rounds.take(user)
+    }
+
+    /// Every app in the call hears of it.
+    pub fn round_answer(&self, user: Uuid) -> Result<()> {
+        self.round_answers.take(user)
+    }
+
+    /// Apart from the answers, so that someone who looks at many names can still choose one.
+    pub fn round_look(&self, user: Uuid) -> Result<()> {
+        self.round_looks.take(user)
+    }
+
     pub fn dice(&self, user: Uuid) -> Result<()> {
         self.dice.take(user)
     }
@@ -418,12 +452,21 @@ impl Limits {
         self.start_over.take(user)
     }
 
+    /// Changing or deleting the locked backup.
+    pub fn backup(&self, user: Uuid) -> Result<()> {
+        self.backups.take(user)
+    }
+
     pub fn direct_settings(&self, user: Uuid) -> Result<()> {
         self.direct_settings.take(user)
     }
 
     pub fn quality(&self, session: Uuid) -> Result<()> {
         self.quality.take(session)
+    }
+
+    pub fn sound_check(&self, user: Uuid) -> Result<()> {
+        self.sound_checks.take(user)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.
