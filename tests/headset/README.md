@@ -52,6 +52,23 @@ Android has two ways to pass on a button, and an app can use only one at a time:
 - **A press arrives within a tenth of a second,** measured from the made-up button. A long press
   takes half a second, because Android waits to see that it is one.
 
+### A phone that rings
+
+Null9 [makes way for a phone call](../../docs/security-model.md#making-way-for-a-phone-call) as soon as
+Android says that the phone rings. Measured on 2027-01-01 on the emulator, during a call of the
+trial, six times ringing and three times talking for each Android:
+
+| From | To | Android 9 | Android 16 |
+| --- | --- | --- | --- |
+| The phone begins to ring | Android says so | 0.2 to 0.4 s | 0.1 to 0.5 s |
+| The person hangs up | Android says that the phone is free | 0.6 to 0.8 s | 1.1 to 2.3 s |
+
+- **Between ringing and talking** the phone never looked free.
+- **A phone that rings silently** isn't noticed. Android says it only once the person answers.
+- **These machines are slow.** What Null9 promises still has to be measured on real phones: nothing
+  is sent from half a second after the ringing starts, and the call is heard again within two
+  seconds after hanging up.
+
 ### Windows
 
 | Way | Windows 11 | Windows Server 2025 |

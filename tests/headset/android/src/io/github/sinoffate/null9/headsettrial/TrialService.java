@@ -122,7 +122,7 @@ public final class TrialService extends Service {
             int mode = audio.getMode();
             if (mode != last) Report.add("sound mode " + mode);
             last = mode;
-            main.postDelayed(this, 200);
+            main.postDelayed(this, 100);
         }
     };
 

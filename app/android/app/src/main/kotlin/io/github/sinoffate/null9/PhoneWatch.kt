@@ -139,7 +139,7 @@ class PhoneWatch(context: Context, messenger: BinaryMessenger) {
     }
 
     private companion object {
-        const val LOOK_MS = 200L
+        const val LOOK_MS = 100L
         const val SETTLE_MS = 400L
     }
 }
