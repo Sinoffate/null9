@@ -16,8 +16,12 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
-Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+`libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
+OpenSSL is built along with the call key library, which needs Perl. On Windows, install
+[Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
+repository in a folder with a short path there, because OpenSSL's own paths are long.
 
 ```sh
 flutter run
@@ -62,6 +66,9 @@ lifts, the call reconnects, or anything else takes its place.
 | Keyboard key | Works | Works | GNOME and KDE, with the limits below |
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
+
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
 
 What does not work, and what to do instead:
 
@@ -143,6 +150,13 @@ first.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
   the palette made for it, and a test reads every dot of every scene. A picture of someone's
   own (`theme_picture.dart`) lies under the background colour, for the same reason.
+- `lib/theme/reading.dart` has the space and the font that make text easier to read for one person.
+  They come from `Settings.reading` and never from a theme. `ReadingScope` gives them to
+  messages, or to all text with "the whole app". Anything that measures text itself has to
+  use `ReadingScope.spaced`, and a font is asked from `palette.font` or `SceneFont`, not written
+  down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
+  buttons that do not take the letters of the command line. A part whose size depends on its
+  text asks `ReadingScope.room`, not the text scale alone.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
@@ -152,8 +166,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
-- `lib/screens/` has the screens. To add a page to the settings, add it to
-  `settingsPages` in `settings_view.dart`.
+- `lib/screens/` has the screens. To add a page to the settings, add it to its
+  heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
+  stand above the channels, is in [where things go](../docs/design/where-things-go.md).
   `temporary_channel.dart` has all of what a temporary channel shows.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
   not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
@@ -174,17 +189,29 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
+  settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
+  that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
+  `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
+  person did at once, and ends up with the order that the server gives. No screen opens it yet:
+  the server has no boards so far.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
-  time and camera out of photos before they are sent, or has the person decide.
+  time and camera out of photos before they are sent, or has the person decide. Show the
+  content of a text file only through `shown_text.dart`, which marks signs that hide or turn text.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
+- `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
+  screens. `AppSounds` is the section in the settings.
+- `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
+  uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
@@ -198,10 +225,21 @@ first.
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
   check who someone is, use the plain `Avatar`, because anyone can copy a picture.
+- `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
+  sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
+  stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
+  switch for 0.5.0 off, nothing about private messages shows. The real one is
+  `synced_direct.dart`: it talks to the server through `direct_api.dart`, and leaves keys,
+  sealing and storing to `call-keys/messages/`. `direct_storage.dart` says where each account
+  has its sealed file, whose key is in the system's key store. Signing out deletes both, also
+  with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/direct_connection/` connects to a device of someone else without the server in between, as in
+  [direct connections](../docs/direct-connections.md). Nothing uses it yet. Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -219,12 +257,22 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
+  of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
+  turns numbers and signs into words before Flite sees them.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
-- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+- `lib/notifications/` decides what to notify about. `notifier.dart` alone
+  decides whether one may show. A notification about a private message
+  never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/events/` has what people plan to do together: the page, the window to plan something, and
+  its notifications. Live updates have events too, which are something else.
+- `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
+  a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -275,6 +323,32 @@ app can read it.
 
 The chat shows a file with that ending as a small preview. The ending proves nothing, so a
 file that `theme_file.dart` refuses shows as any other file.
+
+## Sound packs
+
+A sound pack is a JSON file of at most 1 MB that ends in `.null9sounds`:
+
+```json
+{
+  "null9_sounds": 1,
+  "name": "Frogs",
+  "sounds": { "mute": "AAABAAIA...", "still_there": "AAABAAIA..." }
+}
+```
+
+- The sounds are `mute`, `unmute`, `deafen`, `undeafen`, `join`, `arrive`, `depart` and
+  `still_there`. A pack needs at least one. The built-in sound plays for each that is left out.
+- Each is one channel of 16-bit samples in Base64, the low byte first, with 48,000 samples a
+  second. One can have 3 seconds, and all of them together have room for about 7.
+- Packs come from strangers, so `lib/sound_packs/sound_pack.dart` refuses a file with anything
+  unknown or out of place. It is also the only way to get a pack, so every sound in one was
+  made quiet enough, and those for the microphone can be heard within half a second.
+- `lib/sound_packs/pack_window.dart` is the only place where someone can start to use a pack. The
+  chat, the list of a server and "Open a file" all lead there, and nothing plays before the
+  person asks for it.
+- The screens show only with the switch "Try what comes after 0.5.0". Once that goes, say in
+  `lib/permissions/names.dart` that "Share themes" and "Remove themes" also cover sound packs,
+  and in `lib/files/file_settings.dart` that packs load like pictures.
 
 ## Patch notes
 
@@ -372,6 +446,9 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
+  recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
+  nothing else may play meanwhile.
 - `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
   needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
@@ -393,6 +470,9 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
+tests of its own that cut the network, as below.
 
 `cameras_load.dart` is no test. It measures what 5 and 10 cameras of others cost the app, and
 prints a line for each. Two copies of it run at once, on screens of their own.
@@ -439,7 +519,8 @@ The runners also hide the window in the tray (`tray` in `linux/runner` and `wind
 On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
 extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
 what they always did. Starting the app while it is hidden brings that window back, instead of a
-second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
+camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

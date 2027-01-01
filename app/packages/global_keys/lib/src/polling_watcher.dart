@@ -34,6 +34,9 @@ class PollingWatcher implements HoldWatcher {
   final _lost = StreamController<void>.broadcast();
   Timer? _timer;
 
+  /// Whether the key has been down since before the start, and does not count yet.
+  var _isLeftOut = false;
+
   @override
   Stream<bool> get changes => _state.changes;
 
@@ -44,11 +47,14 @@ class PollingWatcher implements HoldWatcher {
   Stream<void> get lost => _lost.stream;
 
   @override
-  Future<StartResult> start(HoldTrigger trigger) async {
+  Future<StartResult> start(
+    HoldTrigger trigger, {
+    bool afterRelease = false,
+  }) async {
     _stop();
     try {
       final reader = _reader = _open();
-      reader.isDown(trigger);
+      _isLeftOut = reader.isDown(trigger) && afterRelease;
       _timer = Timer.periodic(interval, (_) => _check(reader, trigger));
       return const Watching();
     } on Object {
@@ -66,7 +72,8 @@ class PollingWatcher implements HoldWatcher {
       _lost.add(null);
       return;
     }
-    _state.set(down);
+    if (!down) _isLeftOut = false;
+    _state.set(down && !_isLeftOut);
   }
 
   @override

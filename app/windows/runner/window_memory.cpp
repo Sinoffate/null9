@@ -103,6 +103,8 @@ void WindowMemory::OnMessage(HWND window, UINT message, WPARAM wparam) {
   if (!is_ready_) return;
   switch (message) {
     case WM_WINDOWPOSCHANGED:
+      // Before it is shown it is never maximized, so that would be forgotten.
+      if (!IsWindowVisible(window)) break;
       // Once the window rests. Not only when it closes, because an update or
       // Windows may end the app without that.
       has_changed_ = true;

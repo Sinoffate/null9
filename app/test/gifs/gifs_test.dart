@@ -48,6 +48,11 @@ void main() {
   final box = find.byType(TextField);
   final tile = find.byKey(const ValueKey('g1'));
 
+  Future<void> openGifs(WidgetTester tester) async {
+    await tapOn(tester, find.byTooltip('Add an emoji'));
+    await tapOn(tester, find.text('GIFs'));
+  }
+
   void allowMotion(WidgetTester tester, {bool isAllowed = true}) =>
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           FakeAccessibilityFeatures(disableAnimations: !isAllowed);
@@ -56,7 +61,7 @@ void main() {
     testDesktop('sends it, and leaves what was written', (tester) async {
       await it.open(tester);
       await tester.enterText(box, 'Not done yet');
-      await tapOn(tester, find.byTooltip('Send a GIF'));
+      await openGifs(tester);
       await letPicturesLoad(tester);
       expect(
         find.descendant(of: tile, matching: find.byType(RawImage)),
@@ -76,7 +81,7 @@ void main() {
     testDesktop('works by name, with the keyboard', (tester) async {
       it.api.putGif('Rave', _gif);
       await it.open(tester);
-      await tapOn(tester, find.byTooltip('Send a GIF'));
+      await openGifs(tester);
       final search = find.descendant(of: dialog, matching: box);
       await tester.enterText(search, 'nothing');
       await tester.pumpAndSettle();
@@ -87,13 +92,11 @@ void main() {
       expect(it.api.log, contains('share gif g1 in netcode'));
     });
 
-    testWidgets('begins at the emoji on a phone', (tester) async {
+    testWidgets('works on a phone', (tester) async {
       await it.open(tester, size: phone);
       await tapOn(tester, find.text('netcode').first);
       await letPicturesLoad(tester);
-      expect(find.byTooltip('Send a GIF'), findsNothing);
-      await tapOn(tester, find.byTooltip('Add an emoji'));
-      await tapOn(tester, find.text('GIFs'));
+      await openGifs(tester);
       await letPicturesLoad(tester);
       await tester.tap(tile);
       await tester.pumpAndSettle();
@@ -103,11 +106,11 @@ void main() {
     testDesktop('says why there are none', (tester) async {
       it.api.gifList = GifList(const [], maxBytes: 100);
       await it.open(tester);
-      await tapOn(tester, find.byTooltip('Send a GIF'));
+      await openGifs(tester);
       expect(find.textContaining('has no GIFs yet'), findsOneWidget);
       await tapOn(tester, find.text('Cancel'));
       it.api.gifList = null;
-      await tapOn(tester, find.byTooltip('Send a GIF'));
+      await openGifs(tester);
       expect(find.textContaining('can’t keep GIFs yet'), findsOneWidget);
     });
 
@@ -116,7 +119,7 @@ void main() {
     ) async {
       it.settings.triesNext = false;
       await it.open(tester);
-      expect(find.byTooltip('Send a GIF'), findsNothing);
+      expect(find.byTooltip('Add an emoji'), findsNothing);
       expect(it.session.mayOpen(const GifsPlace()), isFalse);
       it.settings.triesNext = true;
       it.api.serverList = [
@@ -124,7 +127,8 @@ void main() {
       ];
       it.live.event('access_changed', 102);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Send a GIF'), findsNothing);
+      await tapOn(tester, find.byTooltip('Add an emoji'));
+      expect(find.text('GIFs'), findsNothing);
       expect(it.session.mayOpen(const GifsPlace()), isFalse);
     });
   });

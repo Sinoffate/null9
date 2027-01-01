@@ -10,10 +10,13 @@ const maxGifBytes = 8 * 1000 * 1000;
 
 /// A GIF that a server keeps. It is as untrusted as a shared file.
 class GifPicture extends SharedPicture {
-  const GifPicture(super.api, super.fileId, {required super.maxSide});
+  const GifPicture(this._server, String gifId, {required super.maxSide})
+    : super(_server, gifId);
+
+  final Null9Api _server;
 
   @override
-  Future<Uint8List> read() => api.readGif(fileId);
+  Future<Uint8List> read() => _server.readGif(fileId);
 }
 
 /// A GIF of the server, ready to go with a message.

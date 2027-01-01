@@ -460,6 +460,7 @@ async fn the_answers_about_access_cover_limits(db: PgPool) {
             "old_limits": { "timeout_minutes": 30, "ban_minutes": 5 },
             "new_limits": { "timeout_minutes": 40, "ban_minutes": 7 },
         }],
+        "opened_channels": [],
         "more_people": false,
     });
     assert_eq!(effect, expected);

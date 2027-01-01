@@ -17,6 +17,20 @@ macro_rules! is_closed {
     };
 }
 
+/// Whether devices of the two people in the conversation `c` may connect directly: it is an
+/// open pair, both have accepted, and both have chosen it. Apps are not told what is missing.
+macro_rules! is_direct {
+    () => {
+        concat!(
+            "(c.kind = 'pair' AND NOT ",
+            is_closed!(),
+            " AND NOT EXISTS (SELECT FROM conversation_people q JOIN users u ON u.id = q.user_id
+                 WHERE q.conversation_id = c.id
+                     AND (NOT q.accepted OR q.declined OR u.connect_directly IS NOT TRUE)))"
+        )
+    };
+}
+
 /// Whether the device `m` of a group still has a sign-in, and its person is still in the
 /// conversation.
 macro_rules! is_there {
@@ -35,6 +49,20 @@ macro_rules! is_put_back {
     };
 }
 
+/// Whether the sealed file `f` has to stay: a device still needs it, or it is in a message
+/// that has a place without contents. That one may end, and then goes again with the same file.
+macro_rules! is_waited_for {
+    () => {
+        "(EXISTS (SELECT FROM file_waits w
+             JOIN sessions s ON s.id = w.session_id AND s.expires_at > now()
+             JOIN conversation_people p ON p.user_id = s.user_id
+             WHERE w.file_id = f.id AND p.conversation_id = f.conversation_id AND NOT p.declined)
+         OR EXISTS (SELECT FROM direct_entries e WHERE e.conversation_id = f.conversation_id
+             AND e.kind = 'message' AND e.data IS NULL AND f.id = ANY(e.file_ids)))"
+    };
+}
+
+mod backup;
 mod conversations;
 mod devices;
 mod files;
@@ -43,6 +71,8 @@ mod handouts;
 mod line;
 mod news;
 mod people;
+mod places;
+mod signals;
 mod upkeep;
 
 use axum::http::StatusCode;
@@ -61,14 +91,21 @@ use crate::{
 };
 
 pub use self::{
+    backup::{
+        announce as announce_part, body_limit as backup_body_limit,
+        check_space as check_backup_space, delete as delete_backup, download as download_part,
+        replace as replace_backup, show as show_backup, upload as upload_part,
+    },
     conversations::{
         accept, create, decline, key_packages, key_packages_for_new, leave, list, mark_read,
-        set_level, show, start_group,
+        open_for_friends, set_level, show, start_group,
     },
-    devices::{approve, ask, set_who_may_write, settings, start, store_key_packages},
-    files::{announce as announce_file, may_load},
+    devices::{approve, ask, change_settings, settings, start, store_key_packages},
+    files::{announce as announce_file, has_file, may_load, tell_uploaded},
     line::{commit, entries, have, put_back, send, welcome},
     news::{News, Notice, about, notices, standing, tell},
+    places::fill,
+    signals::{Signal, SignalNews, send as send_signal},
     upkeep::{account_closes, clean_up, watch},
 };
 
@@ -170,6 +207,7 @@ impl Locked {
         // First the account and then the conversation, as when an account is deleted.
         deletion::hold_off(db, caller.user_id).await?;
         lock(db, id).await?;
+        places::end(db, id, places::Which::Old).await?;
         let locked: Self = sqlx::query_as(
             "SELECT c.id, c.kind, c.pair_low, c.pair_high, c.last_number, p.accepted,
                  p.sent_unasked, m.session_id IS NOT NULL AS is_member,
@@ -294,6 +332,15 @@ async fn remember(
     Ok(())
 }
 
+enum Contents<'a> {
+    Here(&'a [u8]),
+    /// They go directly from device to device.
+    Direct {
+        sha256: &'a [u8],
+        size: i64,
+    },
+}
+
 /// Something new for the line.
 struct Entry<'a> {
     kind: &'static str,
@@ -302,21 +349,26 @@ struct Entry<'a> {
     from: Option<Caller>,
     nonce: Option<Uuid>,
     is_quiet: bool,
-    data: &'a [u8],
+    contents: Contents<'a>,
     file_ids: &'a [Uuid],
 }
 
 /// Puts it at the end of the line. The conversation has to be locked.
 async fn append(db: &mut PgConnection, id: Uuid, entry: Entry<'_>) -> Result<Placed> {
     let counts = entry.kind == "message" && !entry.is_quiet;
+    let (data, sha256, size) = match entry.contents {
+        Contents::Here(data) => (Some(data), None, None),
+        Contents::Direct { sha256, size } => (None, Some(sha256), Some(size)),
+    };
     let placed: Placed = sqlx::query_as(
-        "WITH next AS (
+        "WITH old AS (SELECT last_message FROM conversations WHERE id = $1), next AS (
              UPDATE conversations SET last_number = last_number + 1,
                  last_message = CASE WHEN $10 THEN last_number + 1 ELSE last_message END
              WHERE id = $1 RETURNING last_number)
          INSERT INTO direct_entries (conversation_id, number, kind, group_id, epoch, user_id,
-             session_id, nonce, quiet, data, file_ids)
-         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, $9, $11 FROM next
+             session_id, nonce, quiet, data, file_ids, sha256, size, message_before)
+         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13,
+             CASE WHEN $10 THEN last_message END FROM next, old
          RETURNING number, sent_at",
     )
     .bind(id)
@@ -327,9 +379,11 @@ async fn append(db: &mut PgConnection, id: Uuid, entry: Entry<'_>) -> Result<Pla
     .bind(entry.from.map(|caller| caller.session_id))
     .bind(entry.nonce)
     .bind(entry.is_quiet)
-    .bind(entry.data)
+    .bind(data)
     .bind(counts)
     .bind(entry.file_ids)
+    .bind(sha256)
+    .bind(size)
     .fetch_one(&mut *db)
     .await?;
     if let (Some(caller), Some(nonce)) = (entry.from, entry.nonce) {

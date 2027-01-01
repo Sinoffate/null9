@@ -13,6 +13,7 @@ class OutgoingFile {
     required this.open,
     this.isCleaned = false,
     this.gifId,
+    this.pastedText,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
 
@@ -33,6 +34,9 @@ class OutgoingFile {
 
   /// Set for a GIF that the server keeps. It has the content already.
   final String? gifId;
+
+  /// What it was made from, if someone pasted a long text. Null for any other file.
+  final String? pastedText;
 
   /// What the server calls it, once it was announced.
   String? id;

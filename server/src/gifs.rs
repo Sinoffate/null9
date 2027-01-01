@@ -196,7 +196,6 @@ pub async fn content(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response> {
-    let store = files::store(&app)?;
     let name: String = sqlx::query_scalar(
         "SELECT g.name FROM gifs g JOIN members m USING (server_id)
          WHERE g.id = $1 AND m.user_id = $2",
@@ -205,7 +204,7 @@ pub async fn content(
     .bind(caller.user_id)
     .fetch_one(&app.db)
     .await?;
-    files::serve(store, id, &format!("{name}.gif"), request).await
+    files::serve(&app, id, &format!("{name}.gif"), request).await
 }
 
 /// Makes one a file that is ready to go into a message in this channel.
@@ -222,7 +221,7 @@ pub async fn choose(
     let access = files::may_share(&mut tx, channel_id, caller.user_id).await?;
     let waiting: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM files
-         WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct",
+         WHERE uploader_id = $1 AND in_backup IS NULL AND message_id IS NULL AND NOT sent_direct",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *tx)

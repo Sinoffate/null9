@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/screens/settings_view.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/theme_file.dart';
 
@@ -30,7 +31,17 @@ void main() {
   }) async {
     await it.open(tester, size: size);
     await tapOn(tester, find.byTooltip('Null9 settings'));
-    await tapOn(tester, find.text('Look'));
+    await tester.scrollUntilVisible(
+      settingsPage('Look'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsList),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tapOn(tester, settingsPage('Look'));
     final themes = find.text('Themes on nullHybrid');
     await findOnLook(tester, themes);
     await tapOn(tester, themes);
