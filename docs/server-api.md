@@ -219,7 +219,8 @@ If the main answers, `main_is_off` changes nothing: it stops first, and nothing 
 #### Removals and copies
 
 After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
-account, a change to a role, an owner or the permissions of a channel, and deleting an invite or a guest pass, a server
+account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, and starting or
+changing a [lockdown](#lockdown), a server
 with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
 
 | Header | Meaning |
