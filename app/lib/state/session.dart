@@ -32,6 +32,7 @@ import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../stream_log/stream_log.dart';
 import '../tournaments/tournament_words.dart';
 import '../tournaments/tournaments.dart';
 import '../voice_input/voice_input.dart';
@@ -128,6 +129,7 @@ class Session extends ChangeNotifier {
     this.games,
     this._makeDirect,
     Idleness? idleness,
+    this.streamLog,
     this.deviceKey,
   }) : signedInId = account.id,
        _triesNext = triesNext ?? (() => false),
@@ -185,6 +187,7 @@ class Session extends ChangeNotifier {
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
+    streamLog?.addListener(notifyListeners);
   }
 
   final ServerAddress address;
@@ -268,6 +271,9 @@ class Session extends ChangeNotifier {
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
   );
+
+  /// How this device's last streams went. Null in an app that doesn't count that.
+  final StreamLog? streamLog;
 
   /// What people plan to do together.
   late final events = PlannedEvents(
@@ -2723,6 +2729,7 @@ class Session extends ChangeNotifier {
     // While it can still say so.
     _activity?.dispose();
     _idleNews?.dispose();
+    streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)
       ..dispose();

@@ -193,6 +193,9 @@ first.
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
   `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
+- `lib/stream_log/` has how one's own streams went. `StreamLog` listens to the stream that runs,
+  `StreamCount` holds who watches until it ends, and only a `StreamSummary` is kept. Nothing in
+  there may be sent or logged.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
@@ -446,6 +449,9 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `stream_went_test.dart` streams for a while and looks at what the app says about it afterwards.
+  It needs the same. With `NULL9_TEST_SLOW`, the connection gets slow meanwhile. That names a
+  command that makes the way to the media server slow when it gets `on`, and fast again with `off`.
 - `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
   recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
   nothing else may play meanwhile.

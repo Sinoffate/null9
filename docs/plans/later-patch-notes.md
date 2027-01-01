@@ -13,6 +13,13 @@ without the switch "Try what comes after 0.5.0", which
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
 
+## Streams
+
+- **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
+  watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
+  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
+  encoder have no numbers about the picture yet.
+
 ## Chat
 
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under

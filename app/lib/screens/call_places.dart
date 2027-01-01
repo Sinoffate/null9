@@ -6,6 +6,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../sleep_timer/sleep_timer.dart';
+import '../stream_log/stream_summary.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
@@ -26,6 +27,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.openSummary,
     this.sheet,
     required super.child,
   });
@@ -53,6 +55,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
+
+  /// Shows how a stream of this person went.
+  final void Function(StreamSummary summary) openSummary;
 
   /// What a phone opens above the call panel. Null in a window of its own.
   final PhoneSheet? sheet;
@@ -99,6 +104,7 @@ Future<T?> showCallWindow<T>(
           leave(() => places.watch(channelId, userId)),
       openWatched: () => leave(places.openWatched),
       openStream: (id) => leave(() => places.openStream(id)),
+      openSummary: (summary) => leave(() => places.openSummary(summary)),
       child: window,
     ),
   );

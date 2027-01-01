@@ -23,6 +23,7 @@ import 'share_preview.dart';
 import 'share_sound.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 import 'streaming.dart';
 import 'watch_agreement.dart';
 import 'watching_shares.dart';
@@ -149,6 +150,17 @@ class StreamSender implements Streaming {
     _Stream(:final track?) => previewOfScreen(track, _support),
     _ => null,
   };
+
+  @override
+  Stream<StreamDetails?>? measure({required Duration every}) {
+    final stream = _now;
+    if (stream == null || stream.part != null) return null;
+    return measureStream(
+      isMine: true,
+      every: every,
+      reports: () async => await stream.track?.sender?.getStats() ?? const [],
+    );
+  }
 
   @override
   Future<void> limit(ShareLimits limits) async {

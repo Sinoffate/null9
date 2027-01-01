@@ -65,6 +65,8 @@ import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tournaments/events_tabs.dart';
 import '../tournaments/match_notices.dart';
+import '../stream_log/stream_summary.dart';
+import '../stream_log/summary_page.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import '../ui/phone_sheet.dart';
@@ -164,6 +166,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The event that was opened, and its server. Null for the list of them.
   (String, String)? _openedEvent;
+
+  /// How a stream of this person went, over the list of streams.
+  StreamSummary? _openedSummary;
 
   /// The share that is large, of those that this person watches. Null for none of them.
   int? _watchedId;
@@ -885,7 +890,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _showStreams() => setState(() {
     _pane = _Pane.streams;
     _openedStream = null;
+    _openedSummary = null;
   });
+
+  /// Null once it is deleted.
+  StreamSummary? get _shownSummary =>
+      _pane == _Pane.streams &&
+          _openedStream == null &&
+          (_session.streamLog?.summaries.contains(_openedSummary) ?? false)
+      ? _openedSummary
+      : null;
+
+  void _openSummary(StreamSummary summary) {
+    setState(() {
+      _pane = _Pane.streams;
+      _openedStream = null;
+      _openedSummary = summary;
+    });
+    _session.streamLog?.look(summary);
+  }
 
   /// The event on screen. Null for none, and once another server is on screen.
   String? get _shownEventId => switch (_openedEvent) {
@@ -1179,7 +1202,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         HealthPlace(showsWeek: true) => const HealthPlace(),
         _ => null,
       });
-    } else if (_pane == _Pane.streams && _openedStream != null) {
+    } else if (_pane == _Pane.streams &&
+        (_openedStream != null || _shownSummary != null)) {
       _showStreams();
     } else if (_shownEventId != null) {
       _showEvents();
@@ -1620,6 +1644,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pane == _Pane.direct) {
       final direct = _session.direct;
       return direct == null ? null : _directView(direct, isPhone: isPhone);
+    }
+    if (_shownSummary case final summary?) {
+      return SummaryPage(
+        key: ObjectKey(summary),
+        session: _session,
+        log: _session.streamLog!,
+        summary: summary,
+        onOpen: _openSummary,
+        onBack: _back,
+        onClose: isPhone ? null : _closePane,
+      );
     }
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
@@ -2422,6 +2457,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         _openStream(stream);
                       }
                     },
+                    openSummary: _openSummary,
                     child: LeftBehindQuestion(
                       session: _session,
                       child: LayoutBuilder(

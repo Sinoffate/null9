@@ -123,6 +123,31 @@ class FakeStreaming implements Streaming {
   @override
   Widget? preview;
 
+  /// How the picture does now.
+  StreamDetails? details;
+  bool canMeasure = true;
+
+  /// Whether someone asks how it does.
+  bool isMeasured = false;
+
+  @override
+  Stream<StreamDetails?>? measure({required Duration every}) {
+    if (!canMeasure) return null;
+    late final StreamController<StreamDetails?> looks;
+    Timer? timer;
+    looks = StreamController(
+      onListen: () {
+        isMeasured = true;
+        timer = Timer.periodic(every, (_) => looks.add(details));
+      },
+      onCancel: () {
+        isMeasured = false;
+        timer?.cancel();
+      },
+    );
+    return looks.stream;
+  }
+
   @override
   Future<void> stop() async {
     stops++;

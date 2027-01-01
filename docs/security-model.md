@@ -522,6 +522,16 @@ for streaming with another program, or turn it off.
   type in.
 - It changes nothing for anyone else, and the server is not told.
 
+## How a stream went
+
+After a stream, the app shows the person [how it went](streams.md#how-a-stream-went). All of it is counted on
+their device, and neither the server nor anyone else is told.
+
+- **No viewer is kept.** Their ids are in memory while the stream runs, and only two numbers are left at the end.
+- The last ten are in the app's settings on the device, with the title and the id of the channel. They are
+  deleted when the sign-in ends, and another account never gets them.
+- Nothing about it is logged. The line about it waits while [streamer mode](#streamer-mode) is on.
+
 ## How the host's machine does
 
 The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host

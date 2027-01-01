@@ -573,7 +573,8 @@ in the window, in full screen, and in the call panel of the person who shares.
   used. Escape or a press somewhere else closes it.
 - The first sentence says what to look at if the stream stutters: lost packets, a connection
   or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
-- The numbers are about the last 4 seconds. The app measures only while the panel is open.
+- The numbers are about the last 4 seconds. The app measures only while the panel is
+  open, and for [how a stream went](../streams.md#how-a-stream-went) while someone watches one's own.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
 - A viewer sees what each side works with: "Mako encodes with" and "You decode with". The

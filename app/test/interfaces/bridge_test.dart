@@ -527,6 +527,7 @@ class _Places extends StatelessWidget {
       watch: places.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,
+      openSummary: places.openSummary,
       child: child,
     );
   }

@@ -24,6 +24,7 @@ import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/share_dialog.dart';
@@ -454,7 +455,9 @@ List<Widget> _shares(
       if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
         StreamingPanel(session: session),
     ] else if (calls.watching.state.value.own != null)
-      OwnSharePanel(session: session, onStop: stopSharing),
+      OwnSharePanel(session: session, onStop: stopSharing)
+    else if (session.streamLog case final log? when log.news != null)
+      StreamEndedLine(log: log),
   ];
 }
 
@@ -600,6 +603,11 @@ class CallBar extends StatelessWidget {
             ),
             // Nobody should have to look for the way to turn it off.
             if (!isStreamOpen || voice.isOn) StreamingPanel(session: session),
+            if (session.streamLog case final log? when log.news != null)
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: StreamEndedLine(log: log),
+              ),
             if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
           ],
         ),
