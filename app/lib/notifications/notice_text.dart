@@ -28,3 +28,22 @@ String noticeTitle(ArrivedMessage arrival) {
       : 'thread in #$channel';
   return '$author · $place · $server';
 }
+
+/// What says that someone went live while others can see the screen, or on a locked phone.
+const someoneIsLive = 'Someone you follow is live';
+
+/// The same for a planned stream that the person asked about.
+const someoneStreams = 'Someone is live';
+
+String liveTitle(ArrivedMessage stream) =>
+    '${noticeText(stream.message.authorName)} is live';
+
+String livePlace(ArrivedMessage stream) =>
+    'In ${noticeText(stream.channel.name)}';
+
+/// The title of the stream, if it has one, and where it is.
+String liveText(ArrivedMessage stream) {
+  final title = noticeText(stream.message.body);
+  final place = livePlace(stream);
+  return title.isEmpty ? place : '$title. $place';
+}

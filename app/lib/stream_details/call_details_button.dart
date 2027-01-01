@@ -13,6 +13,7 @@ class CallDetailsButton extends StatelessWidget {
     required this.connection,
     required this.colour,
     required this.warning,
+    this.onCheck,
     this.isSmall = false,
   });
 
@@ -21,6 +22,9 @@ class CallDetailsButton extends StatelessWidget {
 
   /// The colour while something is wrong.
   final Color warning;
+
+  /// Finds out why the call sounds bad.
+  final VoidCallback? onCheck;
 
   /// Takes less room, where there is a mouse.
   final bool isSmall;
@@ -43,6 +47,16 @@ class CallDetailsButton extends StatelessWidget {
         },
         colour: hasProblem ? warning : colour,
         isSmall: isSmall,
+        foot: switch (onCheck) {
+          final check? => (close) => OutlinedButton(
+            onPressed: () {
+              close();
+              check();
+            },
+            child: const Text('Find out why it sounds bad'),
+          ),
+          null => null,
+        },
         builder: (context) => ValueListenableBuilder(
           valueListenable: connection,
           builder: (context, details, _) => Column(

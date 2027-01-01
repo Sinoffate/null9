@@ -22,6 +22,7 @@ class HotkeySettings extends StatefulWidget {
     this.only,
     this.showsLater = false,
     this.hasCameras = false,
+    this.hasSigns = false,
   });
 
   final Hotkeys hotkeys;
@@ -41,6 +42,15 @@ class HotkeySettings extends StatefulWidget {
 
   /// Whether the person sees anything about cameras.
   final bool hasCameras;
+
+  /// Whether they see anything about raised hands and breaks.
+  final bool hasSigns;
+
+  bool _shows(HotkeyAction action) => switch (action) {
+    HotkeyAction.camera => hasCameras,
+    HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    _ => true,
+  };
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -340,7 +350,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                   for (final action in HotkeyAction.values)
                     if (action.reach == HotkeyReach.call &&
                         (widget.showsLater || !action.isLater) &&
-                        (action != HotkeyAction.camera || widget.hasCameras))
+                        widget._shows(action))
                       _row(action),
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),

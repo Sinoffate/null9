@@ -253,6 +253,8 @@ the bottom of the screen are not touched.
 - **"Watch"** opens the stream. It joins no call, and leaves none.
 - **While Null9 is in front,** it stands at the top right for 15 seconds. Otherwise the system shows it. If the
   person watches this stream already, nothing comes.
+- **When several go live at once,** the newest cards show, as many as fit in the upper half of the window. The next
+  one follows once a card closes. Beside a game, where only the edge bar shows, the system says it.
 - **On a locked phone** it says "Someone you follow is live". With names turned on, it has the name and the channel, without
   the title.
 - **In streamer mode** nothing comes, also not at the top right. With the switch on the page about streamer mode it says "Someone you
@@ -344,16 +346,15 @@ It needs nothing from the server.
   also in the settings, under "Notifications". In streamer mode, there are always numbers.
 - **It shows no more than names.** Not who talks, is muted or shares, because that is old by the time it arrives.
 - **When it can't be right,** it says so. After 2 minutes without a connection there is "As of 14:02", and everything is dimmed. After 30 minutes
-  the names are gone. A channel where nothing happens is not out of date. If the quiet connection is turned off, it says "Turn on the quiet connection" with "Open".
+  the names are gone. A channel where nothing happens is not out of date. If notifications are turned off, there is no quiet connection, so it says "Turn on notifications on this phone to see who is there" with "Open".
 - **A channel that the person can't see any more** goes away without a word. If none is left, it says "Choose
   channels".
 - **Large text** makes the rows higher and shows fewer channels. A row is at least 48 high, and a screen reader
   reads it as "Join Workshop, 5 people, Mako, Tess, Orrin and 2 more".
-- **It waits for `security-engineer`,** who has to agree that the quiet connection may carry who is in the channels.
 
 | From | What |
 | --- | --- |
-| The server | Who is in the chosen channels, at most once a minute, checked each time |
+| The server | Who is in the chosen channels, each time that the phone asks, at most once a minute, checked each time |
 
 ## In the other interfaces
 

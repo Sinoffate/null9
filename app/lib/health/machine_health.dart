@@ -10,7 +10,24 @@ enum HealthState {
 }
 
 /// What the server warns about.
-enum HealthPart { files, database, memory, upload }
+enum HealthPart {
+  files,
+  database,
+  memory,
+  upload,
+  backup,
+  backupTest('backup_test'),
+  backupCopy('backup_copy');
+
+  const HealthPart([this._wire]);
+
+  /// Null where the server uses the same word.
+  final String? _wire;
+
+  /// Null for what only a newer app knows.
+  static HealthPart? _read(Object? word) =>
+      values.where((part) => (part._wire ?? part.name) == word).firstOrNull;
+}
 
 /// A disk or the memory, in bytes.
 class Space {
@@ -51,13 +68,62 @@ class HealthWarning {
   /// Leaves out what only a newer app knows.
   static List<HealthWarning> readAll(Object? json) => [
     for (final warning in (json as List? ?? const []).cast<Json>())
-      if (HealthPart.values.asNameMap()[warning['about']] case final about?)
+      if (HealthPart._read(warning['about']) case final about?)
         HealthWarning(
           about: about,
           id: warning['id'] as String,
           level: HealthState._read(warning['level']),
         ),
   ];
+}
+
+/// The backups in the second folder. [problem] is the server's word for what went wrong last.
+typedef BackupCopy = ({DateTime? last, String? problem});
+
+/// How the nightly backups of a server do.
+class Backups {
+  const Backups({
+    this.last,
+    this.problem,
+    this.lastTest,
+    this.testProblem,
+    this.copy,
+    this.lostFiles = 0,
+  });
+
+  factory Backups._fromJson(Json json) => Backups(
+    last: _time(json['last']),
+    problem: json['problem'] as String?,
+    lastTest: _time(json['last_test']),
+    testProblem: json['test_problem'] as String?,
+    copy: switch (json['copy']) {
+      final Json copy => (
+        last: _time(copy['last']),
+        problem: copy['problem'] as String?,
+      ),
+      _ => null,
+    },
+    lostFiles: json['lost_files'] as int,
+  );
+
+  static DateTime? _time(Object? text) =>
+      text == null ? null : DateTime.parse(text as String);
+
+  /// When the last good one was made.
+  final DateTime? last;
+
+  /// The server's word for why the last try failed, if it did.
+  final String? problem;
+
+  /// When one last passed the weekly test.
+  final DateTime? lastTest;
+  final String? testProblem;
+
+  /// Null without a second folder.
+  final BackupCopy? copy;
+
+  /// How many shared files the server itself is missing.
+  final int lostFiles;
 }
 
 /// How the machine of a server does. Null stands for what the machine does not say.
@@ -70,6 +136,8 @@ class MachineHealth {
     this.memory,
     this.processor,
     this.network,
+    this.knowsBackups = false,
+    this.backups,
     this.people = 0,
     this.streams = 0,
     this.warnings = const [],
@@ -99,6 +167,11 @@ class MachineHealth {
         ),
         _ => null,
       },
+      knowsBackups: json.containsKey('backups'),
+      backups: switch (json['backups']) {
+        final Json it => Backups._fromJson(it),
+        _ => null,
+      },
       people: calls['people'] as int,
       streams: calls['streams'] as int,
       warnings: HealthWarning.readAll(json['warnings']),
@@ -116,9 +189,24 @@ class MachineHealth {
   /// In percent.
   final ({double used, HealthState state})? processor;
   final Network? network;
+
+  /// False for a server from before it could tell.
+  final bool knowsBackups;
+
+  /// Null while they are off.
+  final Backups? backups;
   final int people;
   final int streams;
   final List<HealthWarning> warnings;
+
+  /// How bad the worst warning about these is.
+  HealthState stateOf(Set<HealthPart> parts) => warnings
+      .where((warning) => parts.contains(warning.about))
+      .fold(
+        HealthState.fine,
+        (worst, warning) =>
+            warning.level.index > worst.index ? warning.level : worst,
+      );
 }
 
 /// How the machine did for 10 minutes.

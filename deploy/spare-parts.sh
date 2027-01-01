@@ -1,5 +1,5 @@
 #!/bin/sh
-# What runs inside the containers of compose.spare-main.yaml and compose.spare-copy.yaml, one part in each.
+# What runs inside the containers of compose.spare.yaml, one part in each.
 # spare.sh is the command for people. See docs/spare-server.md.
 # shellcheck disable=SC3045 # The containers' shell has "read -t".
 set -eu
@@ -36,15 +36,89 @@ may_listen() {
     esac
 }
 
-# One key for each file in that folder. Without any, nobody may come in.
-allowed() {
-    for pin in "$1"/*; do
-        [ ! -s "$pin" ] || printf ' --allow-spki-pin sha256:%s' "$(cat "$pin")"
+# The machine in charge, by the record that the Null9 server here keeps. The server checks its
+# signature before it keeps it. Without any, it is the first one.
+in_charge() {
+    # While its key is changed, there is a second line, which says the same.
+    body=$(head -n 1 "${NULL9_RECORD:-/takeover/record}" 2> /dev/null | cut -d . -f 2 | tr '_-' '/+')
+    case $((${#body} % 4)) in 2) body=$body== ;; 3) body=$body= ;; esac
+    number=$(printf %s "$body" | base64 -d 2> /dev/null | sed -n 's/.*"machine":\([0-9][0-9]*\)[,}].*/\1/p')
+    echo "${number:-1}"
+}
+is_in_charge() { [ "$(in_charge)" = "$NULL9_MACHINE_NUMBER" ]; }
+# /known/ways has a line for each of the other machines: its number, the port of the way to it
+# on 127.0.0.1, its private address and the hash of its key.
+pins() {
+    while read -r _ _ _ pin; do [ -z "$pin" ] || printf ' --allow-spki-pin sha256:%s' "$pin"; done < /known/ways
+}
+
+# Runs what "$@" prints, and starts it anew when that changes. While it prints nothing, nothing
+# runs.
+follow() {
+    last='' child=
+    while true; do
+        now=$("$@") || now=$last
+        if [ "$now" != "$last" ] || { [ -n "$child" ] && ! kill -0 "$child" 2> /dev/null; }; then
+            [ -z "$child" ] || { kill "$child" 2> /dev/null && wait "$child"; } || true
+            child=
+            if [ -n "$now" ]; then
+                # shellcheck disable=SC2086 # One word for each.
+                ghostunnel --cert /tunnel/cert.pem --key /tunnel/key.pem --min-tls-version TLS1.3 \
+                    --shutdown-timeout 1s --close-timeout 5s --quiet conns $now &
+                child=$!
+            fi
+            last=$now
+        fi
+        pause 2
     done
+}
+# Lets in the other machines, and passes them on.
+server_for() {
+    allowed=$(pins)
+    [ -z "$allowed" ] || echo "server --listen $1 --target $2 --unsafe-target --skip-resolve$allowed"
+}
+while_in_charge() { ! is_in_charge || "$@"; }
+# To the machine in charge, unless that is this one.
+way_to_main() {
+    ! is_in_charge || return 0
+    awk -v main="$(in_charge)" -v port="$1" '$1 == main {
+        print "client --listen 0.0.0.0:" port " --unsafe-listen --target " $3 ":" port " --verify-spki-pin sha256:" $4 }' /known/ways
+}
+# To the Null9 server of the machine that has this port.
+way_to() {
+    awk -v port="$1" '$2 == port {
+        print "client --listen 127.0.0.1:" port " --target " $3 ":7888 --verify-spki-pin sha256:" $4 }' /known/ways
+}
+
+ask_spares() { psql -qAtX -F ' ' -h /run/postgresql -U null9 -d spares -v ON_ERROR_STOP=1 -c "$1"; }
+keep() {
+    if [ ! -e "/known/$1" ] || [ "$2" != "$(cat "/known/$1")" ]; then
+        printf '%s\n' "$2" > "/known/$1.new"
+        mv "/known/$1.new" "/known/$1"
+    fi
+}
+# Notes which machines the database names. The host changes them there, on the machine in
+# charge, and they are copied with everything else.
+note() {
+    ways=$(ask_spares "SELECT number, port, address, pin FROM known($NULL9_MACHINE_NUMBER) WHERE port IS NOT NULL ORDER BY number") || return 1
+    list=$(ask_spares "SELECT json_build_object('group', (SELECT group_id FROM sign_of_life), 'machines',
+        json_agg(json_strip_nulls(json_build_object('number', number, 'address', 'https://' || name,
+            'ask', 'http://127.0.0.1:' || port,
+            'moved', CASE WHEN port IS NULL AND number <> $NULL9_MACHINE_NUMBER THEN true END)) ORDER BY number)) FROM known($NULL9_MACHINE_NUMBER)") || return 1
+    keep ways "$ways"
+    keep machines.json "$list"
 }
 
 case $1 in
 check-address) may_listen "$2" ;;
+is-private) is_private "$2" ;;
+in-charge) in_charge ;;
+# What each other machine with this server's data has to have from secrets/, and what each has of
+# its own. The one list for spares and for moving. test_move.py fails if something is in neither.
+# A move also takes the certificate for the host's login service. For a spare, the host copies it.
+copied-keys) echo two-factor-key spare-key link-key login-client-secret ;;
+moved-keys) echo two-factor-key spare-key link-key login-client-secret login-ca.pem ;;
+own-keys) echo livekit-keys.yaml livekit-api-key livekit-api-secret call-signing-key setup-code ;;
 
 # door <address> <port>...: from the private address to the same ports on 127.0.0.1.
 door)
@@ -65,35 +139,40 @@ door)
     done
     ;;
 
-# tunnel <port> <target> [folder with keys]: the main's end.
-tunnel)
-    pins=$(allowed "${4:-/tunnel/pins}")
-    if [ -z "$pins" ]; then
-        log "No machine may come in yet."
-        while true; do pause 3600; done
-    fi
-    # That of a code ends by itself, also if spare.sh was killed.
-    limit=
-    [ -z "${4:-}" ] || limit="timeout 1260"
-    # shellcheck disable=SC2086 # One word for each.
-    exec $limit ghostunnel --cert /tunnel/cert.pem --key /tunnel/key.pem --min-tls-version TLS1.3 \
-        --shutdown-timeout 1s --close-timeout 5s --quiet conns server --listen "0.0.0.0:$2" --target "$3" --unsafe-target \
-        --skip-resolve $pins
+# tunnel <port> <target>: the end of the machine in charge.
+tunnel) follow while_in_charge server_for "0.0.0.0:$2" "$3" ;;
+
+# way <port>: the other end.
+way) follow way_to_main "$2" ;;
+
+# ask: how the Null9 servers of all machines reach each other.
+ask)
+    # One for each of the other machines. There are never more than four.
+    for port in 7891 7892 7893 7894; do follow way_to "$port" & done
+    follow server_for 127.0.0.1:7888 127.0.0.1:7879
     ;;
 
-# way <address of the main> <port>: the spare's end.
-way)
-    exec ghostunnel --cert /tunnel/cert.pem --key /tunnel/key.pem --min-tls-version TLS1.3 \
-        --shutdown-timeout 1s --close-timeout 5s --quiet conns client --listen "0.0.0.0:$3" --unsafe-listen --target "$2:$3" \
-        --verify-spki-pin "sha256:$(cat /tunnel/main-pin)"
+# join-tunnel: lets in whoever has the code. It ends by itself, also if spare.sh was killed.
+join-tunnel)
+    exec timeout 1260 ghostunnel --cert /tunnel/cert.pem --key /tunnel/key.pem --min-tls-version TLS1.3 \
+        --shutdown-timeout 1s --close-timeout 5s --quiet conns server --listen 0.0.0.0:7887 --target spare-join:8080 \
+        --unsafe-target --skip-resolve --allow-spki-pin "sha256:$(cat /joining/pins/code)"
     ;;
+
+note) note ;;
 
 beat)
     while true; do
-        # What it says is for the host, and is empty nearly always.
-        said=$(psql -qAtX -h /run/postgresql -U null9 -d spares -v ON_ERROR_STOP=1 \
-            -c "SELECT beat()" 2>&1) || log "The database does not answer."
-        [ -z "$said" ] || log "$said"
+        # A machine that was replaced may still have a database that takes changes. It must not
+        # speak of spares that are none of its own any more.
+        if is_in_charge; then
+            # What it says is for the host, and is empty nearly always.
+            said=$(ask_spares "SELECT beat($NULL9_MACHINE_NUMBER)" 2>&1) || log "The database does not answer."
+            [ -z "$said" ] || log "$said"
+        fi
+        note 2> /dev/null || true
+        # The database of a machine that was replaced, see spare.sh.
+        find /aside -type f -mtime +30 -exec rm {} +
         pause 10
     done
     ;;
@@ -101,13 +180,19 @@ beat)
 fetch)
     ask() { psql -qAtX -F ' ' -h /run/postgresql -U null9 -d null9 -v ON_ERROR_STOP=1 -c "$1" 2> /dev/null; }
     name_of() { echo "/files/${1#"${1%??}"}/$1"; }
+    # A GIF of a server is on the disk once, however many messages it is in. While this machine
+    # was updated and the other one not yet, there are none.
+    which="SELECT CASE WHEN to_regclass('public.gifs') IS NULL
+        THEN 'SELECT id, size FROM files WHERE uploaded'
+        ELSE 'SELECT id, size FROM files WHERE uploaded AND gif_id IS NULL
+            UNION ALL SELECT id, size FROM gifs' END"
     while true; do
         # The first list comes before the second, and only a database that follows counts, so
         # nothing is deleted by mistake.
         find /files -mindepth 2 -maxdepth 2 -type f -path '/files/[0-9a-f][0-9a-f]/*' \
             -exec stat -c '%n %s' {} + | sed 's|.*/||' | LC_ALL=C sort > /tmp/here
         if [ "$(ask 'SELECT pg_is_in_recovery()')" = t ] &&
-            ask "SELECT id, size FROM files WHERE uploaded" > /tmp/unsorted; then
+            stored=$(ask "$which") && ask "$stored" > /tmp/unsorted; then
             LC_ALL=C sort /tmp/unsorted > /tmp/named
             fetched=0 deleted=0 failed=0
             LC_ALL=C comm -23 /tmp/here /tmp/named > /tmp/extra
@@ -144,6 +229,8 @@ hand-over)
         cat /joining/facts
         exit 0
     fi
+    # Where the other machine can be reached. spare.sh checks it.
+    IFS= read -r -t 20 where
     certificate=
     lines=0
     while [ "$lines" -lt 40 ] && IFS= read -r -t 20 line; do
@@ -155,6 +242,7 @@ hand-over)
     # Only one gets through here, whatever comes at the same time.
     # It is on the disk before anything goes out, so a restart doesn't bring the code back.
     mkdir /joining/used 2> /dev/null || { echo used; exit 0; }
+    printf '%s\n' "$where" > /joining/where
     printf %s "$certificate" > /joining/new-certificate
     mv /joining/new-certificate /joining/certificate
     sync
@@ -178,10 +266,10 @@ hand-over)
     fi
     ;;
 
-# ask <address of the main>: the other end of that. Leaves the answer in /joining/answer.
-ask)
+# knock: the other end of that. Leaves the answer in /joining/answer.
+knock)
     ghostunnel --cert /joining/certificate --key /joining/key --min-tls-version TLS1.3 --quiet conns \
-        client --listen 127.0.0.1:7887 --target "$2:7887" \
+        client --listen 127.0.0.1:7887 --target "$(cat /joining/address):7887" \
         --verify-spki-pin "sha256:$(cat /joining/main-pin)" 2> /joining/log &
     tunnel=$!
     for _ in $(seq 50); do
@@ -192,7 +280,7 @@ ask)
     nc 127.0.0.1 7887 < /joining/to-main > /joining/answer &
     talk=$!
     exec 3> /joining/to-main
-    cat /joining/facts /tunnel/cert.pem >&3
+    cat /joining/facts /joining/where /tunnel/cert.pem >&3
     # nc doesn't end when the other end is gone, so silence counts as that.
     silent=0 size=0
     while [ "$silent" -lt 100 ]; do

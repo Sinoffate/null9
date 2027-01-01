@@ -217,6 +217,7 @@ impl Scene {
                 ann.delete(&path).await;
                 given
             }
+            "handle_reports" => who.get(&format!("{server}/reports")).await,
             "give_badges" => {
                 let badges = format!("{server}/badges");
                 let body = json!({ "emoji": "🧭", "name": format!("b{number}") });
@@ -237,6 +238,16 @@ impl Scene {
                 assert_eq!(who.patch(&path, json!({})).await.status == 409, may);
                 assert_eq!(who.delete(&path).await.status == 204, may);
                 made
+            }
+            "lock_down" => {
+                let path = format!("{server}/lockdown");
+                let started = who.post(&path, json!({ "minutes": 5 })).await;
+                assert_eq!(who.delete(&path).await.status == 204, started.status == 201);
+                assert_eq!(
+                    who.get(&format!("{server}/joined-lately")).await.status == 200,
+                    started.status == 201
+                );
+                started
             }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
@@ -298,6 +309,13 @@ impl Scene {
                     body = json!({ "emoji": "👍", "reacted": false, "user_id": ann.id });
                 }
                 who.put(&path, body).await
+            }
+            "edit_welcome" => {
+                let message = json!({ "heading": format!("h{number}") });
+                let said = who.put(&format!("{server}/daily-message"), message).await;
+                let page = json!({ "is_on": false, "text": "", "channel_ids": [] });
+                assert_eq!(who.put(&format!("{server}/welcome"), page).await.status, said.status);
+                said
             }
             "manage_emoji" => emoji::send(who, id, &format!("e{number}"), &emoji::image(9)).await,
             "attach_files" => {
@@ -390,7 +408,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 53);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 56);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.
