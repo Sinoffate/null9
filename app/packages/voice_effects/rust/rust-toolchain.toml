@@ -1,0 +1,6 @@
+# The app's build needs an exact version and every system we build for.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]

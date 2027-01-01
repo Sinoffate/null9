@@ -147,11 +147,33 @@ two stand side by side:
 - The sign "Encrypted" stands with the picture and never with the chat.
 - The window that explains encryption says that the chat and the title are not part of it.
 
+## Reactions
+
+Viewers can press an emoji, and it floats up over the picture for everyone who watches. This is for
+[#633](https://github.com/Sinoffate/null9/issues/633), and the app shows it only with the switch
+"Try what comes after 0.5.0".
+
+![Reactions over a stream](design/desktop-stream-reactions.png)
+
+- **Each app draws them** over the picture, at the lower right. They are never in the picture itself. They stay out of the top of it,
+  where the controls lie, and nothing about them can be pressed. When the app has something to say in place
+  of the picture, or over it, there are none.
+- **Whoever streams** sees them over their preview, and as numbers in the panel of the stream.
+- **Many of the same** are one with a number, and there are never more than 12 on a picture. So a flood
+  costs a viewer's computer no more than that.
+- **Each person can turn them off,** in the panel with the emoji or in the panel of their own stream. That
+  holds on this device, for all streams.
+- **Without animations,** as set in the system, they stand still for a moment.
+- **The server can read them,** like the chat, and stores none. [Nobody is told who sent
+  one](server-api.md#reactions-to-a-stream).
+- They need `add_reactions` in the voice channel. Taking someone out of the stream ends theirs too.
+
 ## What this does not hide
 
 Besides what [watch keys](watch-keys.md#what-this-does-not-hide) lists:
 
 - The server and everyone who can see the channel know who streams, when, and the title.
+- The server knows who reacts to a stream, and when.
 - A dishonest server can show a wrong title, or say that someone is or is not in voice. It
   can't show a picture in someone's name without it being on the viewers list as a device
   whose code was not compared.

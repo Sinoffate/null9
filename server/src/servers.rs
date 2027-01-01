@@ -10,10 +10,12 @@ use crate::{
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    challenges::Purpose,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, present},
+    lockdown::{self, Lockdown},
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
@@ -23,6 +25,7 @@ use crate::{
     seerr,
     spacers::Spacer,
     text, threads,
+    two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
@@ -117,6 +120,8 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Always true, as above. Such servers pass on reactions to streams.
+    has_stream_reactions: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
@@ -127,6 +132,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// So that an app can tell that groups can lie in other groups.
+    has_inner_groups: bool,
     /// The same for forms of a channel.
     has_forms: bool,
     /// The same for messages that ask when people are free.
@@ -143,6 +150,8 @@ pub struct Details {
     has_picks: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
+    /// The one that is on, or null.
+    lockdown: Option<Lockdown>,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +184,9 @@ pub struct Update {
 #[derive(Deserialize)]
 pub struct NewOwner {
     user_id: Uuid,
+    /// Empty from apps that are older than this question.
+    #[serde(flatten)]
+    who: Change,
 }
 
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
@@ -271,6 +283,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
+    let lockdown = lockdown::seen_by(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -283,11 +296,13 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_stream_reactions: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
         has_tasks: true,
@@ -296,6 +311,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_counters: true,
         has_picks: true,
         away,
+        lockdown,
     })
 }
 
@@ -459,16 +475,25 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Whoever gives a server away can't take it back, so this takes the password again, and the
+/// second step of an account that has one. A stolen sign-in alone is not enough.
 pub async fn change_owner(
     app: State,
     caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<NewOwner>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    events::lock_server(&mut tx, id).await?;
-    let access = Access::load(&mut tx, id, caller.user_id).await?;
-    require_owner(&access)?;
+    let mut db = app.db.acquire().await?;
+    require_owner(&Access::load(&mut db, id, caller.user_id).await?)?;
+    // Checking a password takes a while, and others need the connection.
+    drop(db);
+    if body.who.password.is_none() && body.who.fresh_sign_in.is_none() {
+        return invalid("Update Null9 to hand over a server. It now asks for your password.");
+    }
+    let purpose = Purpose::GiveServer { session_id: caller.session_id, server_id: id };
+    let (mut tx, _) = two_factor::with_proof(&app, caller, body.who, purpose).await?;
+    // Again, because someone else may own it by now.
+    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
     set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

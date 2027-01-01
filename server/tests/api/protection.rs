@@ -233,6 +233,25 @@ async fn protection_counts_for_roles_held_in_one_channel(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn protection_counts_for_roles_held_in_a_group_around_the_group(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.set(&s.builder, json!({ "protection": { "mute": [s.host] } })).await;
+    let groups = format!("/servers/{}/groups", s.id);
+    let outer = text(&s.ann.post(&groups, json!({ "name": "outer" })).await.ok(201)["id"]);
+    let body = json!({ "name": "inner", "parent_id": outer });
+    let inner = text(&s.ann.post(&groups, body).await.ok(201)["id"]);
+    let moved = json!({ "group_id": inner, "follows_group": true });
+    s.ann.patch(&format!("/channels/{}", s.voice), moved).await.ok(204);
+
+    let here =
+        |who: &Client, role: &str| format!("{groups}/{outer}/members/{}/roles/{role}", who.id);
+    s.ann.put(&here(&s.dan, &s.builder), Value::Null).await.ok(204);
+    assert_eq!(s.mutes(&s.bob, &s.dan).await, 403);
+    s.ann.put(&here(&s.bob, &s.host), Value::Null).await.ok(204);
+    assert_eq!(s.mutes(&s.bob, &s.dan).await, 204);
+}
+
+#[sqlx::test]
 async fn changing_who_may_act_takes_having_the_permission(db: PgPool) {
     let s = Scene::start(db).await;
     s.set(

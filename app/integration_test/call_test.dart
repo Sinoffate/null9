@@ -393,10 +393,10 @@ void main() {
       final source = (await a.shareSources()).firstWhere(
         (source) => source.kind == ShareKind.screen,
       );
-      final share = await GatedScreen.open(
+      final share = (await GatedScreen.open(
         ScreenShareCaptureOptions(sourceId: source.id, maxFrameRate: 30),
         () => false,
-      );
+      ))!;
       addTearDown(share.stop);
       final ofShare = a.encryption!.sendWith(
         'watch:g',
@@ -461,10 +461,10 @@ void main() {
       final source = (await b.shareSources()).firstWhere(
         (source) => source.kind == ShareKind.screen,
       );
-      final track = await GatedScreen.open(
+      final track = (await GatedScreen.open(
         ScreenShareCaptureOptions(sourceId: source.id, maxFrameRate: 30),
         () => true,
-      );
+      ))!;
       addTearDown(track.stop);
       b.encryption!.useFor(track, sent);
       await b.room!.localParticipant!.publishVideoTrack(

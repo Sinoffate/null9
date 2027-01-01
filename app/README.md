@@ -48,10 +48,28 @@ It asks for a LiveKit address, a call token and a test key.
 | | Windows | Linux, X11 | Linux, Wayland | Android |
 | --- | --- | --- | --- | --- |
 | Voice | Not tested | Works | Not tested | Not tested |
-| Share a screen | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | No |
-| Share a window | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | No |
+| Share a screen | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | Behind a switch. Android asks what to share |
+| Share a window | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | One app, from Android 15 and on some phones with Android 14, behind the same switch |
 
 [#5](https://github.com/Sinoffate/null9/issues/5) has the details of the Linux tests.
+The switch is "Try what is coming in 0.5.0" on the Updates page of test versions.
+
+### Sharing the screen of a phone
+
+Null9 records the screen itself, in `ScreenShare.kt`, and gives the pictures to the media
+library as a track. The library's own way never tells the app that Android ended a recording.
+It also can't wait for the service that Android has demanded since version 14, which must
+start after the person agrees and before the recording. `lib/call/phone_screen.dart` is the
+side of the app, and `GatedScreen` holds the pictures back until they are encrypted, as on a
+computer.
+
+- `BackgroundService.kt` keeps running during a share, with the notification that Android
+  wants. It holds the microphone too, or the person would go silent as soon as they opened
+  the app that they want to show.
+- The share ends when the screen turns off. Newer versions of Android do that by themselves,
+  and on older ones the app does, so that nobody shares from a pocket.
+- The sound of other apps is not shared. Android needs a second recorder for that, and lets
+  each app refuse.
 
 ## Push to talk
 
@@ -189,12 +207,17 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
+  on this device and tells a start by the person from one by a link, a notification or an update.
+  `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
 - `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
   `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
+- `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
+  [Moving in](../docs/moving-in.md). It must never log or keep a key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
@@ -466,6 +489,10 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
+- `phone_share_test.dart` shares the screen of an Android phone or emulator. Start it with
+  `python3 integration_test/phone_share.py <folder for screenshots>`, which also presses what
+  a person would. It needs `adb`, the two tokens of `call_test.dart`, a phone set to
+  English and `adb reverse tcp:7880 tcp:7880`.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 

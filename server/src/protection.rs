@@ -192,8 +192,10 @@ pub async fn protecting(
              UNION
              SELECT p.user_id, p.role_id FROM place_roles p
              WHERE p.server_id = $1 AND p.user_id = ANY($2)
-                 AND (p.channel_id = $3 OR p.group_id =
-                     (SELECT group_id FROM channels WHERE id = $3 AND follows_group))
+                 AND (p.channel_id = $3 OR p.group_id IN (
+                     SELECT unnest(ARRAY[g.id, CASE WHEN g.follows_parent THEN g.parent_id END])
+                     FROM channels c JOIN channel_groups g ON g.id = c.group_id
+                     WHERE c.id = $3 AND c.follows_group))
              UNION
              SELECT person, r.id FROM unnest($2::uuid[]) person, roles r
              WHERE r.server_id = $1 AND r.position = 0)

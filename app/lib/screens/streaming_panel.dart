@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/streaming.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
+import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encoderName;
 import 'call_bar.dart';
@@ -102,7 +103,8 @@ class StreamingPanel extends StatelessWidget {
               ),
             ],
           ),
-          OwnPreview(calls: session.calls),
+          OwnPreview(session: session),
+          OwnReactions(session: session),
           Text(
             [
               [

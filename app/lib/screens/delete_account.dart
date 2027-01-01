@@ -2,10 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../two_factor/models.dart';
+import '../two_factor/two_factor_dialogs.dart';
 import 'parts.dart';
 
 /// Says what deleting the account does, and does it once the password is given.
@@ -68,9 +71,30 @@ class _DeleteAccountState extends State<DeleteAccount> {
       builder: (_) => _NewOwnerDialog(session: _session, server: server),
     );
     if (owner == null || !mounted) return;
+    TwoFactorStatus? status;
     await _attempt(
-      () => _session.handOver(server.id, owner.id),
+      () async => status = await _session.api.twoFactor(),
       (error) => error.message,
+    );
+    final known = status;
+    if (known == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => PasswordAndProof(
+        session: _session,
+        status: known,
+        title: 'Hand over ${server.name} to ${owner.displayName}?',
+        // Two people can have the same name.
+        text:
+            '${owner.displayName} (${owner.username}) can then do everything on '
+            'the server. You cannot take it back.',
+        action: 'Hand over',
+        purpose: CardPurpose.giveServer,
+        onAction: (password, proof) async {
+          await _session.handOver(server.id, owner.id, password, proof: proof);
+          if (context.mounted) Navigator.pop(context);
+        },
+      ),
     );
   }
 
@@ -363,7 +387,7 @@ class _NewOwnerDialogState extends State<_NewOwnerDialog> {
         onPressed: _picked == null
             ? null
             : () => Navigator.pop(context, _picked),
-        child: const Text('Hand over'),
+        child: const Text('Continue'),
       ),
     ],
   );

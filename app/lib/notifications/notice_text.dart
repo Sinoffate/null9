@@ -32,6 +32,9 @@ String noticeTitle(ArrivedMessage arrival) {
 /// What says that someone went live while others can see the screen, or on a locked phone.
 const someoneIsLive = 'Someone you follow is live';
 
+/// The same for a planned stream that the person asked about.
+const someoneStreams = 'Someone is live';
+
 String liveTitle(ArrivedMessage stream) =>
     '${noticeText(stream.message.authorName)} is live';
 

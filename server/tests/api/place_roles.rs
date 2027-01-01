@@ -412,6 +412,100 @@ async fn a_role_in_a_group_counts_in_the_channels_that_follow_it(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_role_in_an_outer_group_counts_in_the_groups_that_follow_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let groups = format!("/servers/{}/groups", s.id);
+    let body = json!({ "name": "Discord" });
+    let outer = text(&s.ann.post(&groups, body).await.ok(201)["id"]);
+    let (outer, inner) = (format!("{groups}/{outer}"), format!("{groups}/{}", s.group));
+    let outer_id = outer.rsplit('/').next().unwrap();
+    let held =
+        |group: &str, who: &Client, role: &str| format!("{group}/members/{}/roles/{role}", who.id);
+    let place = json!({ "parent_id": outer_id, "follows_parent": true });
+    s.ann.patch(&inner, place).await.ok(200);
+
+    // A trial names the channels of the inner group, and then it counts there.
+    s.deny_everyone(&s.second, "speak").await;
+    let give = held(&outer, &s.bob, &s.admin);
+    let trial = s.ann.put(&format!("{give}?dry_run=true"), Value::Null).await.ok(200);
+    let gained = trial["people"][0]["gained"].as_array().unwrap();
+    assert!(gained.contains(&json!("mute_members")));
+    assert_eq!(s.mute(&s.bob, &s.arena, &s.cat).await, 403);
+    s.give(&give).await;
+    assert_eq!(s.mute(&s.bob, &s.arena, &s.cat).await, 204);
+    // The second channel has its own settings by now.
+    assert_eq!(s.mute(&s.bob, &s.second, &s.cat).await, 403);
+    let why = s.why(&s.arena, &s.bob, "mute_members").await;
+    assert_eq!(why, (true, json!("role_held_here"), json!([s.admin])));
+    let people = s.ann.get(&format!("/channels/{}/people", s.arena)).await.ok(200);
+    assert!(people.as_array().unwrap().contains(&json!(s.bob.id)));
+
+    // Whoever ranks higher in the inner group, or in a channel there, is safe from a change in
+    // the outer one.
+    let rule = format!("{outer}/overrides/members/{}", s.cat.id);
+    let deny = json!({ "deny": ["speak"], "knows_parts": true });
+    for higher in [held(&inner, &s.cat, &s.staff), s.here(&s.arena, &s.cat, &s.staff)] {
+        s.give(&higher).await;
+        s.bob.put(&rule, deny.clone()).await.ok(403);
+        s.ann.delete(&higher).await.ok(204);
+    }
+    s.bob.put(&rule, deny).await.ok(204);
+    s.bob.put(&rule, json!({})).await.ok(204);
+
+    // An inner group with settings of its own keeps those who hold a role.
+    s.ann.patch(&inner, json!({ "follows_parent": false })).await.ok(200);
+    s.ann.delete(&give).await.ok(204);
+    assert_eq!(s.mute(&s.bob, &s.arena, &s.cat).await, 204);
+
+    // Following again drops them. A trial says so, and it takes being allowed to.
+    let follow = json!({ "follows_parent": true });
+    let trial = s.ann.patch(&format!("{inner}?dry_run=true"), follow.clone()).await.ok(200);
+    assert_eq!(trial["people"][0]["user_id"], s.bob.id.as_str());
+    assert!(trial["people"][0]["lost"].as_array().unwrap().contains(&json!("mute_members")));
+    s.give(&s.everywhere(&s.dan, &s.operator)).await;
+    let more = json!({ "allow": ["manage_channels", "change_channel_permissions",
+        "arrange_channels", "give_roles"], "knows_parts": true });
+    for group in [&outer, &inner] {
+        let path = format!("{group}/overrides/members/{}", s.dan.id);
+        s.ann.put(&path, more.clone()).await.ok(204);
+    }
+    let refused = s.dan.patch(&inner, follow.clone()).await.ok(403);
+    assert_eq!(refused["error"]["user_id"], s.bob.id.as_str());
+    assert_eq!(refused["error"]["role_id"], s.admin.as_str());
+    s.ann.patch(&inner, follow).await.ok(200);
+    assert_eq!(s.mute(&s.bob, &s.arena, &s.cat).await, 403);
+
+    // A channel takes along what it had by way of both groups.
+    s.give(&give).await;
+    s.ann.patch(&format!("/channels/{}", s.arena), json!({ "group_id": null })).await.ok(204);
+    assert_eq!(s.mute(&s.bob, &s.arena, &s.cat).await, 204);
+    // The inner group and what is in it keep them when the outer one goes.
+    let third = s.make("third").await;
+    s.ann.delete(&outer).await.ok(204);
+    assert_eq!(s.mute(&s.bob, &third, &s.cat).await, 204);
+    let kept = json!({ "group_id": s.group, "user_id": s.bob.id, "role_id": s.admin });
+    assert!(s.listed(&s.ann).await.contains(&kept));
+}
+
+#[sqlx::test]
+async fn a_role_in_an_outer_group_is_listed_for_whoever_sees_what_follows_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let groups = format!("/servers/{}/groups", s.id);
+    let outer = text(&s.ann.post(&groups, json!({ "name": "Discord" })).await.ok(201)["id"]);
+    let place = json!({ "parent_id": outer, "follows_parent": true });
+    s.ann.patch(&format!("{groups}/{}", s.group), place).await.ok(200);
+    s.give(&format!("{groups}/{outer}/members/{}/roles/{}", s.bob.id, s.admin)).await;
+    let hide = json!({ "deny": ["view_channel"] });
+    s.ann.put(&format!("{groups}/{outer}/overrides/{}", s.everyone), hide).await.ok(204);
+    let show = json!({ "allow": ["view_channel"] });
+    assert_eq!(s.listed(&s.cat).await, Vec::<Value>::new());
+    // Seeing a channel that follows the inner group is enough.
+    s.ann.put(&format!("{groups}/{outer}/overrides/members/{}", s.cat.id), show).await.ok(204);
+    let held = json!({ "group_id": outer, "user_id": s.bob.id, "role_id": s.admin });
+    assert_eq!(s.listed(&s.cat).await, [held]);
+}
+
+#[sqlx::test]
 async fn it_ends_with_the_membership_the_role_or_the_channel(db: PgPool) {
     let s = Scene::start(db).await;
     for path in [

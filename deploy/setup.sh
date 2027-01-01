@@ -115,6 +115,10 @@ if [ ! -s secrets/setup-code ]; then
     random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code
     mv secrets/new-code secrets/setup-code
 fi
+# For signing in with your own login service. Empty, they do nothing.
+for name in login-client-secret login-ca.pem; do
+    [ -e "secrets/$name" ] || : > "secrets/$name"
+done
 
 # The Null9 server reads the same key and secret, from a file each.
 keys=$(cat secrets/livekit-keys.yaml)

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../message_body/message_body.dart' show OpenLink, openInBrowser;
 import '../state/settings.dart';
+import '../tour/tour.dart';
+import '../tour/tour_layer.dart';
 import 'feature_list.dart';
 import 'release.dart';
 import 'release_source.dart';
@@ -316,6 +318,13 @@ class _UpdatesViewState extends State<UpdatesView> {
               )
             else
               _NewerVersions(newer, checks?.updater, withTests: _getsTests),
+          ],
+          if (TourScope.maybeOf(context) case TourScope(
+            :final isInCall,
+            :final onAgain?,
+          )) ...[
+            const SizedBox(height: 32),
+            TourAgain(isInCall: isInCall, onStart: onAgain),
           ],
           const SizedBox(height: 32),
           FeatureListLink(openLink: widget.openLink),

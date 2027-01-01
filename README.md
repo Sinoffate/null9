@@ -40,6 +40,7 @@ it on beyond what GitHub's terms allow.
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
 | How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
+| What moves in from Discord or TeamSpeak | [Moving in](docs/moving-in.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
@@ -77,6 +78,8 @@ it on beyond what GitHub's terms allow.
 | How signing in with the host's own login service looks | [Screens for your own login service](docs/design/own-login-screens.md) |
 | How asking the host's own AI looks | [Screens for asking your own AI](docs/design/own-ai-screens.md) |
 | How finding out why a call sounds bad, car mode and planned streams look | [Screens for bad sound, car mode and planned streams](docs/design/third-calls-and-streams-screens.md) |
+| How night voice, a director, a part of the screen and programs that control Null9 look | [Screens for night voice, a director and a part of the screen](docs/design/fourth-calls-and-streams-screens.md) |
+| How a call with one hand, a phone call during a call and the page after a stream look | [Screens for one hand, a phone call and the end of a stream](docs/design/fifth-calls-and-streams-screens.md) |
 | How long pastes, decisions, finding a time, forms, saving a channel and the check before an update look | [Screens for everyday tools](docs/design/everyday-tool-screens.md) |
 | How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |
 | How the whiteboard, dice and tournaments look | [Screens for the whiteboard, dice and tournaments](docs/design/table-screens.md) |

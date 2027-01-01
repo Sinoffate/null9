@@ -24,6 +24,8 @@ class EventNotices {
     required this._session,
     required this._open,
     required this._isHeldBack,
+    required this._isLiveHeldBack,
+    required this._namesNobody,
     this._now = DateTime.now,
   });
 
@@ -43,6 +45,12 @@ class EventNotices {
 
   /// Whether nothing may show now, because others can see the screen.
   final bool Function() _isHeldBack;
+
+  /// The same for what says that someone streams now or soon.
+  final bool Function() _isLiveHeldBack;
+
+  /// Whether that leaves out who, for the same reason.
+  final bool Function() _namesNobody;
   final DateTime Function() _now;
 
   /// What is on screen, by event.
@@ -62,15 +70,37 @@ class EventNotices {
     return true;
   }
 
-  bool _isOld(EventNotice notice) =>
-      notice.news != EventNews.calledOff && !_now().isBefore(notice.startsAt);
+  /// The server says that a stream started only as long as it runs.
+  bool _isOld(EventNotice notice) => switch (notice.news) {
+    EventNews.calledOff || EventNews.started => false,
+    _ => !_now().isBefore(notice.startsAt),
+  };
+
+  bool _holds(EventNotice notice) =>
+      notice.isOfStreaming ? _isLiveHeldBack() : _isHeldBack();
+
+  /// Leaves [notice] for later. A stream may be over by then.
+  void _keep(EventNotice notice) {
+    if (notice.news != EventNews.started) _held[notice.eventId] = notice;
+  }
+
+  /// Whether [notice] is news, for something else that shows it from now on. Takes away what
+  /// was there about its event.
+  bool saw(EventNotice notice) {
+    if (!_isNews(notice)) return false;
+    _held.remove(notice.eventId);
+    _clearWhere((old) => old.eventId == notice.eventId);
+    return true;
+  }
 
   void arrived(EventNotice notice) {
     if (!_isNews(notice) || _settings.value.doNotDisturb || _isOld(notice)) {
       return;
     }
-    if (_isHeldBack()) {
-      _held[notice.eventId] = notice;
+    if (_holds(notice)) {
+      if (_shown[notice.eventId] case final old?) _clear(old);
+      _held.remove(notice.eventId);
+      _keep(notice);
     } else {
       _show(notice);
     }
@@ -86,17 +116,32 @@ class EventNotices {
 
   /// Takes them off the screen for as long as others can see it.
   void hold() {
-    _held.addAll(_shown);
-    _clearWhere((_) => true);
+    bool mustGo(EventNotice notice) =>
+        _holds(notice) || notice.isOfStreaming && _namesNobody();
+    _shown.values.where(mustGo).forEach(_keep);
+    _clearWhere(mustGo);
   }
 
   /// Shows what waited for the end of that.
   void showHeld() {
-    final held = [..._held.values];
-    _held.clear();
+    final free = [
+      for (final notice in _held.values)
+        if (!_holds(notice) && !(notice.isOfStreaming && _namesNobody()))
+          notice,
+    ];
+    _held.removeWhere((_, notice) => free.contains(notice));
     if (_settings.value.doNotDisturb) return;
-    held.where((notice) => !_isOld(notice)).forEach(_show);
+    free.where((notice) => !_isOld(notice)).forEach(_show);
   }
+
+  /// Whoever read a channel knows of the stream in it.
+  void readChannel(String channelId) => _clearWhere(
+    (notice) =>
+        notice.news == EventNews.started && notice.channelId == channelId,
+  );
+
+  void deleted(String messageId) =>
+      _clearWhere((notice) => notice.streamId == messageId);
 
   /// The person can no longer see this channel.
   void lostChannel(String channelId) {
@@ -127,20 +172,42 @@ class EventNotices {
       notice,
       _now(),
       hidesText: _settings.value.hideText,
+      namesNobody: _namesNobody(),
     );
+    final isStream = notice.streamerName != null;
     unawaited(
       _notifier.showOther(
         _keyOf(notice),
         title: title,
         body: problem ?? body,
-        lockedTitle: 'News about an event',
+        lockedTitle: notice.isOfStreaming
+            ? eventNoticeText(
+                notice,
+                _now(),
+                hidesText: true,
+                namesNobody: true,
+              ).$1
+            : isStream
+            ? 'News about a stream'
+            : 'News about an event',
+        lockedBody: notice.news == EventNews.started && !_namesNobody()
+            ? 'In ${noticeText(notice.channelName)}'
+            : null,
         actions: [
           NoticeAction.open,
           ...switch (notice.news) {
+            EventNews.started => const [],
+            // Without a reminder, nothing would say that it starts either.
+            EventNews.reminder when isStream => const [],
             EventNews.reminder => const [
               NoticeAction(_noReminder, 'No reminder'),
             ],
-            EventNews.moved => const [NoticeAction(_notComing, 'Not coming')],
+            EventNews.moved => [
+              NoticeAction(
+                _notComing,
+                isStream ? "Don't remind me" : 'Not coming',
+              ),
+            ],
             EventNews.calledOff => const [],
           },
         ],
@@ -166,7 +233,7 @@ class EventNotices {
           _open(notice);
       }
     } on ApiException {
-      if (_isHeldBack() || _session()?.events != events) return;
+      if (_holds(notice) || _session()?.events != events) return;
       _show(
         notice,
         problem: 'That was not saved. Open the event to try again.',
@@ -181,6 +248,7 @@ class EventNotices {
   EventNotice notice,
   DateTime now, {
   required bool hidesText,
+  bool namesNobody = false,
 }) {
   String clock(DateTime time) =>
       const DefaultMaterialLocalizations().formatTimeOfDay(
@@ -191,13 +259,35 @@ class EventNotices {
   final EventNotice(:startsAt, :oldStartsAt) = notice;
   final day = dayText(startsAt, now);
   final start = clock(startsAt);
-  final what = hidesText ? 'An event' : noticeText(notice.title);
+  final streamer = switch (notice.streamerName) {
+    final name? when !namesNobody => noticeText(name),
+    _ => null,
+  };
+  // Names stay in it, as in what says that someone else is live.
+  if (notice.isOfStreaming) {
+    final place = noticeText(notice.channelName);
+    final title = hidesText ? '' : '${noticeText(notice.title)}. ';
+    return notice.news == EventNews.started
+        ? streamer == null
+              ? (someoneStreams, 'Open Null9 to see who.')
+              : ('$streamer is live', '${title}In $place')
+        : (
+            '${streamer == null ? 'A stream starts' : '$streamer streams'} in '
+                '${lengthText(startsAt.difference(now))}',
+            streamer == null ? 'At $start' : '${title}At $start in $place',
+          );
+  }
+  final what = hidesText
+      ? notice.streamerName == null
+            ? 'An event'
+            : 'A stream'
+      : noticeText(notice.title);
   final place = hidesText
       ? ''
       : ' In ${noticeText(notice.channelName)} on '
             '${noticeText(notice.serverName)}.';
   switch (notice.news) {
-    case EventNews.reminder:
+    case EventNews.reminder || EventNews.started:
       return ('$what starts at $start', '$day at $start.$place');
     case EventNews.moved:
       final old = switch (oldStartsAt) {

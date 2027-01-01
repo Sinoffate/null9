@@ -29,6 +29,7 @@ class ShareChoice {
     this.encoder,
     this.picks,
     this.tellsFollowers = false,
+    this.isPlanned = true,
   });
 
   final ShareSource source;
@@ -55,6 +56,9 @@ class ShareChoice {
 
   /// Whether people who follow this person should hear of it.
   final bool tellsFollowers;
+
+  /// False if the person said that it is not the stream that they planned.
+  final bool isPlanned;
 }
 
 /// What people can pick besides the listed sizes and frame rates.
@@ -93,6 +97,8 @@ class ShareDialog extends StatefulWidget {
     this.whoSeesIt,
     this.tellsFollowers,
     this.aboutFollowers = '',
+    this.plannedFor,
+    this.startsPlanned = true,
   });
 
   final CallService calls;
@@ -138,6 +144,13 @@ class ShareDialog extends StatefulWidget {
   /// Whether followers are told at first. Null where nobody can be told.
   final bool? tellsFollowers;
 
+  /// The time of the stream that the person planned there about now, in words. Null if there
+  /// is none.
+  final String? plannedFor;
+
+  /// Whether this is that one, at first.
+  final bool startsPlanned;
+
   /// What it means to tell them.
   final String aboutFollowers;
 
@@ -157,8 +170,12 @@ class _ShareDialogState extends State<ShareDialog> {
 
   /// A [_Pick] or a number.
   Object _rate = _Pick.recommended;
+
+  /// The lines and frames per second that are picked on a phone. Null follows the advice.
+  (int, int)? _onPhone;
   late bool _withSound = widget.startsWithSound ?? false;
   late bool _tellsFollowers = widget.tellsFollowers ?? false;
+  late bool _isPlanned = widget.startsPlanned;
   String? _problem;
 
   /// Those of the graphics card that work here.
@@ -199,6 +216,13 @@ class _ShareDialogState extends State<ShareDialog> {
   }
 
   void _usePicks(SharePicks picks) {
+    if (_isPhone) {
+      _onPhone = _phonePictures
+          .where((one) => one == (picks.size?.height, picks.frameRate))
+          .where((one) => _allowsHeight(one.$1) && _allowsRate(one.$2))
+          .firstOrNull;
+      return;
+    }
     if (picks.size case final size?) {
       final listed = shareSizes.values
           .expand((sizes) => sizes)
@@ -232,7 +256,12 @@ class _ShareDialogState extends State<ShareDialog> {
   Future<void> _load() async {
     try {
       final sources = await widget.calls.shareSources();
-      if (mounted) setState(() => _sources = sources);
+      if (!mounted) return;
+      setState(() {
+        _sources = sources;
+        // Android asks what to show, and only once this window is closed.
+        if (_isPhone) _source = sources.first;
+      });
     } on CallException catch (error) {
       if (mounted) setState(() => _problem = error.message);
     }
@@ -247,6 +276,8 @@ class _ShareDialogState extends State<ShareDialog> {
       _advise();
     });
   }
+
+  bool get _isPhone => widget.calls.shareSupport.isPhone;
 
   /// The chosen encoder can be missing, for example without the card that had it.
   ShareEncoder get _chosenEncoder =>
@@ -306,6 +337,9 @@ class _ShareDialogState extends State<ShareDialog> {
     for (final display in View.of(context).platformDispatcher.displays) {
       if (display.size.height > (tallest?.height ?? 0)) tallest = display.size;
     }
+    if (tallest != null && _isPhone) {
+      return Size(tallest.longestSide, tallest.shortestSide);
+    }
     return tallest;
   }
 
@@ -324,15 +358,18 @@ class _ShareDialogState extends State<ShareDialog> {
           null,
           maxKbps: _upload == null ? null : _advice.kbps,
           tellsFollowers: _tellsFollowers,
+          isPlanned: widget.plannedFor == null || _isPlanned,
         ),
       );
     }
     final frameRate = switch (_chosenRate) {
+      _ when _isPhone => _onPhone?.$2 ?? _advice.frameRate,
       final int rate => rate,
       _Pick.other => parseFrameRate(_frameRate.text),
       _ => _advice.frameRate,
     };
     final (width, (height, isHeightValid)) = switch (_chosenSize) {
+      _ when _isPhone => (null, (_onPhone?.$1 ?? _advice.height, true)),
       final PictureSize size => (size.width, (size.height, true)),
       _Pick.full => (null, (null, true)),
       _Pick.other => (null, parseHeight(_height.text)),
@@ -354,17 +391,23 @@ class _ShareDialogState extends State<ShareDialog> {
         maxKbps: isAdvice ? _advice.kbps : null,
         withSound: _offersSound ? _withSound : null,
         tellsFollowers: _tellsFollowers,
+        isPlanned: widget.plannedFor == null || _isPlanned,
         encoder: _encoders.isEmpty
             ? null
             : EncoderChoice(_chosenEncoder, _preset),
         picks: SharePicks(
           aim: _aim,
           size: switch (_size) {
+            _ when _isPhone => switch (_onPhone) {
+              (final height, _) => (width: null, height: height),
+              null => null,
+            },
             final PictureSize size => size,
             _Pick.recommended => null,
             _ => (width: null, height: height),
           },
           frameRate: switch (_rate) {
+            _ when _isPhone => _onPhone?.$2,
             final int rate => rate,
             _Pick.recommended => null,
             _ => frameRate,
@@ -411,6 +454,64 @@ class _ShareDialogState extends State<ShareDialog> {
       _size = size!;
     }),
   );
+
+  static const _phonePictures = [
+    (1080, 60),
+    (1080, 30),
+    (720, 60),
+    (720, 30),
+    (480, 30),
+  ];
+
+  /// Resolution and frame rate in one list, because a phone has little room.
+  Widget _phonePicture() => DropdownButtonFormField<Object>(
+    isExpanded: true,
+    initialValue: _onPhone ?? _Pick.recommended,
+    decoration: const InputDecoration(labelText: 'Picture'),
+    items: [
+      _item(
+        _Pick.recommended,
+        'Recommended: ${_advice.height}p, ${_advice.frameRate} fps',
+      ),
+      for (final (height, rate) in _phonePictures)
+        _item(
+          (height, rate),
+          '${height}p, $rate fps',
+          isAllowed: _allowsHeight(height) && _allowsRate(rate),
+        ),
+    ],
+    onChanged: (picked) =>
+        setState(() => _onPhone = picked is (int, int) ? picked : null),
+  );
+
+  /// What someone should know before Android asks its own question. It comes every time.
+  List<Widget> _forPhone() {
+    final canShareApp = _sources?.any((one) => one.kind == ShareKind.window);
+    return [
+      _Warning(
+        icon: Icons.notifications_none,
+        title: 'Notifications can show in the picture',
+        text: canShareApp ?? false
+            ? 'Share a single app to keep them out. For the whole screen, turn on '
+                  "your phone's own do not disturb first."
+            : "Turn on your phone's own do not disturb first.",
+      ),
+      const SizedBox(height: 12),
+      const _Warning(
+        icon: Icons.visibility_off_outlined,
+        title: 'Keep passwords and your bank closed',
+        text: 'Some apps hide themselves from sharing, but most do not.',
+      ),
+      const SizedBox(height: 20),
+      _phonePicture(),
+      if (_onPhone == null) ...[const SizedBox(height: 8), Text(_aboutAdvice)],
+      const SizedBox(height: 16),
+      const Text(
+        'The sound of your apps is not shared. Android asks next what to share. '
+        'The share ends when the screen turns off.',
+      ),
+    ];
+  }
 
   /// The height that is picked. Null for full size.
   int? get _heightNow => switch (_chosenSize) {
@@ -496,7 +597,8 @@ class _ShareDialogState extends State<ShareDialog> {
       ShareBound.server => 'This server allows no more.',
       ShareBound.upload => 'More would not leave your upload room to spare.',
       ShareBound.computer =>
-        'Null9 cannot measure your computer yet. If it is fast, try more.',
+        'Null9 cannot measure your ${_isPhone ? 'phone' : 'computer'} yet. If it '
+            'is fast, try more.',
       null => null,
     },
   ].join(' ');
@@ -520,7 +622,9 @@ class _ShareDialogState extends State<ShareDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ?widget.header,
-            if (widget.calls.shareSupport.desktopOffers)
+            if (_isPhone)
+              ..._forPhone()
+            else if (widget.calls.shareSupport.desktopOffers)
               const Text(
                 'Your desktop will ask which screen or window to share.',
               )
@@ -528,44 +632,45 @@ class _ShareDialogState extends State<ShareDialog> {
               const Text(
                 'Your desktop will ask for permission, and may ask twice.',
               ),
-            if (sources == null && _problem == null)
+            if (sources == null && _problem == null && !_isPhone)
               const Text('Looking for screens and windows…'),
             if (sources != null && sources.isEmpty)
               const Text('Nothing to share was found.'),
             // A long list must not push the settings out of the window.
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    for (final other in [
-                      ...?sources,
-                      if (widget.offersStream) ShareSource.obs,
-                    ])
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(switch (other.kind) {
-                          ShareKind.screen => Icons.monitor,
-                          ShareKind.window => Icons.web_asset,
-                          ShareKind.stream => Icons.cast,
-                        }),
-                        title: Text(other.name),
-                        subtitle: other == ShareSource.obs
-                            ? const Text(
-                                'Picture and sound as OBS on this computer '
-                                'makes them',
-                              )
-                            : null,
-                        selected: other == source,
-                        trailing: other == source
-                            ? const Icon(Icons.check)
-                            : null,
-                        onTap: () => setState(() => _source = other),
-                      ),
-                  ],
+            if (!_isPhone)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final other in [
+                        ...?sources,
+                        if (widget.offersStream) ShareSource.obs,
+                      ])
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(switch (other.kind) {
+                            ShareKind.screen => Icons.monitor,
+                            ShareKind.window => Icons.web_asset,
+                            ShareKind.stream => Icons.cast,
+                          }),
+                          title: Text(other.name),
+                          subtitle: other == ShareSource.obs
+                              ? const Text(
+                                  'Picture and sound as OBS on this computer '
+                                  'makes them',
+                                )
+                              : null,
+                          selected: other == source,
+                          trailing: other == source
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => setState(() => _source = other),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
             if (_offersSound && !isStream)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -575,13 +680,24 @@ class _ShareDialogState extends State<ShareDialog> {
                 value: _withSound,
                 onChanged: (isOn) => setState(() => _withSound = isOn),
               ),
+            if (widget.plannedFor case final time?)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.event_outlined),
+                title: Text('This is the stream I planned for $time'),
+                subtitle: const Text(
+                  'People who asked are told once that it has started.',
+                ),
+                value: _isPlanned,
+                onChanged: (isOn) => setState(() => _isPlanned = isOn),
+              ),
             if (widget.tellsFollowers != null)
               TellFollowers(
                 isOn: _tellsFollowers,
                 about: widget.aboutFollowers,
                 onChanged: (tells) => setState(() => _tellsFollowers = tells),
               ),
-            if (!isStream) ...[
+            if (!isStream && !_isPhone) ...[
               const SizedBox(height: 12),
               RadioGroup<ShareAim>(
                 groupValue: _aim,
@@ -707,7 +823,7 @@ class _ShareDialogState extends State<ShareDialog> {
                 ],
               ),
             ],
-            if (!isStream) ...[
+            if (!isStream && !_isPhone) ...[
               const SizedBox(height: 12),
               Semantics(
                 container: true,
@@ -756,6 +872,7 @@ class _ShareDialogState extends State<ShareDialog> {
           child: Text(
             widget.button ??
                 switch (source) {
+                  _ when _isPhone => 'Go on',
                   null => 'Share',
                   ShareSource.obs => 'Continue',
                   _ => 'Share ${source.name}',
@@ -767,4 +884,33 @@ class _ShareDialogState extends State<ShareDialog> {
       ],
     );
   }
+}
+
+/// Something to think of before a share, with an icon.
+class _Warning extends StatelessWidget {
+  const _Warning({required this.icon, required this.title, required this.text});
+
+  final IconData icon;
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 14,
+      children: [
+        Icon(icon, size: 22),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(text),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }

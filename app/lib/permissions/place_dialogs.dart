@@ -11,20 +11,27 @@ import 'navigation.dart';
 import 'parts.dart';
 import 'ranks.dart';
 
-/// Asks for the name of a new group. Answers with its place, once it is there and the
-/// person can see it.
-Future<Place?> makeGroup(BuildContext context, Session session) async {
+/// Asks for the name of a new group, in [parent] if there is one. Answers with its place, once
+/// it is there and the person can see it.
+Future<Place?> makeGroup(
+  BuildContext context,
+  Session session, {
+  Group? parent,
+}) async {
   String? groupId;
   await askName(
     context,
     session,
-    title: 'Make a channel group',
+    title: parent == null
+        ? 'Make a channel group'
+        : 'Make a group in ${parent.name}',
     label: 'Group name',
     action: 'Make group',
     onName: (name) async {
       groupId = await session.api.permissions.createGroup(
         session.serverId!,
         name,
+        parentId: parent?.id,
       );
       await session.reload();
     },
@@ -35,11 +42,26 @@ Future<Place?> makeGroup(BuildContext context, Session session) async {
       : place;
 }
 
-/// Following shows who can get in, so it takes more than moving the channel.
-bool mayFollow(Channel channel, Group group) =>
-    channel.may('change_channel_permissions') &&
-    channel.may('manage_channels') &&
+/// Whether someone who may do what is in [held] in a channel or group can make it follow
+/// [group]. Following shows who can get in, so it takes more than moving it there.
+bool mayFollow(Set<String> held, Group group) =>
+    held.containsAll(const {
+      'view_channel',
+      'change_channel_permissions',
+      'manage_channels',
+    }) &&
     group.permissions.containsAll(const {'view_channel', 'manage_channels'});
+
+/// The groups where [group] can go, apart from none. Groups go one level deep, so one that
+/// holds groups goes nowhere.
+List<Group> groupsFor(ServerDetails server, Group group) => [
+  if (server.hasInnerGroups && server.groupsIn(group.id).isEmpty)
+    for (final other in server.groupsIn(null))
+      if (other.id != group.id &&
+          (other.id == group.parentId ||
+              other.permissions.contains('arrange_channels')))
+        other,
+];
 
 /// Asks where to move [channel], and says who that affects before it is saved. Answers
 /// with what was done.
@@ -48,11 +70,25 @@ Future<ChannelChange?> moveToGroup(
   Session session,
   Channel channel,
 ) async {
-  final change = await showDialog<ChannelChange>(
+  final chosen = await showDialog<_Destination>(
     context: context,
-    builder: (_) => _MoveDialog(session: session, channel: channel),
+    builder: (_) => _MoveDialog(
+      session: session,
+      place: Place.channel(channel.id),
+      groupId: channel.groupId,
+      groups: [
+        for (final group in session.server!.groups)
+          if (group.id == channel.groupId ||
+              group.permissions.contains('arrange_channels'))
+            group,
+      ],
+    ),
   );
-  if (change == null || !context.mounted) return null;
+  if (chosen == null || !context.mounted) return null;
+  final change = ChannelChange.move(
+    chosen.groupId,
+    followsGroup: chosen.follows ? true : null,
+  );
   final api = session.api.permissions;
   final group = session.groupOf(change.groupId)?.name;
   final isSaved = await confirmChange(
@@ -69,15 +105,59 @@ Future<ChannelChange?> moveToGroup(
   return change;
 }
 
+/// The same for a group that goes into another one, or out of it.
+Future<GroupChange?> moveIntoGroup(
+  BuildContext context,
+  Session session,
+  Group group,
+) async {
+  final chosen = await showDialog<_Destination>(
+    context: context,
+    builder: (_) => _MoveDialog(
+      session: session,
+      place: Place.group(group.id),
+      groupId: group.parentId,
+      groups: groupsFor(session.server!, group),
+    ),
+  );
+  if (chosen == null || !context.mounted) return null;
+  final change = GroupChange(
+    parent: (id: chosen.groupId),
+    followsParent: chosen.follows ? true : null,
+  );
+  final api = session.api.permissions;
+  final serverId = session.serverId!;
+  final parent = session.groupOf(chosen.groupId)?.name;
+  final isSaved = await confirmChange(
+    context,
+    session,
+    title: parent == null
+        ? 'Take ${group.name} out of its group?'
+        : 'Move ${group.name} to $parent?',
+    attempt: () => api.tryGroup(serverId, group.id, change),
+    save: (check) => api.saveGroup(serverId, group.id, change, check: check),
+  );
+  if (!isSaved) return null;
+  await session.reload();
+  return change;
+}
+
 /// True once [place] is deleted.
 Future<bool> deletePlace(BuildContext context, Session session, Place place) {
   final serverId = session.serverId!;
+  final server = session.server!;
+  final hasGroups = place.isGroup && server.groupsIn(place.id).isNotEmpty;
+  final parent = place.isGroup
+      ? session.groupOf(session.groupOf(place.id)?.parentId)
+      : null;
+  final inside = hasGroups ? 'Its channels and groups' : 'Its channels';
   return askFirst(
     context,
     session,
     title: 'Delete ${session.nameOfPlace(place)}?',
     text: place.isGroup
-        ? 'Its channels stay, with the permissions they have now.'
+        ? '$inside ${parent == null ? 'stay' : 'go to ${parent.name}'}, with '
+              'the permissions they have now.'
         : 'Everything in it is deleted for everyone. This cannot be undone.',
     action: place.isGroup ? 'Delete group' : 'Delete channel',
     onAction: () async {
@@ -126,6 +206,8 @@ class PlaceMenu extends StatelessWidget {
     final name = session.nameOfPlace(place);
     if (name == null) return const SizedBox.shrink();
     final channel = session.channelOf(place.id);
+    final group = session.groupOf(place.id);
+    final server = session.server!;
     final held = session.heldIn(place);
     final mayArrange = held.contains('arrange_channels');
     final entries = [
@@ -135,6 +217,12 @@ class PlaceMenu extends StatelessWidget {
             icon: Icons.edit_outlined,
             text: 'Rename',
             onPressed: () => _rename(context),
+          ),
+        if (group != null && mayArrange && groupsFor(server, group).isNotEmpty)
+          MenuRow(
+            icon: Icons.drive_file_move_outline,
+            text: 'Move to a group',
+            onPressed: () => moveIntoGroup(context, session, group),
           ),
       ] else if (channel.temporary != null)
         for (final change in temporaryChanges(context, session, channel))
@@ -185,29 +273,39 @@ class PlaceMenu extends StatelessWidget {
   }
 }
 
+typedef _Destination = ({String? groupId, bool follows});
+
+/// Asks which of [groups] the channel or group at [place] goes to. It is in [groupId] now.
 class _MoveDialog extends StatefulWidget {
-  const _MoveDialog({required this.session, required this.channel});
+  const _MoveDialog({
+    required this.session,
+    required this.place,
+    required this.groupId,
+    required this.groups,
+  });
 
   final Session session;
-  final Channel channel;
+  final Place place;
+  final String? groupId;
+  final List<Group> groups;
 
   @override
   State<_MoveDialog> createState() => _MoveDialogState();
 }
 
 class _MoveDialogState extends State<_MoveDialog> {
-  late String? _groupId = widget.channel.groupId;
+  late String? _groupId = widget.groupId;
   bool _follows = false;
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final channel = widget.channel;
-    final isMoved = _groupId != channel.groupId;
+    final place = widget.place;
+    final isMoved = _groupId != widget.groupId;
     final group = session.groupOf(_groupId);
-    final follows = group != null && mayFollow(channel, group);
+    final follows = group != null && mayFollow(session.heldIn(place), group);
     return AlertDialog(
-      title: Text('Move ${channel.name}'),
+      title: Text('Move ${session.nameOfPlace(place) ?? ''}'),
       scrollable: true,
       content: SizedBox(
         width: 480,
@@ -227,14 +325,12 @@ class _MoveDialogState extends State<_MoveDialog> {
                       value: null,
                       title: Text('No group'),
                     ),
-                    for (final group in session.server!.groups)
-                      if (group.id == channel.groupId ||
-                          group.permissions.contains('arrange_channels'))
-                        RadioListTile<String?>(
-                          contentPadding: EdgeInsets.zero,
-                          value: group.id,
-                          title: Text(group.name),
-                        ),
+                    for (final group in widget.groups)
+                      RadioListTile<String?>(
+                        contentPadding: EdgeInsets.zero,
+                        value: group.id,
+                        title: Text(session.pathOf(group)),
+                      ),
                   ],
                 ),
               ),
@@ -249,7 +345,8 @@ class _MoveDialogState extends State<_MoveDialog> {
                 isMoved && follows && _follows
                     ? 'Its own permissions are dropped. You see who that '
                           'affects before anything is saved.'
-                    : 'The channel keeps the permissions it has now.',
+                    : 'The ${place.isGroup ? 'group' : 'channel'} keeps the '
+                          'permissions it has now.',
               ),
             ],
           ),
@@ -262,13 +359,10 @@ class _MoveDialogState extends State<_MoveDialog> {
         ),
         FilledButton(
           onPressed: isMoved
-              ? () => Navigator.pop(
-                  context,
-                  ChannelChange.move(
-                    _groupId,
-                    followsGroup: follows && _follows ? true : null,
-                  ),
-                )
+              ? () => Navigator.pop(context, (
+                  groupId: _groupId,
+                  follows: follows && _follows,
+                ))
               : null,
           child: const Text('Move'),
         ),
