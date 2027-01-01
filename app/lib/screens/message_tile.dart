@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../free_times/free_view.dart';
+import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../files/line_link.dart';
+import '../forms/form_view.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
@@ -16,6 +19,7 @@ import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
+import '../reports/report_window.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
@@ -47,8 +51,12 @@ class MessageTile extends StatefulWidget {
     required this.onReact,
     this.onEdit,
     this.onEndPoll,
+    this.onShowFreeList,
+    this.onTakeFreeBack,
     this.onPin,
     this.onDecide,
+    this.onMakeTask,
+    this.onShowTask,
     this.onDelete,
   });
 
@@ -70,11 +78,23 @@ class MessageTile extends StatefulWidget {
   /// Ends the poll of the message before its time.
   final VoidCallback? onEndPoll;
 
+  /// Shows the half hours that the message asks about as a list.
+  final VoidCallback? onShowFreeList;
+
+  /// Deletes what the person answered to when they are free.
+  final VoidCallback? onTakeFreeBack;
+
   /// Pins the message to its channel, or takes that back.
   final VoidCallback? onPin;
 
   /// Marks the message as what was decided.
   final VoidCallback? onDecide;
+
+  /// Makes a task from the message.
+  final VoidCallback? onMakeTask;
+
+  /// Shows the open task that was made from it. Then nobody makes a second one by accident.
+  final VoidCallback? onShowTask;
   final VoidCallback? onDelete;
 
   @override
@@ -102,8 +122,9 @@ class _MessageTileState extends State<MessageTile> {
   EmojiList? get _ownEmoji => widget.session.emojiIn(widget.message.channelId);
 
   /// What someone gets who copies the message.
-  static String _textOf(Message message) => [
+  String _textOf(Message message) => [
     message.words,
+    if (message.freeTimes case final times?) askedText(context, times.days),
     for (final answer in message.poll?.answers ?? const <PollAnswer>[])
       '- ${answer.text}',
   ].join('\n');
@@ -129,6 +150,40 @@ class _MessageTileState extends State<MessageTile> {
     ),
   );
 
+  bool get _mayReport =>
+      !widget.message.isDeleted &&
+      widget.session.mayReport(widget.message.authorId);
+
+  /// Several things can be wrong with a message that has files.
+  Widget _reportRow() {
+    final message = widget.message;
+    void report(ReportSubject subject) =>
+        unawaited(showReportWindow(context, widget.session, subject));
+    if (message.files.isEmpty) {
+      return reportRow(() => report(ReportedMessage(message)));
+    }
+    if (message.files case [final file] when message.body.isEmpty) {
+      return reportRow(() => report(ReportedFile(message, file)));
+    }
+    return SubmenuButton(
+      leadingIcon: const Icon(reportIcon),
+      menuChildren: [
+        MenuRow(
+          icon: Icons.chat_bubble_outline,
+          text: 'The whole message',
+          onPressed: () => report(ReportedMessage(message)),
+        ),
+        for (final file in message.files)
+          MenuRow(
+            icon: Icons.insert_drive_file_outlined,
+            text: file.name,
+            onPressed: () => report(ReportedFile(message, file)),
+          ),
+      ],
+      child: const Text('Report'),
+    );
+  }
+
   /// Opens the list at the decision that this message is. Null if it is none.
   VoidCallback? _showDecision() {
     final decision = widget.message.decision;
@@ -152,6 +207,18 @@ class _MessageTileState extends State<MessageTile> {
         )
       else if (widget.onDecide case final decide? when !message.isDeleted)
         MenuRow(icon: decisionIcon, text: 'Mark as decided', onPressed: decide),
+      if (widget.onShowTask case final show? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.check_box_outlined,
+          text: 'Show its task',
+          onPressed: show,
+        )
+      else if (widget.onMakeTask case final make? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.check_box_outlined,
+          text: 'Make a task',
+          onPressed: make,
+        ),
     ];
     final items = menuGroups([
       [
@@ -193,6 +260,14 @@ class _MessageTileState extends State<MessageTile> {
             text: 'End the poll',
             onPressed: end,
           ),
+        if (widget.onShowFreeList case final show? when !message.isDeleted)
+          MenuRow(icon: freeIcon, text: 'Show as a list', onPressed: show),
+        if (widget.onTakeFreeBack case final take? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.event_busy_outlined,
+            text: 'Delete your times',
+            onPressed: take,
+          ),
       ],
       [
         if (about.isNotEmpty)
@@ -202,6 +277,7 @@ class _MessageTileState extends State<MessageTile> {
             child: Text(session.nameOf(message.authorId)),
           ),
       ],
+      [if (_mayReport) _reportRow()],
       [
         if (widget.onPin case final pin? when !message.isDeleted)
           MenuRow(
@@ -317,6 +393,9 @@ class _MessageTileState extends State<MessageTile> {
               )
             else if (message.poll case final poll? when session.showsPolls)
               PollView(session: session, message: message, poll: poll)
+            else if (message.freeTimes case final times?
+                when session.showsFreeTimes)
+              FreeView(session: session, message: message, times: times)
             else
               MessageContent(session: session, message: message),
             if (_showDecision() case final show?)
@@ -365,6 +444,15 @@ class MessageContent extends StatelessWidget {
   final Session session;
   final Message message;
 
+  /// Those that do not stand among the answers of a form.
+  List<SharedFile> get _files {
+    final inForm = session.showsForms ? message.form?.fileIds : null;
+    return [
+      for (final file in message.files)
+        if (!(inForm?.contains(file.id) ?? false)) file,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -377,6 +465,10 @@ class MessageContent extends StatelessWidget {
         )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
+      else if (message.freeTimes != null && session.showsFreeTimes)
+        FreeName(session: session, message: message)
+      else if (message.form case final form? when session.showsForms)
+        FormView(session: session, message: message, form: form)
       else if (message.body.isNotEmpty)
         ReadableWidth(
           child: MessageBody(
@@ -385,10 +477,10 @@ class MessageContent extends StatelessWidget {
             emoji: emojiOfMessage(session, message),
           ),
         ),
-      if (message.files.isNotEmpty)
+      if (_files case final files when files.isNotEmpty)
         FileList(
           api: session.api,
-          files: message.files,
+          files: files,
           author: session.nameOf(message.authorId),
           linkTo: (file, line) => LineLink(
             server: session.address.authority,

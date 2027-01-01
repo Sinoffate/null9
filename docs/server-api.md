@@ -35,6 +35,7 @@ wording:
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
+| 403 | `joining_paused`, `read_only` | See [lockdown](#lockdown) |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
@@ -72,7 +73,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), and [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners) |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), and `moves_in` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -260,7 +261,8 @@ If the main answers, `main_is_off` changes nothing: it stops first, and nothing 
 #### Removals and copies
 
 After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
-account, a change to a role, an owner or the permissions of a channel, and deleting an invite or a guest pass, a server
+account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, and starting or
+changing a [lockdown](#lockdown), a server
 with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
 
 | Header | Meaning |
@@ -318,7 +320,7 @@ Browsers and the login service use `/own-login/back`, `/own-login/press` and `/o
 | 409 | `login_has_account` | This login has another account already |
 | 503 | `login_service_down` | It doesn't answer |
 
-`forbidden` means that the invite is missing or not valid.
+`forbidden` means that the invite is missing or not valid. `joining_paused` is for a new account during a [lockdown](#lockdown).
 
 #### Tying an account
 
@@ -632,6 +634,10 @@ see it, in the account, the profile and the list of members:
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
+| `POST /servers/{server}/lockdown` | `minutes`, `read_only`? (false) | `lock_down` |
+| `PATCH /servers/{server}/lockdown` | `minutes`?, `read_only`? | `lock_down` |
+| `DELETE /servers/{server}/lockdown` | | `lock_down` |
+| `GET /servers/{server}/joined-lately?hours=&before=` | | `lock_down` |
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
@@ -641,10 +647,11 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), and `has_inner_groups`, for those with [groups in groups](#groups-in-groups). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
+`lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
 or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
+`kind`, `emoji`, `color`, `sound`, `allows_visitors`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `forms` and `form_only` for [forms](#forms). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. A group has
@@ -708,6 +715,40 @@ leave, and delete their own messages.
 - Leaving the server and coming back does not end it.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
+
+### Lockdown
+
+Against a raid, a server can stop taking new people for a while, and leave writing to
+moderators.
+
+- It lasts from 1 minute to 3 days (4,320 minutes) and ends by itself, also after the server was
+  restarted. `POST` starts one, and answers `409` if one is on already. `PATCH` changes it, with
+  `minutes` counted from now. `DELETE` ends it early. Without one, both answer `404`.
+- **Joining** is always paused, for new accounts and [guests](#guests) too. It answers `403` with the code
+  `joining_paused`, and invites and guest passes are neither used up nor deleted. Guests who are in a call stay. Someone who is banned, or whose
+  invite doesn't work, hears that instead. The answer never says why joining is paused or until when.
+- **Writing** is left to moderators if `read_only` is true: people with `manage_messages` in the
+  channel, administrators and the owner. For everyone else, `send_messages` and `attach_files`
+  are missing from `permissions` as long as it lasts, and `access` gives `lockdown` as the reason.
+  Messages, replies, edits, files, themes, new streams, whose title is a message, and
+  [planned streams](#planned-streams) answer `403` with the code `read_only`. Someone who could
+  not write in a channel before can still stream there, and plan it. Votes in [polls](#polls) and
+  answers to [finding a time](#finding-a-time), and words with a [knock](#knocking), are refused the same way for everyone but
+  moderators. Anyone can still take a vote or an answer back. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
+  streams that are running go on. So do [pokes](#pokes), which can carry words but go to one person
+  who can block them, and making temporary channels and
+  [events](#events), for those who may.
+- Roles and overrides stay as they are, so its end brings back exactly what was there.
+- `lockdown` in `GET /servers/{server}` has `until`, `read_only` and `started_by`, for every
+  member. `started_by` is `null` for anyone without `lock_down`, and after that account was deleted.
+- `server_updated` and `access_changed` announce that it started, changed or was ended early. No
+  live event announces that the time is up, so the app loads the server again at that moment.
+
+`joined-lately` lists members who joined within `hours`, up to 168 (a week), which is also what
+leaving it out means. Newest first, 50 at a time, as `joined` and `has_more`. For the next ones,
+pass the last `seq` as `before`. Each has `user_id`, `username`, `display_name`, `joined_at`,
+`seq`, and the `invite_id` they used and who made it, `invited_by`. Those two are `null` if it isn't
+known, as for whoever made the server.
 
 ### Themes
 
@@ -818,7 +859,10 @@ or name of a person.
 | `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
 | `timeout_ended` | `until` and `reason` of the timeout |
+| `lockdown_started`, `lockdown_ended` | `until`, `read_only`. One that ends by itself adds no entry |
+| `lockdown_changed` | Changed: `until`, `read_only` |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
+| `visitor_let_in` | None. Someone inside let the person into a voice channel that their roles don't open, [for one visit](#knocking) |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `guest_pass_created` | `pass_id`, `expires_in_minutes`, `max_uses`, `may_speak` |
 | `guest_joined` | `pass_id`, `uses`. `user_id` is who made the pass, and `by_server` is true. Never the name that the guest typed |
@@ -850,7 +894,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `allows_visitors`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered`, `moved`, `follows_parent` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -974,12 +1018,15 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `lock_down` lets someone stop the whole server from taking new people, and from writing, for up
+  to 3 days. Of the roles a server starts with, none has it, but the ready-made one for
+  moderators does. See [lockdown](#lockdown).
 - `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
   someone who doesn't rank below, or from a channel that the person can't see.
   [Roles held in one channel or group](#roles-in-one-channel-or-group) count neither for who has it
@@ -1093,7 +1140,7 @@ it also covered has names of its own:
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
-  `make_events` and `invite_guests` belong to none either, but any app can change them.
+  `make_events`, `invite_guests` and `lock_down` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1144,7 +1191,7 @@ it is only about channels that the person asking can see, and says nothing of ot
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `make_channels` in the group, if there is one. Overrides also need `change_channel_permissions`, and a sound `change_channel_sound` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`?, `form_only`? | `manage_channels` for its name, its looks and `form_only`, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`?, `allows_visitors`?, `form_only`? | `manage_channels` for its name, its looks and `form_only`, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `change_channel_permissions` for `allows_visitors`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name`, `parent_id`? | `arrange_channels`, in the outer group if there is one |
@@ -1158,6 +1205,10 @@ it is only about channels that the person asking can see, and says nothing of ot
   keep to a constant bitrate ([voice settings](voice-settings.md)). A change counts at once,
   also in a call. Text channels have a `sound` that means nothing, and setting it answers
   `400`. So does choosing one for a new temporary channel.
+- `allows_visitors` says whether people inside a voice channel can let in someone who
+  [knocks](#knocking) and lacks `connect` there. It starts as `false`. Turning it on also takes
+  holding `connect` in the channel. A text channel answers `400`, and a temporary one `409`.
+  Older servers leave it out, and don't know knocking.
 - Only what differs counts. Sending the name that a channel has already takes no permission
   for the name, so an app can send all settings together. A request that changes nothing needs
   any one of these permissions.
@@ -1291,7 +1342,8 @@ The server works through these in order, and a later step beats an earlier one:
 7. what a role of theirs never allows
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
-timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
+timeout, a [lockdown](#lockdown), a mute, a stopped camera and being taken out of a call can only
+take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
   of its own. A new channel in a group follows it, unless it is created with
@@ -1357,6 +1409,7 @@ overrides are a group's, and names that group. It can be the one around the chan
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
+| `lockdown` | Only moderators can write during the [lockdown](#lockdown) |
 | `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |
@@ -1427,6 +1480,9 @@ key or password of the old one.
 - Names, topics and colors have the same rules as elsewhere, and the server's largest numbers of
   roles, groups, channels and spacers apply. At most 2,000 overrides and 1 MB fit in one request.
 
+`moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
+would make a new server without any of this, so apps offer it only with the field.
+
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 
 ## Messages
@@ -1443,17 +1499,17 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
 | `GET /channels/{channel}/pins` | | `view_channel` |
 | `PUT`, `DELETE /messages/{message}/pin` | | `pin_messages` |
-| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
+| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `GET /messages/{message}/free-times` | | `view_channel` |
-| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout |
+| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
-| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`? | `connect`, `share_screen` and `start_streams` |
+| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`?, `is_planned`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
@@ -1563,7 +1619,8 @@ as unread like other text. A poll holds no files and can't be edited, which answ
 - **Voting.** `answers` holds the places of everything that the caller chooses, counted from 0.
   It replaces what they chose before, so repeating it changes nothing, and an empty list takes
   the vote back. More than one answer `400` unless `several` is set. Whoever may read the
-  channel may vote in it. A timeout only lets them take a vote back.
+  channel may vote in it. A timeout, and a [lockdown](#lockdown) that stops writing, only let them take a
+  vote back.
 - **Votes are not secret.** Everyone who can read the message can see who chose what. An app has
   to say so before someone votes.
 - **The end.** After `ends_at`, a vote answers `409`. Whoever made the poll can end it early, which
@@ -1662,7 +1719,7 @@ everyone sees which of them suit most. Send it like any other message, with what
   the answer was changed on another device since, nothing is saved and the answer is `409` with the
   code `answer_changed`. The app then asks again, and puts the person's changes into the new one.
   Sending the same answer again changes nothing.
-- **Who may.** Whoever may read the channel may answer. A timeout only lets them take an answer back.
+- **Who may.** Whoever may read the channel may answer. A timeout, and a [lockdown](#lockdown) that stops writing, only let them take an answer back.
   After `ends_at` it can still be taken back, and anything else answers `409`.
 - **Answers are not secret.** Everyone who can read the message sees who is free when. An app has to say
   so before someone answers.
@@ -2308,7 +2365,8 @@ what is said above holds for it too, apart from this:
 - **It is over once the stream starts,** and leaves the list with a `planned_events_changed`. That is a
   [stream](#messages) of `made_by` in that channel which starts at most an hour before or after
   `starts_at`. If there are several plans, the one closest in time counts. A stream that
-  began earlier and still runs counts at `starts_at`.
+  began earlier and still runs counts at `starts_at`. One that was started with `is_planned` set to
+  `false` never counts.
 - When `made_by` leaves the server, their planned streams go. An app that sees them leave takes
   them away by itself.
 - An app shows those of the next two weeks on the page with the streams. "Remind me" there is
@@ -2343,7 +2401,8 @@ People who come are told these things, on `/live` as an `event_notice` and on
 | `started` | When a [planned stream](#planned-streams) starts, also early | Those who want a reminder, but not who streams |
 
 Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
-`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream.
+`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream. Every
+notice about a planned stream has `streamer_name`.
 
 - **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
   the first one that connects, as long as the event has not started. `started` waits as long as the
@@ -3100,6 +3159,54 @@ that only they see, and whose turn it is. The app does not use this yet.
 - The answer to [joining the call](#calls) has `has_signs` set to `true`. Older servers leave it out, and
   the app then offers neither.
 
+### Knocking
+
+Someone who can see a voice channel but can't get in can knock. Someone inside can then let
+them in, for one visit.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/call/knock` | `message`? | `view_channel`, and one of the two cases below |
+| `DELETE /channels/{channel}/call/knock` | | |
+| `GET /channels/{channel}/call/knocks` | | This device in the call, `connect`, and not being a visitor |
+| `POST /channels/{channel}/call/knocks/{user}/let-in` | | The same |
+
+- **A full channel:** a [temporary channel](#temporary-channels) with no room, when the person
+  has `connect` there. A visit lets them in although it is full.
+- **A private channel:** one with `allows_visitors`, when the person lacks `connect` there. It
+  does not work for someone in a timeout or [taken out](#moderating-a-call) of that call. Without
+  the switch, the answer is `403`.
+- `message` is one line of up to 100 characters. Only the people in the call get it, as `knock`.
+  It is never stored or logged.
+- During a [lockdown](#lockdown) that leaves writing to moderators, a `message` from anyone else
+  answers `403` with the code `read_only`. A knock without one still works. People who knock are
+  members already, so a pause of joining doesn't stop them.
+- A knock waits for 2 minutes. An app counts down from `seconds_left` and then takes it away,
+  because nothing is sent when the time is up. `GET` lists who waits, for an app that has just
+  joined or connected again.
+- **"Not now" stays in the app.** It has no request, and nobody is told. A person whom everyone in
+  the call [blocked](#whispers) gets the same answer as anyone else, and waits for
+  the full 2 minutes.
+- The first one who lets the person in counts, and the next one gets `409`. The person's devices
+  get `knock_let_in`, and have 2 minutes to join. Everyone inside gets `knock_ended`, with
+  `by`.
+- `presence` shows `let_in_by` for a visitor, to everyone who sees the channel.
+
+**A visit to a private channel is no permission.** It counts only for joining that call, staying
+in it and getting its keys:
+
+- The visitor can talk, and use their camera, if their roles allow that. They can't share a
+  screen, watch one, whisper there, or let others in.
+- It ends when the person's last device leaves the call. Coming back takes a new knock.
+- It ends within about a second when the person is timed out, taken out, kicked or banned, or can
+  no longer see the channel, and for every visitor when `allows_visitors` is turned off.
+- It ends once nobody with `connect` of their own has been connected to the call for 30 seconds.
+  Someone with a [guest pass](guests.md) doesn't count.
+- It is only in memory, so a restart of this server ends it.
+- Whenever it ends, the server takes the person out as it does with a removal: the others
+  agree on new keys that the visitor doesn't get ([call keys](call-keys.md)).
+- The log says who let whom in. It never has knocks, their words, or visits to a full channel.
+
 ### Recording
 
 People record a call on their own device. This server only passes on the sign, with the
@@ -3240,6 +3347,9 @@ start from now. The server then sends:
 | `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
+| `knock` | `user_id` [knocks](#knocking) at the call of `channel_id` that this device is in, with `user_name`, `username`, `message`, which may be empty, and `seconds_left` | Show it, with a way to let them in |
+| `knock_ended` | The knock of `user_id` at `channel_id` is over before its time. `by` let them in, or is `null` if they took it back or got in without help | Take it away. Ignore one that the app doesn't know |
+| `knock_let_in` | `by` let this person into `channel_id`. They have `seconds_left` to join | Offer to join, with the microphone off |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `reports_changed` | A report in `server_id` changed that the person may read. `is_new` is true for one that just came in | Load the list again if it is open. Say that there is a new report |
@@ -3318,6 +3428,8 @@ start from now. The server then sends:
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
 - `raised_hand` and `break_minutes` are there while the person [raised a hand or takes a
   break](#raised-hands-and-breaks).
+- `let_in_by` is there while the person is in the call only because someone [let them
+  in](#knocking), and says who did.
 - `recording` means that one of the person's devices [records the call](#recording), as its app
   says.
 - `being_removed` means that the person has a device that may not be in the call any more,
@@ -3537,6 +3649,7 @@ nobody else, not even the person themselves:
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
+| Knocks by one person | 3, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |

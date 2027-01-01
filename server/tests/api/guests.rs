@@ -32,13 +32,13 @@ struct Scene {
 }
 
 /// Someone who used a pass.
-struct Guest {
-    client: Client,
-    identity: String,
+pub struct Guest {
+    pub client: Client,
+    pub identity: String,
 }
 
 impl Guest {
-    fn new(server: &TestServer, joined: &Value) -> Self {
+    pub fn new(server: &TestServer, joined: &Value) -> Self {
         let mut client = server.person(&text(&joined["user_id"]));
         client.token = Some(text(&joined["token"]));
         let identity = format!("{}:{}", client.id, text(&joined["session_id"]));
@@ -50,7 +50,7 @@ impl Guest {
             "permission": may_send(sources) })
     }
 
-    async fn live(&self) -> Live {
+    pub async fn live(&self) -> Live {
         let mut live = self.client.open("/guest/live").await;
         assert_eq!(live.next_of_any().await["type"], "ready");
         live
@@ -141,7 +141,7 @@ impl Scene {
     }
 }
 
-async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
+pub async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
     let body = json!({ "code": code, "name": name });
     // Each from an address of its own, because there is a limit for one.
     let address = format!("198.51.{}.{}", rand::random::<u8>(), rand::random::<u8>());
@@ -292,6 +292,25 @@ async fn a_guest_code_and_an_invite_are_no_good_for_each_other(db: PgPool) {
     s.ann.delete(&format!("{}/{}", s.passes(), text(&pass["id"]))).await.ok(204);
     assert_eq!(look(&text(&pass["code"])).await, never);
     assert_eq!(join(&s.server, &text(&pass["code"]), "Gus").await.ok(403), never);
+}
+
+#[sqlx::test]
+async fn nobody_comes_as_a_guest_during_a_lockdown(db: PgPool) {
+    let s = Scene::start(db).await;
+    let pass = s.make(&s.ann, json!({ "max_uses": 2 })).await;
+    let code = text(&pass["code"]);
+    let inside = s.guest(&code, "Gus").await;
+    let path = format!("/servers/{}/lockdown", s.id);
+    s.ann.post(&path, json!({ "minutes": 5 })).await.ok(201);
+    let refused = join(&s.server, &code, "Max").await.ok(403);
+    assert_eq!(refused["error"]["code"], "joining_paused");
+    // A code that is no good says nothing about it.
+    let wrong = join(&s.server, "AAAAAAAAAAAAAAAAAAAAAA", "Max").await.ok(403);
+    assert_eq!(wrong["error"]["code"], "guest_pass_not_valid");
+    // Like members, whoever is in already stays, and the pass was not used up.
+    inside.client.post("/guest/call", Value::Null).await.ok(200);
+    s.ann.delete(&path).await.ok(204);
+    join(&s.server, &code, "Max").await.ok(201);
 }
 
 #[sqlx::test]

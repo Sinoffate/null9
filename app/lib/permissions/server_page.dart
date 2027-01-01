@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../move_in/move_in_page.dart';
+import '../message_body/message_body.dart' show openInBrowser;
 import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -10,6 +14,13 @@ import 'models.dart';
 import 'parts.dart';
 import 'ranks.dart';
 import 'timeouts.dart' show minutesText;
+
+/// How whoever runs a server reads the reports that go only to them. Never taken from the
+/// network.
+final hostReportsGuide = Uri.https(
+  'github.com',
+  '/Sinoffate/null9/blob/main/docs/self-hosting.md',
+).replace(fragment: 'reports-that-only-you-can-read');
 
 /// The server's name, how much people may send when they share a screen, whether they may
 /// record calls, and where those go who are away.
@@ -109,6 +120,21 @@ class _ServerPageState extends State<ServerPage> {
         if (seerr != null) _seerr.text = _server.seerrAddress ?? '';
       }
     });
+  }
+
+  Future<void> _openGuide() async {
+    final messenger = ScaffoldMessenger.of(context);
+    var isOpen = false;
+    try {
+      isOpen = await openInBrowser(hostReportsGuide);
+    } on Exception {
+      // The message below covers it.
+    }
+    if (!isOpen) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open a browser.')),
+      );
+    }
   }
 
   @override
@@ -422,6 +448,35 @@ class _ServerPageState extends State<ServerPage> {
                   : null,
               child: const Text('Save'),
             ),
+            if (widget.session.triesLater &&
+                widget.session.account.knowsMovingIn &&
+                (may('make_channels') || may('manage_roles'))) ...[
+              const SectionTitle('Move in'),
+              const Muted(
+                'Copies the channels and roles of a server on Discord or '
+                'TeamSpeak. What is here stays.',
+              ),
+              OutlinedButton(
+                onPressed: () =>
+                    showMoveIn(context, widget.session, toNewServer: false),
+                child: const Text('Move in from Discord or TeamSpeak'),
+              ),
+            ],
+            // Always there, so that it never says whether such a report exists.
+            if (widget.session.triesNext &&
+                _server.ownerId == widget.session.account.id) ...[
+              const SectionTitle('Reports that only the host can read'),
+              const Text(
+                'Whoever runs this server should look for reports regularly. '
+                'The most serious ones, and those about you, go only to them, '
+                'and nothing notifies them.',
+                style: TextStyle(fontSize: 16),
+              ),
+              OutlinedButton(
+                onPressed: () => unawaited(_openGuide()),
+                child: const Text('How to look for them'),
+              ),
+            ],
           ],
         ),
       ),

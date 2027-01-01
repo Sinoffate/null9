@@ -1071,6 +1071,11 @@ async fn someone_new_needs_an_invite_and_a_free_name(db: PgPool) {
         |name: &str| json!({ "username": name, "invite": invite, "display_name": "Zoe" });
     assert_eq!(code(begin(newcomer("ann")).await, 409), "username_taken");
     begin(newcomer("z")).await.ok(400);
+    // During a lockdown they hear it before the browser opens.
+    let lockdown = format!("/servers/{}/lockdown", s.id);
+    s.host.post(&lockdown, json!({ "minutes": 60 })).await.ok(201);
+    assert_eq!(code(begin(newcomer("zoe")).await, 403), "joining_paused");
+    s.host.delete(&lockdown).await.ok(204);
 
     let attempt = s.start_attempt(&nobody, None, json!({ "newcomer": newcomer("zoe") })).await;
     let ticket = s.ticket(&attempt, "zoe").await.unwrap();
