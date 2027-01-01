@@ -509,7 +509,8 @@ everyone else, neither exists.
 - It never decodes a picture. An app must check one in the same way before it does, because
   a server may not have. If the check fails, or the picture turns out to be damaged, it
   shows the person's first letter.
-- A new name, text, look, picture, banner or join sound counts towards one limit: 10 at once, then one a minute.
+- A new name, text, look, picture, banner or join sound, and something new that one [can help
+  with](#who-can-help-with-what), counts towards one limit: 10 at once, then one a minute.
 - A picture proves nothing about who someone is, because anyone can copy one. Apps leave
   them out where people check each other's devices, and show the username in a profile.
 
@@ -632,6 +633,9 @@ see it, in the account, the profile and the list of members:
 | `PUT /servers/{server}/owner` | `user_id`, `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
+| `GET /servers/{server}/can-help?after=` | | Membership. [See below](#who-can-help-with-what) |
+| `PUT /servers/{server}/can-help` | `topics`, `not_now` | Membership |
+| `DELETE /servers/{server}/members/{user}/can-help/{topic}` | | `manage_messages`, or nothing for one's own |
 | `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `turn_off_join_sounds` |
 | `GET /servers/{server}/bans` | | `view_bans` |
 | `PUT /servers/{server}/bans/{user}` | `reason`?, `minutes`? | `ban_members`. To make a ban end sooner, `undo_bans` too |
@@ -654,7 +658,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -750,6 +754,31 @@ as for [giving a server away](#giving-a-server-away). All of them answer `204`. 
 - **For everyone,** `owner_change` in `GET /servers/{server}` has `old_owner`, `new_owner` and `by_host` for 30 days after that, or `null`. `by_host` means that the host did it [on the machine](#running-it), and then there is no way back.
 - **If the new owner deletes their account** in the 30 days, the old one owns the server again. Leaving the server or deleting their account ends the way back for the old one.
 - `stand_ins_changed` says that something changed. Load `GET /me/stand-ins` again. Nobody but the owner is told when the count starts again while it waits.
+
+### Who can help with what
+
+Members can list what they can help with, such as "sound under Linux". Each server has its own list,
+and the server never adds anything by itself.
+
+- `GET /servers/{server}/can-help` has everyone who listed something, 200 at a time, ordered by
+  `user_id`. For the next ones, pass the last `user_id` as `after`. Each has `user_id`, `not_now`, `topics` and
+  `taken_off`. Both are lists, the oldest first, of an `id` and its `words`. The names are in the list of members.
+- `PUT` replaces all that the caller listed, and answers with it as above. `topics` are the words, up to 10 of 1 to 40
+  characters, without links, and no two the same but for capital letters. What stays keeps its `id`.
+  To offer what others wrote already, an app counts the words in the list.
+- **`not_now`** takes the person off the list for everyone else, also for moderators, and keeps the
+  words. Only the person gets `true`.
+- **`DELETE` takes one off.** With `manage_messages` in the whole server, it takes off anyone's, and
+  rank does not matter, as with messages. The log then says who did it to whom, but not what it said. The
+  person can write it again.
+- **`taken_off`** has what moderators took off, the last 10, and is empty for everyone but the person. Once
+  they have read it, their app sends the same `DELETE` for it, and then it is gone.
+- During a timeout, or a [lockdown](#lockdown) that leaves writing to moderators, nobody can add
+  anything or come back to the list. Taking away and `not_now` always work.
+- `member_updated` announces a change. Leaving the server deletes all of it.
+- The words are untrusted, like a message. An app shows them as plain text, and makes no link of anything in them.
+- **For a message,** an app offers only people who can see the channel, whom `GET
+  /channels/{channel}/people` lists.
 
 ### Bans
 
@@ -969,6 +998,7 @@ or name of a person.
 | `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
+| `can_help_removed` | None. Only when someone takes off what another person [can help with](#who-can-help-with-what) |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
 | `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
@@ -3738,7 +3768,7 @@ start from now. The server then sends:
 | `tournament_changed` | `channel_id`, `tournament_id` | It was made, changed or deleted. Load it again if it shows |
 | `decisions_changed` | `channel_id` | Load the [decisions](#decisions) again if those of the channel are shown |
 | `task_changed` | `channel_id`, `task_id` | Load the [task](#tasks) again if the channel's tasks are shown |
-| `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show, or changed what they [can help with](#who-can-help-with-what). Load the members again, and their profile and the list of who can help if they are open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
 | `planned_events_changed` | | Load the [events](#events) again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |

@@ -1,7 +1,7 @@
 # Better chats, easier starts, and a server that goes on
 
 Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day. Nothing of it is built yet.**
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day. What is built says so in its section.**
 
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |
@@ -78,6 +78,8 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **It's someone else's text:** up to 40 characters, no links, and moderators can take one off.
 - **The server keeps it** until you take it out, leave the server or delete your account.
 - **Left out:** points, thanks and rankings. People would collect them.
+
+The [server part](../server-api.md#who-can-help-with-what) is built. The app part waits for its screens.
 
 ## Come back to this later
 

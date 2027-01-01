@@ -42,6 +42,7 @@ mod call_lines;
 mod call_signs;
 mod calls;
 mod cameras;
+mod can_help;
 mod certificates;
 mod challenges;
 mod channels;
@@ -454,6 +455,8 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
         .route("/servers/{server}/members/{user}/poke", post(pokes::send))
+        .route("/servers/{server}/can-help", get(can_help::list).put(can_help::set))
+        .route("/servers/{server}/members/{user}/can-help/{topic}", delete(can_help::remove))
         .route(
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),

@@ -164,7 +164,7 @@ pub enum Event {
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, look, picture, banner, join sound, status, text about themselves
-    /// or badge that they show.
+    /// or badge that they show, or what they can help with.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,

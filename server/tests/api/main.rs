@@ -9,6 +9,7 @@ mod bingo;
 mod call_lines;
 mod call_signs;
 mod cameras;
+mod can_help;
 mod certificates;
 mod common;
 mod counters;

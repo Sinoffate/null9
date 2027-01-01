@@ -53,6 +53,7 @@ before opening a server to the public.
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
 | Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
+| What they wrote that they can help with on a server, and whether they don't want to be asked for now. It is optional. Other members of that server can see the words, unless the person doesn't want to be asked | They take it out, they leave the server, or their account is deleted. What a moderator took off stays only for them to see, until they have read that |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |

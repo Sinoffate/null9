@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    can_help,
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     direct::{self, Device, accept},
@@ -77,6 +78,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("hidden_messages.poll", "goes with the row"),
     ("hidden_messages.roll", "goes with the row"),
     ("guest_passes.made_by", "goes with the row"),
+    ("help_topics.user_id", "goes with the row"),
+    ("help_topics.words", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("lockdowns.started_by", "emptied"),
@@ -217,6 +220,7 @@ const OTHERS: &str = "
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
         alone_since
     guests: id session_id pass_id token_hash name muted joined_at
+    help_topics: id server_id taken_off
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -232,6 +236,7 @@ const OTHERS: &str = "
         report_id role_name place_name
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
+        no_help_now
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
@@ -363,6 +368,7 @@ async fn every_column_is_on_a_list(db: PgPool) {
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
+    can_help::say(zan, id, &["ask Zanzibar about maps"], false).await;
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
     zan.set_banner(banner()).await.ok(200);
     zan.set_join_sound(vec![1; 100]).await.ok(200);
