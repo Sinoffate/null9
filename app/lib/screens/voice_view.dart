@@ -9,6 +9,7 @@ import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../call_signs/knock_parts.dart';
+import '../call_signs/line_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
@@ -88,21 +89,42 @@ class VoiceView extends StatelessWidget {
       recordings,
       table,
     ]),
-    builder: (context, _) => session.callChannel?.id == channel.id
-        ? _InCall(
-            session: session,
-            state: session.calls.state.value,
-            channel: channel,
-            volumes: volumes,
-            priority: priority,
-            recordings: recordings,
-            onShowCameras: onShowCameras,
-            table: table,
-            onTable: onTable,
-            isPhone: isPhone,
-          )
-        : _Join(session: session, channel: channel),
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasLineRow(session, channel))
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              context.palette.inset,
+              0,
+              context.palette.inset,
+              12,
+            ),
+            child: CallLineRow(
+              key: ValueKey(channel.id),
+              session: session,
+              channel: channel,
+            ),
+          ),
+        Expanded(child: _page()),
+      ],
+    ),
   );
+
+  Widget _page() => session.callChannel?.id == channel.id
+      ? _InCall(
+          session: session,
+          state: session.calls.state.value,
+          channel: channel,
+          volumes: volumes,
+          priority: priority,
+          recordings: recordings,
+          onShowCameras: onShowCameras,
+          table: table,
+          onTable: onTable,
+          isPhone: isPhone,
+        )
+      : _Join(session: session, channel: channel);
 }
 
 /// The way in for someone who looks at a channel without being in its call.

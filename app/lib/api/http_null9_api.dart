@@ -1761,6 +1761,14 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
 
   @override
+  Future<void> setCallLine(String channelId, String text) =>
+      _ask('PUT', '/channels/$channelId/call/line', body: {'text': text});
+
+  @override
+  Future<void> removeCallLine(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/line');
+
+  @override
   Future<void> knock(String channelId, {String message = ''}) => _ask(
     'PUT',
     '/channels/$channelId/call/knock',
