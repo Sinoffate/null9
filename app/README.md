@@ -575,6 +575,28 @@ NULL9_TEST_LOSS=1 flutter test integration_test/sound_check_test.dart -d linux
 iptables -D $rule
 ```
 
+`stream_echo.dart` is no test. It measures on Linux how much of a stream comes back to the one
+who plays it, when the speaker for streams is next to the microphone. It runs twice at the same
+time, because two people in one program would share one echo removal. PulseAudio has to run at
+48 kHz. At 44.1 kHz these made-up speakers are 0.2% too fast, which no real one is.
+
+```sh
+flutter build linux --debug -t integration_test/stream_echo.dart
+for name in voices streams player; do
+  pactl load-module module-null-sink sink_name=$name sink_properties=device.description=$name
+done
+pactl load-module module-remap-source master=streams.monitor source_name=microphone
+export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
+export NULL9_ECHO_FOLDER=$(mktemp -d)
+app=build/linux/x64/debug/bundle/null9
+NULL9_ECHO_PLAYS=1 PULSE_SINK=player PULSE_SOURCE=player.monitor $app &
+NULL9_ECHO_STREAMS=streams PULSE_SINK=voices PULSE_SOURCE=microphone $app &
+parec -d player.monitor --file-format=wav came_back.wav
+```
+
+`came_back.wav` is what came back. Without `NULL9_ECHO_STREAMS`, and with the microphone at
+`voices.monitor`, it is the same with one speaker for everything.
+
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each
 time, so use a database that you can throw away. It needs a system key store and an

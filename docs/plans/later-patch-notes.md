@@ -12,6 +12,10 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
+  settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
+  Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
+  the app then tells you.
 
 ## Chat
 

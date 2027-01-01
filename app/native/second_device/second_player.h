@@ -20,20 +20,44 @@ namespace second_device {
 // bursts of two devices meet changes over minutes. The bare difference would swing with it.
 class Pace {
  public:
-  void Update(double now, double count) {
+  // True if the count made a step: the other side stood still for a moment, and is late from
+  // then on. That says nothing about its clock, so the line takes the step at once.
+  bool Update(double now, double count) {
     if (begin_ < 0) {
       begin_ = last_ = now;
       line_ = count;
-      return;
+      return false;
     }
     const double passed = now - last_;
     last_ = now;
     line_ += rate_ * passed;
     const double off = count - line_;
+    if (std::abs(off) < kStep || now - begin_ < 3) {
+      off_since_ = -1;
+    } else if (off_since_ < 0 || (off > 0) != (off_sum_ > 0)) {
+      off_since_ = now;
+      old_rate_ = rate_;
+      old_line_ = line_;
+      off_sum_ = off * passed;
+      off_for_ = passed;
+    } else {
+      // As if nothing had been learned since.
+      old_line_ += old_rate_ * passed;
+      // By time, like below, because several counts can come in one moment.
+      off_sum_ += (count - old_line_) * passed;
+      off_for_ += passed;
+      if (now - off_since_ > kSure) {
+        line_ = old_line_ + off_sum_ / off_for_;
+        rate_ = old_rate_;
+        off_since_ = -1;
+        return true;
+      }
+    }
     // Learns fast at first, and slowly once it knows the clock.
     const double turn = std::clamp(3 / (now - begin_ + 0.1), 0.1, 1.0);
     line_ += off * std::min(1.0, 1.414 * turn * passed);
     rate_ += off * std::min(1.0, turn * turn * passed);
+    return false;
   }
   // How far the line is ahead of a count at a moment.
   double Ahead(double now, double count) const {
@@ -44,7 +68,12 @@ class Pace {
   double known_for(double now) const { return begin_ < 0 ? 0 : now - begin_; }
 
  private:
+  // More than the bursts of a device. Off by that for so many seconds is a step.
+  static constexpr double kStep = 15 * 48, kSure = 0.25;
+
   double begin_ = -1, last_ = 0, line_ = 0, rate_ = 48000;
+  // Since when the count is off by a step, and the line from before.
+  double off_since_ = -1, old_rate_ = 0, old_line_ = 0, off_sum_ = 0, off_for_ = 0;
 };
 
 class SecondPlayer {
@@ -71,7 +100,8 @@ class SecondPlayer {
     ForgetAfterPause(in_, pushed_, now);
     sound_.insert(sound_.end(), samples, samples + frames * 2);
     pushed_ += static_cast<double>(frames);
-    in_.Update(now, pushed_);
+    if (in_.Update(now, pushed_))
+      CatchUp(now);
     if (Held() > target_ + kMost) {
       // After a stall. Better one jump than being late from then on.
       at_ += Held() - target_;
@@ -84,7 +114,8 @@ class SecondPlayer {
     std::lock_guard<std::mutex> lock(mutex_);
     ForgetAfterPause(out_, pulled_, now);
     pulled_ += static_cast<double>(frames);
-    out_.Update(now, pulled_);
+    if (out_.Update(now, pulled_))
+      CatchUp(now);
     if (!is_playing_ && Held() < target_) {
       std::fill_n(out, frames * 2, int16_t{0});
       return;
@@ -92,6 +123,11 @@ class SecondPlayer {
     is_playing_ = true;
     Follow(now);
     for (size_t i = 0; i < frames; ++i) {
+      if (rest_ > 0) {
+        --rest_;
+        out[2 * i] = out[2 * i + 1] = 0;
+        continue;
+      }
       if (Held() < 1) {
         // Ran empty. Wait until there is enough again.
         std::fill(out + 2 * i, out + 2 * frames, int16_t{0});
@@ -131,6 +167,8 @@ class SecondPlayer {
   static constexpr int kTaps = 32;
   static constexpr int kSteps = 256;
   static constexpr double kMost = 100 * 48;
+  // Never leaves out so much that it runs empty.
+  static constexpr double kLeast = 10 * 48;
   // No one hears a change of pitch this small.
   static constexpr double kMostSpeed = 0.002;
 
@@ -150,12 +188,30 @@ class SecondPlayer {
     speed_ = 1;
   }
 
+  // The even line through what is held.
+  double Level(double now) const {
+    return Held() + in_.Ahead(now, pushed_) - out_.Ahead(now, pulled_);
+  }
+
+  // One of the two stood still for a moment. Goes back to the delay from before at once, by
+  // leaving something out or by a short rest. The echo removal copes with that, but not with a
+  // delay that changes slowly for half a minute.
+  void CatchUp(double now) {
+    if (kept_ == 0 || !is_playing_)
+      return;
+    const double late = Level(now) - kept_;
+    if (late > 0)
+      at_ += std::clamp(late, 0.0, std::max(0.0, Held() - kLeast));
+    else
+      rest_ = static_cast<size_t>(-late);
+    ++jumps_;
+  }
+
   void Follow(double now) {
     // Before that, the clocks are only guesses.
     if (in_.known_for(now) < 3 || out_.known_for(now) < 3)
       return;
-    const double held =
-        Held() + in_.Ahead(now, pushed_) - out_.Ahead(now, pulled_);
+    const double held = Level(now);
     // Any amount near the target is as good, and moving to it would change the delay, which
     // the echo removal has to follow.
     if (kept_ == 0)
@@ -179,6 +235,7 @@ class SecondPlayer {
   Pace in_, out_;
   double pushed_ = 0, pulled_ = 0, kept_ = 0;
   double at_ = 0, speed_ = 1;
+  size_t rest_ = 0;
   bool is_playing_ = false;
   int gaps_ = 0, jumps_ = 0;
 };

@@ -11,7 +11,8 @@ track is set to 0. Two things then need care:
   [`other_device.patch`](../webrtc/README.md) in the media library makes that possible.
 - **No two devices have quite the same clock.** Without care, the sound would run out or come
   later and later. So about 40 ms wait here, and are played up to 0.2% faster or slower to keep
-  it at that. Nobody hears that difference.
+  it at that. Nobody hears that difference. If one of the two stands still for a moment, as on
+  a busy computer, this goes back to the same delay in one jump.
 
 | File | What is in it |
 | --- | --- |

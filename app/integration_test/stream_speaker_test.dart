@@ -29,8 +29,8 @@ Future<String> _pactl(List<String> arguments) async {
   return (done.stdout as String).trim();
 }
 
-/// How high the tone goes in what [speaker] plays for a second, where 1 is the highest.
-Future<double> _heardOn(String speaker) async {
+/// What [speaker] plays for a good second.
+Future<Int16List> _record(String speaker) async {
   final recorder = await Process.start('parec', [
     '-d',
     '$speaker.monitor',
@@ -46,10 +46,15 @@ Future<double> _heardOn(String speaker) async {
   recorder.kill();
   await recorded;
   final all = Int16List.sublistView(bytes.toBytes(), 0, bytes.length ~/ 2 * 2);
-  // PulseAudio puts a speaker to sleep that nothing plays on.
-  if (all.isEmpty) return 0;
   // The beginning can be silent while the recorder opens.
-  final sound = Int16List.sublistView(all, max(0, all.length - 38400));
+  return Int16List.sublistView(all, max(0, all.length - 38400));
+}
+
+/// How high the tone goes in what [speaker] plays, where 1 is the highest.
+Future<double> _heardOn(String speaker) async {
+  final sound = await _record(speaker);
+  // PulseAudio puts a speaker to sleep that nothing plays on.
+  if (sound.isEmpty) return 0;
   var (sine, cosine) = (0.0, 0.0);
   for (final (i, sample) in sound.indexed) {
     final angle = 2 * pi * _tone * i / 48000;
@@ -67,28 +72,29 @@ Future<void> _until(String what, FutureOr<bool> Function() isTrue) async {
   }
 }
 
+/// Adds two speakers, until the test ends.
+Future<void> _addSpeakers() async {
+  for (final name in ['voices', 'streams']) {
+    await _load([
+      'module-null-sink',
+      'sink_name=test_$name',
+      'sink_properties=device.description=Test_$name',
+    ]);
+  }
+}
+
+Future<void> _load(List<String> module) async {
+  final number = await _pactl(['load-module', ...module]);
+  addTearDown(() => _pactl(['unload-module', number]));
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('a soundboard plays on its own speaker, and comes back', (
     _,
   ) async {
-    final modules = <String>[];
-    addTearDown(() async {
-      for (final module in modules) {
-        await _pactl(['unload-module', module]);
-      }
-    });
-    for (final name in ['voices', 'streams']) {
-      modules.add(
-        await _pactl([
-          'load-module',
-          'module-null-sink',
-          'sink_name=test_$name',
-          'sink_properties=device.description=Test_$name',
-        ]),
-      );
-    }
+    await _addSpeakers();
     final call = await TestCall.create();
     final listener = LiveKitCallService();
     final player = LiveKitCallService();

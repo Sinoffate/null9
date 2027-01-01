@@ -48,8 +48,8 @@ struct Devices {
   void RunUntil(double end) {
     int16_t out[480];
     for (;;) {
-      const double push_at = static_cast<double>(pushes) * 0.02;
-      const double pull_at = static_cast<double>(pulls) * 960 / rate;
+      const double push_at = static_cast<double>(pushes) * 0.02 + push_stalled;
+      const double pull_at = static_cast<double>(pulls) * 960 / rate + pull_stalled;
       if (std::min(push_at, pull_at) > end)
         return;
       if (push_at <= pull_at) {
@@ -73,6 +73,8 @@ struct Devices {
   const double rate;
   SecondPlayer player{40};
   bool is_silent = false;
+  // For how long each side stood still so far, in seconds.
+  double push_stalled = 0, pull_stalled = 0;
   size_t frames = 0;
   std::vector<int16_t> heard;
 
@@ -135,6 +137,29 @@ void TestStall() {
   Check(player.state().held_ms < 150, "a device that stalls does not stay late");
   run(500, true);
   Check(std::abs(player.state().speed - 1) < 0.0005, "keeps the right speed after a stall");
+}
+
+// A busy computer makes either side stand still for a moment. What is late from then on has to
+// be made up for at once. Doing it by speed would change the delay for half a minute, and the
+// echo removal can't follow that.
+void TestShortStall() {
+  for (const bool is_push : {false, true}) {
+    Devices devices(150);
+    devices.RunUntil(30);
+    const double before = devices.player.state().held_ms;
+    (is_push ? devices.push_stalled : devices.pull_stalled) = 0.04;
+    devices.RunUntil(31);
+    const std::string name = is_push ? "WebRTC" : "the device";
+    double off = 0, speed = 0;
+    for (int second = 32; second < 60; ++second) {
+      devices.RunUntil(second);
+      const auto state = devices.player.state();
+      off = std::max(off, std::abs(state.held_ms - before));
+      speed = std::max(speed, std::abs(state.speed - 0.99985));
+    }
+    Check(off < 10, "as late as before once " + name + " stood still");
+    Check(speed < 0.0001, "keeps the right speed once " + name + " stood still");
+  }
 }
 
 void TestSum() {
@@ -235,6 +260,7 @@ int main(int count, char** arguments) {
   TestClocks();
   TestPause();
   TestStall();
+  TestShortStall();
   TestNoDevice();
   if (count < 2) {
     printf("No speaker was named, so nothing was played.\n");
