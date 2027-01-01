@@ -276,9 +276,9 @@ struct Null9Capture {
       while (sharp_->encoder->Take(&frame, patience)) {
         // First, because it goes out together with the larger one.
         OnLight([&] {
-          hw_share::Frame small;
-          while (light_ && light_->encoder->Take(&small, {})) {
-            Give(*light_, small, true, take, context);
+          hw_share::Frame light_frame;
+          while (light_ && light_->encoder->Take(&light_frame, {})) {
+            Give(*light_, light_frame, true, take, context);
           }
         });
         Give(*sharp_, frame, false, take, context);
