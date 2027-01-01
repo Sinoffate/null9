@@ -120,15 +120,17 @@ abstract interface class PermissionApi {
   });
   Future<void> deleteChannel(String channelId);
 
-  /// Answers with the new group's id.
-  Future<String> createGroup(String serverId, String name);
+  /// Answers with the new group's id. One in [parentId] has the permissions of that group.
+  Future<String> createGroup(String serverId, String name, {String? parentId});
   Future<void> renameGroup(String serverId, String groupId, String name);
 
-  /// Puts a group right after another one, or first when [after] is null.
-  Future<void> moveGroup(
+  /// The same two steps for where a group goes and whose permissions it has.
+  Future<Effect> tryGroup(String serverId, String groupId, GroupChange change);
+  Future<void> saveGroup(
     String serverId,
-    String groupId, {
-    required String? after,
+    String groupId,
+    GroupChange change, {
+    String? check,
   });
   Future<void> deleteGroup(String serverId, String groupId);
 

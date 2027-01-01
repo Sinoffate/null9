@@ -32,7 +32,10 @@ would warn us.
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
 | cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part. LiveKit's kit already uses it. It runs only while building |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
-| rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in |
+| rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in. The server's tests use it too, for a made-up [login service](own-login.md) |
+| openidconnect | 4.1.1 | MIT | None found | Speaks with the [host's own login service](own-login.md) and checks its tokens, so that we write none of those checks. Without its own HTTP client. Brings in `oauth2` (MIT or Apache 2.0), and the RustCrypto libraries that check signatures |
+| hyper, hyper-util, http-body-util | 1.13.1, 0.1.22, 0.1.5 | MIT | None found | Speak HTTP with that login service, over a connection that the server made itself. By the makers of axum, which already uses all three |
+| tokio-rustls, webpki-roots | 0.26.6, 1.0.12 | MIT or Apache 2.0, CDLA Permissive 2.0 | None found | Encrypt that connection, and the list of companies whose certificates count. `sqlx` already uses `rustls`, `ring` and the list. Only `tokio-rustls` is new |
 | socket2 | 0.6 | MIT or Apache 2.0 | None found | On Windows, keeps other programs off the port for OBS. The Rust kit already uses it |
 | windows-sys | 0.61.2 | MIT or Apache 2.0 | None found | Microsoft's own list of Windows calls, for the pipes, the port and the memory of the share part. The Rust kit already uses it |
 | subtle | 2.6.1 | BSD 3-Clause | None found | Compares the password from OBS in constant time |

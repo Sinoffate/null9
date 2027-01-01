@@ -56,6 +56,9 @@ pub struct Limits {
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
+    own_login: Bucket<IpAddr>,
+    own_login_finish: Bucket<IpAddr>,
+    logout_messages: Bucket<IpAddr>,
     password: Bucket<Uuid>,
     take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
@@ -104,6 +107,9 @@ pub struct Limits {
     /// From the first person, for the devices of the second.
     key_packages: Bucket<(Uuid, Uuid)>,
     new_key_packages: Bucket<Uuid>,
+    rings: Bucket<Uuid>,
+    /// From this person, in this conversation.
+    rings_in_one: Bucket<(Uuid, Uuid)>,
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     signals: Bucket<Uuid>,
@@ -124,6 +130,10 @@ impl Default for Limits {
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
+            own_login: Bucket::new(20.0, 20.0 / 3600.0),
+            own_login_finish: Bucket::new(20.0, 1.0 / 60.0),
+            // One for each session that ends, all from the login service.
+            logout_messages: Bucket::new(200.0, 2.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
             take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
@@ -178,6 +188,8 @@ impl Default for Limits {
             direct_commits: Bucket::new(200.0, 1.0),
             key_packages: Bucket::new(10.0, 1.0 / 3600.0),
             new_key_packages: Bucket::new(20.0, 0.1),
+            rings: Bucket::new(10.0, 1.0 / 60.0),
+            rings_in_one: Bucket::new(5.0, 1.0 / 60.0),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             // Each address that a device finds can be one.
             signals: Bucket::new(60.0, 2.0),
@@ -222,6 +234,24 @@ impl Limits {
     /// For reading what is open to everyone.
     pub fn stranger(&self, address: IpAddr) -> Result<()> {
         self.strangers.take(network(address))
+    }
+
+    /// For starting a sign-in in the browser.
+    pub fn own_login(&self, address: IpAddr) -> Result<()> {
+        self.own_login.take(network(address))
+    }
+
+    /// For what an app hands in after it, with codes and names that can be wrong.
+    pub fn own_login_finish(&self, address: IpAddr) -> Result<()> {
+        self.own_login_finish.take(network(address))
+    }
+
+    pub fn own_login_finished(&self, address: IpAddr) {
+        self.own_login_finish.give_back(&network(address));
+    }
+
+    pub fn logout_message(&self, address: IpAddr) -> Result<()> {
+        self.logout_messages.take(network(address))
     }
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {
@@ -354,6 +384,12 @@ impl Limits {
     /// For making or changing one. Every app in the server then loads its channels again.
     pub fn temporary_channel(&self, user: Uuid) -> Result<()> {
         self.temporary_channels.take(user)
+    }
+
+    /// For a private call, which rings on every device of the others.
+    pub fn ring(&self, user: Uuid, conversation: Uuid) -> Result<()> {
+        self.rings_in_one.take((user, conversation))?;
+        self.rings.take(user)
     }
 
     pub fn move_in(&self, user: Uuid) -> Result<()> {

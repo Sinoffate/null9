@@ -16,6 +16,8 @@ use crate::App;
 #[serde(tag = "type", rename_all = "snake_case")]
 enum FromApp {
     VoiceState {
+        /// Or of a private conversation.
+        #[serde(alias = "conversation_id")]
         channel_id: Uuid,
         #[serde(flatten)]
         closed: Closed,

@@ -22,6 +22,8 @@ use tokio::{
     task::JoinSet,
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
+use tracing::Instrument;
+use uuid::Uuid;
 
 use reports::handling;
 
@@ -76,10 +78,12 @@ mod names;
 mod notifications;
 mod order;
 mod overrides;
+pub mod own_login;
 mod permissions;
 mod phones;
 mod pick_ban;
 mod picks;
+mod picture_words;
 mod pins;
 mod place_roles;
 mod planned;
@@ -124,7 +128,7 @@ pub mod two_factor;
 mod typing;
 mod updates;
 mod upload_test;
-mod version;
+pub mod version;
 mod voice;
 mod voice_state;
 mod wheel;
@@ -153,6 +157,7 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    rings: direct::Rings,
     signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
@@ -177,6 +182,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    own_login: own_login::OwnLogin,
     guests: guests::Guests,
     health: health::Health,
     started: Instant,
@@ -213,6 +219,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            own_login: own_login::OwnLogin::new(config.own_login.clone()),
             health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
@@ -225,6 +232,7 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            rings: direct::Rings::default(),
             signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
@@ -284,6 +292,7 @@ pub async fn serve(
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -342,6 +351,17 @@ fn router(app: App) -> Router {
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
+        // The browser comes to the first two, and the login service to the third.
+        .route("/own-login/back", get(own_login::came_back))
+        .route("/own-login/press", post(own_login::press))
+        .route("/own-login/logout", post(own_login::log_out))
+        .route("/own-login/attempts", post(own_login::start_sign_in))
+        .route("/own-login/sign-in", post(own_login::sign_in))
+        .route("/own-login/accounts", get(own_login::list))
+        .route("/me/own-login", get(own_login::show_own))
+        .route("/me/own-login/attempts", post(own_login::start_signed_in))
+        .route("/me/own-login/confirm", post(own_login::confirm))
+        .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))
@@ -642,6 +662,10 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route(
+            "/files/{file}/words",
+            get(picture_words::show).put(picture_words::set).delete(picture_words::remove),
+        )
         .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
@@ -675,7 +699,13 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
-        .route("/conversations/{conversation}/files", post(direct::announce_file));
+        .route("/conversations/{conversation}/files", post(direct::announce_file))
+        .route("/conversations/{conversation}/call", post(direct::join_call))
+        .route("/conversations/{conversation}/call/decline", post(direct::decline_call))
+        .route("/conversations/{conversation}/call/have", post(direct::have_call))
+        .route("/conversations/{conversation}/share", post(direct::share_in_call))
+        .route("/conversations/{conversation}/share-voice", post(direct::share_voice_in_call))
+        .route("/conversations/{conversation}/watch", post(direct::watch_in_call));
     Router::new()
         .route("/healthz", get(health))
         .nest("/api/v1", api)
@@ -723,17 +753,39 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
     Ok("ok")
 }
 
+/// Logs where the server panicked. The message is left out, because it can hold anything.
+pub fn log_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map(ToString::to_string);
+        tracing::error!(place, "a part of the server crashed");
+    }));
+}
+
 /// Logs the route's pattern, never the address itself, a header or a body.
+///
+/// Gives the request a number, which stands on every line about it and goes to the app. One
+/// that the app sends is ignored, so that nobody can write into the log.
 async fn log_request(request: Request, next: Next) -> Response {
+    let id = Uuid::new_v4();
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
+    let route = route.as_ref().map_or("unknown", MatchedPath::as_str);
     let started = Instant::now();
-    let response = next.run(request).await;
-    tracing::info!(
-        %method,
-        route = route.as_ref().map_or("unknown", MatchedPath::as_str),
-        status = response.status().as_u16(),
-        ms = started.elapsed().as_millis() as u64,
-    );
+    // As an error, so that the number is there however little is logged.
+    let span = tracing::error_span!("request", %id);
+    let mut response = next.run(request).instrument(span.clone()).await;
+    if let Ok(id) = HeaderValue::try_from(id.to_string()) {
+        response.headers_mut().insert("x-request-id", id);
+    }
+    // Something asks every few seconds, and only a "no" is news.
+    if route != "/healthz" || !response.status().is_success() {
+        let _in_request = span.enter();
+        tracing::info!(
+            %method,
+            route,
+            status = response.status().as_u16(),
+            ms = started.elapsed().as_millis() as u64,
+        );
+    }
     response
 }
