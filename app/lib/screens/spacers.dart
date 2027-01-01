@@ -277,7 +277,7 @@ class _SpacerDialogState extends State<_SpacerDialog> {
       action: isNew ? 'Add' : 'Save',
       onAction: _save,
       children: [
-        _Choice(
+        LabelledChoice(
           label: 'Kind',
           values: const {
             SpacerStyle.heading: 'Heading',
@@ -294,7 +294,7 @@ class _SpacerDialogState extends State<_SpacerDialog> {
             controller: _text,
             autofocus: true,
           ),
-          _Choice(
+          LabelledChoice(
             label: 'Where it stands',
             isShown: true,
             values: const {
@@ -315,7 +315,10 @@ class _SpacerDialogState extends State<_SpacerDialog> {
               for (final id in widget.mayMoveTo)
                 DropdownMenuItem(
                   value: id,
-                  child: Text(session.groupOf(id)?.name ?? 'No group'),
+                  child: Text(switch (session.groupOf(id)) {
+                    final group? => session.pathOf(group),
+                    null => 'No group',
+                  }, overflow: TextOverflow.ellipsis),
                 ),
             ],
             onChanged: (id) => setState(() => _groupId = id),
@@ -326,8 +329,10 @@ class _SpacerDialogState extends State<_SpacerDialog> {
   }
 }
 
-class _Choice<T extends Object> extends StatelessWidget {
-  const _Choice({
+/// A row of choices that shows them all.
+class LabelledChoice<T extends Object> extends StatelessWidget {
+  const LabelledChoice({
+    super.key,
     required this.label,
     this.isShown = false,
     required this.values,

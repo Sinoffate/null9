@@ -84,13 +84,13 @@ impl Rebuilder {
     }
 }
 
-fn with_start(unit: &[u8]) -> Vec<u8> {
+pub(crate) fn with_start(unit: &[u8]) -> Vec<u8> {
     [&[0, 0, 0, 1], unit].concat()
 }
 
 /// The parts of a frame, none of them empty. Each one begins after the bytes 0, 0, 1, as the
 /// media library and every decoder see it.
-fn units(frame: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn units(frame: &[u8]) -> impl Iterator<Item = &[u8]> {
     let mut rest = next_start(frame).map(|(_, after)| &frame[after..]);
     std::iter::from_fn(move || {
         let unit = rest?;

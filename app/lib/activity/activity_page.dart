@@ -128,6 +128,10 @@ class ActivityPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
+                    if (found != null && found.length > 1) ...[
+                      _AllGamesRow(games: games, count: found.length),
+                      const Divider(),
+                    ],
                   ],
                 ],
               ),
@@ -141,6 +145,28 @@ class ActivityPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Turns every game in the list on or off at once.
+class _AllGamesRow extends StatelessWidget {
+  const _AllGamesRow({required this.games, required this.count});
+
+  final GameSharing games;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final picked = games.pickedCount;
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('All games'),
+      subtitle: Text(
+        '$picked of $count are on. Games you install later start off.',
+      ),
+      value: picked == count,
+      onChanged: (areOn) => games.setAllPicked(arePicked: areOn),
     );
   }
 }

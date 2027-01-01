@@ -5,9 +5,13 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../sleep_timer/sleep_timer.dart';
+import '../stream_log/stream_summary.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/in_reach.dart';
+import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
 class CallPlaces extends InheritedWidget {
@@ -18,11 +22,16 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
+    required this.openSound,
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.openEvent,
+    required this.openSummary,
+    required this.sheet,
     required super.child,
   });
 
@@ -30,6 +39,7 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+  final SleepTimer sleepTimer;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -40,6 +50,9 @@ class CallPlaces extends InheritedWidget {
   /// Shows everyone that the person verified.
   final VoidCallback openVerified;
 
+  /// Shows the settings of the microphone.
+  final VoidCallback openSound;
+
   /// Shows what someone shares in a channel, and starts to watch it if needed.
   final void Function(String channelId, String userId) watch;
 
@@ -49,8 +62,19 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
-  static CallPlaces of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<CallPlaces>()!;
+  /// Shows an event on the server on screen.
+  final void Function(String eventId) openEvent;
+
+  /// Shows how a stream of this person went.
+  final void Function(StreamSummary summary) openSummary;
+
+  /// What a phone opens above the call panel. A window that fills the screen has its own.
+  final PhoneSheet sheet;
+
+  static CallPlaces? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CallPlaces>();
+
+  static CallPlaces of(BuildContext context) => maybeOf(context)!;
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
@@ -58,10 +82,17 @@ class CallPlaces extends InheritedWidget {
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces]. Answers with
 /// what it closes with.
+///
+/// With [keepsCall], the buttons of the call can still be pressed beside it, and only the
+/// window itself closes it.
 Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
   bool replaces = false,
+
+  /// Whether a click beside it closes it.
+  bool closesBeside = true,
+  bool keepsCall = false,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -71,22 +102,69 @@ Future<T?> showCallWindow<T>(
   }
 
   if (replaces) navigator.pop();
-  return showDialog<T>(
-    context: navigator.context,
-    builder: (_) => CallPlaces(
+  Widget build(BuildContext _) => _WindowSheet(
+    builder: (sheet) => CallPlaces(
+      sheet: sheet,
       session: places.session,
       priority: places.priority,
       recordings: places.recordings,
       whispers: places.whispers,
       settings: places.settings,
+      sleepTimer: places.sleepTimer,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
+      openSound: () => leave(places.openSound),
       watch: (channelId, userId) =>
           leave(() => places.watch(channelId, userId)),
       openWatched: () => leave(places.openWatched),
       openStream: (id) => leave(() => places.openStream(id)),
+      openEvent: (id) => leave(() => places.openEvent(id)),
+      openSummary: (summary) => leave(() => places.openSummary(summary)),
       child: window,
     ),
+  );
+  if (keepsCall) {
+    return navigator.push(
+      InReachRoute<T>(context: navigator.context, builder: build),
+    );
+  }
+  return showDialog<T>(
+    context: navigator.context,
+    barrierDismissible: closesBeside,
+    builder: build,
+  );
+}
+
+/// Gives a window a [PhoneSheet]. "Back" closes that first.
+class _WindowSheet extends StatefulWidget {
+  const _WindowSheet({required this.builder});
+
+  final Widget Function(PhoneSheet sheet) builder;
+
+  @override
+  State<_WindowSheet> createState() => _WindowSheetState();
+}
+
+class _WindowSheetState extends State<_WindowSheet> {
+  final _sheet = PhoneSheet();
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _sheet,
+    builder: (_, child) => PopScope(
+      canPop: !_sheet.isOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _sheet.close();
+      },
+      child: child!,
+    ),
+    child: widget.builder(_sheet),
   );
 }
 
@@ -132,68 +210,66 @@ class CallWindow extends StatelessWidget {
       children: children,
     );
     if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      final places = CallPlaces.of(context);
       final buttons = [...actions.reversed, ?before];
       final all = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: buttons,
       );
-      // Large text needs the room for what is above.
-      final scrolls = hasLargeText(context);
+      // Large text and the keyboard need the room for what is above.
+      final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final scrolls = hasLargeText(context) || isTyping;
       return Dialog.fullscreen(
         backgroundColor: palette.main,
         child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    IconButton(
-                      tooltip: 'Back',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    Expanded(child: heading),
-                  ],
-                ),
-              ),
               Expanded(
-                child: switch (list) {
-                  final list? => Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: list,
-                  ),
-                  null => ListView(
-                    padding: const EdgeInsets.all(20),
+                child: PhoneSheetPlace(
+                  sheet: CallPlaces.of(context).sheet,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      body,
-                      if (scrolls && buttons.isNotEmpty) ...[
-                        const SizedBox(height: 24),
-                        all,
-                      ],
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            IconButton(
+                              tooltip: 'Back',
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(Icons.arrow_back),
+                            ),
+                            Expanded(child: heading),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: switch (list) {
+                          final list? => Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            child: list,
+                          ),
+                          null => ListView(
+                            padding: const EdgeInsets.all(20),
+                            children: [
+                              body,
+                              if (scrolls && buttons.isNotEmpty) ...[
+                                const SizedBox(height: 24),
+                                all,
+                              ],
+                            ],
+                          ),
+                        },
+                      ),
+                      if ((!scrolls || list != null) && buttons.isNotEmpty)
+                        Padding(padding: const EdgeInsets.all(20), child: all),
                     ],
                   ),
-                },
-              ),
-              if ((!scrolls || list != null) && buttons.isNotEmpty)
-                Padding(padding: const EdgeInsets.all(20), child: all),
-              ListenableBuilder(
-                listenable: places.session,
-                builder: (_, _) => CallBar(
-                  session: places.session,
-                  priority: places.priority,
-                  recordings: places.recordings,
-                  settings: places.settings,
-                  onOpen: places.openCall,
-                  onWatch: places.openWatched,
-                  isPhone: true,
-                  isCallOpen: false,
                 ),
               ),
+              CallBarBelow(isTyping: isTyping),
             ],
           ),
         ),
@@ -246,6 +322,35 @@ class CallWindow extends StatelessWidget {
                   ),
                 ),
               ],
+      ),
+    );
+  }
+}
+
+/// The call's buttons, for the bottom of a window that fills the screen. Needs [CallPlaces].
+class CallBarBelow extends StatelessWidget {
+  const CallBarBelow({super.key, this.isTyping = false, this.isLow = false});
+
+  /// See [CallBar]. A [Dialog] hides the keyboard from what is in it, so ask above it.
+  final bool isTyping;
+  final bool isLow;
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    return ListenableBuilder(
+      listenable: places.session,
+      builder: (_, _) => CallBar(
+        session: places.session,
+        priority: places.priority,
+        recordings: places.recordings,
+        settings: places.settings,
+        onOpen: places.openCall,
+        onWatch: places.openWatched,
+        isPhone: true,
+        isTyping: isTyping,
+        isLow: isLow,
+        isCallOpen: false,
       ),
     );
   }

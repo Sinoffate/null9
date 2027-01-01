@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'app_interface.dart';
 import 'page_look.dart';
 import 'scene_theme.dart';
@@ -26,7 +27,10 @@ class InterfacePicker extends StatelessWidget {
           builder: (context, box) {
             const gap = 10.0;
             // Two beside each other on a phone.
-            final width = min(200.0, (box.maxWidth - gap) / 2);
+            final half = (box.maxWidth - gap) / 2;
+            // Then a word with more space would be broken in two.
+            final isNarrow = ReadingScope.isRoomy(context) && half < 190;
+            final width = min(200.0, isNarrow ? box.maxWidth : half);
             return Wrap(
               spacing: gap,
               runSpacing: gap,
