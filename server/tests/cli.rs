@@ -155,6 +155,79 @@ async fn an_account_is_deleted_only_after_typing_its_name_again(db: PgPool) {
     fails_with(run(command(&["delete-account", "bob"]), "bob\n").await, "owns these servers");
 }
 
+#[sqlx::test]
+async fn the_host_gives_a_server_away_after_typing_its_name(db: PgPool) {
+    let url = address(&db);
+    let command = |args: &[&str]| program(args, &[("DATABASE_URL", &url)]);
+    for name in ["ann", "bob", "cat", "dan"] {
+        assert!(run(command(&["create-admin", name]), PASSWORD).await.status.success());
+    }
+    // Dan could take it back from Ann, and Bob is asked to stand in.
+    sqlx::raw_sql(
+        "INSERT INTO servers (id, name, owner_id)
+             SELECT gen_random_uuid(), name, id FROM users, (VALUES ('Home'), ('Twin'), ('Twin')) n
+                 (name) WHERE username = 'ann';
+         INSERT INTO members (server_id, user_id, joined_seq)
+             SELECT s.id, u.id, 0 FROM servers s, users u WHERE username <> 'cat';
+         INSERT INTO owner_changes (server_id, old_owner_id, new_owner_id, by_host)
+             SELECT s.id, u.id, s.owner_id, false FROM servers s, users u
+             WHERE name = 'Home' AND username = 'dan';
+         INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days)
+             SELECT s.id, s.owner_id, u.id, 'asked', 30 FROM servers s, users u
+             WHERE name = 'Home' AND username = 'bob';",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let owners = async || {
+        let query = "SELECT name || ' ' || username FROM servers s JOIN users u
+             ON u.id = s.owner_id ORDER BY 1";
+        sqlx::query_scalar::<_, String>(query).fetch_all(&db).await.unwrap()
+    };
+    let before = owners().await;
+    let give = ["give-server", "Home", "bob"];
+    fails_with(run(command(&["give-server", "Nowhere", "bob"]), "").await, "no server with");
+    fails_with(run(command(&["give-server", "Home", "eve"]), "Home\n").await, "no such account");
+    fails_with(run(command(&["give-server", "Home", "cat"]), "Home\n").await, "not a member");
+    fails_with(run(command(&["give-server", "Home", "ann"]), "Home\n").await, "owns it already");
+    let twins = run(command(&["give-server", "Twin", "bob"]), "Twin\n").await;
+    fails_with(twins, "Use the id of one of them");
+    for wrong in ["", "\n", "home\n", "bob\n"] {
+        fails_with(run(command(&give), wrong).await, "Nothing was changed");
+    }
+    assert_eq!(owners().await, before);
+
+    let done = run(command(&give), "Home\r\n").await;
+    let said = String::from_utf8(done.stdout).unwrap();
+    assert!(done.status.success(), "{said}");
+    for part in ["ann owns it", "bob is no longer the stand-in", "dan can then no longer take"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert_eq!(owners().await, ["Home bob", "Twin ann", "Twin ann"]);
+    let left: (i64, i64, bool) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM stand_ins), (SELECT count(*) FROM owner_changes),
+             (SELECT bool_and(by_host AND way_back_id IS NULL) FROM owner_changes)",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 1, true));
+    let log: String = sqlx::query_scalar(
+        "SELECT details->>'how' FROM log WHERE action = 'owner_changed' AND by_server",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(log, "by_host");
+
+    let twin: String = sqlx::query_scalar("SELECT min(id::text) FROM servers WHERE name = 'Twin'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(run(command(&["give-server", &twin, "dan"]), "Twin\n").await.status.success());
+    assert_eq!(owners().await, ["Home bob", "Twin ann", "Twin dan"]);
+}
+
 const LOGIN: [(&str, &str); 6] = [
     ("NULL9_LOGIN_SERVICE", "https://127.0.0.1:9/realm"),
     ("NULL9_LOGIN_CLIENT_ID", "null9"),

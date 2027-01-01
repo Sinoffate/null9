@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/pick_ban/board.dart';
@@ -55,31 +54,6 @@ void main() {
   );
   bool isOn(WidgetTester tester, String text) =>
       tester.widget<ButtonStyleButton>(button(text)).onPressed != null;
-
-  /// What a screen reader was told.
-  List<String> listen(WidgetTester tester) {
-    final said = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
-      SystemChannels.accessibility,
-      (message) async {
-        if (message case {
-          'type': 'announce',
-          'data': {'message': final String words},
-        }) {
-          said.add(words);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(
-            SystemChannels.accessibility,
-            null,
-          ),
-    );
-    return said;
-  }
 
   testWidgets('a press only chooses, and the button settles it', (
     tester,

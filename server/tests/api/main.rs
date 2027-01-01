@@ -75,6 +75,7 @@ mod sound_check;
 mod sound_packs;
 mod spacers;
 mod spare;
+mod stand_ins;
 mod statuses;
 mod stream_follows;
 mod stream_plans;

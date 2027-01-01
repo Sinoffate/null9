@@ -10,6 +10,7 @@ import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
+import '../reports/report_window.dart';
 import '../screens/menu_parts.dart';
 import '../screens/message_tile.dart';
 import '../screens/parts.dart';
@@ -372,6 +373,16 @@ class _ChatMessageState extends State<ChatMessage> {
           username: person.username,
         ),
       [
+        if (person != null && widget.session.mayReport(person.id))
+          reportRow(
+            () => unawaited(
+              showReportWindow(
+                context,
+                widget.session,
+                ReportedPrivate(_chat, person, message: _message),
+              ),
+            ),
+          ),
         if (isMine)
           MenuRow(
             icon: Icons.delete_outline,

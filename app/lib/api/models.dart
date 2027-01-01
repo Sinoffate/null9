@@ -34,6 +34,7 @@ class Account {
     this.status = const PersonStatus(),
     this.hasStatuses = true,
     this.knowsMovingIn = true,
+    this.movesInTogether = true,
   });
 
   Account.fromJson(Json json)
@@ -47,7 +48,8 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
-      knowsMovingIn = json['moves_in'] == true;
+      knowsMovingIn = json['moves_in'] == true,
+      movesInTogether = json['moves_in_inner_groups'] == true;
 
   final String id;
   final String username;
@@ -77,6 +79,9 @@ class Account {
   /// Whether the server takes what comes from an old one. False for one that is too old.
   final bool knowsMovingIn;
 
+  /// Whether that can have groups in groups.
+  final bool movesInTogether;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -89,6 +94,7 @@ class Account {
     status: status,
     hasStatuses: hasStatuses,
     knowsMovingIn: knowsMovingIn,
+    movesInTogether: movesInTogether,
   );
 }
 
@@ -203,6 +209,7 @@ class ServerDetails extends ServerSummary {
     this.seerrAddress,
     this.knowsSeerr = false,
     this.hasStreamReactions = false,
+    this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -249,6 +256,7 @@ class ServerDetails extends ServerSummary {
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
+      hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -380,6 +388,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
+  /// Whether people can guess who wins, in calls and on streams.
+  final bool hasPredictions;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -443,6 +454,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasStreamReactions: hasStreamReactions,
+    hasPredictions: hasPredictions,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,

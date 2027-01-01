@@ -136,6 +136,7 @@ class _MoveInState extends State<_MoveIn> {
       _choices = MoveChoices(
         plan,
         server: widget.toNewServer ? null : widget.session.server,
+        canBeTogether: widget.session.account.movesInTogether,
       );
     } on MoveException catch (error) {
       _problem = error.message;

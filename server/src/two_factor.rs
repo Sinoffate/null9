@@ -28,7 +28,7 @@ use crate::{
     events,
     extract::Json,
     own_login::{self, ties},
-    security_keys, text,
+    security_keys, stand_ins, text,
 };
 
 type State = axum::extract::State<App>;
@@ -476,6 +476,8 @@ pub async fn with_proof(
         }
         None
     };
+    // It was them. This locks servers, so it can't wait until the account is locked.
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     let mut tx = app.db.begin().await?;
     // Before the account, as everywhere, or two changes could wait for each other.
     if let Some(server_id) = purpose.server() {
