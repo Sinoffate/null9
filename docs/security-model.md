@@ -22,11 +22,15 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
+| What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
+| The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
+| [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
@@ -209,6 +213,39 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Reports
+
+A report holds something that hurt someone, and says who can't be trusted. So it must reach only
+those who should act on it.
+
+- Moderators never see who reported something or how many did. The answers, live messages and log
+  hold no id of theirs. What someone writes, or a private message that only two people have,
+  can still give it away. The app has to say that before sending.
+- One rule in the server decides who may know about a report, and the list, every action, the live
+  messages and the log all use it. Nobody reads a report about themselves or about someone who
+  doesn't rank below them, or from a channel they can't see. For anything else the answer is
+  the same as for a report that doesn't exist. Codes are random and don't count up.
+- Harm to a child, intimate images and reports about a server's owner reach only whoever runs
+  the machine, through a command on it. There is no request for them, so no stolen account can
+  read them. The server's output only says that one is waiting.
+- The server keeps its own copy of what was reported, so deleting it doesn't destroy the
+  evidence. Nobody can download that copy. Only the command on the machine opens it, and each
+  time is noted. The note is a memory aid: whoever runs the machine can change the database.
+- Files that only a report keeps don't count for the person who shared them, because that would
+  tell them of the report. So that nobody can fill the server by reporting and deleting, reports
+  can keep at most half of the space for files, and those for moderators half of that. Each
+  person has a limit too. Beyond it, a file goes with its message, and the report says so. Someone
+  with a helper could use up their own limit on purpose. The text, name and size stay even then.
+- What a report shows from private messages is a claim. Their encryption stays as it is, and
+  the server can't check the text.
+- When a moderator hides a message, the log says that they deleted it, as for any other. Only those who may
+  know of the report see that there was one.
+- When the host hides a message with the command, the log says nothing, because that entry could
+  only come from a report to the host. A moderator who notices the gap could guess it. We accept that,
+  because the message has to go at once.
+
+[Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
@@ -225,12 +262,47 @@ has to say.
   whether a sound suits its name, so people should listen to a pack before they use it.
 - Only members of a server can load its packs, and a browser would save one and not open it.
 
+## Shared saves
+
+Only the unpacking is built. Nothing in the app uses it yet. A save is a zip file that another member
+made, so the app treats it like any stranger's file:
+
+- **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
+  refused. Before each file, the app checks where its folder really is, and it never writes over
+  a file.
+- **All of it or nothing.** The app looks at every name and size first, then unpacks into a new folder,
+  and only then puts it in the place of the old one. What was there is put aside next to it. The
+  last 3 stay.
+- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them. A save over 64 MB may be
+  at most 100 times as large as its zip file. The app stops where a file says it ends, whatever is
+  packed in it.
+- **One way to read it.** The app takes only plain zip files, without gaps, comments, passwords or
+  extra fields. The list and the files have to say the same. Each file is checked against its checksum.
+- **Names** that Windows changes or takes for a device are refused on every system, and so are two names
+  that differ only in capital letters, and signs that turn text around.
+- **Shortcuts, and files that Windows or Linux acts on by itself,** such as `.lnk`, `.url`, `.desktop`
+  and `desktop.ini`, are refused with the whole save. The app has to say which file it was. Whatever sends
+  a save has to leave them out.
+- **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
+  each gets the mark for files from the internet.
+- **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such
+  as `.ssh`, or Null9's own. The app also checks where links lead, and
+  asks Windows where someone moved Documents and the like. The list can't know every such folder.
+- **If the power goes while a save takes its place,** the old one can be left next to where it was, with
+  nothing in its place. The app can find it there.
+- **Not promised:** that the game reads a save safely. A bad one could still harm the game, and the app
+  has to say so and name who made it.
+
+The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
 the disk. A test fails when a new column in the database is not accounted for. These remain:
 
 - What other people wrote, even about the person.
+- A report about them to whoever runs the machine, with its copies and their username, until its
+  end date. Otherwise someone could erase the evidence of a crime.
 - Backups that the owner of the server made before, until they delete them. If the
   [nightly backups](self-hosting.md#back-up-every-night) are on, they hold deleted things for up to
   4 weeks, or as long as the owner set. That goes for deleted messages and files too.
@@ -263,6 +335,25 @@ and so can everyone who can read the channel. The app says so each time someone 
   loudspeakers, the microphone can still pick it up, as it does any sound in the room.
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
+
+## Text files
+
+The app shows the start of every text file that people share, and all of it when someone presses it.
+What is in it can be anything.
+
+- **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
+  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+- **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
+  themselves". A larger file shows its start. In a private conversation, a larger one shows only its
+  name, because all of a file has to be there before the app can tell that nobody changed it.
+- **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
+  pasting the text presses no keys. "Save" gives the file as it was sent.
+- **A link to a line** has the server's address and the ids of the message and the file, and for a
+  private conversation its id. It has no name and no text, and gives nobody access: the server answers only
+  people who can see the message, and a private one opens only on a device that has it. Only the app's own
+  messages open such a link. The app leaves it alone when another program or a page opens it.
+- **A long paste becomes a file on the device.** It is sent like any other file, and encrypted in a
+  private conversation. Nothing of it is written to the disk before.
 
 ## Invites as links
 
@@ -369,6 +460,22 @@ viewers hear the person, a share also keeps the microphone working beside other 
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
 
+## Hearing oneself back
+
+The server can open a private room in which someone hears their own voice come back from it, as
+[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+
+- **The server can't listen.** The app makes a key for each check, gives it only to its own two
+  connections, and never sends, saves or logs it. There is no call key in it.
+- **Nobody else gets in.** The two ways in go only to the device that asked, one only sends and the
+  other only receives, and the media server refuses a third connection. The app stops sending when it sees
+  anyone else, in case the server doesn't keep to this.
+- **The call can't hear it.** The server closes the person's microphone for the call before the
+  check starts, so a mistake in the app can't let the test into the call.
+- **It ends by itself.** The server closes the room after a minute at the latest, also if the
+  app crashed or the server started anew.
+- **What the server can see:** who runs a check, when, and how the connection does.
+
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
@@ -397,8 +504,9 @@ picked:
   settings say so.
 - **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
   addresses.
-- **Private messages are never read.** They need a choice of their own first, and must stay silent
-  in [streamer mode](#streamer-mode).
+- **Private messages** are read only if the person turns that on too, and never in
+  [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
+  people and conversations without notifications are left out.
 
 ## Streamer mode
 
@@ -533,6 +641,8 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Signing in with your own login service](own-login.md), and losing the way in when removed there
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
+- [Moving a server](move-server.md) to another machine, in a file that only that machine can open
+- [Looking around in a copy](look-around.md) before an update, which only the real server can reach
 
 ## What we do not promise
 

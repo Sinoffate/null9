@@ -116,12 +116,13 @@ impl Config {
             Some(_) => return Err("NULL9_GUESTS must be on or off".into()),
         };
         let database_disk = setting("NULL9_DATABASE_DISK")?.map(PathBuf::from);
+        let backups = setting("NULL9_BACKUP_STATUS")?.map(PathBuf::from);
         let upload_mbps = match setting("NULL9_UPLOAD_MBPS")? {
             Some(_) => Some(amount("NULL9_UPLOAD_MBPS", 1)?),
             None => None,
         };
         let files_dir = files.as_ref().map(|files| files.dir.clone());
-        let machine = Machine::real(files_dir, database_disk, upload_mbps);
+        let machine = Machine::real(files_dir, database_disk, backups, upload_mbps);
         let spare = spare()?;
         Ok(Self {
             listen,
@@ -153,14 +154,19 @@ pub fn database_url() -> Result<String> {
 }
 
 fn spare() -> Result<Option<Arc<Spare>>> {
+    let settings = spare_settings()?;
+    settings.map(|settings| Spare::open(settings).map(Arc::new)).transpose()
+}
+
+/// `None` if this machine is the only one.
+pub fn spare_settings() -> Result<Option<spare::Settings>> {
     let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else { return Ok(None) };
     let machine = machine.parse().ok().filter(|number| *number > 0);
     let machine = machine.ok_or("NULL9_MACHINE_NUMBER must be a whole number from 1")?;
     let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
     let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
-    let settings =
-        spare::Settings { machine, key, dir: spare_dir()?, list, database: "spares".into() };
-    Spare::open(settings).map(Arc::new).map(Some)
+    let database = "spares".into();
+    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database }))
 }
 
 /// Where a machine keeps who is in charge.

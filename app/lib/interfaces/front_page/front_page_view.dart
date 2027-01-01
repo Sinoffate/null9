@@ -20,6 +20,7 @@ import '../../state/timeline.dart';
 import '../../streamer_mode/streamer_mode.dart';
 import '../../theme/palette.dart';
 import '../../theme/people_look.dart';
+import '../../theme/reading.dart';
 import '../interface_host.dart';
 import '../party.dart';
 import '../scene_pages.dart';
@@ -58,7 +59,7 @@ class _FrontPageViewState extends State<FrontPageView> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: _paper.theme,
+    data: _paper.themeIn(context),
     // Gives the app's own parts the ink for their words too.
     child: Material(
       color: _paper.sheet,
@@ -82,7 +83,7 @@ class _FrontPageViewState extends State<FrontPageView> {
     final first = lead != null && lead.unread > 0
         ? lead
         : told.where((one) => one.id == last?.id).firstOrNull ?? lead;
-    final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+    final text = max(1.0, ReadingScope.room(context));
     final isWide = box.maxWidth >= 600;
     final isSideways = isWide && box.maxHeight < 480;
     final masthead = _Masthead(
@@ -155,7 +156,7 @@ class _FrontPageViewState extends State<FrontPageView> {
 
   Widget _layout(BuildContext context, BoxConstraints box) {
     final paper = _paper;
-    final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+    final text = max(1.0, ReadingScope.room(context));
     // Lines longer than this are hard to read.
     final width = min<double>(box.maxWidth, 1900), height = box.maxHeight;
     // Warnings above can take half of a small window.
@@ -292,7 +293,7 @@ class _Masthead extends StatelessWidget {
                 () => open(InterfacePage.threads),
               ),
               link('Streams', () => open(InterfacePage.streams)),
-              if (host.session.showsEvents)
+              if (host.session.hasEventsPage)
                 link('Events', () => open(InterfacePage.events)),
               if (host.session.seerrAddress != null)
                 link('Requests on Plex', () => open(InterfacePage.requests)),
@@ -344,7 +345,7 @@ class _OnAirState extends State<_OnAir> {
         : LayoutBuilder(
             builder: (context, box) {
               final isInCall = host.session.callChannel != null;
-              final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+              final text = max(1.0, ReadingScope.room(context));
               // The signs of the call have to show whole. Where they need most of the height,
               // the people move down with them, and the buttons stay in sight at the bottom.
               final isTight =
@@ -357,7 +358,7 @@ class _OnAirState extends State<_OnAir> {
               // The same as in the normal view, with every sign and warning. It is light on dark
               // in both editions, as a box in a newspaper.
               final panel = Theme(
-                data: Paper.night.theme,
+                data: Paper.night.themeIn(context),
                 child: host.callBar(hasButtons: false),
               );
               return Column(
@@ -452,8 +453,7 @@ class _OnAirState extends State<_OnAir> {
     return [
       LayoutBuilder(
         builder: (context, box) {
-          var width =
-              76.0 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.5);
+          var width = 76.0 * ReadingScope.room(context).clamp(1, 1.5);
           if (width * inOrder.length > box.maxWidth) {
             // Half of a person at the edge shows that there are more.
             width = box.maxWidth / ((box.maxWidth / width - 0.5).floor() + 0.5);
@@ -813,7 +813,7 @@ class _OnAirState extends State<_OnAir> {
                 minWidth: 120,
                 maxWidth: min(
                   MediaQuery.widthOf(context) - 60,
-                  200 * max(1.0, MediaQuery.textScalerOf(context).scale(1)),
+                  200 * max(1.0, ReadingScope.room(context)),
                 ),
               )
             : const BoxConstraints(minHeight: 44),
@@ -1040,8 +1040,7 @@ class _PhoneLead extends StatelessWidget {
           _FittedHeadline(
             _headline(context, host, newest),
             largest: 44,
-            maxHeight:
-                180 * max(1.0, MediaQuery.textScalerOf(context).scale(1)),
+            maxHeight: 180 * max(1.0, ReadingScope.room(context)),
             colour: paper.ink,
           ),
           Text(
@@ -1095,17 +1094,16 @@ class _FittedHeadline extends StatelessWidget {
       final longestWord = text
           .split(' ')
           .reduce((a, b) => a.length >= b.length ? a : b);
+      TextStyle style(double size) =>
+          ReadingScope.spaced(context, headlineText(size, colour));
       bool fits(double size) {
         painter
-          ..text = TextSpan(text: text, style: headlineText(size, colour))
+          ..text = TextSpan(text: text, style: style(size))
           ..layout(maxWidth: box.maxWidth);
         if (painter.height > maxHeight) return false;
         // No word is broken for the sake of size.
         painter
-          ..text = TextSpan(
-            text: longestWord,
-            style: headlineText(size, colour),
-          )
+          ..text = TextSpan(text: longestWord, style: style(size))
           ..layout();
         return painter.width <= box.maxWidth;
       }
@@ -1116,7 +1114,10 @@ class _FittedHeadline extends StatelessWidget {
       }
       size = max(size, _smallest);
       painter.dispose();
-      final lines = max(1, maxHeight ~/ (scaler.scale(size) * 1.08));
+      final lines = max(
+        1,
+        maxHeight ~/ (scaler.scale(size) * style(size).height!),
+      );
       return Semantics(
         header: true,
         child: Text(

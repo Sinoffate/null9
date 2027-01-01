@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
 import '../files/file_source.dart';
 import '../health/machine_health.dart';
@@ -10,6 +11,7 @@ import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -23,6 +25,10 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -424,6 +430,23 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,

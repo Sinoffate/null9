@@ -6,6 +6,7 @@ import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/interfaces/edge_bar_interface.dart';
 import 'package:null9/notifications/system_notices.dart';
 import 'package:null9/screens/command_line.dart';
+import 'package:null9/theme/reading.dart';
 
 import '../interfaces/fake_edge.dart';
 import '../notifications/fake_phone.dart';
@@ -89,6 +90,39 @@ void main() {
     expect(find.text('Record this call'), findsOneWidget);
     expect(find.text('Sleep timer…'), findsNothing);
   });
+
+  for (final (name, size, platform) in const [
+    ('a phone', phone, TargetPlatform.android),
+    ('a desktop', desktop, TargetPlatform.linux),
+  ]) {
+    testWidgets(
+      'With the widest text, $name asks at the end and keeps the call '
+      'in view',
+      (tester) async {
+        it.settings.reading = const Reading(
+          space: TextSpace.widest,
+          isWholeApp: true,
+        );
+        await join(tester, size: size);
+        await openWindow(tester);
+        if (size == phone) {
+          // The buttons are at the end of the page.
+          await tester.drag(find.byType(ListView).last, const Offset(0, -2000));
+          await tester.pumpAndSettle();
+        }
+        await tapOn(tester, button('Set it'));
+        await pass(tester, minutes: 59, seconds: 10);
+        expect(question.hitTestable(), findsOneWidget);
+        for (final label in ['Mute', 'Deafen', 'Leave']) {
+          expect(find.text(label).hitTestable(), findsOneWidget, reason: label);
+        }
+        await tapOn(tester, button('Stay'));
+        expect(question, findsNothing);
+        expect(it.session.callChannel, isNotNull);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
 
   testDesktop('is set in a window, changed and turned off', (tester) async {
     await join(tester);

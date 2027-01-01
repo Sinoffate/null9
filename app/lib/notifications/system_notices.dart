@@ -1,15 +1,3 @@
-/// Something to press on a notification.
-class NoticeButton {
-  const NoticeButton(this.key, this.text);
-
-  /// Does the same as a click on the notification.
-  static const open = NoticeButton('open', 'Open');
-
-  /// What [SystemNotices.start] says when it is pressed. Letters and hyphens only.
-  final String key;
-  final String text;
-}
-
 /// A notification as the system shows it.
 class Notice {
   const Notice({

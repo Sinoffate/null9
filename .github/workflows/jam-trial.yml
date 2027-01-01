@@ -1,0 +1,37 @@
+name: Jam trial
+
+on:
+  pull_request:
+    paths: ["tests/jam/**", "tests/media/callbench/**", ".github/workflows/jam-trial.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/jam/**", "tests/media/callbench/**", ".github/workflows/jam-trial.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Shared runners are too uneven to measure delay, so this only checks that the trial still works.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build pkg-config \
+            libjack-jackd2-dev libopus-dev libssl-dev
+          cd tests/media
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.txt
+      - name: Build
+        working-directory: tests/jam
+        run: cmake -G Ninja -B build . && cmake --build build
+      - name: Run the unit tests
+        working-directory: tests/jam
+        env:
+          PYTHONPATH: ../media
+        run: ../media/.venv/bin/python -m unittest

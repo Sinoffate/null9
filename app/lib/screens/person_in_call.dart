@@ -41,7 +41,7 @@ class PersonInCall {
 
   CodeChecks get checks => session.codeChecks;
 
-  late final Caller? _caller = session.callers(channel.id)[person.userId];
+  late final Caller? _caller = session.callersIn(channel.id)[person.userId];
   late final bool isTalking = person.isTalking && !person.isMuted;
   late final bool isPriority = priority.isOne(person.userId);
   late final bool isRecording = recordings.isRecording(person.userId);

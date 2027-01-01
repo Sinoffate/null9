@@ -18,7 +18,14 @@ without the switch "Try what comes after 0.5.0", which
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
-  and on are under Hotkeys. They work during a call.
+  and on are under Hotkeys. They work during a call. Private messages are read only if you turn that
+  on too, and never in streamer mode.
+
+- **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. You can also
+  give the file another name.
+- **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
+  copy it. Press a line number to copy a link that leads others to that line.
 
 ## Game nights
 
@@ -31,6 +38,11 @@ without the switch "Try what comes after 0.5.0", which
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
 - Only people who can see the voice channel of an event see the event.
+- **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
+  teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
+- Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
+  planned it enters the results, and can let the players enter their own.
+- Null9 tells you when you can play, and against whom.
 
 ## New people
 

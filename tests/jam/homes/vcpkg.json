@@ -1,0 +1,5 @@
+{
+  "name": "null9-jam-homes",
+  "version": "1",
+  "dependencies": ["openssl"]
+}

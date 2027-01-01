@@ -20,6 +20,7 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'direct/direct_storage.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
@@ -46,6 +47,7 @@ import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
+import 'theme/reading.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
@@ -60,6 +62,7 @@ Future<void> main(List<String> arguments) async {
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
     for (final (name, file) in [
+      (Reading.font, 'OFL-OpenDyslexic'),
       ('Atkinson Hyperlegible Next', 'OFL-AtkinsonHyperlegibleNext'),
       ('Atkinson Hyperlegible Mono', 'OFL-AtkinsonHyperlegibleMono'),
     ]) {
@@ -138,6 +141,7 @@ Future<void> main(List<String> arguments) async {
           save: (choices) => saveHotkeys(settings, choices),
           choices: loadHotkeys(settings),
         );
+  final messages = DirectStorage(SystemSecret.messageKeys(settings));
   final plex = PlexAccount(
     settings: settings,
     store: SystemSecret.plex(settings),
@@ -151,6 +155,8 @@ Future<void> main(List<String> arguments) async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    makeDirect: messages.open,
+    eraseDirect: messages.erase,
     soundPlayer: soundPlayer,
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
