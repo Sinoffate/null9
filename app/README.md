@@ -189,6 +189,9 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
+  on this device and tells a start by the person from one by a link, a notification or an update.
+  `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
 - `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.

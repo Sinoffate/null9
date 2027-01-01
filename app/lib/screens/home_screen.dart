@@ -50,6 +50,8 @@ import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../status/own_menu.dart';
 import '../sounds/tones.dart';
+import '../start/start_parts.dart';
+import '../start/starter.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
@@ -183,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
   Hotkeys? get _hotkeys => widget.app.hotkeys;
+  late final Starter _starter = widget.app.starter;
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<EventNotice> _fromEventNotices;
@@ -276,6 +279,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
+    _isChannelOpen = _starter.takeShow();
+    _starter.addListener(_onStarter);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -339,6 +344,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         askStillThere: widget.app.askStillThere,
       )..addListener(_onAway);
     }
+  }
+
+  /// Shows where the person wanted to start, unless they opened something else by now.
+  void _onStarter() {
+    if (!_starter.takeShow() || !mounted || _pane != _Pane.channel) return;
+    _showChannel();
   }
 
   /// Shows the event that a notification was about.
@@ -525,6 +536,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _matchGoes?.cancel();
     unawaited(_fromPokes.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
+    _starter.removeListener(_onStarter);
     _pokes.dispose();
     _away?.dispose();
     unawaited(_fromSleepNotice.cancel());
@@ -1060,6 +1072,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     priority: _priority,
     recordings: _recordings,
     whispers: _whispers,
+    starter: _starter,
     onOpen: _openCall,
     onWatch: _openWatched,
     onSoundboard: _board == null ? null : _toggleBoard,
@@ -1245,6 +1258,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               if (_whispers case final whispers?)
                 WhisperNotes(whispers: whispers),
+              StartNote(
+                starter: _starter,
+                onChoose: () => _showSettings(
+                  Tray.here == null ? startPage : startAndWindowPage,
+                ),
+              ),
               if (_shownMatch case final match?)
                 ReadyMatchNote(
                   match,
@@ -1798,6 +1817,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasGames: _session.games != null,
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
+                          hasStart: _session.triesLater,
                           hasDirect: _hasDirect,
                           hasStatuses: _session.showsStatuses,
                           onSelected: (page) =>
@@ -2253,6 +2273,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasGames: _session.games != null,
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
+                      hasStart: _session.triesLater,
                       hasDirect: _hasDirect,
                       hasStatuses: _session.showsStatuses,
                       selected: _settingsPage ?? settingsPages.first,

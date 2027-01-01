@@ -7,6 +7,7 @@ import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
 import '../soundboard/soundboard_page.dart';
+import '../start/start_settings.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../status/status_page.dart';
@@ -68,6 +69,29 @@ final windowPage = SettingsPage(
   'Window',
   Icons.web_asset,
   (settings, _, _) => WindowPage(settings: settings),
+);
+
+/// The same page, for who can choose where Null9 starts.
+final startAndWindowPage = SettingsPage(
+  'Start and window',
+  Icons.web_asset,
+  _buildStart,
+);
+
+/// The same without a window, as on a phone.
+final startPage = SettingsPage(
+  'Start',
+  Icons.rocket_launch_outlined,
+  _buildStart,
+);
+
+Widget _buildStart(
+  Settings settings,
+  Session session,
+  AppNotifications notifications,
+) => WindowPage(
+  settings: settings,
+  start: StartSettings(settings: settings, session: session),
 );
 
 final verifiedPage = SettingsPage(
@@ -167,6 +191,8 @@ final settingsHeadings = <(String, List<SettingsPage>)>[
       hotkeysPage,
       filesPage,
       windowPage,
+      startAndWindowPage,
+      startPage,
       updatesPage,
     ],
   ),
@@ -186,6 +212,7 @@ class SettingsList extends StatelessWidget {
     required this.hasGames,
     required this.hasCardDecoding,
     required this.hasTray,
+    required this.hasStart,
     required this.hasDirect,
     required this.hasStatuses,
     this.selected,
@@ -197,6 +224,7 @@ class SettingsList extends StatelessWidget {
   final bool hasGames;
   final bool hasCardDecoding;
   final bool hasTray;
+  final bool hasStart;
   final bool hasDirect;
   final bool hasStatuses;
   final SettingsPage? selected;
@@ -209,7 +237,9 @@ class SettingsList extends StatelessWidget {
       (page != activityPage || hasGames) &&
       (page != streamsPage || hasCardDecoding) &&
       (page != statusPage || hasStatuses) &&
-      (page != windowPage || hasTray) &&
+      (page != windowPage || hasTray && !hasStart) &&
+      (page != startAndWindowPage || hasTray && hasStart) &&
+      (page != startPage || hasStart && !hasTray) &&
       (page != directPage || hasDirect);
 
   @override
