@@ -77,8 +77,8 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
     others. It gets another name, because "jam" would promise something it can't do.
 - **What the [trial](../../tests/jam/README.md) found** on 2026-12-31: today's sound engine takes at least 81 ms between two homes, before
   the sound card. A sound path of our own takes 26 ms. A real sound card adds about 9 to 16 ms, so two people can stay
-  under 40 ms, narrowly, with a ping of at most 30 ms, a cable and a sound card with short buffers. So we build it
-  for two people first, on a sound path of our own. Nobody has tried it between two real homes yet, and that comes before building.
+  under 40 ms, narrowly, with a ping of at most 30 ms, a cable and a sound card with short buffers. If a
+  try between two real homes confirms this, we build it for two people first, on a sound path of our own.
 - **What it asks from people:** headphones, because there is no echo removal, and a cable instead of Wi-Fi. The app says so
   before the first time, and shows the delay to each person.
 - **Encryption and the constant bitrate stay.** A direct connection shows the players' network addresses to each
@@ -96,9 +96,9 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
   dots that the stream leaves out otherwise.
 - **It never shows more than what is shared.** At the edge of a shared window, it stops.
 - **The camera and a card aren't enlarged.** They stay in their place on top.
-- **Where the mouse is:** Windows tells the share part. Under Wayland, the desktop can
-  [send the mouse beside the picture](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.ScreenCast.html).
-  We have to try which desktops do. Where it doesn't work, the key does nothing, and the settings say so.
+- **Where the mouse is:** Windows tells the share part. Under Wayland, GNOME and KDE send the mouse beside the picture,
+  and desktops built on wlroots don't, as [our trial](../../tests/wayland_mouse/README.md) shows. There the key
+  does nothing, and the settings say so. With the mouse beside the picture, the share part has to draw it itself.
 - **Shares that the app captures itself,** on Linux under X11 and on Windows without a graphics card encoder, don't have it.
 - **Done when:** a viewer sees the enlarged part within a quarter of a second, and a game keeps its frame rate.
 - **Left out:** drawing on the screen, streams from OBS, and zooming by each viewer for themselves, which needs nothing from the host

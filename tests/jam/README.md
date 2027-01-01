@@ -133,8 +133,8 @@ So the app has to measure the delay and show it before two people start, as the 
 - **The sealing only stands in for the real one.** It uses AES-GCM from OpenSSL with a key for each run, so that its time is
   counted. The real design would use the media keys of a call, and needs `security-engineer`.
 
-**The next step before building** is one evening with two real homes, two real sound cards and this trial's own path, to
-check the sum in the first table.
+**The next step before building** is one evening with two real homes and two real sound cards, to check the sum in the first
+table. [A program of its own](homes/README.md) is for that. It sends sound both ways and evens out the clocks of the two cards.
 
 ## Set up
 

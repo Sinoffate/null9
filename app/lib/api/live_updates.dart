@@ -203,6 +203,7 @@ sealed class LiveUpdate {
         when type.startsWith('call_') || type.startsWith('whisper_') =>
       LiveCall(json),
     final String type when type.startsWith('watch_') => LiveWatch(json),
+    final String type when type.startsWith('direct') => LiveDirect(json),
     _ => null,
   };
 
@@ -296,6 +297,12 @@ class LiveCall extends LiveUpdate {
 /// Something about watching a share, as `docs/call-key-messages.md` describes.
 class LiveWatch extends LiveUpdate {
   const LiveWatch(this.message);
+  final Json message;
+}
+
+/// Something about private messages, as `docs/direct-message-interface.md` describes.
+class LiveDirect extends LiveUpdate {
+  const LiveDirect(this.message);
   final Json message;
 }
 
