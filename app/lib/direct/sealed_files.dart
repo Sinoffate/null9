@@ -29,7 +29,7 @@ class SealedFiles {
     String conversationId,
     OutgoingFile file, {
     void Function(double part)? onProgress,
-  }) => _withFolder((folder) async {
+  }) => withFolder((folder) async {
     final sealer = FileSealer();
     final key = sealer.key();
     final sealed = File(path.join(folder.path, 'sealed'));
@@ -59,7 +59,7 @@ class SealedFiles {
     String conversationId,
     Future<PackedHistory> Function(String path) pack, {
     void Function(double part)? onProgress,
-  }) => _withFolder((folder) async {
+  }) => withFolder((folder) async {
     final sealed = File(path.join(folder.path, 'sealed'));
     final packed = await pack(sealed.path);
     return SealedFile(
@@ -105,7 +105,7 @@ class SealedFiles {
     SealedFile file,
     Future<T> Function(String path) work, {
     void Function(double part)? onProgress,
-  }) => _withFolder((folder) async {
+  }) => withFolder((folder) async {
     final sealed = File(path.join(folder.path, 'sealed'));
     final size = sealedFileSize(size: file.size);
     await _api.downloadFile(
@@ -136,7 +136,7 @@ class SealedFiles {
     SealedFile file,
     File target, {
     void Function(int received)? onProgress,
-  }) => _withFolder((folder) async {
+  }) => withFolder((folder) async {
     final sealed = File(path.join(folder.path, 'sealed'));
     await _api.downloadFile(
       file.id,
@@ -182,7 +182,8 @@ class SealedFiles {
   }
 
   /// Runs [work] with a folder of its own, which is gone afterwards.
-  Future<T> _withFolder<T>(Future<T> Function(Directory folder) work) async {
+  /// Runs [work] with an empty folder for sealed files, which is gone after.
+  Future<T> withFolder<T>(Future<T> Function(Directory folder) work) async {
     final folder = await (await _temporary()).createTemp('sealed');
     try {
       return await work(folder);

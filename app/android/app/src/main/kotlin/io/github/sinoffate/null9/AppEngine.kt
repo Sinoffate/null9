@@ -44,6 +44,7 @@ object AppEngine {
         notices = madeNotices
         background = BackgroundChannel(context, messenger)
         links = LinkChannel(messenger)
+        ClipboardChannel(context, messenger)
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)

@@ -247,7 +247,7 @@ the copy. The app shows it as closed, with the people who wrote in it.
 ### The locked backup
 
 The project owner chose on 2026-12-30 that the server also keeps a sealed copy that only a **recovery code** opens.
-It is a part of its own too ([#496](https://github.com/Sinoffate/null9/issues/496)), and can be built after copying.
+It is a part of its own too ([#496](https://github.com/Sinoffate/null9/issues/496)).
 
 - **Everyone chooses it for themselves.** It is off until then, because it only helps someone who keeps the code. The app offers
   it once, after someone's first private messages, and always in the settings.
@@ -278,6 +278,19 @@ What it costs, which the app says in two sentences before turning it on:
   devices forgot the keys for. MLS alone would not allow that.
 - It holds what others wrote too. They aren't asked and don't see it, just as they can't see whether someone takes
   photographs of the screen.
+
+**How the app does it,** in `app/lib/direct/locked_backup.dart`:
+
+- It goes by the key that the own group named last, and adds to the backup right after starting and then once an hour, if there is
+  something new. Before it puts a new index in place, it reads the own conversation again, so that it adds nothing after another
+  device turned the backup off.
+- With a new code, it first uploads a whole new backup. The old one and its code work until that is complete, also if the app is
+  closed halfway. Until then the settings say that the new code opens nothing yet.
+- Turning it off first tells the other devices, and then deletes the backup. If the connection breaks between the two, the app
+  deletes it later, unless there is a newer one by then.
+- Each part comes back by itself. If one is damaged, the parts before it stay, and the conversations say what is missing.
+- Codes are tried on the device only, so the server can't count wrong ones. It doesn't need to: nobody guesses 160 random bits.
+- Each device offers the backup once. The person's other devices don't hear that someone said "Not now".
 
 A dishonest server can delete the backup or give out an older one. It can't read it or put anything in. The app shows
 the time of the newest message that came back, so the person can notice.
