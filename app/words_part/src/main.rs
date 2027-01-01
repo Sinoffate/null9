@@ -44,14 +44,10 @@ fn main() {
 fn ask() -> io::Result<()> {
     let (language, picture) = Picture::read_from_app(&mut io::stdin().lock())?;
     let program = env::current_exe()?;
-    launch::mark("picture", &"");
-    let words = launch::read(&program, &[LOCKED, &language.to_string()], picture);
-    let good = words.is_ok();
-    if let Ok(words) = words {
+    if let Ok(words) = launch::read(&program, &[LOCKED, &language.to_string()], picture) {
         wire::write_words(&mut io::stdout().lock(), &words)?;
     }
     launch::tidy();
-    launch::report(good);
     Ok(())
 }
 

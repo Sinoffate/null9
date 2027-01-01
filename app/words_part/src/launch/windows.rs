@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::atomic::{AtomicU32, Ordering},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use windows_sys::Win32::{
@@ -76,18 +76,6 @@ pub struct Started {
 }
 
 impl Started {
-    pub fn code(&self) -> u32 {
-        let mut code = 0;
-        // SAFETY: the handle is open.
-        unsafe {
-            windows_sys::Win32::System::Threading::GetExitCodeProcess(
-                self.process.as_raw_handle(),
-                &mut code,
-            )
-        };
-        code
-    }
-
     pub fn take_pipes(&mut self) -> Option<(File, File)> {
         self.pipes.take()
     }
@@ -106,9 +94,7 @@ impl Drop for Started {
 
 /// Starts the program in a container without any permission.
 pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
-    super::mark("begin", &"");
-    let mut container = Container::new().inspect_err(|e| super::mark("create profile failed", e))?;
-    super::mark("profile", &"");
+    let mut container = Container::new()?;
     let job = make_job()?;
     let (its_input, to_program) = pipe()?;
     let (from_program, its_output) = pipe()?;
@@ -171,17 +157,14 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
             &information.StartupInfo,
             &mut process,
         )
-    })
-    .inspect_err(|e| super::mark("create process failed", e))?;
-    super::mark("process", &"");
+    })?;
     // SAFETY: both are new and ours.
     let process = unsafe {
         drop(OwnedHandle::from_raw_handle(process.hThread));
         OwnedHandle::from_raw_handle(process.hProcess)
     };
     // If this fails, the program ends with the job, and nothing has run.
-    container.delete_profile().inspect_err(|e| super::mark("delete profile failed", e))?;
-    super::mark("deleted", &"");
+    container.delete_profile()?;
     Ok(Started { job, process, pipes: Some((to_program.into(), from_program.into())) })
 }
 
@@ -207,7 +190,14 @@ impl Container {
     fn new() -> io::Result<Self> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = wide(format!("{NAME}.{}.{count}", std::process::id()).as_ref());
+        // Windows soon gives the number of a program to another one. If the first was ended
+        // before it could delete its profile, the time keeps their names apart.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+        Self::with_name(&format!("{NAME}.{}.{count}.{now:x}", std::process::id()))
+    }
+
+    fn with_name(name: &str) -> io::Result<Self> {
+        let name = wide(name.as_ref());
         let mut sid = ptr::null_mut();
         // SAFETY: the names end with a zero, and `sid` gets a new number.
         let made = unsafe {
@@ -378,9 +368,20 @@ pub fn tidy() {
         let is_ours = name.to_string_lossy().to_lowercase().starts_with(&ours);
         let age = folder.metadata().and_then(|about| about.created()).map(|made| made.elapsed());
         if is_ours && age.is_ok_and(|age| age.is_ok_and(|age| age > OLD)) {
-            super::mark("tidy", &name);
             // SAFETY: the name ends with a zero.
             unsafe { DeleteAppContainerProfile(wide(&name).as_ptr()) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_left_by_a_program_with_our_number_is_not_in_the_way() {
+        let number = std::process::id();
+        let _left = Container::with_name(&format!("{NAME}.{number}.0")).unwrap();
+        Container::new().unwrap();
     }
 }
