@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../debug_log/call_entries.dart';
+import '../debug_log/debug_log.dart';
 import 'media_keys.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
@@ -209,7 +211,7 @@ class SharePart implements KeyHolder {
   final _waiting = <int, ({Completer<void> done, Timer timer})>{};
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
-  final _encoders = Completer<List<ShareEncoder>>();
+  final _encoders = Completer<CardFormats>();
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
@@ -219,6 +221,10 @@ class SharePart implements KeyHolder {
   /// What encodes the pictures now.
   ShareEncoder get encoder => _encoder;
   ShareEncoder _encoder = ShareEncoder.processor;
+
+  /// The format of those pictures.
+  ShareFormat get format => _format;
+  ShareFormat _format = ShareFormat.h264;
 
   /// Why there is no sound, although we asked for it.
   WhyNoSound? get whyNoSound => _whyNoSound;
@@ -253,9 +259,9 @@ class SharePart implements KeyHolder {
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
-  /// Asks which encoders of the graphics card work on this computer, the best first. The
-  /// program ends after that.
-  Future<List<ShareEncoder>> encoders() {
+  /// Asks which encoders of the graphics card work on this computer. The program ends after
+  /// that.
+  Future<CardFormats> encoders() {
     _say('encoders');
     return _encoders.future;
   }
@@ -281,6 +287,7 @@ class SharePart implements KeyHolder {
         if (encoder != null) ...{
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
+          if (encoder.format != ShareFormat.h264) 'format': encoder.format.name,
         },
         if (withSound) 'sound_without': pid,
       },
@@ -347,6 +354,12 @@ class SharePart implements KeyHolder {
   });
 
   Future<void> limit(PartLimits limits) => _say({'limit': limits});
+
+  /// Encodes as [format] from now on, if the card can. The program then says that the
+  /// connection is [ShareReport.lost], because another format needs a new one. Only after
+  /// [choose].
+  Future<void> changeFormat(ShareFormat format) =>
+      _say({'format': format.name});
 
   /// Ends the share. Completes when the program has ended.
   Future<void> stop() async {
@@ -424,20 +437,35 @@ class SharePart implements KeyHolder {
         _chosen.complete((width, height));
       case {'is': 'encoders', 'work': final List<Object?> work}
           when !_encoders.isCompleted:
-        final known = [
+        final newer = switch (report['newer']) {
+          final List<Object?> pairs => pairs,
+          _ => const [],
+        };
+        final known = {
           for (final name in work)
             for (final one in _onCard)
-              if (one.name == name) one,
-        ];
+              if (one.name == name)
+                one: ShareFormat.named([
+                  for (final pair in newer)
+                    if (pair case [final String by, final String format]
+                        when by == name)
+                      format,
+                ]),
+        };
         if (known.length != work.length) return false;
         _encoders.complete(known);
       case {'is': 'encoded_by', 'encoder': final String name}:
+        final format = switch (report['format']) {
+          null => ShareFormat.h264,
+          final name => ShareFormat.named([name]).firstOrNull,
+        };
         final now = [
           ..._onCard,
           ShareEncoder.processor,
         ].where((one) => one.name == name).firstOrNull;
-        if (now == null) return false;
+        if (now == null || format == null) return false;
         _encoder = now;
+        _format = format;
         _reports.add(ShareReport.otherEncoder);
       case {'is': 'no_sound', 'why': final String name}:
         final why = switch (name) {
@@ -512,9 +540,11 @@ class SharePart implements KeyHolder {
     _alive.cancel();
     final isAsked = _leaving != null;
     _leaving?.cancel();
-    _ended.complete(_why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed));
+    final why = _why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed);
+    debugLog.add(SharePartEnded(why));
+    _ended.complete(why);
     if (!_chosen.isCompleted) _chosen.complete(null);
-    if (!_encoders.isCompleted) _encoders.complete(const []);
+    if (!_encoders.isCompleted) _encoders.complete(const {});
     for (final waiting in _waiting.values) {
       waiting.timer.cancel();
       waiting.done.complete();

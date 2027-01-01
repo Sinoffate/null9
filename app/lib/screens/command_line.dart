@@ -8,16 +8,23 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../free_times/ask_window.dart';
+import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
+import '../short_commands/short_commands.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
 import 'commands.dart';
 import 'mention_picker.dart';
 import 'parts.dart' show hasLargeText;
 import 'resting_cursor.dart';
+import 'slow_mode.dart';
 import 'timeline_view.dart';
 
 /// Where messages and commands are typed, at the bottom of the command line interface.
@@ -83,20 +90,38 @@ class _CommandLineState extends State<CommandLine> {
     });
   }
 
-  List<Suggestion> get _suggestions =>
-      suggestionsFor(_text.text, widget.commands());
+  List<Suggestion> get _suggestions => suggestionsFor(
+    _text.text,
+    widget.commands(),
+    own: _own,
+    hidesTexts: StreamerScope.hidesDetails(context),
+  );
 
-  void _write(String line) {
+  List<ShortCommand> get _own => _session.shortCommands?.all ?? const [];
+
+  void _write(String line, {int? cursor}) {
     _text.value = TextEditingValue(
       text: line,
-      selection: TextSelection.collapsed(offset: line.length),
+      selection: TextSelection.collapsed(offset: cursor ?? line.length),
     );
     _focus.requestFocus();
   }
 
+  /// Writes what [suggestion] stands for, without doing anything yet.
+  void _complete(Suggestion suggestion) {
+    final Suggestion(:line, :cursor) = suggestion;
+    if (cursor == null) return _write(line);
+    // The command stood in place of what was begun here, which stays below the text.
+    final begun = widget.writer.begun;
+    final text = begun.isEmpty ? line : '$line\n$begun';
+    // With a slash in front it would be a command again. The space is not sent.
+    final space = isCommand(text) ? ' ' : '';
+    _write('$space$text', cursor: space.length + cursor);
+  }
+
   Future<void> _take(Suggestion suggestion) async {
     final run = suggestion.run;
-    if (run == null) return _write(suggestion.line);
+    if (run == null) return _complete(suggestion);
     // First, because the command can lead to another channel with a text of its own.
     _text.clear();
     final said = await run();
@@ -109,7 +134,9 @@ class _CommandLineState extends State<CommandLine> {
     if (!isCommand(text)) return _send();
     final all = _suggestions;
     if (all.isEmpty) {
-      return setState(() => _said = nothingFor(text, widget.commands()));
+      return setState(
+        () => _said = nothingFor(text, widget.commands(), own: _own),
+      );
     }
     unawaited(_take(all[min(_chosen, all.length - 1)]));
   }
@@ -137,7 +164,8 @@ class _CommandLineState extends State<CommandLine> {
   bool _mayWrite(Channel channel) =>
       widget.writer.isChannelShown &&
       channel.kind == ChannelKind.text &&
-      channel.may('send_messages');
+      channel.may('send_messages') &&
+      !_session.needsForm(channel);
 
   KeyEventResult _onKey(KeyEvent event) {
     if (!isCommand(_text.text) || _text.value.isComposingRangeValid) {
@@ -153,7 +181,7 @@ class _CommandLineState extends State<CommandLine> {
     final shown = min(all.length, _most);
     if (shown == 0) return KeyEventResult.ignored;
     if (isFor(LogicalKeyboardKey.tab)) {
-      _write(all[min(_chosen, shown - 1)].line);
+      _complete(all[min(_chosen, shown - 1)]);
     } else if (isFor(LogicalKeyboardKey.arrowDown)) {
       _move((_chosen + 1) % shown);
     } else if (isFor(LogicalKeyboardKey.arrowUp)) {
@@ -186,7 +214,7 @@ class _CommandLineState extends State<CommandLine> {
       constraints: BoxConstraints(
         // Eight and a half of them. The half says that there are more.
         maxHeight: min(
-          MediaQuery.textScalerOf(context).scale(252),
+          ReadingScope.room(context, 252),
           MediaQuery.sizeOf(context).height * 0.4,
         ),
       ),
@@ -273,9 +301,16 @@ class _CommandLineState extends State<CommandLine> {
         style: style,
       );
     }
+    if (channel != null &&
+        widget.writer.isChannelShown &&
+        _session.needsForm(channel)) {
+      return Text(
+        'New messages here need the form. Type /form to fill it in.',
+        style: style,
+      );
+    }
     // The bar above has a button for it too.
-    if (widget.isPhone &&
-        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3) {
+    if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
     }
     return Text(
@@ -286,15 +321,42 @@ class _CommandLineState extends State<CommandLine> {
     );
   }
 
+  Widget get _sendButton => IconButton(
+    tooltip: 'Send',
+    icon: const Icon(Icons.keyboard_return),
+    onPressed: _enter,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final channel = _session.channel;
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
     final maxBytes = mayWrite && channel.may('attach_files')
         ? _session.server?.maxFileBytes
         : null;
+    return LongPastes(
+      files: mayWrite ? timeline?.draftFiles : null,
+      text: _text,
+      maxFileBytes: maxBytes,
+      fits: (text) => tooLong(text.trim()) <= 0,
+      builder: (context, pastes) =>
+          _line(context, pastes: pastes, maxBytes: maxBytes),
+    );
+  }
+
+  Widget _line(
+    BuildContext context, {
+    required PasteChoices pastes,
+    required int? maxBytes,
+  }) {
+    final palette = context.palette;
+    final channel = _session.channel;
+    final timeline = _session.timeline;
+    final mayWrite = channel != null && _mayWrite(channel);
+    final mayMakePolls = mayWrite && _session.hasPolls;
+    final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final hasTasks = mayWrite && _session.hasTasks(channel);
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -321,7 +383,28 @@ class _CommandLineState extends State<CommandLine> {
               padding: EdgeInsets.symmetric(
                 horizontal: widget.isPhone ? 14 : 24,
               ),
-              child: VoiceBar(timeline: timeline, onSent: widget.onSent),
+              child: VoiceBar.of(timeline, onSent: widget.onSent),
+            ),
+          ListenableBuilder(
+            listenable: _text,
+            builder: (_, _) => switch (pastes.note()) {
+              final note? => Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                child: note,
+              ),
+              null => const SizedBox.shrink(),
+            },
+          ),
+          if (mayWrite && timeline != null)
+            SlowLine(
+              wait: timeline.wait,
+              hasDraft: _text.text.trim().isNotEmpty && !isCommand(_text.text),
+              padding: EdgeInsets.fromLTRB(
+                widget.isPhone ? 14 : 24,
+                6,
+                widget.isPhone ? 14 : 24,
+                0,
+              ),
             ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
@@ -330,7 +413,13 @@ class _CommandLineState extends State<CommandLine> {
                   ? const SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-                      child: AttachedFiles(files: timeline.draftFiles),
+                      child: ListenableBuilder(
+                        listenable: _text,
+                        builder: (_, _) => AttachedFiles(
+                          files: timeline.draftFiles,
+                          asText: pastes.asText,
+                        ),
+                      ),
                     ),
             ),
           Padding(
@@ -353,14 +442,35 @@ class _CommandLineState extends State<CommandLine> {
                     ),
                   ),
                 ),
-                Expanded(child: _field(channel, mayWrite: mayWrite)),
-                if (maxBytes != null && timeline != null)
+                Expanded(
+                  child: _field(channel, pastes.formatters, mayWrite: mayWrite),
+                ),
+                if (timeline != null &&
+                    (maxBytes != null ||
+                        mayMakePolls ||
+                        mayFindTimes ||
+                        hasTasks))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
+                    onMakePoll: mayMakePolls
+                        ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
+                    onFindTime: mayFindTimes
+                        ? () => unawaited(
+                            askForFreeTimes(context, _session, timeline),
+                          )
+                        : null,
+                    onAddTask: hasTasks
+                        ? () =>
+                              unawaited(makeTaskIn(context, _session, channel))
+                        : null,
                   ),
                 if (maxBytes != null && timeline != null)
-                  RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),
+                  RecordVoiceButton(
+                    draft: timeline.voiceDraft,
+                    maxFileBytes: maxBytes,
+                  ),
                 // On the keyboard of a phone it is hard to find.
                 if (widget.isPhone && _text.text.isEmpty)
                   IconButton(
@@ -368,11 +478,17 @@ class _CommandLineState extends State<CommandLine> {
                     icon: Text('/', style: prompt),
                     onPressed: () => _write('/'),
                   ),
-                IconButton(
-                  tooltip: 'Send',
-                  icon: const Icon(Icons.keyboard_return),
-                  onPressed: _enter,
-                ),
+                if (mayWrite && timeline != null)
+                  ListenableBuilder(
+                    listenable: timeline.wait,
+                    // Commands need no wait.
+                    builder: (_, _) =>
+                        timeline.wait.isOn && !isCommand(_text.text)
+                        ? SlowSend(wait: timeline.wait)
+                        : _sendButton,
+                  )
+                else
+                  _sendButton,
               ],
             ),
           ),
@@ -391,7 +507,11 @@ class _CommandLineState extends State<CommandLine> {
     );
   }
 
-  Widget _field(Channel? channel, {required bool mayWrite}) {
+  Widget _field(
+    Channel? channel,
+    List<TextInputFormatter> formatters, {
+    required bool mayWrite,
+  }) {
     final field = Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -413,6 +533,7 @@ class _CommandLineState extends State<CommandLine> {
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
+            inputFormatters: formatters,
             style: const TextStyle(fontSize: 18),
             decoration: InputDecoration(
               filled: false,

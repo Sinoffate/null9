@@ -158,7 +158,7 @@ class _LogViewState extends State<LogView> {
   /// The groups and channels that are there now.
   Map<Place, String> get _places => {
     for (final group in _session.server?.groups ?? const <Group>[])
-      Place.group(group.id): 'Group ${group.name}',
+      Place.group(group.id): 'Group ${_session.pathOf(group)}',
     for (final channel in _session.server?.channels ?? const <Channel>[])
       Place.channel(channel.id): channel.name,
     // One that was deleted while it is picked.
@@ -280,9 +280,15 @@ class _LogViewState extends State<LogView> {
               _action,
               {
                 for (final MapEntry(:key, :value) in logActions.entries)
-                  // They come with the next releases.
-                  if ((_session.triesNext || !key.startsWith('emoji_')) &&
-                      (_session.triesLater || !key.startsWith('banner_')))
+                  // They come with later releases.
+                  if ((_session.triesNext ||
+                          !key.startsWith(RegExp('emoji_|gif_'))) &&
+                      (_session.triesLater ||
+                          key != 'moved_in' &&
+                              !key.startsWith('banner_') &&
+                              !key.startsWith('event_') &&
+                              !key.startsWith('form_') &&
+                              !key.startsWith('tournament_')))
                     key: value,
               },
               (action) {

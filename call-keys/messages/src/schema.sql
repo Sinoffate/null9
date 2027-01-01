@@ -57,6 +57,14 @@ CREATE TABLE device (
     PRIMARY KEY (conversation, user, key)
 ) STRICT;
 
+-- People who had left a conversation or were taken out, and were in it again when this device
+-- came into a new group. The person decides whether they may stay.
+CREATE TABLE returned (
+    conversation BLOB NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+    user BLOB NOT NULL,
+    PRIMARY KEY (conversation, user)
+) STRICT;
+
 -- What the person confirmed by comparing codes. For their own devices this is approval.
 CREATE TABLE verified (user BLOB NOT NULL, key BLOB NOT NULL, PRIMARY KEY (user, key)) STRICT;
 -- What a device of the same person vouched for. It is `strong` if that one was verified or
@@ -97,8 +105,8 @@ CREATE TABLE message (
     session BLOB,
     key BLOB,
     id BLOB,
-    -- 'text', 'edit', 'delete', 'react', 'name' and 'history' are in the interface. The last
-    -- keeps its content only on the device that it is for. 'broken' and 'newer'
+    -- 'text', 'edit', 'delete', 'react', 'name', 'history' and 'backup' are in the interface.
+    -- 'history' keeps its content only on the device that it is for. 'broken' and 'newer'
     -- can't be read, 'erased' was taken away by the server, and 'other' shows nowhere.
     kind TEXT NOT NULL,
     -- The id of the message that this one corrects, deletes or reacts to. That one may still

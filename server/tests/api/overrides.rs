@@ -1,6 +1,6 @@
 //! Channel groups that share permissions, and exceptions for one person.
 
-use crate::common::{Client, TestServer, text};
+use crate::common::{Client, PASSWORD, TestServer, text};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::{PgPool, raw_sql};
@@ -328,6 +328,7 @@ async fn someone_can_run_one_group_and_nothing_else(db: PgPool) {
 /// Servers made before groups had permissions must keep exactly the access they had.
 #[sqlx::test(migrations = false)]
 async fn the_update_changes_nobodys_access(db: PgPool) {
+    crate::common::empty(&db).await;
     let (before, after): (Vec<_>, Vec<_>) =
         null9_server::MIGRATOR.iter().filter(|m| m.version <= 6).partition(|m| m.version < 6);
     for migration in before {
@@ -468,6 +469,7 @@ async fn a_change_applies_to_the_very_next_live_message(db: PgPool) {
 
     let held = format!("/servers/{id}/members/{}/roles/{role}", bob.id);
     let owner = format!("/servers/{id}/owner");
+    let to = |person: &Client| json!({ "user_id": person.id, "password": PASSWORD });
     let (channel, nothing) = (format!("/channels/{tested}"), json!({}));
     let see_all = json!({ "permissions": ["view_channel", "send_messages"] });
     let see_none = json!({ "permissions": ["send_messages"] });
@@ -477,8 +479,8 @@ async fn a_change_applies_to_the_very_next_live_message(db: PgPool) {
         (&ann, Method::DELETE, held.clone(), Value::Null, false),
         (&ann, Method::PUT, held, Value::Null, true),
         (&ann, Method::PUT, format!("{in_group}/overrides/members/{}", bob.id), hide(), false),
-        (&ann, Method::PUT, owner.clone(), json!({ "user_id": bob.id }), true),
-        (&bob, Method::PUT, owner, json!({ "user_id": ann.id }), false),
+        (&ann, Method::PUT, owner.clone(), to(&bob), true),
+        (&bob, Method::PUT, owner, to(&ann), false),
         (&ann, Method::PUT, format!("{channel}/overrides/members/{}", bob.id), nothing, true),
         (&ann, Method::PUT, format!("{channel}/overrides/{role}"), hide(), false),
         (&ann, Method::DELETE, format!("/servers/{id}/roles/{role}"), Value::Null, false),
@@ -657,6 +659,6 @@ async fn an_older_app_keeps_the_parts_it_does_not_know(db: PgPool) {
     assert_eq!(saved["allow"], json!(["share_screen", "start_streams", "share_sound"]));
     assert_eq!(saved["deny"], json!([]));
     // Some parts are only for the whole server.
-    let everywhere = json!({ "allow": ["give_roles"], "knows_parts": true });
+    let everywhere = json!({ "allow": ["manage_invites"], "knows_parts": true });
     ann.put(&format!("{own}/{base}"), everywhere).await.ok(400);
 }

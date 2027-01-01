@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../call_signs/call_signs.dart';
+import '../call_signs/sign_parts.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/ranks.dart';
 import '../profiles/person_name.dart';
@@ -15,6 +17,7 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../type_to_talk/reading_sign.dart';
 import 'call_bar.dart' show MicrophoneSign;
 import 'closed_sign.dart';
 import 'priority_parts.dart';
@@ -42,7 +45,12 @@ class PersonInCall {
 
   CodeChecks get checks => session.codeChecks;
 
-  late final Caller? _caller = session.callers(channel.id)[person.userId];
+  late final Caller? _caller = session.callersIn(channel.id)[person.userId];
+  late final int? hand = session.signs.handOf(channel.id, person.userId);
+  late final int? breakMinutes = session.signs.breakOf(
+    channel.id,
+    person.userId,
+  );
   late final bool isTalking = person.isTalking && !person.isMuted;
   late final bool isPriority = priority.isOne(person.userId);
   late final bool isRecording = recordings.isRecording(person.userId);
@@ -92,6 +100,7 @@ class PersonInCall {
     final isSilent = person.isSilent && !person.isMuted;
     return [
       if (isTalking) 'Talking',
+      if (breakMinutes case final minutes?) breakWords(minutes),
       if (isDeafened) 'Deafened',
       if (person.isMe && !maySpeak)
         session.muteReason(channel)
@@ -132,6 +141,13 @@ class PersonInCall {
     return [
       if (hasTrustSign)
         TrustIcon(trust, place: isOnBar ? SignPlace.list : SignPlace.window),
+      if (hand != null || breakMinutes != null)
+        ...handAndBreak(
+          context,
+          hand: hand,
+          breakMinutes: breakMinutes,
+          isOnBar: isOnBar,
+        ),
       ...closedSigns(
         isDeafened
             ? Closed.everything
@@ -216,7 +232,13 @@ class PersonInCall {
           mainAxisAlignment: along,
           children: [
             Flexible(
-              child: SoundSign('Playing a sound', colour: palette.warning),
+              child: SoundSign(
+                person.isReadingOut ? 'Reads out' : 'Playing a sound',
+                icon: person.isReadingOut
+                    ? readsOutIcon
+                    : Icons.play_arrow_outlined,
+                colour: palette.warning,
+              ),
             ),
           ],
         ),

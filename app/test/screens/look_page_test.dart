@@ -11,6 +11,7 @@ import 'package:null9/screens/theme_files.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_settings_store.dart';
@@ -54,6 +55,9 @@ void main() {
   late _FakeFiles files;
   late _FakePicker picker;
   final ember = Look.readyMade[2];
+
+  // The page shows a sample of it.
+  setUpAll(Reading.loadFont);
 
   setUp(() {
     store = FakeSettingsStore();
@@ -281,6 +285,7 @@ void main() {
 
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);
+    await findOnLook(tester, find.textContaining('easy to read'));
     expect(find.textContaining('easy to read'), findsOneWidget);
     settings.look = Look.standard.copyWith(text: Look.standard.background);
     await tester.pumpAndSettle();

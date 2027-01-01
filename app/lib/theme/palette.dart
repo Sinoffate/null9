@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'lettering.dart';
 import 'look.dart';
+import 'people_look.dart';
 import 'person_looks.dart';
 import 'raised_border.dart';
 
@@ -39,6 +40,8 @@ class Palette extends ThemeExtension<Palette> {
     required this.art,
     required this.artAccent,
     required this.pictureStrength,
+    this._font,
+    this._usual,
   });
 
   factory Palette.of(
@@ -99,6 +102,52 @@ class Palette extends ThemeExtension<Palette> {
     );
   }
 
+  /// The same with [font] in place of every other but that of code, or with the usual fonts
+  /// for null. Made once, because a new theme makes every button fade.
+  Palette withFont(String? font) {
+    if (font == _font) return this;
+    final usual = _usual ?? this;
+    if (font == null) return usual;
+    if (_withFont[usual] case final made? when made._font == font) return made;
+    return _withFont[usual] = Palette._(
+      look: look,
+      showsRoleColours: showsRoleColours,
+      showsChannelLooks: showsChannelLooks,
+      hasLines: hasLines,
+      lettering: lettering,
+      main: main,
+      panel: panel,
+      code: code,
+      line: line,
+      text: text,
+      muted: muted,
+      warning: warning,
+      danger: danger,
+      list: list,
+      bar: bar,
+      selection: selection,
+      listText: listText,
+      listMuted: listMuted,
+      listAccent: listAccent,
+      listDanger: listDanger,
+      accent: accent,
+      onAccent: onAccent,
+      art: art,
+      artAccent: artAccent,
+      pictureStrength: pictureStrength,
+      font: font,
+      usual: usual,
+    );
+  }
+
+  static final _withFont = Expando<Palette>();
+
+  /// The one that this was made from, if it has a [_font].
+  final Palette? _usual;
+
+  /// In place of the usual fonts.
+  final String? _font;
+
   /// The one fill that no theme can change.
   static const leaveColour = Color(0xFFFF927C);
 
@@ -124,19 +173,21 @@ class Palette extends ThemeExtension<Palette> {
   );
 
   /// [style] with another size and colour. A copy could not go without the colour.
-  static TextStyle _letters(TextStyle style, double size, Color? colour) =>
-      TextStyle(
-        fontFamily: style.fontFamily,
-        fontFamilyFallback: style.fontFamilyFallback,
-        fontWeight: style.fontWeight,
-        fontVariations: style.fontVariations,
-        height: style.height,
-        fontSize: size,
-        color: colour,
-      );
+  TextStyle _letters(TextStyle style, double size, Color? colour) => TextStyle(
+    fontFamily: _font ?? style.fontFamily,
+    fontFamilyFallback: style.fontFamilyFallback,
+    fontWeight: style.fontWeight,
+    fontVariations: _font == null ? style.fontVariations : null,
+    height: style.height,
+    fontSize: size,
+    color: colour,
+  );
 
   /// The font of everything but code.
-  String get font => hasLines ? codeFont : textFont;
+  String get font => _font ?? (hasLines ? codeFont : textFont);
+
+  /// For buttons that keep the letters of the app where everything else is [codeFont].
+  String get buttonFont => _font ?? textFont;
 
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
@@ -156,6 +207,12 @@ class Palette extends ThemeExtension<Palette> {
 
   /// The same, on the channel list.
   Color? roleOnList(Color? colour) => _role(colour, [list, selection]);
+
+  /// [colour], or one close to it that can be read on the background and on panels.
+  Color onMain(Color colour) => _readable(colour, [main, panel]);
+
+  /// The same, on the channel list and the bars.
+  Color onList(Color colour) => _readable(colour, [list, selection, bar]);
 
   /// The colours of a name with [effect], from its first letter to its last. There are one
   /// or two, corrected like the colour of a role. Between two that can be read on something,
@@ -296,6 +353,7 @@ class Palette extends ThemeExtension<Palette> {
     return ThemeData(
       colorScheme: scheme,
       fontFamily: font,
+      fontFamilyFallback: _font == null ? null : const [textFont],
       textTheme: TextTheme(
         bodyLarge: even,
         bodyMedium: even,
@@ -380,7 +438,13 @@ class Palette extends ThemeExtension<Palette> {
           textStyle: hasLettering ? label(15, FontWeight.normal) : null,
         ),
       ),
-      extensions: [this, ?lettering?.people],
+      extensions: [
+        this,
+        if (lettering?.people case final people?)
+          _font == null
+              ? people
+              : PeopleLook(name: people.name.copyWith(fontFamily: _font)),
+      ],
     );
   }
 

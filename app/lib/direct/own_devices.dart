@@ -3,13 +3,17 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
 import '../permissions/names.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../two_factor/models.dart';
 import '../two_factor/two_factor_dialogs.dart';
+import 'backup_dialogs.dart' show backupTime;
+import 'backup_parts.dart';
 import 'compare_codes.dart';
+import 'copy_card.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 
@@ -246,9 +250,11 @@ Future<void> showStartOver(
       status: status,
       title: 'Start over without your other device?',
       text:
-          'Your older messages stay behind. People you write with see that no '
-          'device of yours confirmed this one.',
+          'Your older messages stay behind. If you kept a locked backup, its code '
+          'brings them back after this. People you write with see that no device '
+          'of yours confirmed this one.',
       action: 'Start over',
+      purpose: CardPurpose.startOver,
       onAction: (password, proof) =>
           direct.startOver(password: password, proof: proof),
     ),
@@ -420,6 +426,21 @@ class OwnDevices extends StatelessWidget {
                           color: context.palette.muted,
                         ),
                       ),
+                      if (_mayCopy(direct, device))
+                        TextButton(
+                          // In line with the words above it.
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                          ),
+                          onPressed: () => unawaited(
+                            startCopy(context, direct, device.sessionId),
+                          ),
+                          child: Text(
+                            'Copy your messages to it',
+                            semanticsLabel:
+                                'Copy your messages to ${device.name}',
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -430,6 +451,14 @@ class OwnDevices extends StatelessWidget {
       ),
     );
   }
+
+  /// Nothing can be copied before this device may read anything itself.
+  static bool _mayCopy(DirectMessages direct, OwnDevice device) =>
+      !device.isThis &&
+      device.state == OwnDeviceState.approved &&
+      direct.access == DirectAccess.ready &&
+      direct.chats.isNotEmpty &&
+      direct.copies.every((copy) => copy.sessionId != device.sessionId);
 
   Widget _button(
     BuildContext context,
@@ -506,6 +535,19 @@ class DirectNotes extends StatelessWidget {
   final DirectChat? open;
   final void Function(DirectChat chat) onChat;
 
+  /// Changes when there is something else to say.
+  static Object? newsOf(Session session) => switch (session.direct) {
+    final direct? => [
+      for (final chat in direct.chats)
+        if (chat.hold is HoldOwnDevice) chat.key,
+      for (final OwnDevice(:sessionId, :state) in direct.ownDevices)
+        (sessionId, state),
+      for (final copy in direct.copies) (copy.sessionId, copy.state),
+      direct.backup.state,
+    ].join(),
+    null => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final direct = session.direct;
@@ -575,8 +617,39 @@ class DirectNotes extends StatelessWidget {
             ),
           ],
         ),
+    for (final copy in direct.copies)
+      CopyCard(
+        key: ValueKey(('copy', copy.sessionId, copy.state)),
+        direct: direct,
+        copy: copy,
+      ),
+    if (direct.backup.asks)
+      BackupCard(
+        key: ValueKey(('backup', direct.backup.state)),
+        session: session,
+        direct: direct,
+      ),
   ];
 }
+
+/// What signing out of the last device does to the messages.
+String _lastDevice(
+  BuildContext context,
+  DirectBackup backup,
+) => switch (backup) {
+  DirectBackup(
+    state: DirectBackupState.on ||
+        DirectBackupState.needsNewCode ||
+        DirectBackupState.locked,
+    :final updatedAt?,
+  ) =>
+    'When you sign out, your direct messages are deleted here. Your locked '
+        'backup from ${backupTime(context, updatedAt)} stays on the server, and '
+        'only its code opens it. What came after that is gone.',
+  _ =>
+    'When you sign out, your direct messages are deleted here. Nobody can bring '
+        'them back, not even whoever runs the server.',
+};
 
 /// Signs out, after a question if private messages are on this device.
 Future<void> signOutOf(
@@ -600,8 +673,7 @@ Future<void> signOutOf(
         width: 440,
         child: Text(
           isLast
-              ? 'When you sign out, your direct messages are deleted here. Nobody '
-                    'can bring them back, not even whoever runs the server.'
+              ? _lastDevice(context, direct.backup)
               : 'Your direct messages are deleted here. They stay on your other '
                     'devices.',
           style: const TextStyle(fontSize: 16, height: 1.5),

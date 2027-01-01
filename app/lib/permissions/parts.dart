@@ -255,6 +255,7 @@ Future<bool> askName(
   required String label,
   required String action,
   String initial = '',
+  int? longest,
   required Future<void> Function(String name) onName,
 }) async =>
     await showDialog<bool>(
@@ -265,6 +266,7 @@ Future<bool> askName(
         label: label,
         action: action,
         initial: initial,
+        longest: longest,
         onName: onName,
       ),
     ) ??
@@ -277,6 +279,7 @@ class _NameDialog extends StatefulWidget {
     required this.label,
     required this.action,
     required this.initial,
+    required this.longest,
     required this.onName,
   });
 
@@ -285,6 +288,7 @@ class _NameDialog extends StatefulWidget {
   final String label;
   final String action;
   final String initial;
+  final int? longest;
   final Future<void> Function(String name) onName;
 
   @override
@@ -311,7 +315,12 @@ class _NameDialogState extends State<_NameDialog> {
       return widget.onName(name);
     },
     children: [
-      LabelledField(label: widget.label, controller: _name, autofocus: true),
+      LabelledField(
+        label: widget.label,
+        controller: _name,
+        autofocus: true,
+        longest: widget.longest,
+      ),
     ],
   );
 }

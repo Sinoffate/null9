@@ -2,9 +2,14 @@ import 'dart:async';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../forms/channel_form.dart';
+import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
+import '../state/command_names.dart';
 import '../state/line_writer.dart';
 import '../api/null9_api.dart';
+import '../permissions/timeouts.dart' show minutesText;
+import '../sleep_timer/sleep_timer.dart';
 import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
@@ -18,7 +23,19 @@ Said _cannot(String words) => (words: words, isProblem: true);
 /// One way to finish what someone types.
 class Suggestion {
   const Suggestion(this.line, this.about, this.run, {String? shown})
-    : shown = shown ?? line;
+    : shown = shown ?? line,
+      cursor = null;
+
+  /// Puts the text of [command] into the line, as a message that nobody sent yet.
+  Suggestion.text(ShortCommand command, {bool isHidden = false})
+    : line = command.written.text,
+      cursor = command.written.cursor,
+      shown = '/${command.word}',
+      about = [
+        isHidden ? hiddenText : command.summary,
+        if (command.needsNewWord) needsNewWord,
+      ].join('. '),
+      run = null;
 
   /// The whole line. Ends in a space when more has to follow.
   final String line;
@@ -29,6 +46,9 @@ class Suggestion {
 
   /// Null when more has to follow.
   final FutureOr<Said> Function()? run;
+
+  /// Where in [line] the person goes on typing, if it is a text of their own.
+  final int? cursor;
 }
 
 /// Something to do by typing its name after a slash.
@@ -65,9 +85,16 @@ class Command {
 }
 
 /// What to say when nothing fits [text].
-Said nothingFor(String text, List<Command> commands) {
+Said nothingFor(
+  String text,
+  List<Command> commands, {
+  List<ShortCommand> own = const [],
+}) {
   final [name, ...rest] = text.trimRight().split(' ');
-  final isKnown = commands.any((one) => '/${one.name}' == name.toLowerCase());
+  final isKnown = [
+    for (final one in commands) one.name,
+    for (final one in own) one.word,
+  ].any((one) => '/$one' == name.toLowerCase());
   return _cannot(
     isKnown && rest.isNotEmpty
         ? 'Nothing fits "${rest.join(' ')}". Remove it to see what does.'
@@ -76,8 +103,26 @@ Said nothingFor(String text, List<Command> commands) {
   );
 }
 
-/// The ways to finish [text]. The first one is what Enter does.
-List<Suggestion> suggestionsFor(String text, List<Command> commands) {
+/// The ways to finish [text]. The first one is what Enter does. The person's [own] short
+/// commands come last, and only with their words if [hidesTexts].
+List<Suggestion> suggestionsFor(
+  String text,
+  List<Command> commands, {
+  List<ShortCommand> own = const [],
+  bool hidesTexts = false,
+}) => [
+  ..._suggestionsFor(text, commands),
+  if (shortCommandBefore(text.trimRight(), text.trimRight().length)
+      case final begun?)
+    for (final one in own)
+      if (text.endsWith(' ')
+          ? one.word == begun.name.toLowerCase()
+          : one.word.startsWith(begun.name.toLowerCase()))
+        Suggestion.text(one, isHidden: hidesTexts),
+];
+
+List<Suggestion> _suggestionsFor(String text, List<Command> commands) {
+  assert(commands.every((one) => commandNames.contains(one.name)));
   if (!isCommand(text)) return const [];
   final typed = text.substring(1);
   final space = typed.indexOf(' ');
@@ -139,15 +184,20 @@ class CommandPlaces {
     required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    required this.check,
     required this.leave,
     required this.openCall,
     required this.search,
     required this.threads,
     required this.streams,
+    required this.events,
     required this.people,
+    required this.decisions,
     required this.soundboard,
+    required this.sleepTimer,
     required this.settings,
     required this.normal,
+    this.fillIn,
   });
 
   /// Answers whether they went ahead.
@@ -170,17 +220,30 @@ class CommandPlaces {
   final Future<void> Function()? stopCamera;
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
+
+  /// Finds out why a call sounds bad.
+  final void Function() check;
   final Future<void> Function() leave;
   final void Function() openCall;
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
+  final void Function() events;
   final void Function() people;
+
+  /// Null where nothing of decisions is shown.
+  final void Function()? decisions;
   final void Function()? soundboard;
+
+  /// Null without the switch for what comes after 0.5.0.
+  final SleepTimer? sleepTimer;
   final void Function() settings;
 
   /// Goes back to the normal view.
   final void Function() normal;
+
+  /// Opens a form of the channel on screen. Null if it has none.
+  final void Function(FormTitle form)? fillIn;
 }
 
 /// Everything that can be typed now.
@@ -311,6 +374,40 @@ List<Command> commandsFor(
     ];
   }
 
+  List<Suggestion> sleep(SleepTimer timer, String typed) {
+    final digits = typed.trimRight();
+    Said set(int minutes) {
+      if (!isIn) return _cannot(outside);
+      if (state.phase != CallPhase.inCall) {
+        return _cannot('That does not work until the call is connected.');
+      }
+      timer.set(SleepPlan.after(minutes));
+      return _did('You leave the call in ${minutesText(minutes)}.');
+    }
+
+    final typedMinutes = RegExp(r'^\d{1,4}$').hasMatch(digits)
+        ? int.parse(digits)
+        : null;
+    return [
+      if (timer.plan != null && 'off'.startsWith(digits.toLowerCase()))
+        Suggestion('/sleep off', 'Turn the sleep timer off', () {
+          timer.turnOff();
+          return _did('The sleep timer is off.');
+        }),
+      for (final minutes in {
+        if (typedMinutes != null && typedMinutes > 0 && typedMinutes < 24 * 60)
+          typedMinutes,
+        for (final one in [30, 60, 120])
+          if ('$one'.startsWith(digits)) one,
+      })
+        Suggestion(
+          '/sleep $minutes',
+          'Leave in ${minutesText(minutes)}',
+          () => set(minutes),
+        ),
+    ];
+  }
+
   Said go(void Function() open, String words) {
     open();
     return _did(words);
@@ -403,7 +500,23 @@ List<Command> commandsFor(
     return _did('Your camera is off.');
   }
 
+  final signs = session.signs;
+  Future<Said> sign(
+    Future<void> Function() change,
+    String Function() then,
+  ) async {
+    await change();
+    return switch (signs.problem) {
+      final problem? => _cannot(problem.endsWith('.') ? problem : '$problem.'),
+      null => _did(then()),
+    };
+  }
+
   final isSharing = to.stopSharing != null;
+  final forms = switch (session.channel) {
+    final channel? => session.formsOf(channel),
+    null => const <FormTitle>[],
+  };
   return [
     Command.about(
       'join',
@@ -448,6 +561,27 @@ List<Command> commandsFor(
           },
         ),
       ),
+
+    if (to.fillIn case final fillIn? when forms.length == 1)
+      Command(
+        'form',
+        'Fill in the form of this channel',
+        () => go(() => fillIn(forms.single), ''),
+      )
+    else if (to.fillIn case final fillIn? when forms.isNotEmpty)
+      Command.about(
+        'form',
+        'name',
+        'Fill in a form of this channel',
+        (typed) => [
+          for (final form in _called(typed, forms, (one) => one.name))
+            Suggestion(
+              '/form ${form.name}',
+              'Fill it in',
+              () => go(() => fillIn(form), ''),
+            ),
+        ],
+      ),
     Command('close', 'Close the second channel', () {
       final name = to.besideName;
       if (name == null) return _cannot('There is no second channel.');
@@ -485,6 +619,28 @@ List<Command> commandsFor(
         'Set how loud someone is for you',
         volume,
       ),
+    if (session.signs.isOffered) ...[
+      Command(
+        'hand',
+        signs.isHandUp ? 'Lower your hand' : 'Raise your hand',
+        () => sign(
+          signs.toggleHand,
+          () => signs.isHandUp ? 'Your hand is up.' : 'Your hand is down.',
+        ),
+      ),
+      Command(
+        'brb',
+        signs.isAway
+            ? 'Say that you are back, and stay muted'
+            : 'Mute yourself, and show that you are back soon',
+        () => sign(
+          signs.toggleBreak,
+          () => signs.isAway
+              ? 'You are muted. Others see that you are back soon.'
+              : 'You are back, and still muted. Type /unmute to be heard.',
+        ),
+      ),
+    ],
     if (session.callCameraLimits != null)
       Command(
         'camera',
@@ -516,6 +672,14 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
+    if (to.sleepTimer case final timer?)
+      Command.about(
+        'sleep',
+        'minutes',
+        'Leave the call after so many minutes',
+        (typed) => sleep(timer, typed),
+      ),
     Command('leave', 'Leave the call', () async {
       // Also while it is still on its way.
       if (!isIn) return _cannot(outside);
@@ -562,7 +726,23 @@ List<Command> commandsFor(
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
+    if (session.hasEventsPage)
+      Command('events', 'See what is planned', () {
+        session.tournaments.isOnTab = false;
+        return go(to.events, '');
+      }),
+    if (session.showsTournaments)
+      Command('tournaments', 'See who plays whom', () {
+        session.tournaments.isOnTab = true;
+        return go(to.events, '');
+      }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
+    if (to.decisions case final decisions?)
+      Command(
+        'decisions',
+        'See what was decided here',
+        () => go(decisions, ''),
+      ),
     if (session.servers.length > 1)
       Command.about(
         'server',

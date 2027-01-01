@@ -158,4 +158,7 @@ class KeyWatchers {
     required Map<String, Hotkey> hotkeys,
   })?
   onChosen;
+
+  /// Whether all keys start together or not at all.
+  bool get asksForAllAtOnce => onChosen != null;
 }
