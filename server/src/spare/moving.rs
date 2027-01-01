@@ -46,7 +46,7 @@ const MOVED: Error = Error::Refused(
 const fn refused(why: &'static str) -> Error {
     Error::Refused(StatusCode::CONFLICT, "not_moved", why)
 }
-const TURNED_ON_AGAIN: Error = refused(
+pub(super) const TURNED_ON_AGAIN: Error = refused(
     "The old server was turned on again, so the file of this move is worthless. The door stays \
      shut.",
 );
@@ -284,7 +284,9 @@ impl Kept {
         let token = shelf.record().map_err(unusable)?;
         let record = token
             .map(|token| {
-                key.read_record(group.group, token.trim())
+                let found = super::fitting(&key, group.group, &token);
+                found
+                    .map(|(record, _)| record)
                     .ok_or("The record of who is in charge was signed with another key.")
             })
             .transpose()?;

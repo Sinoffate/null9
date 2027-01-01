@@ -228,21 +228,30 @@ fn unreadable(error: std::io::Error) -> String {
     format!("cannot read what this machine keeps about takeovers: {error}")
 }
 
+/// The record that this machine keeps, signed with this key. There are two lines if `sign_again`
+/// was the last to write it, and then either key fits.
+fn fitting(key: &Key, group: Uuid, kept: &str) -> Option<(Record, String)> {
+    kept.lines().find_map(|token| Some((key.read_record(group, token)?, token.to_owned())))
+}
+
 /// Signs the record that this machine keeps with a new key. Doing it twice changes nothing, so
 /// it can be done again after a power cut. Returns whether there is a record.
+///
+/// The one with the old key stays below it. So the server still starts if the power goes out
+/// before the new key is in its place.
 pub fn sign_again(settings: Settings, new: &[u8; 32]) -> Result<bool, String> {
     let group = read_group(&settings.list)?.group;
     let shelf = Shelf::new(settings.dir);
     let failed = |e| format!("cannot use what this machine keeps about takeovers: {e}");
-    let Some(token) = shelf.record().map_err(failed)? else { return Ok(false) };
+    let Some(kept) = shelf.record().map_err(failed)? else { return Ok(false) };
     let new = Key::new(new);
-    if new.read_record(group, token.trim()).is_some() {
+    if fitting(&new, group, &kept).is_some() {
         return Ok(true);
     }
-    let record = Key::new(&settings.key).read_record(group, token.trim());
-    let record = record.ok_or("The record of who is in charge was signed with another key.")?;
+    let (record, old) = fitting(&Key::new(&settings.key), group, &kept)
+        .ok_or("The record of who is in charge was signed with another key.")?;
     let token = new.sign_record(&record).map_err(|e| format!("{e:?}"))?;
-    shelf.keep_record(&token).map_err(failed)?;
+    shelf.keep_record(&format!("{token}\n{old}")).map_err(failed)?;
     Ok(true)
 }
 
@@ -254,9 +263,8 @@ impl Spare {
         let known = shelf.record().map_err(unreadable)?;
         // Without the right one, it might open the door though another machine is in charge.
         let known = known
-            .map(|token| {
-                let record = key.read_record(group.group, token.trim());
-                record.map(|record| (record, token.trim().to_owned())).ok_or(
+            .map(|kept| {
+                fitting(&key, group.group, &kept).ok_or(
                     "The record of who is in charge is not from this group of machines. Its key \
                      or its list of machines was changed.",
                 )

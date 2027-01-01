@@ -1,7 +1,8 @@
 # Moving a server to another machine
 
 How a group's server gets to a new machine with everything on it, without two servers ever running side by side, and without a file that is worth anything to someone who finds it later. This is the security
-design for "Move the server to another machine" in the [plan for everyday tools](plans/everyday-tools-and-moving.md#move-the-server-to-another-machine). **Nothing of it is built or tried.**
+design for "Move the server to another machine" in the [plan for everyday tools](plans/everyday-tools-and-moving.md#move-the-server-to-another-machine). **It is built,** and [tried](#how-it-is-tested) with servers on one machine, not with two
+real ones yet. The [guide](self-hosting.md#move-to-another-machine) has the steps for a host.
 [Decision 0027](decisions/0027-move-as-a-planned-takeover.md) has the choice behind it. It builds on [a spare server](spare-server.md), so read [one in charge](spare-server.md#one-in-charge) first.
 
 ## What can go wrong
@@ -83,16 +84,17 @@ At the front stands a **note**: the id of the group of machines, the time, the v
 7. **The old server starts again, and has to answer that its door is shut** by exactly this record. It goes on running that way, only to say that it moved.
 8. Only then the file gets its real name, and the check is shown.
 
-If anything fails before step 6, or the power goes out, the old server goes on as if nothing had happened, and the `.part` is deleted. From step 6 on its door stays shut. If something goes wrong between 6 and 8, there is no usable file yet. `pack` finishes when it is run again, or `undo` goes back.
+If anything fails before step 6, the old server goes on as if nothing had happened, and the `.part` is deleted. After a power cut, Docker leaves off what `pack` had stopped. Then the host runs `pack` again, or `docker compose up -d` to go on. From step 6 on its door stays shut. If something goes wrong between 6 and 8, there is no usable file yet. `pack` finishes when it is run again, or `undo` goes back.
 
 ## The old server stays off
 
 **The record is the lock on its door.** It names another machine, and [the Null9 server itself](spare-server.md#one-in-charge) reads it before it opens the door. So neither a power cut, nor Docker, nor an update starts the old one. There is no second mark that could say something else.
 
-- **Today the Null9 server looks at a record only if the machine has a number** (`NULL9_MACHINE_NUMBER`), and one that never had a spare has none. So `pack` turns that on, in `spare/settings`, from which `setup.sh` writes `.env` each time. It stays through `setup.sh`, updates and going back from one. It is only the number, the key and the list. A server that moved needs no tunnel and no private address for this.
+- **The Null9 server looks at a record only if the machine has a number** (`NULL9_MACHINE_NUMBER`), and one that never had a spare has none. So `pack` turns that on, in `spare/settings`, from which `setup.sh` writes `.env` each time. It stays through `setup.sh`, updates and going back from one. It is only the number, the key and the list. A server that moved needs no tunnel and no private address for this.
 - **If the settings get lost, the door stays shut too.** Every server gets the folder with the record, also one without spares. If a record lies in there and the machine has no number, key or list, the Null9 server refuses to start. So a missing setting never opens a door.
-- **A machine that has a record keeps its number, key and list for good.** Today `spare.sh remove` deletes the settings with the last spare. By the rule above, a server that had moved would then never start again. So `remove` takes away only what belongs to the tunnel if there is a record.
-  It also makes a new `spare-key`, which the record doesn't fit. So the machine in charge signs the same record again with the new key, with nothing else changed, before it uses that key. If this is cut short, the next run finishes it, and until then the old key and record stay together.
+- **A machine that has a record keeps its number, key and list for good.** Without them, by the rule above, a server that had moved would never start again. So with the last spare, `spare.sh remove` takes away only what belongs to the tunnel if there is a record.
+  It also makes a new `spare-key`, which the record doesn't fit. So the machine in charge signs the same record again with the new key, with nothing else changed, before it uses that key. If this is cut short, the next run finishes it. Until then the record lies there twice, signed with each key, so the server starts with either.
+  **After that, the new server ignores an `undo` of the old machine,** because that one only has the old key. So `remove` first tells the host to erase the old machine.
 - The record lies in a file next to the database, outside of it. So [a restored backup](self-hosting.md#back-up-and-restore) doesn't take it away.
 - **Both lists name both machines.** The Null9 server takes no record of a machine that isn't in its list. So the old one needs the new one there, and the new one needs the old one, or it would ignore the record of an [`undo`](#changed-your-mind).
 - **The other one is marked as "moved"** in the list. That means: its records count, and nothing else. It is no spare: the page about who runs the server doesn't count it, no ban waits for it, nobody is told that it is away, and a later `pack` or `spare.sh add` doesn't refuse because of it.
@@ -104,7 +106,7 @@ If anything fails before step 6, or the power goes out, the old server goes on a
 
 1. The new machine has to be empty: a Null9 without accounts. It never mixes two servers.
 2. It asks for the check, and compares it with the whole file.
-3. It unlocks the note and refuses, with a reason, if it has no key for the file, if the file is too old, or if this Null9 is older than the one that made it. A newer one is fine.
+3. It unlocks the note, the record and its key, and refuses, with a reason, if it has no key for the file, if the file is too old, or if this Null9 is older than the one that made it. A newer one is fine.
 4. **It [asks the old server](#asking-the-old-server)** whether it is still off.
 5. It unpacks everything, and compares every size and SHA-256. Shared files have to have a name as Null9 makes them. It takes no links and no paths.
 6. It keeps the record, puts back the database, and starts everything but the web proxy. The Null9 server [does the rest](spare-server.md#before-the-door-opens) of a planned takeover.
@@ -168,7 +170,8 @@ So exactly one of the two goes on, whatever people do, as soon as one app or mac
 
 ## How it is tested
 
-With two sets of containers in separate networks, and once with two real machines:
+`deploy/test_move.py` does this with servers on one machine, each at an address of its own, and the tests of the Null9 server try each refusal. **Not tried yet:** two real machines, and everything in 11. Of 4, an update from the app
+on a machine that the server moved away from is not tried, only what it does there: `setup.sh` and new containers. Of 1, the test has no security key. It looks into the database for the groups of private messages.
 
 1. A server with accounts, files, an authenticator app, a security key and private messages moves. Nobody signs in again, private messages go on in their groups, and nobody is in an old call group.
 2. The wrong check at each of the two places, a request file with another key, a file with one changed byte, one that was cut off, one locked by a stranger: each is refused, and nothing was unlocked.

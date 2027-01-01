@@ -32,7 +32,7 @@ INTERFACE = "null9-private"
 # What setup.sh gets on the other machines.
 PUBLIC = "203.0.113.5"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "spare", ".env")
+LEFT = ("secrets", "files", "nightly", "update", "spare", "move", ".env")
 GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare.yaml").read_text())[1]
 POSTGRES = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
 OUTSIDE = "null9-outside-test"
@@ -97,7 +97,7 @@ class Machine:
 
     def as_root(self, command):
         """test_updates.py runs as anyone, but spare.sh doesn't."""
-        if os.geteuid() == 0 or command[0] != "./spare.sh":
+        if os.geteuid() == 0 or command[0] not in ("./spare.sh", "./move.sh"):
             return command
         ours = [f"{name}={value}" for name, value in self.env.items() if name.startswith(("NULL9_", "COMPOSE_"))]
         return ["sudo", "-n", "env", *ours, *command]
@@ -164,13 +164,13 @@ def use(spare, code):
 
 def join(main, spare):
     """The whole way from the code to a fresh copy."""
-    waiting, code = begin(main, "add", ADDRESS)
+    waiting, code = begin(main, "add", main.address)
     joining, shown = use(spare, code)
     check("both machines show the same fingerprint", fingerprint_of(waiting) == shown)
     so_far = (spare.folder / "spare/joining/answer").read_text()
     check("nothing goes out before a yes", not so_far.replace("wait\n", ""), so_far)
     joined = spare.folder / "spare/joining"
-    old = run("openssl", "s_client", "-connect", f"{ADDRESS}:7887", "-tls1_2", "-cert", joined / "certificate",
+    old = run("openssl", "s_client", "-connect", f"{main.address}:7887", "-tls1_2", "-cert", joined / "certificate",
               "-key", joined / "key", ok=False, timeout=10, input="").stderr
     check("TLS 1.2 is refused on port 7887", "alert protocol version" in old, old)
     answer(waiting, "yes")
@@ -792,6 +792,7 @@ def several(main, spare, other, ann):
     # As after a power cut in the middle.
     following = "ab" * 32
     (DEPLOY / "secrets/new-two-factor-key").write_text(following)
+    settings = (DEPLOY / "spare/settings").read_text()
     main("./spare.sh", "remove", "5", input="yes\n")
     wait_for_server(main)
     running = main.compose("ps", "--services", "--status", "running").stdout.split()
@@ -800,8 +801,14 @@ def several(main, spare, other, ann):
           (DEPLOY / "secrets/two-factor-key").read_text() == following)
     main.compose("up", "-d", "--no-build", "--force-recreate", "server")
     wait_for_server(main, "without a spare, the server can still read who is in charge")
+    left = main.compose("ps", "--services").stdout
+    check("and nothing of the tunnel runs any more", "spare-" not in left and "ADDRESS" not in (DEPLOY / "spare/settings").read_text(), left)
     # As if there never was a takeover, and the spare was still there.
+    (DEPLOY / "spare/settings").write_text(settings)
+    main("./setup.sh", "--proxy-port", "18480", "localhost")
+    main.compose("stop", "server")
     (DEPLOY / "spare/takeover/record").unlink()
+    main.compose("up", "-d", "--no-build")
     main.sql("UPDATE machines SET removed_at = NULL WHERE number = 5", "spares")
     main("./spare.sh", "remove", "5", input="yes\n")
     wait_for_server(main)

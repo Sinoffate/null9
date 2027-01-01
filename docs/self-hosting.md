@@ -911,6 +911,112 @@ to sign in again.
 - **If someone else has the machine now,** ask everyone to change their password and to set up their authenticator
   app again.
 
+### Move to another machine
+
+`move.sh` takes the whole server to a new machine, in one file that only that machine can open. Nobody has to sign in
+again, and private messages go on. The old server turns itself off, and stays off.
+
+Good to know first:
+
+- **People can't use the server** from the moment the file is packed until it is open on the new machine.
+- **With [a spare](#keep-a-copy-on-a-second-machine), you don't need this.** Add the new machine as a spare, let it take over,
+  and remove the old one.
+- **What moves:** accounts, messages, shared files, `settings.env` and the keys that sign-ins need. **What doesn't:** nightly
+  backups, a `compose.override.yaml` of your own, the web proxy, and the [update helper](#update-from-the-app).
+- The new machine can have another kind of processor.
+- Both machines need an internet connection once, to get [age](https://github.com/FiloSottile/age), which locks the file.
+- Run everything as root, or with `sudo`. On Unraid, the folder is `/mnt/user/appdata/null9/deploy`.
+
+**1. Update the old server,** with the [steps for updating](#update).
+
+**2. Get Null9 on the new machine,** but don't make an account there. Give `setup.sh` the name that your server has already,
+and the public address of **the new machine**. The name can still lead to the old one. Open
+[the same ports](#what-you-need) for the new machine.
+
+On Ubuntu or Arch, [install Docker](#install-docker), then:
+
+```sh
+git clone https://github.com/Sinoffate/null9.git
+cd null9/deploy
+sudo ./setup.sh voice.example.org 203.0.113.9
+sudo docker compose build server
+```
+
+On Unraid, with **Compose Manager Plus** installed:
+
+```sh
+mkdir -p /mnt/user/appdata/null9
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+docker build -t null9-server -f server/Dockerfile .
+cd deploy
+./setup.sh --proxy-port 8480 voice.example.org 203.0.113.9
+```
+
+Then add the proxy host there, as for [a first server on Unraid](#unraid-with-nginx-proxy-manager).
+
+**3. On the new machine,** in its `deploy` folder, make the key for this move:
+
+```sh
+sudo ./move.sh receive
+```
+
+It writes the file `move-request`, and shows a check of eight groups. Carry the file to the old machine, with `scp` or a disk. Nothing
+in it is secret. Leave the window with the check open.
+
+**4. On the old machine,** in its `deploy` folder, name that file, and a folder with room for everything, such as a disk that
+you plugged in:
+
+```sh
+sudo ./move.sh pack /home/ann/move-request /mnt/disk
+```
+
+It asks for the check from the new machine. If it doesn't fit, someone may have changed the file, so start again with step 3. Then it says
+how much there is to pack, and asks for your server's name. **From then on the server is off.** At the end it shows
+where the locked file is, and a second check.
+
+If anything goes wrong before the file is done, the server goes on as before. After a power cut, run `move.sh pack` again, or
+`docker compose up -d` to let the server go on.
+
+**5. Carry the file to the new machine, and open it there.** It counts for a day, or longer if you add `--days 7` in step 4:
+
+```sh
+sudo ./move.sh open /mnt/disk/null9-move-20270131T200000Z.age
+```
+
+It asks for the second check, puts everything in place, and asks once more before it opens the door. If it can't reach the
+old machine, it also asks for the word that `sudo ./move.sh status` shows there. If it was cut short, run it again.
+
+**6. Let the name lead to the new machine:** change its address at your domain's provider, or the ports that your router
+forwards. Then look at the server in the app. Turn on [nightly backups](#back-up-every-night) and the
+[update helper](#update-from-the-app) again if you had them. Keep a copy of `secrets/two-factor-key` from the new
+machine, and delete the locked file.
+
+**7. After a week, erase the old machine.** It still has everything, also all keys. In its `deploy` folder:
+
+```sh
+sudo ./move.sh erase
+```
+
+It only does that if the new server answers at your server's name. It says what it can't reach, such as backups on a second disk. Before
+you sell the machine or give it away, erase the whole disk.
+
+#### If you change your mind
+
+- **Before you opened the file,** run `sudo ./move.sh undo` on the old machine. It goes on where it stopped, and the file is
+  worthless. Run `sudo ./move.sh cancel` on the new machine.
+- **Afterwards, better not.** `undo` refuses while the new server answers. If it doesn't, `undo` can still turn the
+  old one on, but everything since the move is lost, everyone has to sign in again, and private messages start anew.
+- **Never start a snapshot of the old machine** from before the move. It doesn't know that the server moved, so there would be
+  two. Delete such snapshots.
+- **Before you remove a spare from a server that moved here,** erase the old machine. Removing it changes the key that signs who
+  is in charge, and then the new server wouldn't notice an `undo` on the old one any more.
+
+#### If the server gets a new name
+
+Move first, with the old name. Then run `setup.sh` on the new machine with the new name, and `docker compose up -d`. People have
+to type the new address, and add their [security keys and certificates](security-model.md#security-keys) again.
+
 ## What runs
 
 | Part | Why | Licence |
@@ -926,6 +1032,8 @@ through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it al
 only the two ends of a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
 licence, lets in only your other machines, and the database lets them do nothing but copy. They also reach the Null9 server
 through it, to ask who is in charge.
+[Moving](#move-to-another-machine) uses [age](https://github.com/FiloSottile/age) under the BSD 3-Clause licence, which `move.sh`
+gets in a fixed version. It only runs while a file is locked or opened.
 The [update helper](#update-from-the-app) runs only if you turn it on.
 So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
 Null9 server that sees only the database of a test. Neither has a network.
@@ -949,4 +1057,5 @@ refuses to run while a Null9 server is set up in that folder or running on the m
 The test also needs Python 3, which a server does not.
 
 `deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
-Run it as root: `python3 -I deploy/test_spare.py`.
+Run it as root: `python3 -I deploy/test_spare.py`. `deploy/test_move.py` [moves a server](#move-to-another-machine) again and again, also
+as root, and uses ports 80 and 443 at addresses that it makes for itself.

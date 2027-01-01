@@ -78,7 +78,7 @@ if [ "$is_new" = true ] && elsewhere; then
     fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
 fi
 # People's security keys and the other machines go by this name.
-if grep -qs '^NULL9_MACHINE_NUMBER=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
+if grep -qs '^NULL9_MACHINE_NAME=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
     fail "this server has a spare, or is one, so its name has to stay $(sed -n 's/^NULL9_DOMAIN=//p' .env)"
 fi
 mkdir -p secrets files update/request update/status nightly/status
@@ -152,7 +152,13 @@ NULL9_VISITORS=private_ranges
 EOF
     echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
 fi
-# What spare.sh turned on, if anything.
+# A server that moved is in that list by its name.
+if [ -s spare/known/machines.json ] && ! grep -qs '^NULL9_MACHINE_NAME=' spare/settings; then
+    sed "s|\(\"address\" *: *\"https://\)[^\"]*|\1$domain|g" spare/known/machines.json > spare/known/renamed
+    cat spare/known/renamed > spare/known/machines.json
+    rm spare/known/renamed
+fi
+# What spare.sh or move.sh turned on, if anything.
 [ ! -s spare/settings ] || ./spare.sh settings >> .env
 
 # What people see before they make an account. The answers go into the owner's own

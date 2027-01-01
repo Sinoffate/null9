@@ -820,8 +820,10 @@ async fn a_new_key_signs_the_same_record_again(db: PgPool) {
         assert!(again().unwrap());
         assert_eq!(claims(&fs::read_to_string(&kept).unwrap()), claims(&record(3, 2)));
     }
-    assert!(Spare::open(main.settings()).is_err());
+    // The new key may not be in its place yet when the server starts again.
+    assert!(Spare::open(main.settings()).is_ok());
     assert!(Spare::open(Settings { key: NEW, ..main.settings() }).is_ok());
+    assert!(Spare::open(Settings { key: [7; 32], ..main.settings() }).is_err());
     let made_up = record_of([7; 32], GROUP, 4, 1);
     fs::write(&kept, &made_up).unwrap();
     assert!(again().is_err());

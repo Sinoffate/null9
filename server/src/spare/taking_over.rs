@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::{
     FromApp, HandOver, Machine, Phase, Record, Spare, Status, locked,
-    moving::OldSays,
+    moving::{self, OldSays},
     of,
     shelf::{self, Takeover},
 };
@@ -360,6 +360,8 @@ impl Spare {
             Command::TakeBack { new_was_opened } if self.phase() == Phase::Closed => {
                 self.return_here(app, new_was_opened).await
             }
+            // The old machine was turned on again a moment before.
+            Command::OpenDoor(_) => Err(moving::TURNED_ON_AGAIN),
             _ => Err(super::not_in_charge()),
         };
         let problem = match done {
@@ -403,8 +405,6 @@ impl Spare {
     /// over after all.
     pub(super) async fn stay_closed(&self, app: &App, options: &PgConnectOptions) {
         let hands_over = || self.is_in_charge();
-        // One that stopped with a command unanswered. Whoever gave it has seen that.
-        let _ = self.shelf.forget_command();
         if hands_over() {
             match end_of_log(options).await {
                 Ok(place) => *locked(&self.place) = Some(place),

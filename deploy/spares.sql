@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS machines (
     dropped_at timestamptz,
     removed_at timestamptz
 );
+-- The server moved away from it, or to it, with move.sh. It is no spare, so it is marked as removed
+-- too. But its records still count, so it stays in the list of the Null9 server.
+ALTER TABLE machines ADD COLUMN IF NOT EXISTS moved boolean NOT NULL DEFAULT false;
 CREATE SEQUENCE IF NOT EXISTS numbers START 2;
 -- One row: the last sign of life of the machine in charge.
 CREATE TABLE IF NOT EXISTS sign_of_life (
@@ -88,13 +91,13 @@ REVOKE ALL ON FUNCTION beat(int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION beat(int) TO null9;
 
 -- All machines, for the one with that number. The port is where it reaches the others, through
--- the tunnel.
+-- the tunnel. One from or to which the server moved has none.
 CREATE OR REPLACE FUNCTION known(self int) RETURNS TABLE (number int, port int, address text, name text, pin text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-    SELECT number, CASE WHEN number <> self
-            THEN 7890 + (count(*) FILTER (WHERE number <> self) OVER (ORDER BY number))::int END,
+    SELECT number, CASE WHEN number <> self AND removed_at IS NULL
+            THEN 7890 + (count(*) FILTER (WHERE number <> self AND removed_at IS NULL) OVER (ORDER BY number))::int END,
         address, name, pin
-    FROM public.machines WHERE removed_at IS NULL
+    FROM public.machines WHERE removed_at IS NULL OR moved
 $$;
 REVOKE ALL ON FUNCTION known(int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION known(int) TO null9;

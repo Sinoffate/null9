@@ -80,8 +80,21 @@ jobs:
       - name: Keep a copy of a server on a second one
         run: sudo python3 -I deploy/test_spare.py
 
-  # The tunnel between a server and its spare comes as a finished image, so look at the
-  # Go modules inside the program itself.
+  # Moves a server to another machine, with the power going out in between.
+  move:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move a server to another machine
+        run: sudo python3 -I deploy/test_move.py
+
+  # The tunnel between a server and its spare comes as a finished image, and the lock for moving as a
+  # finished program, so look at the Go modules inside the programs themselves.
   tunnel:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
@@ -99,6 +112,15 @@ jobs:
           docker cp "$container:/usr/bin/ghostunnel" /tmp/ghostunnel
       - name: Check it for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary /tmp/ghostunnel
+      - name: Get the lock for moving a server as move.sh does, and check it too
+        run: |
+          version=$(sed -n 's/^age_version=//p' deploy/move.sh)
+          sum=$(sed -n 's/^age_sum_x86_64=//p' deploy/move.sh)
+          curl -fsSL -o /tmp/age.tar.gz "https://github.com/FiloSottile/age/releases/download/$version/age-$version-linux-amd64.tar.gz"
+          echo "$sum  /tmp/age.tar.gz" | sha256sum -c
+          tar -xzf /tmp/age.tar.gz -C /tmp
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary /tmp/age/age
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary /tmp/age/age-keygen
 
   # GitHub has no Arch machines, so this runs Docker inside an Arch container. The
   # install command is the one in docs/self-hosting.md.
@@ -133,7 +155,7 @@ jobs:
   package:
     name: Server package checks
     if: always()
-    needs: [changes, call, updates, spare, tunnel, arch]
+    needs: [changes, call, updates, spare, move, tunnel, arch]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

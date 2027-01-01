@@ -39,7 +39,8 @@ may_listen() {
 # The machine in charge, by the record that the Null9 server here keeps. The server checks its
 # signature before it keeps it. Without any, it is the first one.
 in_charge() {
-    body=$(cut -d . -f 2 "${NULL9_RECORD:-/takeover/record}" 2> /dev/null | tr '_-' '/+')
+    # While its key is changed, there is a second line, which says the same.
+    body=$(head -n 1 "${NULL9_RECORD:-/takeover/record}" 2> /dev/null | cut -d . -f 2 | tr '_-' '/+')
     case $((${#body} % 4)) in 2) body=$body== ;; 3) body=$body= ;; esac
     number=$(printf %s "$body" | base64 -d 2> /dev/null | sed -n 's/.*"machine":\([0-9][0-9]*\)[,}].*/\1/p')
     echo "${number:-1}"
@@ -102,7 +103,8 @@ note() {
     ways=$(ask_spares "SELECT number, port, address, pin FROM known($NULL9_MACHINE_NUMBER) WHERE port IS NOT NULL ORDER BY number") || return 1
     list=$(ask_spares "SELECT json_build_object('group', (SELECT group_id FROM sign_of_life), 'machines',
         json_agg(json_strip_nulls(json_build_object('number', number, 'address', 'https://' || name,
-            'ask', 'http://127.0.0.1:' || port)) ORDER BY number)) FROM known($NULL9_MACHINE_NUMBER)") || return 1
+            'ask', 'http://127.0.0.1:' || port,
+            'moved', CASE WHEN port IS NULL AND number <> $NULL9_MACHINE_NUMBER THEN true END)) ORDER BY number)) FROM known($NULL9_MACHINE_NUMBER)") || return 1
     keep ways "$ways"
     keep machines.json "$list"
 }
@@ -111,6 +113,10 @@ case $1 in
 check-address) may_listen "$2" ;;
 is-private) is_private "$2" ;;
 in-charge) in_charge ;;
+# What each other machine with this server's data has to have from secrets/, and what each has of
+# its own. The one list for spares and for moving. test_move.py fails if something is in neither.
+copied-keys) echo two-factor-key spare-key link-key ;;
+own-keys) echo livekit-keys.yaml livekit-api-key livekit-api-secret call-signing-key setup-code ;;
 
 # door <address> <port>...: from the private address to the same ports on 127.0.0.1.
 door)
