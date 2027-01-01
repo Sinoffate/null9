@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../call/call_service.dart';
 import '../notifications/notification_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart' show namesInWords;
@@ -175,6 +174,14 @@ class _SwitcherState extends State<_Switcher> {
   String _textBefore = '';
 
   Session get _session => widget.route.session;
+
+  /// Only once, because the session can be over while the box still closes.
+  late final _changes = Listenable.merge([
+    _session,
+    _session.liveStatus,
+    _session.calls.state,
+    _session.voice,
+  ]);
 
   @override
   void initState() {
@@ -427,12 +434,7 @@ class _SwitcherState extends State<_Switcher> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      _session,
-      _session.liveStatus,
-      _session.calls.state,
-      _session.voice,
-    ]),
+    listenable: _changes,
     builder: (context, _) => ValueListenableBuilder(
       valueListenable: widget.route._free,
       builder: (context, free, _) => _build(context, free),
@@ -768,8 +770,7 @@ class _SwitcherState extends State<_Switcher> {
     if (channel.isMutedHere || !channel.may('speak')) {
       return (isOn: false, words: _session.muteReason(channel));
     }
-    final call = _session.calls.state.value;
-    if (call.phase != CallPhase.idle && (call.isMuted || call.isDeafened)) {
+    if (_session.staysClosed) {
       return (isOn: false, words: 'Your microphone stays muted');
     }
     final isRecorded = _session
@@ -790,6 +791,12 @@ class _SwitcherState extends State<_Switcher> {
         words: voice.usesButton || key == null
             ? 'Your microphone will be on while you hold to talk'
             : 'Your microphone will be on while you hold $key',
+      );
+    }
+    if (voice.startsMuted) {
+      return (
+        isOn: false,
+        words: 'A game changed your microphone, so you join muted',
       );
     }
     return (isOn: true, words: 'Your microphone will be on');

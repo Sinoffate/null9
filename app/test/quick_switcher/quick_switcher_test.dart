@@ -14,6 +14,8 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart' show CountBadge;
 import 'package:null9/screens/search_view.dart';
 import 'package:null9/screens/stream_view.dart';
+import 'package:null9/voice_input/game_voice.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
 import '../hotkeys/fake_held_keys_watcher.dart';
 import '../hotkeys/fake_hotkey_watcher.dart';
@@ -302,6 +304,23 @@ void main() {
     await enter(tester);
     expect(find.text('Muted by a moderator'), findsOneWidget);
     expect(find.text('Join Next match'), findsOneWidget);
+  });
+
+  testDesktop('it says so when a game closed the microphone', (tester) async {
+    await open(tester);
+    await it.voice.change(it.voice.settings.withMode(VoiceMode.pushToTalk));
+    it.voice.useForGame(const GameVoice(mode: VoiceMode.voiceActivation));
+    await tester.pumpAndSettle();
+    await ctrlK(tester);
+    await type(tester, 'next');
+    await enter(tester);
+    expect(
+      find.text('A game changed your microphone, so you join muted'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await enter(tester);
+    expect(it.calls.state.value.isMuted, isTrue);
   });
 
   testDesktop('the call stays in reach, and moving asks before a share ends', (

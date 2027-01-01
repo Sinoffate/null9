@@ -19,7 +19,7 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-missing=$(LD_LIBRARY_PATH=$here/lib ldd "$here/null9" "$here/null9-share" "$here"/lib/*.so 2>/dev/null | sed -n 's/^\t\(.*\) => not found$/\1/p' | sort -u)
+missing=$(LD_LIBRARY_PATH=$here/lib ldd "$here/null9" "$here/null9-share" "$here/null9-words" "$here"/lib/*.so 2>/dev/null | sed -n 's/^\t\(.*\) => not found$/\1/p' | sort -u)
 if [ -n "$missing" ]; then
   echo "Your system does not have these libraries that Null9 needs:" >&2
   echo "$missing" >&2
@@ -48,10 +48,13 @@ cat > "$data/applications/$id.desktop" <<END
 Type=Application
 Name=Null9
 Comment=Voice, screen sharing and text chat
-Exec="$base/current/null9"
+Exec="$base/current/null9" %u
+MimeType=x-scheme-handler/null9;
 Icon=$id
 Categories=Network;Chat;
 StartupWMClass=$id
 END
+# So that the links of invites open it. Not every desktop needs or has this.
+update-desktop-database -q "$data/applications" 2>/dev/null || true
 
 echo "Null9 $version is installed. Start it from your apps, or run: $HOME/.local/bin/null9"

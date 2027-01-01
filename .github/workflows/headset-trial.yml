@@ -1,0 +1,120 @@
+name: Headset trial
+
+on:
+  pull_request:
+    paths: ["tests/headset/**", ".github/workflows/headset-trial.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/headset/**", ".github/workflows/headset-trial.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: headset-trial-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Before Android 12 (31), an app has to ask again and again whether the phone rings.
+        api: [28, 36]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36" "build-tools;36.0.0" platform-tools > /dev/null
+          tests/headset/android/build.sh out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.api == 36 }}
+        with:
+          name: headset-trial-android
+          path: out/headset-trial.apk
+          if-no-files-found: error
+          retention-days: 90
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
+          yes | "$tools/sdkmanager" --install emulator "$image" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd --name trial --package "$image" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -packet-streamer-endpoint default -memory 4096 -cores 4 > /tmp/emulator.log 2>&1 &
+          for _ in $(seq 200); do
+            up=$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r' || true)
+            if [ "$up" = 1 ]; then sleep 20; exit 0; fi
+            sleep 2
+          done
+          tail -20 /tmp/emulator.log
+          exit 1
+      - name: Let the phone ring
+        run: timeout 600 python3 -u tests/headset/android/phone_on_emulator.py out/headset-trial.apk
+      - name: Press the buttons
+        if: ${{ !cancelled() && matrix.api == 36 }}
+        run: timeout 900 python3 -uI tests/headset/android/on_emulator.py out/headset-trial.apk
+      - name: Press the buttons of Bluetooth headphones
+        if: ${{ !cancelled() && matrix.api == 36 }}
+        run: |
+          python3 -m venv /tmp/bumble
+          /tmp/bumble/bin/pip install --quiet --no-deps --require-hashes -r tests/headset/android/requirements.txt
+          adb install -r -g out/headset-trial.apk
+          timeout 600 /tmp/bumble/bin/python -u tests/headset/android/bluetooth_on_emulator.py
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir out
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /WX /MT /DUNICODE /D_UNICODE /DNOMINMAX /D_WIN32_WINNT=0x0A00 tests\headset\windows\headset_trial.cpp /Fe:out\headset-trial.exe /Fo:%RUNNER_TEMP%\ /link user32.lib gdi32.lib ole32.lib windowsapp.lib || exit /b 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: headset-trial-windows
+          path: out/headset-trial.exe
+          if-no-files-found: error
+          retention-days: 90
+      # These machines have neither headphones nor sound. They show what a program may ask.
+      - name: Ask Windows Server, and press play
+        shell: pwsh
+        run: |
+          $run = Start-Process out\headset-trial.exe -ArgumentList '--test' -PassThru -Wait -RedirectStandardOutput list.txt
+          Get-Content list.txt
+          exit $run.ExitCode
+
+  # Windows Server has no call control. Windows 11 may have it.
+  windows-11:
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: headset-trial-windows
+          path: out
+      - name: Ask Windows 11, and press play
+        shell: pwsh
+        run: |
+          $run = Start-Process out\headset-trial.exe -ArgumentList '--test' -PassThru -Wait -RedirectStandardOutput list.txt
+          Get-Content list.txt
+          exit $run.ExitCode

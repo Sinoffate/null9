@@ -5,6 +5,7 @@ use sqlx::PgPool;
 
 use crate::{
     common::{Client, TestServer, text},
+    gifs,
     presence::Media,
 };
 
@@ -205,6 +206,11 @@ async fn files_keep_to_the_limits_of_their_server(db: PgPool) {
     let invite = s.ann.invite(&other).await;
     s.dan.post("/invites/accept", json!({ "code": invite })).await.ok(200);
     assert_eq!(announce(&channel, 5000).await, 201);
+
+    // Nor does a GIF that the server keeps.
+    let gif = gifs::add(&s.ann, &s.id, "dance").await;
+    let body = json!({ "gif_id": gif });
+    s.dan.post(&format!("/channels/{}/gifs", s.text), body).await.ok(201);
 
     assert_eq!(announce(&s.text, 1001).await, 403);
     assert_eq!(announce(&s.text, 1000).await, 201);
@@ -451,10 +457,15 @@ async fn the_answers_about_access_cover_limits(db: PgPool) {
     let expected = json!({
         "people": [{
             "user_id": s.dan.id, "gained": [], "lost": [],
+            "gained_to_give": [], "lost_to_give": [],
             "old_limits": { "timeout_minutes": 30, "ban_minutes": 5 },
             "new_limits": { "timeout_minutes": 40, "ban_minutes": 7 },
         }],
+        "opened_channels": [],
         "more_people": false,
+        "handed_out": [],
+        "handed_out_by": [],
+        "protection": {},
     });
     assert_eq!(effect, expected);
     let body = json!({ "limits": { "timeout_minutes": 10 } });

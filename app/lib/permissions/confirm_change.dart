@@ -51,8 +51,9 @@ Future<bool> confirmChange(
       false;
 }
 
-/// [effect] on one channel in a few words, for beside a choice.
-String effectText(Session session, Effect effect, Channel channel) {
+/// [effect] on one place in a few words, for beside a choice.
+String effectText(Session session, Effect effect, Place place) {
+  bool isVoice(String id) => session.channelOf(id)?.kind == ChannelKind.voice;
   bool loses(AffectedPerson person) => person.lost.contains('view_channel');
   bool gains(AffectedPerson person) => person.gained.contains('view_channel');
   final lose = [...effect.people.where(loses)];
@@ -69,7 +70,7 @@ String effectText(Session session, Effect effect, Channel channel) {
     if (gain.isNotEmpty) line(gain, 'gain'),
     if (others > 0) 'What ${peopleText(others)} can do there changes.',
     if (effect.hasMorePeople) 'More people are affected.',
-    if (channel.kind == ChannelKind.voice &&
+    if ((place.isGroup ? effect.channels.any(isVoice) : isVoice(place.id)) &&
         effect.people.any((person) => person.lost.contains('connect')))
       'Anyone who may no longer join is taken out of the call.',
     'Its own permissions are dropped.',
@@ -150,7 +151,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
       cancel: 'Go back',
       onAction: _save,
       children: [
-        _People(
+        AffectedPeople(
           session: session,
           icon: Icons.close,
           isBad: lose.isNotEmpty,
@@ -161,7 +162,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
               : '${lose.length} people lose access',
           people: lose,
         ),
-        _People(
+        AffectedPeople(
           session: session,
           icon: Icons.check,
           text: gain.isEmpty
@@ -172,7 +173,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
           people: gain,
         ),
         if (others.isNotEmpty)
-          _People(
+          AffectedPeople(
             session: session,
             icon: Icons.tune,
             text:
@@ -234,8 +235,10 @@ class _Fact extends StatelessWidget {
   );
 }
 
-class _People extends StatelessWidget {
-  const _People({
+/// Some of the people whom a change affects, under a line that says how.
+class AffectedPeople extends StatelessWidget {
+  const AffectedPeople({
+    super.key,
     required this.session,
     required this.icon,
     required this.text,
@@ -256,13 +259,8 @@ class _People extends StatelessWidget {
   static const _most = 20;
 
   String _what(AffectedPerson person) {
-    String words(Set<String> names) => listed([
-      for (final words in session.wordsFor(names, isHere: true))
-        words.toLowerCase(),
-      if (!knownPermissions.containsAll(names))
-        'something that this version of the app cannot name',
-    ]);
-    final gained = words(person.gained), lost = words(person.lost);
+    final gained = session.changeWords(person.gained);
+    final lost = session.changeWords(person.lost);
     return [
       if (gained.isNotEmpty) 'Can now: $gained',
       if (lost.isNotEmpty) 'Can no longer: $lost',

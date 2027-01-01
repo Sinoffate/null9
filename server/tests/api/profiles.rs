@@ -47,6 +47,7 @@ async fn people_who_share_a_server_see_each_others_profile(db: PgPool) {
     let wanted = json!({
         "id": bob.id, "username": "bob", "display_name": "bob",
         "about": "I fix bikes.\nAsk me!", "picture": shown, "status": null,
+        "name_effect": null, "frame": null, "banner": null,
     });
     for person in [&ann, &bob] {
         assert_eq!(person.get(&profile).await.ok(200), wanted);

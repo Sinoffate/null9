@@ -1,5 +1,5 @@
-//! Who muted or deafened themselves in a call. Each app says it about its own device, so
-//! that others can see who does not hear them. It is kept in memory for as long as that
+//! Who muted or deafened themselves in a call, and who changes their voice with an effect.
+//! Each app says it about its own device, so that others can see it. It is kept in memory for as long as that
 //! device is connected, and never stored or logged.
 
 use std::{
@@ -10,23 +10,28 @@ use std::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{App, auth::Caller};
+use crate::App;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum FromApp {
     VoiceState {
+        /// Or of a private conversation.
+        #[serde(alias = "conversation_id")]
         channel_id: Uuid,
         #[serde(flatten)]
         closed: Closed,
     },
 }
 
-/// What someone closed on one device.
+/// What someone did to their own microphone and speakers on one device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 pub struct Closed {
     pub muted: bool,
     pub deafened: bool,
+    /// Older apps have no effects and leave it out.
+    #[serde(default)]
+    pub voice_effect: bool,
 }
 
 /// What each device said last.
@@ -69,11 +74,15 @@ impl Said {
 ///
 /// There is no limit, because the last word has to count. It only replaces the one before,
 /// and others hear of it at most once a second, with who is present.
-pub fn receive(app: &App, caller: &Caller, connection: Uuid, text: &str) -> bool {
+pub fn receive(app: &App, (user, session): (Uuid, Uuid), connection: Uuid, text: &str) -> bool {
     let Ok(FromApp::VoiceState { channel_id, closed }) = serde_json::from_str(text) else {
         return false;
     };
-    app.voice_states.say(caller.session_id, connection, channel_id, closed);
+    if !closed.muted {
+        // Whoever can be heard is back.
+        app.signs.end_break(channel_id, user);
+    }
+    app.voice_states.say(session, connection, channel_id, closed);
     true
 }
 
@@ -85,8 +94,8 @@ mod tests {
     fn an_old_connection_ends_nothing_that_a_new_one_said() {
         let said = Said::default();
         let [session, channel, other, old, new] = [(); 5].map(|()| Uuid::new_v4());
-        let muted = Closed { muted: true, deafened: false };
-        said.say(session, old, channel, Closed { muted: true, deafened: true });
+        let muted = Closed { muted: true, ..Closed::default() };
+        said.say(session, old, channel, Closed { deafened: true, ..muted });
         said.say(session, new, channel, muted);
         said.forget(session, old);
         assert_eq!(said.of(session, channel), muted);

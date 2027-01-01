@@ -20,7 +20,9 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
-    this.hasSwitcher = false,
+    this.showsLater = false,
+    this.hasCameras = false,
+    this.hasSigns = false,
   });
 
   final Hotkeys hotkeys;
@@ -35,8 +37,21 @@ class HotkeySettings extends StatefulWidget {
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
 
-  /// Whether the key for searching opens the quick switcher.
-  final bool hasSwitcher;
+  /// Whether to list the actions that come after 0.5.0, and the key for searching opens the
+  /// quick switcher.
+  final bool showsLater;
+
+  /// Whether the person sees anything about cameras.
+  final bool hasCameras;
+
+  /// Whether they see anything about raised hands and breaks.
+  final bool hasSigns;
+
+  bool _shows(HotkeyAction action) => switch (action) {
+    HotkeyAction.camera => hasCameras,
+    HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    _ => true,
+  };
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -87,7 +102,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// The saved keys don't know what a sound or a whisper is called.
   String _titleOf(HotkeyUse use) =>
-      use == HotkeyAction.search && widget.hasSwitcher
+      use == HotkeyAction.search && widget.showsLater
       ? 'Jump to a channel or person'
       : [
           ...widget.sounds,
@@ -237,30 +252,34 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     List<HotkeyUse> users = const [],
   }) {
     var choices = _hotkeys.choices;
-    var talkKey = _hotkeys.voice.settings.talkKey;
     for (final (action, hotkey) in [
       for (final user in users) (user, null),
       (action, hotkey),
     ]) {
-      if (action == HotkeyAction.talk) {
-        talkKey = hotkey?.trigger;
-      } else {
+      if (action != HotkeyAction.talk) {
         choices = choices.having(action, hotkey);
       }
     }
+    final voice = _hotkeys.voice;
+    if (users.contains(HotkeyAction.talk)) voice.giveUpKey(hotkey!.trigger);
+    // While a game has a talk key of its own, giving that up brings the normal one back.
+    final talkKey = voice.settings.talkKey;
     setState(() {
       _clash = null;
       _news = users.isEmpty
           ? null
           : (
               action,
-              [for (final user in users) '${_titleOf(user)} has no key now.']
-                  .join(' '),
+              [
+                for (final user in users)
+                  user == HotkeyAction.talk && talkKey != null
+                      ? '${_titleOf(user)} uses ${talkKey.label} now.'
+                      : '${_titleOf(user)} has no key now.',
+              ].join(' '),
             );
     });
-    final voice = _hotkeys.voice;
-    if (talkKey != voice.settings.talkKey) {
-      voice.change(voice.settings.withTalkKey(talkKey));
+    if (action == HotkeyAction.talk) {
+      voice.change(voice.settings.withTalkKey(hotkey?.trigger));
     }
     if (choices != _hotkeys.choices) _hotkeys.change(choices);
     _buttonOf(action).requestFocus();
@@ -274,7 +293,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         content: Text(
           'Everything in a call, your whispers and your sounds will have no key. '
           'Next channel, previous channel and '
-          '${widget.hasSwitcher ? 'jumping to a channel or person' : 'search'} '
+          '${widget.showsLater ? 'jumping to a channel or person' : 'search'} '
           'go back to Alt + Down, Alt + Up and Ctrl + K. Push to talk stays as it is.',
         ),
         actions: [
@@ -295,7 +314,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       _news = null;
     });
     await _hotkeys.change(
-      const HotkeyChoices().without(_hotkeys.voice.settings.talkKey),
+      const HotkeyChoices()
+          .without(_hotkeys.voice.settings.talkKey)
+          .without(_hotkeys.voice.normalKey),
     );
   }
 
@@ -332,7 +353,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call) _row(action),
+                    if (action.reach == HotkeyReach.call &&
+                        (widget.showsLater || !action.isLater) &&
+                        widget._shows(action))
+                      _row(action),
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _heading('Your whispers'),

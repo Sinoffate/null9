@@ -99,7 +99,7 @@ abstract final class GrimColours {
       scene: Scene.embers,
       sceneColour: blood,
     ),
-    lettering: Lettering(
+    lettering: () => Lettering(
       title: GrimFonts.titleStyle(24),
       label: GrimFonts.textStyle(16),
     ),

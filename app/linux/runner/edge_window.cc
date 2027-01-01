@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "../../native/window_place.h"
+#include "window_frame.h"
 #include "window_memory.h"
 
 namespace {
@@ -118,7 +119,7 @@ void end(EdgeWindow* self) {
   gtk_widget_shape_combine_region(GTK_WIDGET(self->window), nullptr);
   gtk_window_set_accept_focus(self->window, TRUE);
   gtk_window_set_keep_above(self->window, FALSE);
-  gtk_window_set_decorated(self->window, TRUE);
+  gtk_window_set_decorated(self->window, !window_frame_is_on(self->window));
   window_memory_resume(self->window);
 }
 
@@ -127,6 +128,12 @@ int number_in(FlValue* about, const char* name) {
 }
 
 }  // namespace
+
+gboolean edge_window_is_on(GtkWindow* window) {
+  const auto* self =
+      static_cast<EdgeWindow*>(g_object_get_data(G_OBJECT(window), kName));
+  return self != nullptr && self->is_on;
+}
 
 FlMethodResponse* edge_window_answer(GtkWindow* window, FlMethodCall* call) {
   const gchar* method = fl_method_call_get_name(call);

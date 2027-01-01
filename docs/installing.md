@@ -1,7 +1,10 @@
 # Installing the app
 
-There is no release yet. This is how it will work from the first one. Every version is on
-the [releases page](https://github.com/Sinoffate/null9/releases).
+For a first time with pictures, see [Get started as a tester](getting-started.md). This page has
+the details.
+
+Every version is on the [releases page](https://github.com/Sinoffate/null9/releases). So far there are
+only [test versions](#test-versions), marked as pre-releases. The newest is at the top.
 
 | System | File | How |
 | --- | --- | --- |
@@ -51,17 +54,33 @@ says so, and opens the phone's list of apps. Find Null9 there, and choose not to
 it. Some phones have more settings like this. [Don't kill my app](https://dontkillmyapp.com)
 lists them for each brand.
 
+## Voice channels on the Android home screen
+
+For now, this is only in test versions, once you turn on **Try what comes after 0.5.0** under
+**Settings > Updates**. The server has to be new enough too.
+
+Press an empty place on the home screen for a while, choose **Widgets**, and look for Null9. Then choose
+up to 4 voice channels of one server. A press on one of them joins its call.
+
+- To stay up to date while Null9 is closed, it needs **Notifications on this phone**, as above.
+- Without a connection, the widget says how old it is. After 30 minutes it no longer says who is there.
+- Others may see your home screen. **Show numbers, not names** is in the same window, and under
+  **Settings > Notifications**.
+
 ## Check your first download
 
 The app checks its own updates, but nothing checks the first download for you. To do it by
 hand, install [minisign](https://jedisct1.github.io/minisign/), and download
 `null9-update.json` and `null9-update.json.minisig` from the same release.
 
-1. Check the list. The public key will be printed here once it exists:
+1. Check the list. This is the public key for test versions. Stable versions will have another
+   one, which will be printed here once it exists:
 
    ```sh
-   minisign -Vm null9-update.json -P PUBLIC_KEY
+   minisign -Vm null9-update.json -P RWTb26RFPM62oWHkyGQV1Ea3e71sn2/t3T11e9tMLpNs3gHTTaRsgC+Y
    ```
+
+   It should say "Signature and comment signature verified", and name the version you chose.
 
 2. Show the hash of your file, and compare it with the `sha256` for that file in
    `null9-update.json`:

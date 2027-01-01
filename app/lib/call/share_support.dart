@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 /// What encodes a share.
@@ -14,11 +15,49 @@ enum ShareEncoder {
   processor,
 }
 
-/// What should encode a share. If it does not work, the next best does it.
+/// How the picture of a share is written. The processor always writes VP8.
+enum ShareFormat {
+  /// Every app can play it.
+  h264,
+  h265,
+  av1;
+
+  /// Those that a viewer's app may not play.
+  static const newer = {h265, av1};
+
+  /// The newer formats that this app can play. Our build of the media library plays AV1. The
+  /// one on Android does not, because encrypted AV1 needs steps that it lacks. See
+  /// `native/av1_frames/README.md`.
+  static final Set<ShareFormat> playedHere =
+      Platform.isWindows || Platform.isLinux ? const {av1} : const {};
+
+  /// The newer formats among [names], which come from another program or app. It leaves out
+  /// those that this version doesn't know.
+  static Set<ShareFormat> named(Object? names) => {
+    if (names is List)
+      for (final format in newer)
+        if (names.contains(format.name)) format,
+  };
+}
+
+/// The newer formats that this version of the app can send, on a computer whose graphics card
+/// makes them.
+const Set<ShareFormat> sendableFormats = {ShareFormat.av1};
+
+/// The encoders of the graphics card that work, the best first, each with the newer formats
+/// that it can make too.
+typedef CardFormats = Map<ShareEncoder, Set<ShareFormat>>;
+
+/// What a share goes out as, for someone who chose a newer format as [wish].
+/// [isForViewers] says that it waits because someone who watches can't play that.
+typedef FormatInUse = ({ShareFormat now, ShareFormat wish, bool isForViewers});
+
+/// What should encode a share, and as what. If it does not work, the next best does it.
 class EncoderChoice {
   const EncoderChoice([
     this.encoder = ShareEncoder.automatic,
     this.preset = bestPreset,
+    this.format = ShareFormat.h264,
   ]);
 
   final ShareEncoder encoder;
@@ -28,14 +67,18 @@ class EncoderChoice {
   final int preset;
   static const bestPreset = 5;
 
+  /// It is H.264 anyway while someone watches who can't play this.
+  final ShareFormat format;
+
   @override
   bool operator ==(Object other) =>
       other is EncoderChoice &&
       other.encoder == encoder &&
-      other.preset == preset;
+      other.preset == preset &&
+      other.format == format;
 
   @override
-  int get hashCode => Object.hash(encoder, preset);
+  int get hashCode => Object.hash(encoder, preset, format);
 }
 
 /// What this computer can share.
@@ -48,6 +91,7 @@ class ShareSupport {
     this.sound = false,
     this.streams = false,
     this.encodesOnCard = false,
+    this.isPhone = false,
   });
 
   /// Works it out from the operating system and its environment variables. With
@@ -85,6 +129,13 @@ class ShareSupport {
           streams: hasSharePart,
           encodesOnCard: isWayland && hasSharePart,
         );
+      case 'android':
+        return const ShareSupport(
+          screens: true,
+          windows: false,
+          desktopAsks: true,
+          isPhone: true,
+        );
       default:
         return const ShareSupport(screens: false, windows: false);
     }
@@ -107,6 +158,10 @@ class ShareSupport {
 
   /// Whether a share can use the encoder of the graphics card, if there is one.
   final bool encodesOnCard;
+
+  /// Whether this is a phone. It asks what to show only once the share starts, and can be
+  /// turned meanwhile.
+  final bool isPhone;
 }
 
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1
@@ -126,6 +181,11 @@ int? parseFrameRate(String text) {
 
 /// The width and height of a picture.
 typedef PictureSize = ({int width, int height});
+
+/// [size] as if a phone was held sideways. Limits count the lines of screens that are wider
+/// than high, and a phone held upright shows just as much.
+PictureSize sideways(PictureSize size) =>
+    (width: max(size.width, size.height), height: min(size.width, size.height));
 
 /// How many lines a picture of the size [source] may have to fit into [width] and
 /// [height]. It keeps its shape, so a picture of another shape gets fewer lines. Null means
