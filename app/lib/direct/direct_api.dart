@@ -1,0 +1,364 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../call/keys/messages.dart';
+import '../permissions/http_permission_api.dart' show Ask;
+import '../two_factor/models.dart';
+
+/// What the server knows about this device and the person's others.
+class DirectSettings {
+  DirectSettings.fromJson(Json json)
+    : serverKey = base64Decode(json['server_key'] as String),
+      whoMayWrite = json['who_may_write'] as String,
+      state = json['state'] as String,
+      ownConversation = json['own_conversation'] as String?,
+      devices = listOf(json['devices'], ServerDevice.fromJson),
+      packagesLeft = json['packages_left'] as int;
+
+  final Uint8List serverKey;
+  final String whoMayWrite;
+
+  /// Of this device: `new`, `waiting` or `approved`.
+  final String state;
+  final String? ownConversation;
+  final List<ServerDevice> devices;
+  final int packagesLeft;
+}
+
+class ServerDevice {
+  ServerDevice.fromJson(Json json)
+    : sessionId = json['session_id'] as String,
+      name = json['name'] as String,
+      state = json['state'] as String;
+
+  final String sessionId;
+  final String name;
+  final String state;
+}
+
+/// A device that should be in a conversation and is not.
+typedef WaitingDevice = ({String userId, String sessionId, String reason});
+
+/// What the server says about a conversation.
+class ServerConversation {
+  ServerConversation.fromJson(this.json)
+    : id = json['id'] as String,
+      kind = ConversationKind.values.byName(json['kind'] as String),
+      people = (json['people'] as List).cast<String>(),
+      runBy = json['run_by'] as String?,
+      state = json['state'] as String,
+      groupId = json['group_id'] as String?,
+      lastNumber = json['last_number'] as int,
+      read = json['read'] as int,
+      notifies = json['level'] != 'nothing',
+      waiting = listOf(
+        json['waiting'],
+        (one) => (
+          userId: one['user_id'] as String,
+          sessionId: one['session_id'] as String,
+          reason: one['reason'] as String,
+        ),
+      ),
+      needsGroup = json['needs_group'] as bool;
+
+  /// As it came, to keep it for when there is no connection.
+  final Json json;
+  final String id;
+  final ConversationKind kind;
+
+  /// Everyone, in the order in which they came.
+  final List<String> people;
+  final String? runBy;
+  final String state;
+  final String? groupId;
+  final int lastNumber;
+  final int read;
+  final bool notifies;
+  final List<WaitingDevice> waiting;
+  final bool needsGroup;
+
+  bool get isClosed => state == 'closed';
+
+  /// The other one of a pair, or null.
+  String? otherThan(String me) => kind == ConversationKind.pair
+      ? people.where((id) => id != me).firstOrNull
+      : null;
+}
+
+typedef Placed = ({int number, DateTime sentAt});
+
+/// Everything that `docs/direct-message-interface.md` describes, apart from the contents of
+/// files. Each call throws an [ApiException] when it does not work out.
+class DirectApi {
+  const DirectApi(this._ask);
+
+  final Ask _ask;
+
+  /// Null for a server that is older than private messages.
+  Future<DirectSettings?> settings() async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/me/direct'),
+        DirectSettings.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> setWhoMayWrite(String choice) =>
+      _ask('PUT', '/me/direct', body: {'who_may_write': choice});
+
+  Future<void> sendPackages(NewPackages packages) => _ask(
+    'PUT',
+    '/me/key-packages',
+    body: {
+      'packages': [for (final one in packages.packages) base64Encode(one)],
+      if (packages.lastResort case final last?)
+        'last_resort': base64Encode(last),
+    },
+  );
+
+  Future<void> askToBeApproved() => _ask('POST', '/me/direct/ask');
+
+  Future<void> approve(String sessionId) =>
+      _ask('POST', '/me/direct/devices/$sessionId/approve');
+
+  /// Ends the sign-in of another device. It is fine if that has ended already.
+  Future<void> endSession(String sessionId) async {
+    try {
+      await _ask('DELETE', '/me/sessions/$sessionId');
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.notFound) rethrow;
+    }
+  }
+
+  Future<ServerConversation> start(
+    StartedGroup group, {
+    String? password,
+    Proof? proof,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/direct/start',
+      body: {
+        'group': _group(group),
+        'nonce': group.nonce,
+        if (password != null) ...{'start_over': true, 'password': password},
+        ...?proof?.toJson(),
+      },
+    ),
+    ServerConversation.fromJson,
+  );
+
+  Future<List<ServerConversation>> conversations() => readAnswer(
+    _ask('GET', '/conversations'),
+    (json) => listOf(json['conversations'], ServerConversation.fromJson),
+  );
+
+  /// Null for one that this device can't see, or that is gone.
+  Future<ServerConversation?> conversation(String id) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/conversations/$id'),
+        ServerConversation.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  Future<List<OfferedDevice>> packagesForNew(Set<String> userIds) => readAnswer(
+    _ask(
+      'POST',
+      '/conversations/key-packages',
+      body: {
+        'user_ids': [...userIds],
+      },
+    ),
+    _devices,
+  );
+
+  /// Those of the devices that wait here, and of the new people [userIds].
+  Future<List<OfferedDevice>> packages(
+    String id, [
+    Set<String> userIds = const {},
+  ]) => readAnswer(
+    _ask(
+      'POST',
+      '/conversations/$id/key-packages',
+      body: {
+        'user_ids': [...userIds],
+      },
+    ),
+    _devices,
+  );
+
+  static List<OfferedDevice> _devices(Json json) => listOf(
+    json['devices'],
+    (one) => OfferedDevice(
+      identity: '${one['user_id'] as String}:${one['session_id'] as String}',
+      keyPackage: base64Decode(one['key_package'] as String),
+    ),
+  );
+
+  Future<ServerConversation> create(
+    ConversationKind kind,
+    Set<String> userIds,
+    StartedGroup group,
+  ) => readAnswer(
+    _ask(
+      'POST',
+      '/conversations',
+      body: {
+        'kind': kind.name,
+        'user_ids': [...userIds],
+        'group': _group(group),
+        'nonce': group.nonce,
+      },
+    ),
+    ServerConversation.fromJson,
+  );
+
+  Future<void> startGroup(String id, StartedGroup group) => _ask(
+    'POST',
+    '/conversations/$id/group',
+    body: {'group': _group(group), 'nonce': group.nonce},
+  );
+
+  static Json _group(StartedGroup group) => {
+    'group_id': group.groupId,
+    'group_info': base64Encode(group.groupInfo),
+    if (group.commit case final commit?) 'commit': base64Encode(commit),
+    if (group.welcome case final welcome?) 'welcome': base64Encode(welcome),
+  };
+
+  Future<void> accept(String id) => _ask('POST', '/conversations/$id/accept');
+  Future<void> decline(String id) => _ask('POST', '/conversations/$id/decline');
+
+  Future<void> setRead(String id, int number) =>
+      _ask('PUT', '/conversations/$id/read', body: {'number': number});
+
+  Future<void> setNotifies(String id, {required bool notifies}) => _ask(
+    'PUT',
+    '/conversations/$id/notifications',
+    body: {'level': notifies ? 'all' : 'nothing'},
+  );
+
+  Future<({List<LineEntry> entries, bool hasMore})> entries(
+    String id, {
+    required int after,
+  }) => readAnswer(
+    _ask('GET', '/conversations/$id/entries', query: {'after': '$after'}),
+    (json) => (
+      entries: listOf(json['entries'], readEntry),
+      hasMore: json['has_more'] as bool,
+    ),
+  );
+
+  static LineEntry readEntry(Json json) => LineEntry(
+    number: json['number'] as int,
+    kind: LineKind.values.byName(json['kind'] as String),
+    groupId: json['group_id'] as String,
+    epoch: json['epoch'] as int,
+    from: switch (json['from']) {
+      final Json from =>
+        '${from['user_id'] as String}:${from['session_id'] as String}',
+      _ => null,
+    },
+    nonce: json['nonce'] as String?,
+    sentAt: DateTime.parse(json['sent_at'] as String).millisecondsSinceEpoch,
+    data: switch (json['data']) {
+      final String data => base64Decode(data),
+      _ => Uint8List(0),
+    },
+  );
+
+  /// Null while nobody has added this device.
+  Future<ReceivedWelcome?> welcome(String id) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/conversations/$id/welcome'),
+        (json) => ReceivedWelcome(
+          groupId: json['group_id'] as String,
+          epoch: json['epoch'] as int,
+          confirmationTag: base64Decode(json['confirmation_tag'] as String),
+          welcome: base64Decode(json['welcome'] as String),
+          number: json['number'] as int,
+        ),
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  /// Sends what the library made: a message, a commit, or the wish to leave.
+  Future<Placed> post(String id, NextStep step) {
+    final data = base64Encode(step.data);
+    final (path, more) = switch (step.kind) {
+      NextKind.message => (
+        'messages',
+        {'message': data, 'quiet': step.quiet, 'file_ids': step.fileIds},
+      ),
+      NextKind.commit => (
+        'commits',
+        {
+          'commit': data,
+          if (step.welcome case final welcome?)
+            'welcome': base64Encode(welcome),
+          'taken_out': step.takenOut,
+        },
+      ),
+      NextKind.leave => ('leave', {'proposal': data}),
+      _ => throw ArgumentError.value(step.kind),
+    };
+    return _placed(
+      _ask(
+        'POST',
+        '/conversations/$id/$path',
+        body: {
+          'nonce': step.nonce,
+          'group_id': step.groupId,
+          'epoch': step.epoch,
+          ...more,
+        },
+      ),
+    );
+  }
+
+  /// Leaves a conversation that none of the person's devices is in any more.
+  Future<void> leaveLost(String id, String nonce) =>
+      _ask('POST', '/conversations/$id/leave', body: {'nonce': nonce});
+
+  static Future<Placed> _placed(Future<Object?> answer) => readAnswer(
+    answer,
+    (json) => (
+      number: json['number'] as int,
+      sentAt: DateTime.parse(json['sent_at'] as String),
+    ),
+  );
+
+  Future<void> have(String id, int number) =>
+      _ask('POST', '/conversations/$id/have', body: {'number': number});
+
+  Future<void> putBack(
+    String id, {
+    required String groupId,
+    required int number,
+  }) => _ask(
+    'POST',
+    '/conversations/$id/put-back',
+    body: {'group_id': groupId, 'number': number},
+  );
+
+  /// [size] is that of the sealed file.
+  Future<String> announceFile(String id, int size) => readAnswer(
+    _ask('POST', '/conversations/$id/files', body: {'size': size}),
+    (json) => json['id'] as String,
+  );
+}

@@ -11,6 +11,7 @@ import '../state/streams.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'call_bar.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
@@ -269,7 +270,7 @@ class _StreamPageState extends State<StreamPage> {
               : () => widget.settings.setChoice(_side, false);
           if (box.maxWidth < 640) {
             // What the chat needs at least, with its tabs and its field.
-            final least = 60 + MediaQuery.textScalerOf(context).scale(170);
+            final least = 60 + ReadingScope.room(context, 170);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

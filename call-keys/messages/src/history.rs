@@ -574,7 +574,8 @@ impl Change<'_> {
     }
 
     pub fn forget(&self, id: Uuid) -> Result<()> {
-        self.delete_group(self.conversation(id)?.group_id)?;
+        let Some(conversation) = self.find(id)? else { return Ok(()) };
+        self.delete_group(conversation.group_id)?;
         self.delete_words(id)?;
         self.db.execute("DELETE FROM conversation WHERE id = ?1", [id])?;
         Ok(())

@@ -523,6 +523,19 @@ void main() {
       );
     });
 
+    test('stops where the app has enough of it', () async {
+      final never = Completer<void>();
+      addTearDown(never.complete);
+      answer = (request, _) async {
+        request.response.add(List.filled(200000, 1));
+        await request.response.flush();
+        await never.future;
+      };
+      expect(await api.readStart('f1', bytes: 1000), List.filled(1000, 1));
+      answer = (request, _) => send(request, [1, 2]);
+      expect(await api.readStart('f1', bytes: 1000), [1, 2]);
+    });
+
     test('says why the server refused', () async {
       answer = (request, _) => reply(request, 410, {
         'error': {'code': 'gone', 'message': 'That file was lost.'},
