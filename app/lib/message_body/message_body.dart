@@ -112,9 +112,11 @@ class _MessageBodyState extends State<MessageBody> {
         fontSize: isLarge ? 34 : 16,
         height: isLarge ? 1.3 : 1.5,
       ).merge(isLarge ? null : ReadingScope.messageStyle(context)),
-      child: SelectionContainer.maybeOf(context) == null
-          ? body
-          : SelectionContainer(delegate: _copying, child: body),
+      child: ReadingScope.styledInside(
+        child: SelectionContainer.maybeOf(context) == null
+            ? body
+            : SelectionContainer(delegate: _copying, child: body),
+      ),
     );
   }
 }

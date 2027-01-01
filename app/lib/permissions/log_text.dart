@@ -27,6 +27,7 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
+  'decision_removed': 'Decisions taken off',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
   'tournament_deleted': 'Tournaments deleted',
@@ -118,6 +119,7 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
@@ -159,6 +161,12 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the group $from to $to',
       null when details['reordered'] != null =>
         'moved the group $place in the channel list',
+      null when details['moved'] != null =>
+        'moved the group $place into another group or out of one',
+      null when details['follows_parent'] != null =>
+        (_change(details, 'follows_parent')?.$2 == true)
+            ? 'made the group $place follow the group around it'
+            : 'gave the group $place its own settings',
       null => 'changed the group $place',
     },
     'spacer_created' => 'made ${_spacer(details)} in the channel list',

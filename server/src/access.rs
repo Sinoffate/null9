@@ -218,8 +218,8 @@ impl Access {
         let limited_ids = ids(&mut limited());
         let role_ids: HashSet<Uuid> =
             limited().flat_map(|access| access.roles.iter().map(|r| r.id)).collect();
-        // Those of each group and channel, and again those of the group for every
-        // channel that follows it. Last, whether it is a role that someone holds there.
+        // Those of each group and channel, and again those of a group for every group in it
+        // and every channel that follows it. Last, whether it is a role that someone holds there.
         type Row = (Uuid, Option<Uuid>, Option<Uuid>, Permissions, Permissions, bool);
         let rows: Vec<Row> = sqlx::query_as(
             "WITH mine AS (
@@ -228,12 +228,21 @@ impl Access {
                      WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = ANY($3))
                      UNION ALL
                      SELECT channel_id, group_id, role_id, user_id, 0, 0, true FROM place_roles
-                     WHERE server_id = $1 AND user_id = ANY($4))
-                 SELECT coalesce(channel_id, group_id), role_id, user_id, allow, deny, held
-                 FROM mine
+                     WHERE server_id = $1 AND user_id = ANY($4)),
+                 of_groups AS (
+                     SELECT group_id, role_id, user_id, allow, deny, held FROM mine
+                     WHERE group_id IS NOT NULL
+                     UNION ALL
+                     SELECT g.id, o.role_id, o.user_id, o.allow, o.deny, o.held
+                     FROM mine o JOIN channel_groups g
+                         ON g.parent_id = o.group_id AND g.follows_parent)
+                 SELECT channel_id, role_id, user_id, allow, deny, held FROM mine
+                 WHERE channel_id IS NOT NULL
+                 UNION ALL
+                 SELECT group_id, role_id, user_id, allow, deny, held FROM of_groups
                  UNION ALL
                  SELECT c.id, o.role_id, o.user_id, o.allow, o.deny, o.held
-                 FROM mine o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
+                 FROM of_groups o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
         )
         .bind(server_id)
         .bind(role_ids.into_iter().collect::<Vec<_>>())
@@ -571,8 +580,7 @@ impl Access {
         }
     }
 
-    /// The same for an action in one place. One in a group reaches the channels that follow it,
-    /// so there the target must not rank higher in any of those either.
+    /// The same for an action in one place. One in a group reaches whatever follows it, the target must not rank higher in any of those either.
     pub async fn require_above_member_in(
         &self,
         db: &mut PgConnection,
@@ -591,15 +599,20 @@ impl Access {
     }
 }
 
-/// The ids of the channel or group itself and, for a group, of the channels that follow it.
+/// The ids of the channel or group itself and, for a group, of the groups and channels that
+/// follow it, also those that do so by way of an inner group.
 async fn places_reached(db: &mut PgConnection, place: Place) -> Result<Vec<Uuid>> {
     let Place::Group(id) = place else { return Ok(vec![place.id()]) };
-    let mut all: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM channels WHERE group_id = $1 AND follows_group")
-            .bind(id)
-            .fetch_all(db)
-            .await?;
-    all.push(id);
+    let all = sqlx::query_scalar(
+        "WITH reached AS (
+             SELECT id FROM channel_groups WHERE id = $1 OR (parent_id = $1 AND follows_parent))
+         SELECT id FROM reached
+         UNION ALL
+         SELECT c.id FROM channels c JOIN reached g ON g.id = c.group_id WHERE c.follows_group",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
     Ok(all)
 }
 
@@ -877,7 +890,7 @@ mod tests {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and this table, which came later and are empty at first.
-        let later = crate::MIGRATOR.iter().filter(|m| [44, 49, 83].contains(&m.version));
+        let later = crate::MIGRATOR.iter().filter(|m| [44, 49, 83, 105].contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }

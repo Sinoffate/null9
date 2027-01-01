@@ -45,6 +45,37 @@ class FakePoll {
   final List<List<String>> votes;
 }
 
+class FakeDecision {
+  FakeDecision({
+    required this.seq,
+    required this.channelId,
+    required this.messageId,
+    required this.by,
+    required this.byName,
+    required this.at,
+  });
+
+  final int seq;
+  final String channelId;
+  final String by;
+  final String byName;
+  final DateTime at;
+
+  /// Null once it is deleted.
+  String? messageId;
+  String line = '';
+  String? replacedBy;
+
+  String get id => 'd$seq';
+  DecisionMark get mark => DecisionMark(
+    id: id,
+    line: line,
+    markedBy: by,
+    markedByName: byName,
+    replacedBy: replacedBy,
+  );
+}
+
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
@@ -1345,9 +1376,104 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return now;
   }
 
-  /// Without a [body], only the reactions and the pin are different.
+  /// What was decided, the newest first.
+  final List<FakeDecision> decided = [];
+
+  /// Marks a message as if [userId] had done it.
+  FakeDecision setDecided(
+    String messageId,
+    String userId, {
+    String line = '',
+    String? replaces,
+    DateTime? at,
+  }) {
+    var made = decided.where((one) => one.messageId == messageId).firstOrNull;
+    if (made == null) {
+      made = FakeDecision(
+        seq: decided.length + 1,
+        channelId: posted.firstWhere((m) => m.id == messageId).channelId,
+        messageId: messageId,
+        by: userId,
+        byName: memberList.firstWhere((m) => m.id == userId).displayName,
+        at: at ?? DateTime.now(),
+      );
+      decided.insert(0, made);
+    }
+    made.line = line;
+    for (final one in decided) {
+      if (one.replacedBy == made.id) one.replacedBy = null;
+      if (one.id == replaces) one.replacedBy = made.id;
+    }
+    _markAgain();
+    return made;
+  }
+
+  void _markAgain() {
+    for (final message in [...posted]) {
+      if (!message.isDeleted) _change(message.id, null);
+    }
+  }
+
+  Decision _decision(FakeDecision one) => Decision(
+    one.mark,
+    seq: one.seq,
+    markedAt: one.at,
+    replaces: decided.where((o) => o.replacedBy == one.id).firstOrNull?.id,
+    message: posted.where((m) => m.id == one.messageId).firstOrNull,
+  );
+
+  @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) async {
+    _check('decisions $channelId${before == null ? '' : ' before $before'}');
+    final all = [
+      for (final one in decided)
+        if (one.channelId == channelId && one.seq < (before ?? 1 << 40))
+          _decision(one),
+    ];
+    return DecisionPage(
+      all.take(pageSize).toList(),
+      hasMore: all.length > pageSize,
+    );
+  }
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) async {
+    _check('decide $messageId "$line" replaces $replaces');
+    final old = decided.where((one) => one.messageId == messageId).firstOrNull;
+    if (old != null && old.by != account.id) {
+      throw const ApiException(
+        ApiProblem.conflict,
+        'Someone else already marked this as decided.',
+      );
+    }
+    return _decision(
+      setDecided(messageId, account.id, line: line, replaces: replaces),
+    );
+  }
+
+  @override
+  Future<void> removeDecision(String decisionId) async {
+    _check('remove decision $decisionId');
+    final gone = decided.firstWhere((one) => one.id == decisionId);
+    decided.remove(gone);
+    for (final one in decided) {
+      if (one.replacedBy == gone.id) one.replacedBy = gone.replacedBy;
+    }
+    _markAgain();
+  }
+
+  /// Without a [body], only the reactions, the pin and the decision are different.
   Message _change(String messageId, String? body, {bool isDeleted = false}) {
-    if (isDeleted) pinned.removeWhere((pin) => pin.messageId == messageId);
+    if (isDeleted) {
+      pinned.removeWhere((pin) => pin.messageId == messageId);
+      for (final one in decided) {
+        if (one.messageId == messageId) one.messageId = null;
+      }
+    }
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -1369,6 +1495,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
+      decision: isDeleted
+          ? null
+          : decided
+                .where((one) => one.messageId == messageId)
+                .firstOrNull
+                ?.mark,
       poll: isDeleted ? null : _pollOf(messageId),
     );
   }
