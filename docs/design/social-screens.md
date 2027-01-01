@@ -611,8 +611,10 @@ messages, and it is always in the settings, under "Direct messages".
 - **Turning it on** has three steps: what it costs, the code, and one group of the code typed
   again. The app picks the group. Before the third step is done, there is no backup.
 - **The code** is always called "backup code", because the "recovery codes" are for signing in. It
-  shows once. A screen reader reads it by group, one character at a time. "Copy" marks it as secret,
-  so that the system doesn't show it in a preview.
+  shows once. A screen reader reads it by group, one character at a time. "Copy" marks it as secret.
+  Android then doesn't show it in a preview, and Windows keeps it out of its clipboard history and
+  away from the person's other devices. Linux gets it like any other text. If copying fails, the app
+  says so.
 - **Typing it** takes small letters, and with or without spaces. A wrong one says "This code
   doesn't open the backup", and what was typed stays.
 - **Bringing messages back** follows [starting over](#devices). It shows how far it is, and at the
@@ -622,8 +624,9 @@ messages, and it is always in the settings, under "Direct messages".
 - **A new code** is asked for when a device was ended, in a line above the conversations and in the
   settings, until there is one. It goes through the same steps, and the old backup is deleted
   only when the new one is complete.
-- The questions about starting over and about signing out of the last device say whether there is a
-  backup, and from when.
+- The question about signing out of the last device says whether there is a backup, and from when.
+  The one about starting over only says that a code brings messages back: before that, the server
+  tells this device nothing about a backup.
 
 ### When something is missing
 

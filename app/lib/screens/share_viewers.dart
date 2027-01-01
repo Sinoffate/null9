@@ -4,6 +4,7 @@ import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
+import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encoderName;
 import 'call_places.dart';
@@ -91,7 +92,8 @@ class OwnSharePanel extends StatelessWidget {
                   ),
               ],
             ),
-            OwnPreview(calls: session.calls),
+            OwnPreview(session: session),
+            OwnReactions(session: session),
             if (shareEncoder != null)
               Text(
                 'Encoder: ${encoderName(shareEncoder)}',

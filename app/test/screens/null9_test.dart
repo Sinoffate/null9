@@ -4192,9 +4192,12 @@ void main() {
 
       await tapOn(tester, button('Delete server'));
       expect(find.text('Delete Friday raids?'), findsOneWidget);
-      expect(api.log, isNot(contains('delete server s2')));
+      expect(find.textContaining('It cannot be undone.'), findsWidgets);
+      expect(api.log, isNot(contains(startsWith('delete server s2'))));
+      await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Delete server').last);
-      expect(api.log, contains('delete server s2'));
+      expect(api.log, contains('delete server s2 with long enough'));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(field('Password'), findsOneWidget);
     });
 
@@ -4232,6 +4235,45 @@ void main() {
         FakeNull9Api.rightCode,
       );
       await tapOn(tester, button('Hand over').last);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
+    });
+
+    _testDesktop('deletes no server on one that is too old for it', (
+      tester,
+    ) async {
+      api.serverList = [owned('s1', 'nullHybrid')];
+      await openDeletion(tester);
+      await tapOn(tester, button('Delete server'));
+      await tester.enterText(field('Password'), 'long enough');
+      api.failure = const ApiException(ApiProblem.notFound, 'Not found.');
+      await tapOn(tester, button('Delete server').last);
+      expect(find.textContaining('has to update it first'), findsOneWidget);
+      expect(find.text('Delete nullHybrid?'), findsOneWidget);
+    });
+
+    _testDesktop('lets a smart card sign for deleting a server only', (
+      tester,
+    ) async {
+      final before = CardReader.here;
+      final reader = FakeCardReader();
+      CardReader.here = reader;
+      addTearDown(() => CardReader.here = before);
+      api
+        ..serverList = [owned('s1', 'nullHybrid')]
+        ..knowsCards = true
+        ..cards.add(
+          SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+        );
+      await openDeletion(tester);
+      await tapOn(tester, button('Delete server'));
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.tap(button('Delete server').last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(reader.asked.single.$1.purpose, CardPurpose.deleteServer);
+      reader.sign();
+      await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('You own 1 server.'), findsNothing);
     });

@@ -11,6 +11,8 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import '../two_factor/models.dart';
 import '../two_factor/two_factor_dialogs.dart';
+import 'backup_dialogs.dart' show backupTime;
+import 'backup_parts.dart';
 import 'compare_codes.dart';
 import 'copy_card.dart';
 import 'direct_messages.dart';
@@ -249,8 +251,9 @@ Future<void> showStartOver(
       status: status,
       title: 'Start over without your other device?',
       text:
-          'Your older messages stay behind. People you write with see that no '
-          'device of yours confirmed this one.',
+          'Your older messages stay behind. If you kept a locked backup, its code '
+          'brings them back after this. People you write with see that no device '
+          'of yours confirmed this one.',
       action: 'Start over',
       purpose: CardPurpose.startOver,
       aim: LoginAim.startOver,
@@ -608,8 +611,33 @@ class DirectNotes extends StatelessWidget {
         direct: direct,
         copy: copy,
       ),
+    if (direct.backup.asks)
+      BackupCard(
+        key: ValueKey(('backup', direct.backup.state)),
+        session: session,
+        direct: direct,
+      ),
   ];
 }
+
+/// What signing out of the last device does to the messages.
+String _lastDevice(
+  BuildContext context,
+  DirectBackup backup,
+) => switch (backup) {
+  DirectBackup(
+    state: DirectBackupState.on ||
+        DirectBackupState.needsNewCode ||
+        DirectBackupState.locked,
+    :final updatedAt?,
+  ) =>
+    'When you sign out, your direct messages are deleted here. Your locked '
+        'backup from ${backupTime(context, updatedAt)} stays on the server, and '
+        'only its code opens it. What came after that is gone.',
+  _ =>
+    'When you sign out, your direct messages are deleted here. Nobody can bring '
+        'them back, not even whoever runs the server.',
+};
 
 /// Signs out, after a question if private messages are on this device.
 Future<void> signOutOf(
@@ -633,8 +661,7 @@ Future<void> signOutOf(
         width: 440,
         child: Text(
           isLast
-              ? 'When you sign out, your direct messages are deleted here. Nobody '
-                    'can bring them back, not even whoever runs the server.'
+              ? _lastDevice(context, direct.backup)
               : 'Your direct messages are deleted here. They stay on your other '
                     'devices.',
           style: const TextStyle(fontSize: 16, height: 1.5),

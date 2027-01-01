@@ -312,7 +312,7 @@ async fn a_report_to_the_host_outlives_what_it_is_about(db: PgPool) {
     assert_eq!(ordinary["files"], json!([]));
 
     // Deleting the server doesn't help its owner either.
-    s.ann.delete(&format!("/servers/{}", s.id)).await.ok(204);
+    s.ann.delete_server(&s.id).await.ok(204);
     let app = s.on_the_machine();
     for (code, content) in [(&kept, "first"), (&also_kept, "second")] {
         let shown = host::read(&db, code).await.unwrap();

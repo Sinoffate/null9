@@ -84,6 +84,51 @@ class _DeleteAccountState extends State<DeleteAccount> {
       builder: (_) => _NewOwnerDialog(session: _session, server: server),
     );
     if (owner == null || !mounted) return;
+    await _askWhoItIs(
+      title: 'Hand over ${server.name} to ${owner.displayName}?',
+      // Two people can have the same name.
+      text:
+          '${owner.displayName} (${owner.username}) can then do everything on '
+          'the server. You cannot take it back.',
+      action: 'Hand over',
+      purpose: CardPurpose.giveServer,
+      aim: LoginAim.giveServer(server.id),
+      onAction: (who, proof) =>
+          _session.handOver(server.id, owner.id, who, proof: proof),
+    );
+  }
+
+  Future<void> _deleteServer(ServerDetails server) => _askWhoItIs(
+    title: 'Delete ${server.name}?',
+    text:
+        'This deletes the server with every channel, message and file in it, '
+        'for everyone. It cannot be undone.',
+    action: 'Delete server',
+    purpose: CardPurpose.deleteServer,
+    aim: LoginAim.deleteServer(server.id),
+    onAction: (who, proof) async {
+      try {
+        await _session.deleteServer(server.id, who, proof: proof);
+      } on ApiException catch (error) {
+        if (error.problem != ApiProblem.notFound) rethrow;
+        throw const ApiException(
+          ApiProblem.notFound,
+          'This server is too old for that. The person who runs it has to '
+          'update it first.',
+        );
+      }
+    },
+  );
+
+  /// Does [onAction] once the person showed who they are.
+  Future<void> _askWhoItIs({
+    required String title,
+    required String text,
+    required String action,
+    required CardPurpose purpose,
+    required LoginAim aim,
+    required Future<void> Function(Identity who, Proof? proof) onAction,
+  }) async {
     TwoFactorStatus? status;
     await _attempt(
       () async => status = await _session.api.twoFactor(),
@@ -96,49 +141,16 @@ class _DeleteAccountState extends State<DeleteAccount> {
       builder: (context) => PasswordAndProof(
         session: _session,
         status: known,
-        title: 'Hand over ${server.name} to ${owner.displayName}?',
-        // Two people can have the same name.
-        text:
-            '${owner.displayName} (${owner.username}) can then do everything on '
-            'the server. You cannot take it back.',
-        action: 'Hand over',
-        purpose: CardPurpose.giveServer,
-        aim: LoginAim.giveServer(server.id),
+        title: title,
+        text: text,
+        action: action,
+        purpose: purpose,
+        aim: aim,
         onAction: (who, proof) async {
-          await _session.handOver(server.id, owner.id, who, proof: proof);
+          await onAction(who, proof);
           if (context.mounted) Navigator.pop(context);
         },
       ),
-    );
-  }
-
-  Future<void> _deleteServer(ServerDetails server) async {
-    final isSure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${server.name}?'),
-        scrollable: true,
-        content: const Text(
-          'This deletes the server with every channel, message and file in it, '
-          'for everyone. It cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: _dangerous(context),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete server'),
-          ),
-        ],
-      ),
-    );
-    if (isSure != true || !mounted) return;
-    await _attempt(
-      () => _session.deleteServer(server.id),
-      (error) => error.message,
     );
   }
 

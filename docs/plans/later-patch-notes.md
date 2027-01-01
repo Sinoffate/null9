@@ -12,6 +12,9 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
+  Null9 settings, under Voice and sound, what it does. There you can also try what your headset
+  sends. It does nothing until you choose.
 
 ## Chat
 
@@ -98,6 +101,10 @@ without the switch "Try what comes after 0.5.0", which
   also if that is early. Others see that you want to watch.
 - **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
 - This needs an update of the server.
+- **Reactions on streams.** Press the new button at a stream that you watch and pick an emoji, also one of the server's
+  own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
+  their stream and over their preview. You can turn reactions off for yourself. The person who runs
+  the server has to update it first.
 
 ## Make it yours
 

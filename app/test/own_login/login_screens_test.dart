@@ -553,6 +553,32 @@ void main() {
       expect(app.session, isNull);
     });
 
+    testWidgets('that is tied deletes a server', (tester) async {
+      api.serverList = [
+        ServerDetails(
+          id: 's1',
+          name: 'nullHybrid',
+          seq: 100,
+          ownerId: 'ann',
+          channels: api.serverList.first.channels,
+        ),
+      ];
+      await open(tester, isTied: true);
+      await openAccount(tester);
+      await openDeletion(tester);
+      await press(tester, 'Delete server');
+      expect(field('Password'), findsNothing);
+      await press(tester, 'Confirm in the browser');
+      expect(api.log.last, 'start a login to {delete_server: s1}');
+      await comeBack(tester);
+      expect(api.log.last, 'confirm {delete_server: s1} with ticket T');
+      expect(api.log, isNot(contains(startsWith('delete server'))));
+      await tester.tap(button('Delete server').last);
+      await tester.pumpAndSettle();
+      expect(api.log, contains('delete server s1 with a login'));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
     testWidgets('that is tied hands over a server', (tester) async {
       api.serverList = [
         ServerDetails(

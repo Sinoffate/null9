@@ -254,6 +254,31 @@ void main() {
       expect(seen, ['PUT', '/api/v1/files/f1/content', 3, 'Bearer secret']);
     });
 
+    test('moves the parts of the locked backup', () async {
+      final asked = <String>[];
+      final got = <int>[];
+      final server = await serve((request) async {
+        asked.add('${request.method} ${request.uri.path}');
+        await request.forEach(got.addAll);
+        if (request.method == 'PUT') return reply(request, 204);
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      });
+      await server.uploadBackupPart('p1', 2, Stream.value([8, 9]));
+      expect(got, [8, 9]);
+      final folder = Directory.systemTemp.createTempSync('null9');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/part');
+      await server.downloadBackupPart('p1', file, size: 3);
+      expect(file.readAsBytesSync(), [1, 2, 3]);
+      await expectLater(
+        server.downloadBackupPart('p1', file, size: 2),
+        throwsA(isA<ApiException>()),
+      );
+      const path = '/api/v1/me/direct/backup/parts/p1/content';
+      expect(asked, ['PUT $path', 'GET $path', 'GET $path']);
+    });
+
     test('sends a message with files', () async {
       answer = (request, _) => reply(request, 201, _message);
       await api.send('c1', body: '', nonce: 'n1', fileIds: ['f1']);
@@ -1892,7 +1917,11 @@ void main() {
       const Password('long enough'),
       proof: const CodeProof('1'),
     );
-    await api.deleteServer('s1');
+    await api.deleteServer(
+      's1',
+      const Password('long enough'),
+      proof: const CodeProof('2'),
+    );
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -1902,7 +1931,11 @@ void main() {
           '/api/v1/servers/s1/owner',
           '{user_id: u2, password: long enough, code: 1}',
         ),
-        ('DELETE', '/api/v1/servers/s1', 'null'),
+        (
+          'POST',
+          '/api/v1/servers/s1/delete',
+          '{password: long enough, code: 2}',
+        ),
       ],
     );
   });

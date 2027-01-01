@@ -97,7 +97,7 @@ impl World {
             let refused = self.refused.get(&question.speaker.user).copied();
             answers.groups.insert(question.group_id, refused);
             let willing = question.people.iter().filter(|p| !self.unwilling.contains(p));
-            answers.accepts.extend(willing.map(|p| (*p, question.speaker.user)));
+            answers.accepts.extend(willing.map(|p| (question.group_id, *p)));
         }
         self.whispers.apply(&answers, self.now);
         self.deliver();

@@ -151,6 +151,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasStreamReactions: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -1075,8 +1076,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> deleteServer(String serverId) async {
-    _check('delete server $serverId');
+  Future<void> deleteServer(
+    String serverId,
+    Identity who, {
+    Proof? proof,
+  }) async {
+    _check('delete server $serverId with ${said(who)}');
+    _checkProof(proof);
     serverList = [
       for (final server in serverList)
         if (server.id != serverId) server,
@@ -1926,6 +1932,21 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     if (bytes.length != size) throw StateError('Wrong size');
     contents[fileId] = bytes;
   }
+
+  @override
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  ) => uploadFile(partId, size, content);
+
+  @override
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) => downloadFile(partId, target, size: size, onProgress: onProgress);
 
   @override
   Future<void> cancelFile(String fileId) async {

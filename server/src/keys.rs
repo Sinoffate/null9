@@ -27,7 +27,7 @@ use uuid::Uuid;
 use self::{
     call::{Call, Device, Saved},
     recording::Recordings,
-    watch::{Answer, Start, Watching},
+    watch::{Answer, Audience, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
         Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
@@ -42,7 +42,7 @@ use crate::{
     guests, knocks,
     limits::Limits,
     permissions::Permissions,
-    streams,
+    protection, streams,
 };
 
 pub use self::{
@@ -192,6 +192,11 @@ impl Calls {
     /// The channel, stream, user and watch group of every stream.
     pub fn running_streams(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).running()).unwrap_or_default()
+    }
+
+    /// Who sees the picture of this stream now. `None` while nothing of it is shared.
+    pub fn audience(&self, stream_id: Uuid) -> Option<Audience> {
+        lock(self.watching.as_ref()?).audience(stream_id)
     }
 
     /// Ends what is shared of these streams.
@@ -717,6 +722,16 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         answers.groups.insert(question.group_id, refused);
     }
     find_willing(&mut db, questions, &mut answers).await?;
+    for question in questions {
+        let Some(server) = servers.get(&question.channel_id) else { continue };
+        let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
+        // Like those who don't accept it, so that the speaker is not told who they are.
+        let people: Vec<Uuid> = question.people.iter().copied().collect();
+        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        for listener in out {
+            answers.accepts.remove(&(question.group_id, listener));
+        }
+    }
     Ok(answers)
 }
 
@@ -751,6 +766,7 @@ async fn find_willing(
     for question in questions {
         let pairs = question.people.iter().map(|listener| (*listener, question.speaker.user));
         let accepts = pairs.filter(|pair| willing.contains(&pair.0) && !blocked.contains(pair));
+        let accepts = accepts.map(|(listener, _)| (question.group_id, listener));
         answers.accepts.extend(accepts);
     }
     Ok(())
@@ -834,6 +850,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
+    app.lines.keep_only(id, &people);
     knocks::update(app, id, &people);
     if let Room::Conversation(id) = room {
         direct::follow_call(app, id, &people).await;

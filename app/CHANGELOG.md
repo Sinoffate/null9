@@ -170,6 +170,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Android, a call goes on while the screen is off or another app is in front. A notification
+  says meanwhile whether your microphone is open.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
   says so and helps you allow it, without leaving the call.
 - When you can't join a call, see whether the server's calls are down, it refused you, or a
@@ -276,8 +278,8 @@ The first version of the app, for testing calls between a few people.
   server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
-- Handing a server over to someone else asks for your password, and for your second step if you
-  have one.
+- Handing a server over to someone else, or deleting it, asks for your password, and for your
+  second step if you have one.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or

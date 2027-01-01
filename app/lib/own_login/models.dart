@@ -47,6 +47,11 @@ class LoginAim {
     : _name = 'give_server',
       step = 'handing over a server';
 
+  /// Deleting one server.
+  const LoginAim.deleteServer(String this._server)
+    : _name = 'delete_server',
+      step = 'deleting a server';
+
   static const tie = LoginAim._('tie', 'tying your account');
   static const deleteAccount = LoginAim._(
     'delete_account',

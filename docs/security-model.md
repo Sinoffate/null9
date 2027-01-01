@@ -22,6 +22,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Reactions to a stream, and who sends them | Encrypted in transit, never stored or logged | Yes. Other people only see how many there were |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
@@ -100,8 +101,9 @@ Then a stolen password is not enough to sign in.
 - That person can use up those tries, and then the owner's codes are refused too. Recovery codes
   still work then, because they are too long to guess and are limited only for each address.
 - Turning it off, or making new recovery codes, takes the password and a code. So does
-  [giving a server away](server-api.md#giving-a-server-away), because that can't be undone. An
-  answer from a key or a card counts for that one server only.
+  [giving a server away](server-api.md#giving-a-server-away) or
+  [deleting it](server-api.md#deleting-a-server), because neither can be undone. An answer from a
+  key or a card counts for that one server and step only.
 - For everything else, it does not protect a device that is already signed in. Turning it on offers
   to sign out the others.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
@@ -564,6 +566,25 @@ picked:
 - **Private messages** are read only if the person turns that on too, and never in
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
+
+## Buttons on headsets
+
+Pressing the button on a headset can mute, unmute or leave a call. It does nothing until the
+person chooses that, and only during a call.
+
+- **It can open the microphone in a pocket.** So a sound always says whether the microphone is
+  open or muted, also for someone who turned such sounds off. On Android, the notification of a
+  call says it on the locked phone too.
+- **It does only what the button on the screen does.** Someone muted by a moderator stays muted.
+- **The system can say "unmute" without a press.** Windows does so when a call begins. The app
+  drops that, and anything that asks for what is so already.
+- **The system learns that there is a call,** as with a phone call. It gets no names, neither of
+  people nor of a channel. On Android the call is not in the list of calls.
+- **While the phone rings or is in use,** the button belongs to the phone.
+- **During a call, a service on Android keeps the microphone** while other apps are in front or the
+  screen is off. Its notification shows all that time. It has no names, because everyone can read
+  it on a locked phone.
+- Trying the button in the settings changes nothing in a call.
 
 ## Words in pictures
 

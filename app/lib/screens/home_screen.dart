@@ -29,6 +29,7 @@ import '../files/line_link.dart';
 import '../files/text_files.dart';
 import '../files/text_page.dart';
 import '../friends/friends_view.dart';
+import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -316,6 +317,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.notifications.liveNews.addListener(_onLiveNews);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
+    widget.app.headset?.actions = _headsetActions;
     _isChannelOpen = _starter.takeShow();
     _starter.addListener(_onStarter);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
@@ -613,6 +615,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _watching.state.removeListener(_onWatching);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    if (widget.app.headset case final headset?
+        when identical(headset.actions, _headsetActions)) {
+      headset.actions = null;
+    }
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
@@ -692,6 +698,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
+
+  /// Kept, so that a newer screen's are not taken away.
+  late final HeadsetActions _headsetActions = (
+    mute: () => _callActions.mute,
+    leave: () => _callActions.leave(),
+  );
+
+  CallActions get _callActions =>
+      CallActions(context, _session, widget.settings, _priority);
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyUse use) {
@@ -1936,6 +1951,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         VoiceScope(
           voice: _session.voice,
           hotkeys: _hotkeys,
+          headset: _session.triesLater ? widget.app.headset : null,
+          onHotkeys: _hotkeys == null ? null : () => _showSettings(hotkeysPage),
           child: page.build(widget.settings, _session, widget.notifications),
         ),
       ),

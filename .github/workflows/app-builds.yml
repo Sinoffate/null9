@@ -29,7 +29,7 @@ env:
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
-  WEBRTC_RELEASE: webrtc-m150.7871.10-2
+  WEBRTC_RELEASE: webrtc-m150.7871.10-4
 
 defaults:
   run:
@@ -96,13 +96,13 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: d0a2a41ca3bde26ce00e7f04b2779f6f2da7f0c12bb0e87469d8adffd9b7f7e2
+            webrtc_sha256: be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: d4e5c2eefe96d84870012d9e00470926e52d22d982cfa1a381ab31d2fa1a5ec4
+            webrtc_sha256: 673688156373e1752a979507f53d5abc715d6808ffd97c47acf441d5689f0845
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
@@ -194,6 +194,10 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/call_recorder
         run: flutter test
+      - name: Test voice effects
+        if: matrix.name != 'Android'
+        working-directory: app/packages/voice_effects
+        run: flutter test
       - name: Test voice messages
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_messages
@@ -208,10 +212,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
-      - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
+      - name: Test the sounds, games, security keys, smart cards, copied secrets and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart test/direct/windows_clipboard_test.dart
       # Windows gives names, links and open files other meanings.
       - name: Test unpacking a shared save on Windows
         if: matrix.name == 'Windows'

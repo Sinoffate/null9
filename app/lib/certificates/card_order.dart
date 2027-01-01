@@ -21,7 +21,8 @@ enum CardPurpose {
   takeOver(6),
   deleteAccount(7),
   tie(8),
-  giveServer(9);
+  giveServer(9),
+  deleteServer(10);
 
   const CardPurpose(this.number);
 
