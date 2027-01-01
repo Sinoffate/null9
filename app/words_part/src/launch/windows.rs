@@ -76,6 +76,18 @@ pub struct Started {
 }
 
 impl Started {
+    pub fn code(&self) -> u32 {
+        let mut code = 0;
+        // SAFETY: the handle is open.
+        unsafe {
+            windows_sys::Win32::System::Threading::GetExitCodeProcess(
+                self.process.as_raw_handle(),
+                &mut code,
+            )
+        };
+        code
+    }
+
     pub fn take_pipes(&mut self) -> Option<(File, File)> {
         self.pipes.take()
     }
@@ -94,7 +106,8 @@ impl Drop for Started {
 
 /// Starts the program in a container without any permission.
 pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
-    let mut container = Container::new()?;
+    let begin = std::time::Instant::now();
+    let mut container = Container::new().map_err(|e| why("create profile", begin, e))?;
     let job = make_job()?;
     let (its_input, to_program) = pipe()?;
     let (from_program, its_output) = pipe()?;
@@ -157,15 +170,22 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
             &information.StartupInfo,
             &mut process,
         )
-    })?;
+    })
+    .map_err(|e| why("create process", begin, e))?;
     // SAFETY: both are new and ours.
     let process = unsafe {
         drop(OwnedHandle::from_raw_handle(process.hThread));
         OwnedHandle::from_raw_handle(process.hProcess)
     };
     // If this fails, the program ends with the job, and nothing has run.
-    container.delete_profile()?;
+    container.delete_profile().map_err(|e| why("delete profile", begin, e))?;
+    if begin.elapsed().as_millis() > 1000 { why("slow start", begin, io::Error::other("")); }
     Ok(Started { job, process, pipes: Some((to_program.into(), from_program.into())) })
+}
+
+fn why(step: &str, begin: std::time::Instant, error: io::Error) -> io::Error {
+    eprintln!("WHY {step}: {error:?} after {} ms", begin.elapsed().as_millis());
+    error
 }
 
 fn must(worked: BOOL) -> io::Result<()> {
@@ -361,6 +381,7 @@ pub fn tidy() {
         let is_ours = name.to_string_lossy().to_lowercase().starts_with(&ours);
         let age = folder.metadata().and_then(|about| about.created()).map(|made| made.elapsed());
         if is_ours && age.is_ok_and(|age| age.is_ok_and(|age| age > OLD)) {
+            eprintln!("WHY tidy {name:?} says it is older than {OLD:?}");
             // SAFETY: the name ends with a zero.
             unsafe { DeleteAppContainerProfile(wide(&name).as_ptr()) };
         }

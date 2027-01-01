@@ -1,0 +1,28 @@
+name: Words part trial
+on:
+  push:
+    branches: [claude/project-thread-6alpre]
+permissions:
+  contents: read
+jobs:
+  why:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app/words_part
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/words_part/sources
+          key: words-part-${{ hashFiles('app/words_part/build.rs') }}
+          enableCrossOsArchive: true
+      - run: rustup toolchain install
+      - run: cargo test --release --locked --test why -- --nocapture

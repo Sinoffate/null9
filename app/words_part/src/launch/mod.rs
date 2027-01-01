@@ -64,8 +64,22 @@ pub fn talk(
         let _ = say_answer.send(answer);
     });
     let left = || end.saturating_duration_since(Instant::now());
-    locked.recv_timeout(left()).map_err(|_| Stop::NotLocked)?;
-    match answer.recv_timeout(left()) {
+    let begin = Instant::now();
+    let why = |step: &str, e: &dyn std::fmt::Debug| {
+        #[cfg(windows)]
+        eprintln!("WHY {step}: {e:?} after {} ms, code {:#x}", begin.elapsed().as_millis(), started.code());
+        #[cfg(not(windows))]
+        let _ = (step, e, begin);
+    };
+    locked.recv_timeout(left()).map_err(|e| {
+        why("not locked", &e);
+        Stop::NotLocked
+    })?;
+    let answered = answer.recv_timeout(left());
+    if !matches!(answered, Ok(Ok(_))) {
+        why("no answer", &answered);
+    }
+    match answered {
         Ok(answer) => answer.map_err(|_| Stop::Ended),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(Stop::TooLong),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(Stop::Ended),
