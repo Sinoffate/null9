@@ -247,6 +247,19 @@ void main() {
       expect(table.turns.current, _ann);
     });
 
+    test('takes two quick changes one after the other', () async {
+      await join();
+      await hearTable(turns: const TurnList(revision: 5));
+      await Future.wait([
+        table.change((now) => now.withName('Orc')),
+        table.change((now) => now.withName('Elf')),
+      ]);
+      expect(api.log.skip(api.log.length - 2), [
+        'turns workshop 5 Orc',
+        'turns workshop 6 Orc, Elf',
+      ]);
+    });
+
     test('counts two presses on "Next" at once as one', () async {
       await join();
       await hearTable(turns: list);

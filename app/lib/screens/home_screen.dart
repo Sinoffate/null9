@@ -526,6 +526,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _wasSeen = false;
 
   void _onSession() {
+    // It stands in the same place.
+    if (_session.thread != null) _isTableOpen = false;
     final isSeen = _session.isCameraOn;
     if (isSeen == _wasSeen) return;
     _wasSeen = isSeen;
@@ -923,6 +925,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _showChannel({bool keepsPins = false}) => setState(() {
     _isChannelOpen = true;
     _pane = _Pane.channel;
+    _isTableOpen = false;
     if (!keepsPins) _pins = null;
   });
 
@@ -986,6 +989,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _keptTabs.remove(channel.id);
     }
     _task = null;
+    _isTableOpen = false;
     _pins = (channelId: channel.id, covers: _session.thread);
   });
 
@@ -1439,7 +1443,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     priority: _priority,
     recordings: _recordings,
     whispers: _whispers,
-    table: _table,
     starter: _starter,
     onOpen: _openCall,
     onWatch: _openWatched,
@@ -1906,7 +1909,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     session: _session,
     table: _table,
     shows: (roll) =>
-        !(_isTableShown && _session.thread == null && _pinsChannel == null) &&
+        !_isTableShown &&
         channel.id == _session.callChannel?.id &&
         !(roll.isHidden && _isSeenByOthers),
     child: page,
@@ -2264,6 +2267,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasDirect: _hasDirect,
                           hasStatuses: _session.showsStatuses,
                           hasControl: _hasControl,
+                          hasShortCommands: _session.shortCommands != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -2734,6 +2738,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasDirect: _hasDirect,
                       hasStatuses: _session.showsStatuses,
                       hasControl: _hasControl,
+                      hasShortCommands: _session.shortCommands != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -2936,6 +2941,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           builder: (context, _) => ServerNavigation(
             open: _openServer,
             openMessage: _openMessage,
+            openShortCommands: () => _showSettings(shortCommandsPage),
             child: TasksScope(
               show: _showTasks,
               child: PinsScope(
@@ -2960,6 +2966,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             session: _session,
                             priority: _priority,
                             sleepTimer: _sleepTimer,
+                            table: _table,
                             recordings: _recordings,
                             whispers: _whispers,
                             settings: widget.settings,

@@ -116,17 +116,46 @@ Future<void> showActivities(BuildContext context, Session session) {
       _ActivitiesSheet(session: session, starter: context, close: phone.close),
     );
   }
-  // On a tablet the buttons of the call stand beside it.
-  return showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: context.palette.panel,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheet) => _ActivitiesSheet(
-      session: session,
-      starter: context,
-      close: () => Navigator.pop(sheet),
-    ),
+  // Elsewhere the buttons of the call stand beside it.
+  return showCallWindow(
+    context,
+    _ActivitiesWindow(session: session, starter: context),
+    keepsCall: true,
+  );
+}
+
+class _ActivitiesWindow extends StatelessWidget {
+  const _ActivitiesWindow({required this.session, required this.starter});
+
+  final Session session;
+
+  /// Where activities start from, because the window is gone by then.
+  final BuildContext starter;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session, session.calls.state]),
+    builder: (context, _) {
+      final groups = activitiesOf(session);
+      if (groups.isEmpty) {
+        // The call is over.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && (ModalRoute.isCurrentOf(context) ?? false)) {
+            Navigator.pop(context);
+          }
+        });
+      }
+      return CallWindow(
+        title: 'Activities',
+        children: [
+          for (final group in groups)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _entries(starter, group, (_) => Navigator.pop(context)),
+            ),
+        ],
+      );
+    },
   );
 }
 

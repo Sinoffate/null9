@@ -6,6 +6,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../sleep_timer/sleep_timer.dart';
+import '../tabletop/call_table.dart';
 import '../stream_log/stream_summary.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
@@ -29,6 +30,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.table,
     required this.openTable,
     required this.openEvent,
     required this.openSummary,
@@ -72,7 +74,10 @@ class CallPlaces extends InheritedWidget {
   /// What a phone opens above the call panel. A window that fills the screen has its own.
   final PhoneSheet sheet;
 
-  /// Shows the dice and the list of turns.
+  /// The dice and turns of the call.
+  final CallTable table;
+
+  /// Shows them.
   final VoidCallback openTable;
 
   static CallPlaces? maybeOf(BuildContext context) =>
@@ -114,6 +119,7 @@ Future<T?> showCallWindow<T>(
       whispers: places.whispers,
       settings: places.settings,
       sleepTimer: places.sleepTimer,
+      table: places.table,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
       openSound: () => leave(places.openSound),

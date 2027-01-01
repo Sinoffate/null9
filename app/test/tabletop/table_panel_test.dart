@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
+import 'package:null9/interfaces/arcade/arcade_interface.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/tabletop/dice.dart';
@@ -125,23 +127,57 @@ void main() {
       expect(find.byType(VoiceView), findsOneWidget);
     });
 
-    testDesktop('makes room for what is kept in a channel, and comes back', (
+    testDesktop('goes for a thread and for what is kept in a channel', (
       tester,
     ) async {
       it.settings.triesNext = true;
       it.api.serverList = [serverWith(hasPins: true)];
       await join(tester);
-      await open(tester);
       it.session.selectChannel('netcode');
       await tester.pumpAndSettle();
-      await tapOn(tester, find.byTooltip('Kept here'));
-      expect(panel, findsNothing);
-      await tapOn(tester, find.byTooltip('Close what is kept here'));
-      expect(panel, findsOneWidget);
-      await tapOn(tester, find.byTooltip('Kept here'));
+      await it.session.timeline!.send('Hello');
+      await tester.pumpAndSettle();
       it.session.selectChannel('room');
       await tester.pumpAndSettle();
-      expect(panel, findsOneWidget);
+      for (final (what, close) in [
+        (
+          () => tapOn(tester, find.byTooltip('Kept here')),
+          () => tapOn(tester, find.byTooltip('Close what is kept here')),
+        ),
+        (
+          () async =>
+              it.session.openThread(it.session.timeline!.messages.single),
+          () async => it.session.closeThread(),
+        ),
+      ]) {
+        it.session.selectChannel('room');
+        await tester.pumpAndSettle();
+        await open(tester);
+        it.session.selectChannel('netcode');
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        await what();
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        await close();
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+      }
+    });
+
+    testDesktop('goes for another channel, and for the call itself', (
+      tester,
+    ) async {
+      await join(tester, size: const Size(900, 700));
+      for (final place in ['netcode', 'In Staff room']) {
+        it.session.selectChannel('room');
+        await tester.pumpAndSettle();
+        await open(tester);
+        expect(panel, findsOneWidget);
+        await tapOn(tester, find.text(place));
+        expect(panel, findsNothing, reason: place);
+      }
+      expect(find.byType(VoiceView), findsOneWidget);
     });
 
     testDesktop('goes when the call ends', (tester) async {
@@ -576,6 +612,15 @@ void main() {
       expect(find.text('It is your turn'), findsOneWidget);
     });
 
+    testWidgets('a window over the call says whose turn it is', (tester) async {
+      await join(tester, size: phone);
+      await hearTable(tester, turns: _list.at('b'));
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Sleep timer…'));
+      await tapOn(tester, find.text('Done').last);
+      expect(it.api.log.last, 'next room 5');
+    });
+
     testWidgets('has a page with two tabs, and remembers the last', (
       tester,
     ) async {
@@ -610,6 +655,35 @@ void main() {
       final next = tester.getRect(button('Next'));
       expect(next.bottom, lessThan(phone.height));
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('in the arcade hall', () {
+    setUpAll(
+      () => Future.wait([for (final font in SceneFont.values) font.load()]),
+    );
+    setUp(() => it.settings.interface = arcadeInterface.id);
+
+    testDesktop('the activities leave the buttons of the call in reach', (
+      tester,
+    ) async {
+      await join(tester);
+      it.session.selectChannel('netcode');
+      await tester.pumpAndSettle();
+      await tapOn(tester, button('More'));
+      await tapOn(tester, find.text('Activities'));
+      expect(find.text('Dice and turns'), findsOneWidget);
+      await tapOn(tester, find.text('Leave'));
+      expect(it.session.callChannel, isNull);
+      expect(find.text('Dice and turns'), findsNothing);
+    });
+
+    testDesktop('the call says once that it is this person\'s turn', (
+      tester,
+    ) async {
+      await join(tester);
+      await hearTable(tester, turns: _list.at('b'));
+      expect(find.text('It is your turn'), findsOneWidget);
     });
   });
 }

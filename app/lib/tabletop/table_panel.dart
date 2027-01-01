@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../permissions/parts.dart' show Muted, askFirst, askName;
-import '../permissions/ranks.dart';
 import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -382,9 +381,7 @@ class _TablePanelState extends State<TablePanel> {
                         fontWeight: isNow ? FontWeight.bold : null,
                         color: id == null
                             ? null
-                            : palette.roleOnMain(
-                                widget.session.colourRoleOf(id)?.color,
-                              ),
+                            : palette.roleOnMain(_table.colourOf(id)),
                       ),
                     ),
                   ),

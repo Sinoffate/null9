@@ -58,6 +58,7 @@ class MessageTile extends StatefulWidget {
     this.onDecide,
     this.onMakeTask,
     this.onShowTask,
+    this.onSaveCommand,
     this.onDelete,
   });
 
@@ -96,6 +97,9 @@ class MessageTile extends StatefulWidget {
 
   /// Shows the open task that was made from it. Then nobody makes a second one by accident.
   final VoidCallback? onShowTask;
+
+  /// Saves the text as a short command of this person.
+  final VoidCallback? onSaveCommand;
   final VoidCallback? onDelete;
 
   @override
@@ -219,6 +223,12 @@ class _MessageTileState extends State<MessageTile> {
           icon: Icons.check_box_outlined,
           text: 'Make a task',
           onPressed: make,
+        ),
+      if (widget.onSaveCommand case final save? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.short_text,
+          text: 'Save as a short command',
+          onPressed: save,
         ),
     ];
     final items = menuGroups([

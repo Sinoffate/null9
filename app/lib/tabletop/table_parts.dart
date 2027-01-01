@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
-import '../permissions/ranks.dart';
 import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -47,9 +46,7 @@ class PersonRoll extends StatelessWidget {
     return RollCard(
       roll: roll,
       name: name,
-      nameColour: context.palette.roleOnMain(
-        session.colourRoleOf(roll.userId)?.color,
-      ),
+      nameColour: context.palette.roleOnMain(table.colourOf(roll.userId)),
       picture: PersonPicture(id: roll.userId, name: name, size: 20),
     );
   }

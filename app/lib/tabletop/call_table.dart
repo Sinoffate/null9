@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 
@@ -6,6 +7,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/call_service.dart';
+import '../permissions/ranks.dart';
 import '../state/session.dart';
 import 'dice.dart';
 import 'turns.dart';
@@ -121,6 +123,11 @@ class CallTable extends ChangeNotifier {
   bool isMe(String? userId) => userId == _me;
 
   bool isHere(String userId) => _session.callersInCall.containsKey(userId);
+
+  /// Of their name. Null while another server is open, which has roles of its own.
+  Color? colourOf(String userId) => _session.serverId == _session.callServerId
+      ? _session.colourRoleOf(userId)?.color
+      : null;
 
   String nameOf(String userId) =>
       _session.nameOf(userId, serverId: _session.callServerId);
@@ -244,11 +251,26 @@ class CallTable extends ChangeNotifier {
   }
 
   /// Replaces the list of turns with what [change] makes of it. Throws an [ApiException] if
-  /// that is refused, also because someone else was faster.
-  Future<void> change(TurnList Function(TurnList now) change) =>
-      _sendTurns((channelId) {
-        return _session.api.setTurns(channelId, change(_turns));
-      });
+  /// that is refused, also because someone else was faster. Quick changes wait for the ones
+  /// before, or they would count as someone else's.
+  Future<void> change(TurnList Function(TurnList now) change) {
+    final channelId = _channelId;
+    final before = _changing;
+    Future<void> send() async {
+      await before;
+      if (channelId != _channelId) return;
+      await _sendTurns(
+        (channelId) => _session.api.setTurns(channelId, change(_turns)),
+      );
+    }
+
+    final sent = send();
+    // Whoever asked for it hears that it failed.
+    _changing = sent.then((_) {}, onError: (_) {});
+    return sent;
+  }
+
+  Future<void>? _changing;
 
   /// Gives the turn to the next one. If someone else did so at the same moment, that counts.
   Future<void> next() async {

@@ -96,6 +96,7 @@ class WatchesHere extends StatelessWidget {
       recordings: places.recordings,
       whispers: places.whispers,
       sleepTimer: places.sleepTimer,
+      table: places.table,
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,
