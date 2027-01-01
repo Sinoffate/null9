@@ -5,6 +5,7 @@
 //! The app calls everything here. [`speech_speak`] takes a while, so not on the thread that
 //! draws the app.
 
+mod patience;
 #[cfg_attr(not(windows), path = "flite.rs")]
 mod voices;
 mod wav;
@@ -33,13 +34,17 @@ pub(crate) enum Failure {
     /// This system has no voice. The one on Linux is always there.
     #[cfg_attr(not(windows), expect(dead_code))]
     NoVoice,
+    /// The system had not answered after a long wait.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    TooSlow,
     Other,
 }
 
 /// What came of speaking. The same as `Spoken` in Dart.
 #[repr(C)]
 pub struct Spoken {
-    /// 0 is fine, 1 means that there is no voice, and 2 is any other fault.
+    /// 0 is fine, 1 means that there is no voice, 2 is any other fault, and 3
+    /// means that the system did not answer in time.
     status: i32,
     /// Samples a second.
     rate: u32,
@@ -59,6 +64,7 @@ impl From<Result<Sound, Failure>> for Spoken {
             }
             Err(Failure::NoVoice) => failed(1),
             Err(Failure::Other) => failed(2),
+            Err(Failure::TooSlow) => failed(3),
         }
     }
 }

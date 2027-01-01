@@ -2,8 +2,8 @@
 
   python3 -I deploy/test_updates.py
 
-It needs Docker, git and the ports that test.sh needs, and refuses to run where a server is
-set up. It signs its own versions with throwaway keys and serves them on this machine.
+It needs Docker 28, git, openssl, sudo or root, and the ports that test.sh needs, and refuses to
+run where a server is set up. It signs its own versions with throwaway keys and serves them on this machine.
 """
 
 import functools
@@ -23,18 +23,21 @@ from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parent
 ROOT = DEPLOY.parent
-sys.path.insert(0, str(ROOT / "release"))
+sys.path[:0] = [str(ROOT / "release"), str(DEPLOY)]
 
 import sign  # noqa: E402
+import test_spare  # noqa: E402
 
 PROJECT = "null9-test"
 UPDATER = "null9-updater-test"
 IMAGE = f"{PROJECT}-server:latest"
 GOOD = "0.3.0-test.7"
 BAD = "0.3.0-test.8"
+WORSE = "0.3.0-test.9"
+TRIAL = f"{PROJECT}-try"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "backups", ".env", "settings.env", "compose.override.yaml")
+LEFT = ("secrets", "files", "nightly", "update", "backups", "spare", ".env", "settings.env", "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 
@@ -137,6 +140,24 @@ def build(tag, text):
     run("docker", "build", "-q", "-t", tag, "-", input=text)
 
 
+def stand_in(tag, text, script):
+    """A version that is a shell script. In the trial, `is_trial` is true."""
+    folder = Path(tempfile.mkdtemp(dir=SECRET.parent))
+    start = (
+        "#!/bin/sh\n"
+        'sql() { psql -h /run/postgresql -U null9 -d null9 -qAt -v ON_ERROR_STOP=1 -c "$1"; }\n'
+        "is_trial() { ! grep -q 00000000 /proc/net/route; }\n"
+    )
+    (folder / "null9-server").write_text(start + script)
+    (folder / "null9-server").chmod(0o755)
+    (folder / "Dockerfile").write_text(f"{text}\nCOPY null9-server /null9-server\nENTRYPOINT [\"/null9-server\"]\n")
+    run("docker", "build", "-q", "-t", tag, folder)
+
+
+def trial_leftovers():
+    return run("docker", "ps", "-aq", "--filter", f"name={TRIAL}") + run("docker", "volume", "ls", "-q", "--filter", f"name={TRIAL}")
+
+
 def status():
     try:
         return json.loads((DEPLOY / "update/status/status.json").read_text())
@@ -151,6 +172,14 @@ def finished(since):
             return f"{shown['state']} {shown['detail']} {shown['version']}".split()
         time.sleep(0.5)
     sys.exit(f"FAIL: the update does not end: {status()}")
+
+
+def wait_for(moment):
+    for _ in range(600):
+        if status()["detail"] == moment:
+            return
+        time.sleep(0.1)
+    sys.exit(f"FAIL: it never says {moment}: {status()}")
 
 
 def press(server=None):
@@ -186,7 +215,7 @@ def clean_up(saved):
         (["docker", "compose", "-p", UPDATER, "-f", "updater/compose.yaml", "down"], helper),
         (["docker", "compose", "down", "--volumes"], os.environ),
         (["docker", "image", "rm", "-f", IMAGE, f"{PROJECT}-server:before", UPDATER, f"null9-server:{GOOD}",
-          f"null9-server:{BAD}"], os.environ),
+          f"null9-server:{BAD}", f"null9-server:{WORSE}", "null9-worse", "null9-not-this"], os.environ),
     ):
         subprocess.run(command, cwd=DEPLOY, env=where, capture_output=True, check=False)
         if command[-1] == "--volumes":
@@ -200,6 +229,16 @@ def clean_up(saved):
     for path, content in saved.items():
         path.write_bytes(content)
     (DEPLOY / "from-the-update").unlink(missing_ok=True)
+
+
+def clean_up_spare(work):
+    if (work / "spare/.env").exists():
+        test_spare.Machine(work / "spare", test_spare.SPARE).compose("down", "--volumes", ok=False)
+        test_spare.run("docker", "image", "rm", f"{test_spare.SPARE}-server", ok=False)
+    test_spare.network_tool("link", "del", test_spare.INTERFACE, ok=False)
+    # Some of it belongs to root.
+    subprocess.run(["docker", "run", "--rm", "-v", f"{work}:/work", "--entrypoint", "rm", UPDATER, "-rf", "/work/spare"],
+                   capture_output=True, check=False)
 
 
 def main(work):
@@ -323,16 +362,37 @@ def main(work):
     refused("a version without a signature is refused", "not-trusted")
     check("the server ran all the while", server.ask("GET", "/servers")[0]["name"] == "Kept")
 
+    # From here on, the server has a spare, which follows through all of the updates.
+    folder = work / "spare"
+    main_machine = test_spare.Machine(DEPLOY, PROJECT)
+    spare = test_spare.Machine.another(folder, test_spare.SPARE, 2, f"{PROJECT}-server")
+    spare.set_up()
+    test_spare.make_private_network()
+    test_spare.join(main_machine, spare)
+    keeps_override()
+
+    def still_follows():
+        test_spare.wait_for("the spare still follows", lambda: spare("./spare.sh", "status", ok=False).returncode == 0)
+        names = spare.sql("SELECT string_agg(name, ' ') FROM servers")
+        check("and has what the main has", names == database("-d", "null9", "-c", "SELECT string_agg(name, ' ') FROM servers"), names)
+
+    def running():
+        return run("docker", "inspect", "--format", "{{.Id}} {{.State.StartedAt}} {{.RestartCount}}",
+                   *(f"{PROJECT}-{name}-1" for name in ("server", "caddy", "livekit", "database")))
+
     kept = (DEPLOY / "app-updates.sh").read_bytes()
     keys = (DEPLOY / "secrets/two-factor-key").read_text()
     versions.add(GOOD, good)
     versions.show("0.3.0-test.6", GOOD, "not-a-version", "0.3.0-test.99999999")
     seen = update(server)
     check("a signed version is installed", seen == ["done", GOOD], seen)
+    check("it says how long the change of the database took", status().get("change_seconds") == 0, status())
+    check("the copy of the database is gone", trial_leftovers() == "", trial_leftovers())
     server.wait()
     check("nobody has to sign in again, and all is there", server.ask("GET", "/servers")[0]["name"] == "Kept")
     check("the server knows its version", server.ask("GET", "/version")["version"] == GOOD)
     keeps_override()
+    still_follows()
     keeps_backups()
     said = (DEPLOY / "from-the-update").read_text()
     check("the new setup.sh reaches neither Docker nor the helper", said == "ran\n", said)
@@ -349,9 +409,56 @@ def main(work):
     query = "INSERT INTO direct_devices (session_id, user_id, device_key) SELECT id, user_id, 'kept' FROM sessions"
     database("-c", query)
 
-    # It ruins the database and never starts.
-    build(f"null9-server:{BAD}", f"FROM {postgres}\nLABEL org.opencontainers.image.version={BAD}\n"
-          'ENTRYPOINT ["psql", "-h", "/run/postgresql", "-U", "null9", "-c", "DROP TABLE servers CASCADE"]\n')
+    # It doesn't start on what is in the database, and its error holds a name from there.
+    before = running()
+    stand_in(f"null9-server:{WORSE}", f"FROM {postgres}\nLABEL org.opencontainers.image.version={WORSE}",
+             "echo while executing migration 7: Kept >&2\nsql 'SELECT name::int FROM servers'\nexit 1\n")
+    versions.add(WORSE, pack(work, "worse", f"null9-server:{WORSE}"))
+    run("docker", "tag", f"null9-server:{WORSE}", "null9-worse")
+    versions.show(WORSE, GOOD)
+    seen = update(server)
+    check("a version that does not start on a copy is not installed", seen == ["failed", "check-failed", WORSE], seen)
+    check("the server never went away for it", running() == before, [before, running()])
+    check("the copy is gone after that too", trial_leftovers() == "", trial_leftovers())
+
+    def helper_log():
+        name = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
+        return subprocess.run(["docker", "logs", name], capture_output=True, text=True, check=True).stderr
+
+    said = helper_log()
+    check("the helper's log says why, without what is in the database",
+          "22P02" in said and "while executing migration 7\n" in said and "Kept" not in said, said)
+
+    # By hand, with the image that was just built.
+    def by_hand(*arguments):
+        done = subprocess.run(["./try-update.sh", *arguments], cwd=DEPLOY, capture_output=True, text=True, check=False)
+        return done.returncode, done.stdout + done.stderr
+
+    code, said = by_hand()
+    check("by hand, a version that starts is fine", code == 0 and "It starts" in said, said)
+    run("docker", "tag", IMAGE, "null9-not-this")
+    run("docker", "tag", "null9-worse", IMAGE)
+    code, said = by_hand()
+    check("by hand, one that does not start is named", code == 3 and "does not start" in said and "Kept" not in said, [code, said])
+    run("docker", "tag", "null9-not-this", IMAGE)
+    os.environ["NULL9_TRY_SPARE_MB"] = "999999999"
+    code, said = by_hand()
+    check("by hand, it says when there is too little space", code == 4 and "space" in said, [code, said])
+    del os.environ["NULL9_TRY_SPARE_MB"]
+    check("none of that leaves anything or touches the server", trial_leftovers() == "" and running() == before)
+
+    # It starts on the copy, if that has no network and no keys. On the real database it ruins
+    # that, and never starts.
+    stand_in(f"null9-server:{BAD}", f"FROM {postgres}\nLABEL org.opencontainers.image.version={BAD}", """
+if ! is_trial; then sql 'DROP TABLE servers CASCADE'; exit 1; fi
+if [ "${1:-}" = healthcheck ]; then sql 'SELECT 1 / count(*) FROM _sqlx_migrations WHERE version = 99999'; exit; fi
+if [ -n "$(ls /run/secrets /files /update /nightly 2> /dev/null)" ] || env | grep -Eq 'KEY|SECRET|CODE'; then exit 1; fi
+[ "$(sql 'SELECT name FROM servers')" = Kept ] || exit 1
+[ "$(sql 'SELECT count(*) FROM call_groups')" = 0 ] || exit 1
+sleep 5
+sql "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (99999, 'x', true, '', 7200000000)"
+exec sleep 1000
+""")
     files = {name: (DEPLOY / name).read_bytes() for name in ("compose.yaml", "setup.sh", ".env")}
     bad = pack(work, "bad", f"null9-server:{BAD}",
                lambda deploy: (deploy / "Caddyfile").write_text("not a Caddyfile {"))
@@ -367,12 +474,30 @@ def main(work):
         devices = database("-c", "SELECT count(*) FROM direct_devices WHERE device_key = 'kept'")
         check("private messages are back too", devices == "1", devices)
         keeps_override()
+        still_follows()
         keeps_backups()
 
-    is_back("a version that does not start is undone", update(server), "did-not-start")
-    helper = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
-    said = subprocess.run(["docker", "logs", helper], capture_output=True, text=True, check=True).stderr
-    check("the helper's log says why", "DROP TABLE" in said, said)
+    before = running()
+    press(server)
+    wait_for("checking")
+    container = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
+    for _ in range(100):
+        if trial_leftovers():
+            break
+        time.sleep(0.1)
+    check("the copy is there while it is tried", trial_leftovers() != "")
+    run("docker", "kill", container)
+    run("docker", "start", container)
+    for _ in range(60):
+        if status()["state"] == "idle":
+            break
+        time.sleep(1)
+    check("a check that was cut short leaves nothing behind", status()["state"] == "idle" and
+          trial_leftovers() == "" and running() == before, [status(), trial_leftovers()])
+
+    is_back("a version that only fails on the real server is undone", update(server), "did-not-start")
+    check("the helper's log says why", "servers" in helper_log(), helper_log())
+    check("the check had said how long the change takes", status().get("change_seconds") == 8, status())
     listed = run("docker", "run", "--rm", "-v", f"{DEPLOY}/backups:/backups:ro", "--entrypoint", "pg_restore", postgres,
                  "-l", f"/backups/before-{BAD}.backup")
     check("a backup has no groups of private messages", "TABLE DATA public conversations " in listed and
@@ -380,15 +505,25 @@ def main(work):
     # As when the machine stops: while it starts the new version, and while it goes back.
     for moment, press_in in (("starting", server), ("going-back", None)):
         press(press_in)
-        for _ in range(600):
-            if status()["detail"] == moment:
-                break
-            time.sleep(0.1)
+        wait_for(moment)
         container = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
         run("docker", "kill", container)
         during = status()
         run("docker", "start", container)
         is_back(f"an update that was cut short is undone ({moment})", finished(during), "interrupted")
+
+    # Without space for a copy, the same button goes on without one.
+    os.environ["NULL9_TRY_SPARE_MB"] = "999999999"
+    run("./app-updates.sh", "on", "--test-versions", cwd=DEPLOY)
+    time.sleep(5)
+    before = running()
+    seen = update()
+    check("too little space for a copy is said before anything stops",
+          seen == ["failed", "check-space", BAD] and running() == before and trial_leftovers() == "", seen)
+    is_back("another press goes on without the check", update(), "did-not-start")
+    seen = update()
+    check("but only once", seen == ["failed", "check-space", BAD], seen)
+    del os.environ["NULL9_TRY_SPARE_MB"]
 
     run("./app-updates.sh", "off", cwd=DEPLOY)
     check("it can be turned off", server.ask("GET", "/version")["update"] is None)
@@ -403,9 +538,9 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "database-setup.sh", "invite.html",
-            "livekit.yaml", "restore.sh",
-            "setup.sh")))
+            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "compose.machine.yaml",
+            "compose.spare.yaml", "database-setup.sh", "invite.html", "livekit.yaml", "machine.sh", "move.sh", "restore.sh", "setup.sh",
+            "spare-parts.sh", "spare.sh", "spares.sql", "try-update.sh") if (DEPLOY / name).exists()))
     }
     with tempfile.TemporaryDirectory() as temporary:
         SECRET = Path(temporary) / "secret"
@@ -420,5 +555,6 @@ if __name__ == "__main__":
                     subprocess.run(["docker", "logs", "--tail", "60", name], check=False)
             raise
         finally:
+            clean_up_spare(Path(temporary))
             clean_up(kept_files)
     print("All good.")

@@ -289,6 +289,76 @@ async fn a_phone_stays_quiet_where_its_owner_wants_that(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_task_from_someone_blocked_tells_nobody(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let block = format!("/me/blocks/{}", cat.id);
+    bob.put(&block, Value::Null).await.ok(204);
+    let mut live = bob.live(json!({})).await;
+    live.next_of("ready").await;
+
+    // Neither with a new task nor with one that was there. Cat learns nothing of the block.
+    let body = json!({ "title": "x", "assigned_to": bob.id });
+    let task = make(&cat, &channel, body).await.ok(201);
+    assert_eq!(task["assigned_to"], json!(bob.id));
+    let other = text(&make(&cat, &channel, json!({ "title": "y" })).await.ok(201)["id"]);
+    change(&cat, &other, json!({ "assigned_to": bob.id })).await.ok(200);
+    assert_eq!(bob.quiet().await.next().await, json!({ "notices": [] }));
+    // It stands in the list all the same.
+    assert_eq!(bob.get("/me/tasks").await.ok(200)["tasks"][0]["is_new"], true);
+
+    // Whoever else gives one is heard. It is the first that the person is told of.
+    let body = json!({ "title": "z", "assigned_to": bob.id });
+    let heard = text(&make(&ann, &channel, body).await.ok(201)["id"]);
+    assert_eq!(told(&mut live, "task_given").await["task_id"], json!(heard));
+    let shown = bob.quiet().await.next().await["tasks"].clone();
+    assert_eq!((shown.as_array().unwrap().len(), &shown[0]["task_id"]), (1, &json!(heard)));
+}
+
+#[sqlx::test]
+async fn a_moderator_can_delete_a_task_and_the_log_says_so(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let body = json!({ "title": "secret words", "assigned_to": cat.id });
+    let task = text(&make(&bob, &channel, body).await.ok(201)["id"]);
+    let path = format!("/tasks/{task}");
+    // Not even whoever made it, and nobody learns of one that they can't see.
+    bob.delete(&path).await.ok(403);
+    except(&ann, &channel, &bob, json!(["view_channel"])).await;
+    bob.delete(&path).await.ok(404);
+
+    let mut live = cat.live(json!({})).await;
+    live.next_of("ready").await;
+    let mut phone = cat.quiet().await;
+    assert_eq!(phone.next().await["tasks"][0]["task_id"], json!(task));
+    ann.delete(&path).await.ok(204);
+    assert_eq!(told(&mut live, "task_seen").await["task_id"], json!(task));
+    assert_eq!(phone.next().await, json!({ "notices": [] }));
+    ann.delete(&path).await.ok(404);
+    ann.get(&path).await.ok(404);
+    assert!(open(&ann, &channel).await.is_empty());
+
+    let log = ann.get(&format!("/servers/{id}/log?action=task_deleted")).await.ok(200);
+    let entry = &log["entries"][0];
+    assert_eq!((&entry["actor_id"], &entry["user_id"]), (&json!(ann.id), &json!(bob.id)));
+    assert_eq!(entry["channel_id"], json!(channel));
+    assert_eq!(log["entries"].as_array().unwrap().len(), 1);
+    assert!(!log.to_string().contains("secret"));
+
+    // A done one goes as well.
+    let old = text(&make(&cat, &channel, json!({ "title": "old" })).await.ok(201)["id"]);
+    change(&cat, &old, json!({ "done": true })).await.ok(200);
+    ann.delete(&format!("/tasks/{old}")).await.ok(204);
+    assert!(done(&ann, &channel).await.is_empty());
+}
+
+#[sqlx::test]
 async fn others_hear_of_changes_live_and_nothing_becomes_unread(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
@@ -348,7 +418,9 @@ async fn deleting_the_message_takes_its_words_out(db: PgPool) {
         assert_eq!((&shown["message_id"], &shown["message_deleted"]), (&Value::Null, &json!(true)));
     }
     assert_eq!(show(&ann, &other).await["title"], "never mind", "it never had that link");
-    let left = "SELECT count(*) FROM tasks t WHERE t::text LIKE '%555%' OR message_id IS NOT NULL";
+    // The whole number, because a random id can have a part of it.
+    let left = "SELECT count(*) FROM tasks t
+                WHERE t::text LIKE '%555_0100_123%' OR message_id IS NOT NULL";
     assert_eq!(sqlx::query_scalar::<_, i64>(left).fetch_one(&server.db).await.unwrap(), 0);
     // Whoever still had the old one open does not put the words back by accident.
     let stale = json!({ "version": version, "due": "2027-01-02" });

@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_list.dart';
+import '../files/line_link.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
+import '../reports/report_window.dart';
 import '../screens/menu_parts.dart';
 import '../screens/message_tile.dart';
 import '../screens/parts.dart';
@@ -104,8 +106,8 @@ class ChatLine extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(48, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(
-                  fontFamily: Palette.textFont,
+                textStyle: TextStyle(
+                  fontFamily: context.palette.buttonFont,
                   fontSize: 14,
                 ),
               ),
@@ -371,6 +373,16 @@ class _ChatMessageState extends State<ChatMessage> {
           username: person.username,
         ),
       [
+        if (person != null && widget.session.mayReport(person.id))
+          reportRow(
+            () => unawaited(
+              showReportWindow(
+                context,
+                widget.session,
+                ReportedPrivate(_chat, person, message: _message),
+              ),
+            ),
+          ),
         if (isMine)
           MenuRow(
             icon: Icons.delete_outline,
@@ -450,7 +462,18 @@ class _ChatMessageState extends State<ChatMessage> {
                 ),
               if (message.files.isNotEmpty)
                 if (session.direct case final direct?)
-                  FileList(api: direct, files: message.files),
+                  FileList(
+                    api: direct,
+                    files: message.files,
+                    linkTo: (file, line) => LineLink(
+                      server: session.address.authority,
+                      // The server gave it one before it had any message.
+                      chatId: _chat.id!,
+                      messageId: message.id,
+                      fileId: file.id,
+                      line: line,
+                    ),
+                  ),
             ],
             if (message.reactions.isNotEmpty)
               ReactionRow(

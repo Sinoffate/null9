@@ -1,6 +1,6 @@
 //! "Something broke": a text channel and a voice channel for the people who sort it out, with a
 //! timeline of what happened. While it is over, nobody can write in the text channel: see
-//! `Access::require_open`.
+//! `Access::require_not_over`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -18,15 +18,16 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     calls::{OVER_AFTER, Seen},
-    channels::{self, Kind},
+    channels::{self, Kind, New},
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path},
     log::Entry as LogEntry,
     messages::{self, Message},
     order,
-    overrides::Place,
+    overrides::{self, Place},
     permissions::Permissions,
+    sound::Sound,
     tasks::which_visible,
     text,
 };
@@ -610,20 +611,8 @@ async fn make_channel(
     kind: Kind,
 ) -> Result<Uuid> {
     let position = order::last_channel(&mut *db, server_id, None).await?;
-    let id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO channels (id, server_id, name, topic, position, kind)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(id)
-    .bind(server_id)
-    .bind(name)
-    .bind(topic)
-    .bind(position)
-    .bind(kind)
-    .execute(db)
-    .await?;
-    Ok(id)
+    let channel = New { group_id: None, name, topic, position, kind, sound: Sound::default() };
+    channel.insert(db, server_id).await
 }
 
 /// Makes the voice channel, for whoever can see the text channel at this moment. Copies nothing
@@ -635,19 +624,20 @@ async fn make_call(
     channel_id: Uuid,
 ) -> Result<()> {
     let name = channels::name(&mut *db, channel_id).await?;
+    let group_id = overrides::followed_group(&mut *db, channel_id).await?;
     let call = make_channel(&mut *db, server_id, &name, "", Kind::Voice).await?;
     sqlx::query(
         "INSERT INTO overrides (server_id, channel_id, role_id, user_id, allow, deny)
          SELECT o.server_id, $2, o.role_id, o.user_id,
              CASE WHEN o.allow & $3 <> 0 THEN $3 | $4 ELSE 0 END, o.deny & $3
-         FROM channels c JOIN overrides o ON CASE WHEN c.follows_group
-             THEN o.group_id = c.group_id ELSE o.channel_id = c.id END
-         WHERE c.id = $1 AND (o.allow | o.deny) & $3 <> 0",
+         FROM overrides o
+         WHERE (o.group_id = $5 OR $5 IS NULL AND o.channel_id = $1) AND (o.allow | o.deny) & $3 <> 0",
     )
     .bind(channel_id)
     .bind(call)
     .bind(Permissions::VIEW_CHANNEL)
     .bind(Permissions::CONNECT)
+    .bind(group_id)
     .execute(&mut *db)
     .await?;
     sqlx::query("INSERT INTO incident_calls (channel_id, incident_id) VALUES ($1, $2)")
@@ -774,12 +764,8 @@ pub async fn fill_write_ups(
     Ok(())
 }
 
-/// Call when the text of a message is erased. In a timeline, its empty record stays.
-pub async fn forget_message(db: &mut PgConnection, server_id: Uuid, id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = $1")
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
+/// Call when a message is emptied or shown again. In a timeline, its record stays.
+pub async fn message_changed(db: &mut PgConnection, server_id: Uuid, id: Uuid) -> Result<()> {
     let shown: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT i.channel_id, i.id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
          WHERE e.message_id = $1",

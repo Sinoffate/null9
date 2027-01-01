@@ -56,6 +56,9 @@ class SpeechVoice {
 enum SpeechProblem implements Exception {
   /// This device has no voice that works without a network.
   noVoice,
+
+  /// The system did not answer in time. The first text after a start can take long.
+  tooSlow,
   failed,
 }
 
@@ -118,6 +121,7 @@ class _DesktopSpeechMaker implements SpeechMaker {
         final (voice, voiceLength) = copy(voiceId);
         final spoken = rust.speak(words, length, voice, voiceLength, speed);
         if (spoken.status == 1) throw SpeechProblem.noVoice;
+        if (spoken.status == 3) throw SpeechProblem.tooSlow;
         if (spoken.status != 0) throw SpeechProblem.failed;
         try {
           return resample(
@@ -194,7 +198,7 @@ class PhoneSpeechMaker implements SpeechMaker {
     } on MissingPluginException {
       throw SpeechProblem.failed;
     } on TimeoutException {
-      throw SpeechProblem.failed;
+      throw SpeechProblem.tooSlow;
     }
   }
 }

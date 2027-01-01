@@ -3,12 +3,14 @@ import 'models.dart';
 import 'names.dart';
 import 'ranks.dart';
 
-/// What decided [reason], for the person called [name].
+/// What decided [reason], for the person called [name]. [isHeldInGroup] says whether a role that
+/// they hold in one place only is held in the group.
 String reasonText(
   Session session,
   Reason reason, {
   required String name,
   required String? groupId,
+  bool isHeldInGroup = false,
 }) {
   final result = reason.isAllowed ? 'Allowed' : 'Denied';
   final where = groupId == null
@@ -29,6 +31,11 @@ String reasonText(
     'override_for_person' => '$result for $name $where',
     'override_for_roles' => '$result for $theRoles $where',
     'override_for_everyone' => '$result for everyone $where',
+    'never' => 'Never, because of $theRoles',
+    'always' => 'Always allowed by $theRoles',
+    'role_held_here' =>
+      'Allowed by $theRoles, which $name holds only '
+          '${isHeldInGroup ? where : 'here'}',
     'roles' when reason.roleIds.isEmpty => "None of $name's roles allow it",
     'roles' => 'Allowed by $theRoles',
     _ => 'The server decided this',

@@ -57,7 +57,7 @@ impl World {
     fn enter(&mut self, channel: Uuid, device: Device) -> Device {
         self.next_line += 1;
         let line = *self.lines.entry(device).or_insert(self.next_line);
-        let place = Place { line: Some(line), member: true };
+        let place = Place { line: Some(line), member: true, guest: false };
         self.calls.entry(channel).or_default().insert(device, place);
         self.set_call(channel);
         device
@@ -97,7 +97,7 @@ impl World {
             let refused = self.refused.get(&question.speaker.user).copied();
             answers.groups.insert(question.group_id, refused);
             let willing = question.people.iter().filter(|p| !self.unwilling.contains(p));
-            answers.accepts.extend(willing.map(|p| (*p, question.speaker.user)));
+            answers.accepts.extend(willing.map(|p| (question.group_id, *p)));
         }
         self.whispers.apply(&answers, self.now);
         self.deliver();

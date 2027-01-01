@@ -29,10 +29,14 @@ deploy/secrets/
 
 # A server's own settings, shared files and backups
 deploy/settings.env
+deploy/settings.env.before-move
 deploy/compose.override.*
 deploy/files/
 deploy/backups/
+deploy/spare/
 deploy/nightly/
+deploy/move/
+deploy/move-request
 deploy/update/
 deploy/updater/test-keys/
 *.backup

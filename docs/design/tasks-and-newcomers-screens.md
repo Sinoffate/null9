@@ -56,7 +56,7 @@ For [#612](https://github.com/Sinoffate/null9/issues/612). The server's half is 
 
 - **A deleted message** takes its words out of the task. The task stays, with "Title gone with its message".
 - **Two people at once:** the second one sees both texts and picks. Nothing is saved over in silence.
-- **There is no "Delete",** because the list belongs to everyone.
+- **Only moderators see "Delete",** on the page of one task, because the list belongs to everyone. It asks first.
 
 ![Your own tasks from all channels](desktop-your-tasks.png)
 
