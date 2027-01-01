@@ -147,8 +147,29 @@ bool IsOwn(HANDLE pipe) {
                   reinterpret_cast<const TOKEN_USER*>(own.data())->User.Sid);
 }
 
+// How much of |bytes| went through |pipe|, which was opened for work that goes on by itself.
+// Zero after |patience| milliseconds, as a plain read or write would wait for ever if the app
+// hangs. Windows wakes this up at once. Looking again every few milliseconds took longer.
+DWORD Move(HANDLE pipe, bool is_read, char* bytes, DWORD size, DWORD patience) {
+  OVERLAPPED work = {};
+  work.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (!work.hEvent) return 0;
+  const BOOL is_done = is_read ? ReadFile(pipe, bytes, size, nullptr, &work)
+                               : WriteFile(pipe, bytes, size, nullptr, &work);
+  DWORD moved = 0;
+  if (is_done || GetLastError() == ERROR_IO_PENDING) {
+    if (WaitForSingleObject(work.hEvent, patience) != WAIT_OBJECT_0) {
+      CancelIoEx(pipe, &work);
+    }
+    // Waits for the end of it also when called off, as Windows writes into |work| until then.
+    if (!GetOverlappedResult(pipe, &work, &moved, TRUE)) moved = 0;
+  }
+  CloseHandle(work.hEvent);
+  return moved;
+}
+
 // What the app answers to |line|. Empty if it could not be asked.
-std::string Ask(const std::string& line) {
+std::string Ask(std::string line) {
   DWORD session = 0;
   if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return "";
   const std::wstring name =
@@ -160,7 +181,8 @@ std::string Ask(const std::string& line) {
     // The other end may know who asks, and no more.
     pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                        OPEN_EXISTING,
-                       SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                       FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT |
+                           SECURITY_IDENTIFICATION,
                        nullptr);
     if (pipe != INVALID_HANDLE_VALUE) break;
     if (GetLastError() != ERROR_PIPE_BUSY ||
@@ -170,22 +192,18 @@ std::string Ask(const std::string& line) {
     Sleep(5);
   }
   std::string answer;
-  DWORD done = 0;
-  if (IsOwn(pipe) &&
-      WriteFile(pipe, line.data(), static_cast<DWORD>(line.size()), &done,
-                nullptr)) {
-    // A read would wait for ever if the app hangs.
-    while (answer.find('\n') == std::string::npos && answer.size() < 256 &&
-           GetTickCount64() - start < kLongestWaitSeconds * 1000ull) {
-      DWORD waiting = 0;
-      if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &waiting, nullptr)) break;
-      if (waiting == 0) {
-        Sleep(5);
-        continue;
-      }
-      char part[256];
-      if (!ReadFile(pipe, part, sizeof(part), &done, nullptr)) break;
-      answer.append(part, done);
+  const ULONGLONG longest = kLongestWaitSeconds * 1000ull;
+  const auto left = [start, longest] {
+    const ULONGLONG gone = GetTickCount64() - start;
+    return static_cast<DWORD>(gone < longest ? longest - gone : 0);
+  };
+  const DWORD size = static_cast<DWORD>(line.size());
+  if (IsOwn(pipe) && Move(pipe, false, line.data(), size, left()) == size) {
+    char part[256];
+    while (answer.find('\n') == std::string::npos && answer.size() < 256) {
+      const DWORD got = Move(pipe, true, part, sizeof(part), left());
+      if (got == 0) break;
+      answer.append(part, got);
     }
   }
   CloseHandle(pipe);
