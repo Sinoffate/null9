@@ -3,6 +3,7 @@ name: Share part
 on:
   pull_request:
     paths: &paths
+      - "app/native/av1_frames/**"
       - "app/native/hdr_share/**"
       - "app/native/hw_share/**"
       - "app/native/share_sound/**"
@@ -17,6 +18,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: share-part-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:

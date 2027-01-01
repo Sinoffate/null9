@@ -12,12 +12,15 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, Query},
     log::Entry,
+    looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
+    protection::{self, Act},
     quotes,
     role_limits::Limit,
+    stand_ins::{self, Going},
     statuses::Status,
-    text,
+    tasks, text,
 };
 
 type State = axum::extract::State<App>;
@@ -32,6 +35,12 @@ pub struct Member {
     username: String,
     display_name: String,
     picture: Option<Uuid>,
+    name_effect: Option<NameEffect>,
+    frame: Option<Frame>,
+    /// None too while a moderator has turned it off.
+    banner: Option<Uuid>,
+    /// Only told to the person and to those who could change it.
+    banner_off: bool,
     /// None too while a moderator has turned it off.
     join_sound: Option<Uuid>,
     /// Only told to the person and to those who could change it.
@@ -81,6 +90,8 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let members = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
+             u.name_effect, u.frame, CASE WHEN NOT m.banner_off THEN b.id END AS banner,
+             m.banner_off AND ($6 OR m.user_id = $5) AS banner_off,
              CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
                  THEN s.id END AS join_sound,
              m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off, st.status,
@@ -89,6 +100,7 @@ pub async fn list(
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
          LEFT JOIN pictures p ON p.user_id = m.user_id
+         LEFT JOIN banners b ON b.user_id = m.user_id
          LEFT JOIN join_sounds s ON s.user_id = m.user_id
          LEFT JOIN shown_statuses st ON st.user_id = m.user_id
          WHERE m.server_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2)
@@ -99,6 +111,7 @@ pub async fn list(
     .bind(PAGE)
     .bind(access.require(Permissions::TURN_OFF_JOIN_SOUNDS).is_ok())
     .bind(caller.user_id)
+    .bind(access.require(Permissions::TURN_OFF_BANNERS).is_ok())
     .fetch_all(&mut *db)
     .await?;
     Ok(Json(members))
@@ -120,9 +133,13 @@ pub async fn remove(
     } else {
         access.require(Permissions::KICK_MEMBERS)?;
         access.require_above_member(&mut tx, user_id).await?;
+        protection::require(&mut tx, &access, user_id, Act::Remove, None).await?;
     }
-    let had = remove_member(&mut tx, server_id, user_id).await?.ok_or(Error::NotFound)?;
-    let action = if user_id == caller.user_id { "member_left" } else { "member_kicked" };
+    let (action, why) = match user_id == caller.user_id {
+        true => ("member_left", Going::Leaves),
+        false => ("member_kicked", Going::Removed),
+    };
+    let had = remove_member(&mut tx, server_id, user_id, why).await?.ok_or(Error::NotFound)?;
     had.note(Entry::new(action).person(user_id)).add(&mut tx, &access).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -169,6 +186,7 @@ pub async fn ban(
     // One without an end is longer than any limit.
     access.limits.require(Limit::BanMinutes, body.minutes.unwrap_or(i64::MAX), refusal)?;
     access.require_above_member(&mut tx, user_id).await?;
+    protection::require(&mut tx, &access, user_id, Act::Remove, None).await?;
     let old: Option<(String, Option<OffsetDateTime>)> = sqlx::query_as(
         "SELECT reason, until FROM bans WHERE server_id = $1 AND user_id = $2
              AND (until IS NULL OR until > now())",
@@ -204,7 +222,7 @@ pub async fn ban(
         // Otherwise a ban of a minute would be a way to undo one for good.
         access.require(Permissions::UNDO_BANS)?;
     }
-    let had = remove_member(&mut tx, server_id, user_id).await?;
+    let had = remove_member(&mut tx, server_id, user_id, Going::Removed).await?;
     let mut entry = Entry::new("member_banned")
         .person(user_id)
         .detail("reason", reason)
@@ -274,6 +292,9 @@ pub struct Had {
     joined_at: OffsetDateTime,
     /// Names, the highest first.
     roles: Vec<String>,
+    /// How many roles they held in one channel or group. Not which, because the place may be
+    /// hidden from whoever reads the log.
+    held_in_places: i64,
     invites: u64,
 }
 
@@ -282,17 +303,21 @@ impl Had {
         entry
             .moment("joined_at", self.joined_at)
             .detail("roles", self.roles)
+            .detail_if("held_in_places", (self.held_in_places > 0).then_some(self.held_in_places))
             .detail("invites_deleted", self.invites)
     }
 }
 
 /// Returns nothing if they were not a member. Their invites go too, so that they
-/// cannot use one to come straight back.
+/// cannot use one to come straight back. Every way to remove someone ends here, and it refuses
+/// to remove an old owner who can still take the server back.
 pub async fn remove_member(
     db: &mut PgConnection,
     server_id: Uuid,
     user_id: Uuid,
+    why: Going,
 ) -> Result<Option<Had>> {
+    stand_ins::member_goes(db, server_id, user_id, why).await?;
     let roles = sqlx::query_scalar(
         "SELECT r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
          WHERE m.server_id = $1 AND m.user_id = $2 ORDER BY r.position DESC",
@@ -300,6 +325,13 @@ pub async fn remove_member(
     .bind(server_id)
     .bind(user_id)
     .fetch_all(&mut *db)
+    .await?;
+    let held_in_places = sqlx::query_scalar(
+        "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_one(&mut *db)
     .await?;
     let joined_at: Option<OffsetDateTime> = sqlx::query_scalar(
         "DELETE FROM members WHERE server_id = $1 AND user_id = $2 RETURNING joined_at",
@@ -314,8 +346,9 @@ pub async fn remove_member(
         .bind(user_id)
         .execute(&mut *db)
         .await?;
+    tasks::forget_member(db, server_id, user_id).await?;
     quotes::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
-    Ok(Some(Had { joined_at, roles, invites: invites.rows_affected() }))
+    Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))
 }

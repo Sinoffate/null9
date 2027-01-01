@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/server_address.dart';
+import '../invites/invite_code.dart';
 import '../screens/server_dialogs.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -112,10 +113,15 @@ class _InvitesPageState extends State<InvitesPage> {
         spacing: 8,
         children: [
           if (invite.code case final code?)
-            OutlinedButton(
-              onPressed: () => _copy(code),
-              child: const Text('Copy'),
-            ),
+            _session.triesLater
+                ? OutlinedButton(
+                    onPressed: () => showInviteCode(context, _session, code),
+                    child: const Text('Show a code'),
+                  )
+                : OutlinedButton(
+                    onPressed: () => _copy(code),
+                    child: const Text('Copy'),
+                  ),
           OutlinedButton(
             onPressed: () async {
               final isDone = await attempt(

@@ -5,12 +5,17 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 use null9_share::capture::{Picture, Show, Source};
-use null9_share::obs::h264::{Frame, Rebuilder};
+use null9_share::obs::h264::Frame;
 use null9_share::previews::{Previews, Small};
-use null9_share::protocol::{Encoder, Settings, Why};
+use null9_share::protocol::{Encoder, Format, Settings, Why};
+use null9_share::rebuild::Rebuilder;
 
 /// 600 times the same picture of 640x360, that x264 made. Only the first is a key frame.
 const STILL: &[u8] = include_bytes!("../tests/still.h264");
+/// The same, made by SVT-AV1.
+const STILL_AV1: &[u8] = include_bytes!("../tests/still.av1");
+/// A single key frame, made by x265. The media library can't decode it, so it is only sent.
+const KEY_H265: &[u8] = include_bytes!("../tests/key.h265");
 
 struct MadeUp {
     chosen_after: Duration,
@@ -25,7 +30,8 @@ struct MadeUp {
 impl Source for MadeUp {
     fn run(self, _: &Settings, mut show: Show, previews: &Previews) -> Why {
         thread::sleep(self.chosen_after);
-        let card = if self.encoded_for.is_zero() { vec![] } else { frames() };
+        let mut format = Format::default();
+        let mut card = if self.encoded_for.is_zero() { vec![] } else { frames(format) };
         let start = Instant::now();
         let mut count = 0_usize;
         let mut next = 0;
@@ -37,6 +43,7 @@ impl Source for MadeUp {
                 let Frame { data, is_key } = &card[next % card.len()];
                 show(Picture::Encoded {
                     encoder: Encoder::Nvenc,
+                    format,
                     frame: Frame { data: data.clone(), is_key: *is_key },
                     size: (640, 360),
                     captured: (640, 360),
@@ -47,6 +54,11 @@ impl Source for MadeUp {
             };
             count += 1;
             next = if wanted.key_frame { 0 } else { next + 1 };
+            if format != wanted.format && !card.is_empty() {
+                format = wanted.format;
+                card = frames(format);
+                next = 0;
+            }
             let turn = Duration::from_secs(1) / wanted.frame_rate;
             match count % 10 {
                 0 if self.in_pairs => {}
@@ -70,14 +82,46 @@ fn draw(count: usize) -> I420Buffer {
     picture
 }
 
-fn frames() -> Vec<Frame> {
-    let mut rebuilder = Rebuilder::default();
-    let mut starts: Vec<_> =
-        (0..STILL.len() - 3).filter(|at| STILL[*at..].starts_with(&[0, 0, 1])).collect();
-    starts.push(STILL.len());
-    // It remembers the parameter sets, which come before the first picture.
-    let units = starts.windows(2).map(|ends| &STILL[ends[0]..ends[1]]);
-    units.filter_map(|unit| rebuilder.rebuild(unit).unwrap()).collect()
+fn frames(format: Format) -> Vec<Frame> {
+    let mut rebuilder = Rebuilder::new(format);
+    let parts = match format {
+        // It remembers the parameter sets, which come before the first picture.
+        Format::H264 => split(STILL, |at| STILL[at..].starts_with(&[0, 0, 1])),
+        Format::H265 => vec![KEY_H265],
+        Format::Av1 => {
+            let starts = starts_of_av1();
+            split(STILL_AV1, |at| starts.contains(&at))
+        }
+    };
+    parts.into_iter().filter_map(|part| rebuilder.rebuild(part).unwrap()).collect()
+}
+
+fn split(all: &[u8], is_start: impl Fn(usize) -> bool) -> Vec<&[u8]> {
+    let mut starts: Vec<_> = (0..all.len()).filter(|at| is_start(*at)).collect();
+    starts.push(all.len());
+    starts.windows(2).map(|ends| &all[ends[0]..ends[1]]).collect()
+}
+
+/// Where the pictures begin, each with a temporal delimiter.
+fn starts_of_av1() -> Vec<usize> {
+    let (mut starts, mut at) = (vec![], 0);
+    while at < STILL_AV1.len() {
+        if STILL_AV1[at] == 0x12 {
+            starts.push(at);
+        }
+        // The units have no extension, and their size comes in groups of 7 bits.
+        let (mut size, mut shift) = (0, 0);
+        loop {
+            at += 1;
+            size |= usize::from(STILL_AV1[at] & 0x7f) << shift;
+            shift += 7;
+            if STILL_AV1[at] & 0x80 == 0 {
+                break;
+            }
+        }
+        at += 1 + size;
+    }
+    starts
 }
 
 fn main() {

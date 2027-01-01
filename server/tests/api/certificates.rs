@@ -21,6 +21,8 @@ const SIGN_IN: u8 = 1;
 const CHANGE: u8 = 2;
 const ADD: u8 = 3;
 const UPDATE: u8 = 4;
+const GIVE_SERVER: u8 = 9;
+const DELETE_SERVER: u8 = 10;
 
 /// Does what a card and the app do together.
 struct FakeCard(SigningKey);
@@ -257,6 +259,80 @@ async fn an_answer_for_an_update_changes_nothing_else(db: PgPool) {
     assert!(!helper.was_asked());
     answer(update, card.sign(&ask(update).await, UPDATE)).await.ok(204);
     assert!(helper.was_asked());
+}
+
+#[sqlx::test]
+async fn an_answer_for_giving_a_server_away_is_for_that_server_and_sign_in(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let phone = server.sign_in("ann").await;
+    let (one, _) = ann.create_server().await;
+    let (other, _) = ann.create_server().await;
+    let bob = server.join(&ann, &one, "bob").await;
+    let invite = json!({ "code": ann.invite(&other).await });
+    bob.post("/invites/accept", invite).await.ok(200);
+    let card = FakeCard::new(1);
+    add_first(&ann, &card).await;
+
+    let give = async |from: &Client, id: &str, answer: Value| {
+        let body = json!({ "user_id": bob.id, "password": PASSWORD, "certificate": answer });
+        from.put(&format!("/servers/{id}/owner"), body).await
+    };
+    let ask = async |from: &Client, id: &str| {
+        second_step(give(from, id, Value::Null).await)["certificate"].take()
+    };
+    let codes = "/me/two-factor/recovery-codes";
+    let with = |answer: Value| json!({ "password": PASSWORD, "certificate": answer });
+
+    is_refused(give(&ann, &other, card.sign(&ask(&ann, &one).await, GIVE_SERVER)).await);
+    is_refused(give(&ann, &one, card.sign(&ask(&phone, &one).await, GIVE_SERVER)).await);
+    // A challenge from another step, and one from here for another step.
+    let asked = second_step(ann.post(codes, with(Value::Null)).await)["certificate"].take();
+    is_refused(give(&ann, &one, card.sign(&asked, GIVE_SERVER)).await);
+    for id in [&one, &other] {
+        let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+        assert_eq!(details["owner_id"], json!(ann.id));
+    }
+    // A server that starts again has forgotten the tries above.
+    drop(server);
+    let server = TestServer::start(db).await;
+    let (ann, phone) = (ann.on(&server), phone.on(&server));
+    let asked = ask(&phone, &one).await;
+    is_refused(phone.post(codes, with(card.sign(&asked, CHANGE))).await);
+
+    give(&ann, &one, card.sign(&ask(&ann, &one).await, GIVE_SERVER)).await.ok(204);
+}
+
+#[sqlx::test]
+async fn an_answer_for_deleting_a_server_is_for_that_server_and_step(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (one, _) = ann.create_server().await;
+    let (other, _) = ann.create_server().await;
+    let bob = server.join(&ann, &one, "bob").await;
+    let card = FakeCard::new(1);
+    add_first(&ann, &card).await;
+
+    let delete = async |id: &str, answer: Value| {
+        let body = json!({ "password": PASSWORD, "certificate": answer });
+        ann.post(&format!("/servers/{id}/delete"), body).await
+    };
+    let give = async |answer: Value| {
+        let body = json!({ "user_id": bob.id, "password": PASSWORD, "certificate": answer });
+        ann.put(&format!("/servers/{one}/owner"), body).await
+    };
+    let ask = async |id: &str| second_step(delete(id, Value::Null).await)["certificate"].take();
+
+    is_refused(delete(&other, card.sign(&ask(&one).await, DELETE_SERVER)).await);
+    let asked = second_step(give(Value::Null).await)["certificate"].take();
+    is_refused(delete(&one, card.sign(&asked, DELETE_SERVER)).await);
+    is_refused(give(card.sign(&ask(&one).await, GIVE_SERVER)).await);
+    for id in [&one, &other] {
+        let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+        assert_eq!(details["owner_id"], json!(ann.id));
+    }
+    delete(&one, card.sign(&ask(&one).await, DELETE_SERVER)).await.ok(204);
+    ann.get(&format!("/servers/{other}")).await.ok(200);
 }
 
 #[sqlx::test]

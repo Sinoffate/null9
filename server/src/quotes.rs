@@ -485,7 +485,7 @@ pub async fn answer(
             .bind(caller.user_id)
             .fetch_one(&mut *tx)
             .await?;
-    lock(&mut tx, server_id, caller.user_id).await?;
+    let access = lock(&mut tx, server_id, caller.user_id).await?;
     let new: New = sqlx::query_as(concat!(
         "SELECT q.id, q.server_id, q.user_id, q.body, q.said_at, q.asked_by AS by
          FROM quote_questions q WHERE q.id = $3 AND ",
@@ -499,6 +499,7 @@ pub async fn answer(
     .fetch_one(&mut *tx)
     .await?;
     if answer.yes {
+        access.require_server_not_read_only()?;
         new.put_in_book(&mut tx).await?;
     }
     sqlx::query("UPDATE quote_questions SET body = NULL WHERE id = $1")
@@ -527,7 +528,10 @@ async fn find(db: &mut PgConnection, access: &Access, id: Uuid) -> Result<Quote>
 fn tell_later(app: &App, user_id: Uuid, news: Personal) {
     let db = app.db.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(UNDO_SECONDS)).await;
+        // A little longer, because the queries go by the clock of the database, and an app that
+        // hears of it asks for it at once.
+        let a_little = Duration::from_millis(500);
+        tokio::time::sleep(Duration::from_secs(UNDO_SECONDS) + a_little).await;
         let tell = async {
             let mut db = db.acquire().await?;
             match still_there(&mut db, user_id, news).await {
@@ -635,15 +639,21 @@ async fn take_back(db: &mut PgConnection, id: Uuid, asked_by: Uuid) -> Result<()
     if undone.rows_affected() > 0 {
         return Ok(());
     }
-    let (server_id, user_id): (Uuid, Uuid) = sqlx::query_as(
-        "UPDATE quote_questions SET body = NULL WHERE id = $1 AND asked_by = $2
-             AND asked_at > now() - interval '30 days' RETURNING server_id, user_id",
+    let (server_id, user_id, was_waiting): (Uuid, Uuid, bool) = sqlx::query_as(
+        "UPDATE quote_questions q SET body = NULL
+         FROM (SELECT id, body IS NOT NULL AS was_waiting FROM quote_questions
+               WHERE id = $1 FOR UPDATE) old
+         WHERE q.id = old.id AND q.asked_by = $2 AND q.asked_at > now() - interval '30 days'
+         RETURNING q.server_id, q.user_id, old.was_waiting",
     )
     .bind(id)
     .bind(asked_by)
     .fetch_one(&mut *db)
     .await?;
-    events::tell_person(db, user_id, Personal::QuotesChanged { server_id }).await
+    if was_waiting {
+        events::tell_person(db, user_id, Personal::QuotesChanged { server_id }).await?;
+    }
+    Ok(())
 }
 
 /// Marks every quote about the caller that they can see as known to them.
@@ -672,7 +682,7 @@ pub async fn mark_seen(
 }
 
 /// Whether others may quote the caller in this server from now on. Turning it off also ends the
-/// questions that wait.
+/// questions that wait, and takes out what others typed about the caller.
 pub async fn set_about_me(
     app: State,
     caller: Caller,
@@ -696,6 +706,18 @@ pub async fn set_about_me(
     }
     if !body.allowed {
         end_questions_to(&mut tx, server_id, caller.user_id).await?;
+        // Without `saved_by`, someone typed it who has no account any more.
+        let typed = sqlx::query(
+            "DELETE FROM quotes WHERE server_id = $1 AND user_id = $2
+             AND saved_by IS DISTINCT FROM $2",
+        )
+        .bind(server_id)
+        .bind(caller.user_id)
+        .execute(&mut *tx)
+        .await?;
+        if typed.rows_affected() > 0 {
+            events::emit(&mut tx, server_id, Event::ServerUpdated).await?;
+        }
     }
     events::tell_person(&mut tx, caller.user_id, Personal::QuotesChanged { server_id }).await?;
     // The list of members has it, so that no app offers what `require_quotable` refuses.

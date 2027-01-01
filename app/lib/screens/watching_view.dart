@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../stream_reactions/floating_reactions.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
@@ -430,10 +431,16 @@ class WatchedPicture extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Semantics(
-          label: screenOf(share),
-          image: true,
-          child: watching.pictureOf(share),
+        ReactionsOver(
+          session: session,
+          channelId: share.channelId,
+          // What the app says about the picture stands alone.
+          streamId: isBack ? null : share.streamId,
+          child: Semantics(
+            label: screenOf(share),
+            image: true,
+            child: watching.pictureOf(share),
+          ),
         ),
         if (isBack)
           ColoredBox(

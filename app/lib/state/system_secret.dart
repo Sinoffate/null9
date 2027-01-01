@@ -25,6 +25,14 @@ class SystemSecret implements SecretStore {
         note: 'known_devices.saved',
       );
 
+  /// What opens the private messages that are stored on this device.
+  SystemSecret.messageKeys(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('message_keys'),
+        note: 'message_keys.saved',
+      );
+
   /// What OBS must say to stream through this app.
   SystemSecret.streamPassword(Settings settings)
     : this(
@@ -32,6 +40,14 @@ class SystemSecret implements SecretStore {
         const SystemKeyEntry('stream_password'),
         note: 'stream_password.saved',
       );
+
+  /// The sign-in to Plex.
+  SystemSecret.plex(Settings settings)
+    : this(settings, const SystemKeyEntry('plex'), note: 'plex.saved');
+
+  /// The sign-ins to the Seerr of each server.
+  SystemSecret.seerr(Settings settings)
+    : this(settings, const SystemKeyEntry('seerr'), note: 'seerr.saved');
 
   final Settings _settings;
   final SystemKeyEntry _entry;

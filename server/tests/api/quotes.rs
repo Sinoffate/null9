@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     common::{Client, Live, TestServer, text},
-    emoji,
+    emoji, free_times,
 };
 
 async fn connect(person: &Client) -> Live {
@@ -468,6 +468,39 @@ async fn people_choose_whether_others_may_quote_them(db: PgPool) {
     ann.post(&quotes, body).await.ok(201);
 }
 
+#[sqlx::test]
+async fn whoever_wants_no_quotes_loses_what_others_typed(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cy = server.join(&ann, &id, "cy").await;
+    for (by, about, said) in
+        [(&ann, &bob, "By Ann"), (&cy, &bob, "By Cy"), (&bob, &ann, "Of Ann by Bob")]
+    {
+        let question = ask(by, &id, about, said).await;
+        wait_out_undo(&db).await;
+        assert_eq!(answer(about, &question, true).await, 204);
+    }
+    type_in(&bob, &id, "Bob's own").await;
+    save(&ann, &bob.say(&channel, "From a message").await).await;
+    // As after deleting the account of whoever typed it.
+    let query = "UPDATE quotes SET saved_by = NULL WHERE body = 'By Cy'";
+    assert_eq!(sqlx::query(query).execute(&db).await.unwrap().rows_affected(), 1);
+
+    let mut live = connect(&ann).await;
+    let switch = format!("/servers/{id}/quotes/about-me");
+    bob.put(&switch, json!({ "allowed": false })).await.ok(204);
+    while live.next_of("event").await["kind"] != "server_updated" {}
+    let mut left = words(&ann, &id).await;
+    left.sort();
+    assert_eq!(left, ["Bob's own", "From a message", "Of Ann by Bob"]);
+
+    // They don't come back.
+    bob.put(&switch, json!({ "allowed": true })).await.ok(204);
+    assert_eq!(words(&ann, &id).await.len(), 3);
+}
+
 /// How everyone but the person asked sees the server.
 async fn seen_by_others(id: &str, others: &[&Client]) -> Vec<Value> {
     let mut seen = Vec::new();
@@ -555,6 +588,9 @@ async fn nobody_learns_of_a_no(db: PgPool) {
     assert!(asked(&bob, &id).await.is_empty());
     ann.say(&channel, "hello").await;
     assert_eq!(live.next().await["kind"], "message_created");
+    // Only the question that went away is news, and only once.
+    assert_eq!(phone.next().await, json!({ "type": "quotes_changed", "server_id": id }));
+    assert_eq!(phone.next().await["kind"], "message_created");
 }
 
 #[sqlx::test]
@@ -821,4 +857,84 @@ async fn quotes_have_limits(db: PgPool) {
     assert_eq!(save(&bob, &message).await["id"], quote["id"]);
     bob.delete(&path(&quote)).await.ok(204);
     assert_eq!(answer(&ann, &question, true).await, 204);
+}
+
+#[sqlx::test]
+async fn what_has_no_words_of_its_own_is_no_quote(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let poll = json!({ "answers": ["Yes", "No"], "several": false, "minutes": 60 });
+    let form = json!({ "name": "Bug", "fields": [{ "kind": "line", "name": "What" }] });
+    let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
+    let answer = json!({ "field_id": form["fields"][0]["id"], "value": "It broke" });
+    let filled = json!({ "id": form["id"], "version": 1, "answers": [answer] });
+    for body in [
+        json!({ "roll": "3d6" }),
+        json!({ "body": "Raid?", "poll": poll }),
+        json!({ "form": filled }),
+    ] {
+        let sent = ann.post_message(&channel, body).await.ok(201);
+        assert_eq!(sent["quotable"], false, "{sent}");
+        ann.put(&on(&sent), Value::Null).await.ok(409);
+    }
+    let question = json!({ "id": free_times::ask(&ann, &channel).await });
+    ann.put(&on(&question), Value::Null).await.ok(409);
+}
+
+#[sqlx::test]
+async fn hiding_a_message_takes_its_quote_and_keeps_a_no(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (liked, refused) = (bob.say(&channel, "Nice").await, bob.say(&channel, "Oops").await);
+    save(&ann, &liked).await;
+    bob.delete(&path(&save(&ann, &refused).await)).await.ok(204);
+    let report = async |message: &Value| {
+        let body = json!({ "message_id": message["id"], "reason": "spam" });
+        let sent = ann.post(&format!("/servers/{id}/reports"), body).await;
+        // The open one of before also does.
+        assert!([200, 201].contains(&sent.status));
+        let sent = sent.body;
+        format!("/servers/{id}/reports/{}", text(&sent["code"]))
+    };
+    for (message, may) in [(&refused, 409), (&liked, 200)] {
+        let hidden = format!("{}/hidden", report(message).await);
+        ann.put(&hidden, json!({})).await.ok(204);
+        assert!(!words(&bob, &id).await.contains(&text(&message["body"])));
+        ann.put(&on(message), Value::Null).await.ok(404);
+        ann.delete(&hidden).await.ok(204);
+        // Shown again, it is no quote until someone saves it, and a no still counts.
+        assert!(!words(&bob, &id).await.contains(&text(&message["body"])));
+        ann.put(&on(message), Value::Null).await.ok(may);
+    }
+
+    // Deleted for good after it was hidden.
+    let again = report(&refused).await;
+    ann.put(&format!("{again}/hidden"), json!({})).await.ok(204);
+    let close = json!({ "outcome": "acted", "hidden": "delete" });
+    ann.post(&format!("{again}/close"), close).await.ok(204);
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM refused_quotes").fetch_one(&db).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn a_lockdown_keeps_the_book_as_it_is(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let message = ann.say(&channel, "hello").await;
+    let question = ask(&ann, &id, &bob, "Hi").await;
+    wait_out_undo(&db).await;
+    let lockdown = format!("/servers/{id}/lockdown");
+    ann.post(&lockdown, json!({ "minutes": 60, "read_only": true })).await.ok(201);
+    bob.put(&on(&message), Value::Null).await.ok(403);
+    let body = json!({ "user_id": bob.id, "body": "spam" });
+    bob.post(&format!("/servers/{id}/quotes"), body).await.ok(403);
+    assert_eq!(answer(&bob, &question, true).await, 403);
+    // A no works all the same.
+    assert_eq!(answer(&bob, &question, false).await, 204);
 }
