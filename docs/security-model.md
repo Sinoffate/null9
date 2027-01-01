@@ -453,6 +453,18 @@ A person can have Null9 join their usual voice channel when they start it. It is
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
 
+## Short commands
+
+The texts that a person saves under a word of their own stay in the settings file of this device. The server
+is not told of them, and learns only what the person sends. The file is not encrypted, so the app
+says to keep no passwords there. Signing out keeps them, like themes.
+
+- **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
+  messages and mentions count then.
+- **Streamer mode covers them,** on their page and in the list that `/` opens.
+- **A private message can't be saved as one** from its menu, because short commands are meant to go
+  through the server to the person's other devices later, and the host could read them there.
+
 ## The app's debug log
 
 The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
