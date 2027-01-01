@@ -31,6 +31,7 @@ pub mod auth;
 mod away;
 mod badges;
 mod batches;
+mod bingo;
 mod brackets;
 mod call_signs;
 mod calls;
@@ -51,7 +52,6 @@ pub mod events;
 mod extract;
 mod files;
 mod forms;
-#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod four;
 mod free_times;
 mod friends;
@@ -75,6 +75,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pick_ban;
 mod picks;
 mod pins;
 mod planned;
@@ -86,12 +87,12 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
-#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod quiz;
 mod reactions;
 mod role_limits;
 mod roles;
 mod rounds;
+mod secret_roles;
 mod security_keys;
 mod seerr;
 mod servers;
@@ -122,6 +123,8 @@ mod voice;
 mod voice_state;
 mod wheel;
 mod whispers;
+
+use rounds::games;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -461,7 +464,45 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/round", get(rounds::get))
         .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
         .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
+        .route("/channels/{channel}/round/four-in-a-row", post(games::start_four))
+        .route("/channels/{channel}/round/quiz", post(games::start_quiz))
         .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/place", put(games::sit))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/pieces", post(games::drop_piece))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/give-up", post(games::give_up))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/again", post(games::again))
+        .route("/channels/{channel}/rounds/{round}/quiz/answer", put(games::answer_quiz))
+        .route("/channels/{channel}/rounds/{round}/quiz/next", post(games::next_question))
+        .route("/channels/{channel}/round/bingo", post(games::start_bingo))
+        .route(
+            "/channels/{channel}/rounds/{round}/bingo/card",
+            put(games::take_card).patch(games::mark_card),
+        )
+        .route("/channels/{channel}/rounds/{round}/bingo/call", post(games::call_bingo))
+        .route("/channels/{channel}/rounds/{round}/bingo/verdict", post(games::judge_bingo))
+        .route("/channels/{channel}/rounds/{round}/bingo/judge", put(games::become_judge))
+        .route("/channels/{channel}/rounds/{round}/bingo/deal", post(games::deal_again))
+        .route("/channels/{channel}/round/pick-and-ban", post(games::start_pick_ban))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/look", put(games::look))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/choice", put(games::choose))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/decider", put(games::decide))
+        .route("/channels/{channel}/round/secret-roles", post(rounds::start_secret_roles))
+        .route("/channels/{channel}/rounds/{round}/roles", put(rounds::change_roles))
+        .route("/channels/{channel}/rounds/{round}/deal", post(rounds::deal))
+        .route(
+            "/channels/{channel}/rounds/{round}/night",
+            put(rounds::start_night).delete(rounds::end_night),
+        )
+        .route("/channels/{channel}/rounds/{round}/pick", put(rounds::pick))
+        .route(
+            "/channels/{channel}/rounds/{round}/player",
+            put(rounds::join_game).delete(rounds::leave_game),
+        )
+        .route("/channels/{channel}/rounds/{round}/players/{user}", delete(rounds::take_out))
+        .route(
+            "/channels/{channel}/rounds/{round}/players/{user}/out",
+            put(rounds::set_out).delete(rounds::set_in),
+        )
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",

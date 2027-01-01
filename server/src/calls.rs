@@ -114,7 +114,9 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     }
 
     let device = (caller.user_id, caller.session_id);
-    let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
+    let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
+    let mut call = let_in(config, channel_id, device, name, permissions)?;
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
     call.rounds = rounds::KINDS;
@@ -242,6 +244,7 @@ pub async fn share(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
     if !permissions.contains(Permissions::SHARE_IN_CALL) {
         return Err(Error::Forbidden("You may not share your screen in that channel."));
     }
@@ -275,6 +278,7 @@ pub async fn share_voice(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
     if !permissions.contains(Permissions::SHARE_IN_CALL)
         || !permissions.contains(Permissions::SPEAK)
     {
@@ -321,7 +325,9 @@ pub async fn whisper(
 ) -> Result<Json<Extra>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    if !access.may_whisper_to(channel_id) {
+    if !access.may_whisper_to(channel_id)
+        || app.rounds.mutes_anywhere(caller.user_id, Instant::now())
+    {
         return Err(Error::Forbidden("You may not whisper to that channel."));
     }
     let Some(config) = &app.config.calls else {
@@ -463,6 +469,8 @@ pub enum Fix {
     /// Only a share, and its owner may still be in the call.
     EndShare,
     Limit(Vec<&'static str>),
+    /// Only a share. Its picture goes on.
+    SilenceShare,
 }
 
 pub type Fixes<'a> = Vec<(&'a Device, Fix)>;
@@ -486,6 +494,7 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
     match fix {
         Fix::Remove | Fix::EndShare => media.remove(device).await,
         Fix::Limit(sources) => media.limit(device, &sources).await,
+        Fix::SilenceShare => media.silence_share(device).await,
     }
 }
 
@@ -581,6 +590,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             sharing.push((device, (user, session), permissions));
             continue;
         }
+        let permissions = app.rounds.limit(device.channel_id, user, permissions);
         allowed.push(device);
         cameras.push(Holder {
             channel_id: device.channel_id,
@@ -633,6 +643,13 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             || device.is_share_voice() && !app.keys.is_sharer(owner, device.channel_id)
         {
             fixes.push((device, Fix::EndShare));
+        } else {
+            let limited = app.rounds.limit(device.channel_id, owner.0, permissions);
+            if !device.has_share_rights(limited) {
+                // Only for as long as a game mutes them, so the picture may stay.
+                let fix = if device.is_share_voice() { Fix::EndShare } else { Fix::SilenceShare };
+                fixes.push((device, fix));
+            }
         }
     }
     Ok(fixes)
@@ -676,7 +693,8 @@ pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Resul
             && device.may_send(&media::WHISPER_SOURCES)
         {
             let access = find_access(&mut db, owner, device.channel_id).await?;
-            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id));
+            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id))
+                && !app.rounds.mutes_anywhere(owner.0, Instant::now());
         }
         if !may {
             ending.push(device);

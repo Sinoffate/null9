@@ -130,7 +130,7 @@ enum ToApp {
         news: Arc<pokes::News>,
     },
     /// Something that the people in this device's call do together started, changed or ended.
-    RoundChanged { channel_id: Uuid, round: rounds::Shown },
+    RoundChanged { channel_id: Uuid, round: Box<rounds::Shown> },
     /// Another device wants to connect directly.
     DirectSignal {
         #[serde(flatten)]
@@ -385,8 +385,10 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     for news in news {
                         let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
                         let device = (user_id, feed.wire.caller.session_id);
-                        if app.keys.is_in_call(device, channel_id) {
-                            let round = news.seen_by(user_id);
+                        if app.keys.is_in_call(device, channel_id)
+                            && let Some(round) = news.seen_by(user_id)
+                        {
+                            let round = Box::new(round);
                             feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
                         }
                     }

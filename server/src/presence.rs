@@ -48,6 +48,9 @@ pub struct InCall {
     pub camera_stopped: bool,
     /// By a moderator.
     pub muted: bool,
+    /// By a game with secret roles, until its night ends.
+    #[serde(skip_serializing_if = "is_false")]
+    pub muted_by_game: bool,
     /// By themselves, on every device that they are in the call with. Their apps say so.
     #[serde(skip_serializing_if = "is_false")]
     pub self_muted: bool,
@@ -152,7 +155,9 @@ impl Present {
             if listens.is_some_and(|guest| !guest.may_speak) {
                 continue;
             }
-            if person.is_some_and(|person| !person.muted && !person.being_removed) {
+            if person.is_some_and(|person| {
+                !person.muted && !person.muted_by_game && !person.being_removed
+            }) {
                 talkers.entry(*channel).or_default().insert(*user);
             }
         }
@@ -379,6 +384,7 @@ async fn find(
             for (user, in_call) in &mut people {
                 let has = |kind: &str| limits.contains(&(kind.to_owned(), channel, *user));
                 in_call.muted = has("muted");
+                in_call.muted_by_game = app.rounds.mutes(channel, *user, Instant::now());
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));

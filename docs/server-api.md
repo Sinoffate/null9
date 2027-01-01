@@ -2290,8 +2290,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are two kinds: the
-ready check and the wheel. The app does not use them yet.
+A round is something short that the people in one call do together. There are seven kinds: the
+ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2300,7 +2300,20 @@ ready check and the wheel. The app does not use them yet.
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call, and `send_messages` |
 | `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, `send_messages`, and having started the wheel, or `move_members` |
-| `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
+| `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |
+| `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
+| `POST /channels/{channel}/round/bingo` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
+| `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
+| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
+| `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
+| `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
+| `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
 
@@ -2324,11 +2337,12 @@ ready check and the wheel. The app does not use them yet.
   show nothing.
 - **There is one round at a time** in a channel. Starting another answers `409`.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
-  does. After joining, a lost connection or a `resync`, load the round again.
+  does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
-  account were left in a ready check, or nobody at a wheel. Splitting a call into teams can do that too. An app whose
+  account were left in a ready check, or nobody at a wheel or in a game,
+  or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
   `seconds_left` ran out without that message loads the round again.
 - **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
@@ -2346,9 +2360,259 @@ ready check and the wheel. The app does not use them yet.
 - `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
-- A wheel goes away 10 minutes after the last spin, with `time_up`.
+- A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
+  last move.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
-  them without a message. It sends no sound, and never touches the call.
+  them without a message. It sends no sound. Only the night of a game with secret roles touches the call.
+
+#### Four in a row
+
+A round of the kind `four_in_a_row` has these too:
+
+```json
+{
+  "places": [
+    { "user_id": "<user id>", "kept_seconds": null },
+    { "user_id": "<user id>", "kept_seconds": 42 }
+  ],
+  "columns": [[], [], ["second"], ["first", "first"], [], [], []],
+  "turn": "second",
+  "last": { "column": 3, "row": 1 },
+  "over": null
+}
+```
+
+- **Whoever starts it is `first`** and has the first of the `places`. The other one is `null` until someone takes it
+  with `PUT …/place`. The first press counts, and everyone after that gets `409`.
+- **`columns`** has the pieces of each of the 7 columns, from below. There is room for 6 in each. Columns and rows count from 0.
+- **`turn`** is `null` while a place is free, and once the game is over. `POST …/pieces` with `{ "column": 3 }` drops a piece. The
+  answer is `409` if it is not this person's turn or the column is full, and `403` for someone who only watches.
+- **`over`** says how a game ended: `{ "how": "won", "user_id": "…", "cells": […] }`, `{ "how": "full" }`, or
+  `{ "how": "gave_up", "user_id": "…", "winner_id": "…" }`. `cells` are all that are in a line, which can be
+  more than four. The round goes on after that. `POST …/again` empties the board, and this time the other one begins.
+- **Someone who leaves the call** keeps their place for a minute, and `kept_seconds` says how much of it is left. Then
+  the place is `null`. Anyone can take it, and goes on with the pieces that are there.
+
+#### Quiz
+
+To start one, send all questions: 1 to 30 of up to 200 characters, each with 2 to 4 answers of up to 80. `right` is the place of the right answer,
+counted from 0. Each question is open for `seconds`, which is 10, 20, 30 or 60.
+
+```json
+{
+  "seconds": 20,
+  "questions": [{ "text": "Which map do we always lose?", "answers": ["Dust", "Mill"], "right": 1 }]
+}
+```
+
+The first question opens at once. A round of the kind `quiz` has these too:
+
+```json
+{
+  "number": 3,
+  "questions": 8,
+  "counted": 2,
+  "time_left": 14,
+  "question": { "text": "Which map do we always lose?", "answers": ["Dust", "Mill"] },
+  "may_answer": true,
+  "answered": 2,
+  "your_answer": 1,
+  "your_points": 1
+}
+```
+
+- **Whoever started it asks,** and does not answer. `questions` says how many there are, and `counted` how many count so far.
+- **To answer,** send `{ "question": 3, "answer": 1 }`. `question` is the `number`, so that an answer that comes late does not
+  count for the next one, and gets `409`. Another answer replaces it while the question is open.
+- **A question closes** when its time is up. If everyone who can answer has done so, it closes earlier, but not in the first 5 seconds.
+  `time_left` is then missing.
+- **Which answer is `right`** is sent only once the question is closed, together with `took`, how many people took each answer. Whoever asks
+  gets `right` from the start. No later question is ever sent.
+- **Who answered what is never sent.** But if only one person has answered, `took` says what it was. So don't call the answers secret.
+- **Someone who came while a question was open** gets no `question` until the next one opens.
+- **`next`** opens the next question. After the last one it ends the quiz. While a question is open, the answer is `409`.
+- **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
+- **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
+  first. Each right answer is one point. A question that was still open does not count.
+
+#### Bingo
+
+A round of the kind `bingo` starts with a list of 9 to 100 different `things`, of up to 40
+characters each, a `size` of 3, 4 or 5 fields in each direction, and optionally a `title` of up to
+40 characters. A card of 4 by 4 needs at least 16 things, and one of 5 by 5 needs 25. The server
+shuffles a card for each person.
+
+```json
+{
+  "kind": "bingo",
+  "title": "Bad horror films",
+  "size": 3,
+  "deal": 1,
+  "count": 18,
+  "judge": "<user id>",
+  "players": ["<user id>", "<user id>"],
+  "things": [{ "text": "A cat scares someone", "marks": 2 }],
+  "your_card": {
+    "fields": [4, 0, 11, 7, 2, 9, 16, 1, 5],
+    "marked": [true, false, false, false, false, false, false, false, false],
+    "has_line": false
+  },
+  "called": [{ "user_id": "<user id>", "line": [{ "text": "Slow clapping", "marks": 1 }] }],
+  "winners": []
+}
+```
+
+A person is sent this and nothing more:
+
+- **Their own card,** and never the card of someone else. `fields` are places in `things`, counted from
+  0 and row by row. `has_line` says that they can call bingo, and nobody else is told.
+- **How many marked a thing,** as `marks`, and never who. Those of people who left stay in it, because
+  a number that goes down would say what they had marked.
+- **`things` only with a card,** or as the judge. Others get `count`, how many there are.
+- **`players`,** the people with a card who are in the call.
+
+How it goes on:
+
+- **`PUT …/card`** asks for a card, also in the middle of the game. Nobody but whoever dealt gets one without
+  asking. Asking again changes nothing.
+- **`PATCH …/card`** marks things and takes marks back: `{ "deal": 1, "set": [4], "clear": [0] }`, by
+  their places in `things`. An app that was offline can send many at once. If there are new cards
+  since then, `deal` is another one, and the answer is `409`.
+- **`POST …/call`** shows a full line of the person to everyone in the call, in `called`. A line goes
+  across, down or from corner to corner. Of several full lines, one that did not count before comes last.
+  If two people call, the first one to reach the server comes first.
+- **`POST …/verdict`** takes `{ "user_id": "<user id>", "counts": true }` about the first line in
+  `called`, or answers `409` if it is another one by now. If it counts, the person goes to the end of
+  `winners`, and can't call again before there are new cards. If not, they keep their card. The others go on.
+- **`POST …/deal`** starts again with new cards for everyone who has one.
+- **The `judge`** is whoever dealt the cards. While they are gone, `kept_seconds` counts down from 60. At 0,
+  the first one to send `PUT …/judge` is the judge from then on.
+- **Whoever runs the server can read the list and the cards.** An app says so before the cards are dealt.
+
+People who only watch a stream can't take part yet.
+
+#### Pick and ban
+
+Two teams take turns to ban and pick names, such as those of maps:
+
+```json
+{
+  "names": ["Old Harbor", "Glassworks", "Cold Storage"],
+  "teams": [
+    { "people": ["<user id>", "<user id>"], "decides": "<user id>" },
+    { "people": ["<user id>"], "decides": "<user id>" }
+  ],
+  "order": [
+    { "what": "ban", "team": "begins" },
+    { "what": "pick", "team": "follows" }
+  ],
+  "has_last": true,
+  "step_seconds": 30
+}
+```
+
+- **It takes 2 to 200 `names`** of up to 60 characters. The same name twice is a `409`, whatever the
+  capitals. The app keeps lists of names and offers the usual orders. The server knows none.
+- **Everyone in a team** has an account and is in the call. Nobody is there twice. One person in each team
+  `decides`, and needs `send_messages` too. Everyone else in the call watches.
+- **The order** has a `ban` or a `pick` for each step. The server tosses a coin for which team
+  `begins`, and the first step is always theirs. With `has_last`, the steps must leave exactly one name, and that
+  one is played too. Without it, there must be a pick, and names can be left over.
+- **A step** takes 10 to 300 seconds. The first one starts 5 seconds after the coin.
+
+The round then has `names`, `has_last` and `step_seconds` as they were sent, and also:
+
+| Field | Meaning |
+| --- | --- |
+| `steps` | `what`, and the `team` as 0 or 1. Once it is done, the `name` by its place in `names`, and `by` with the id of the person. Without `by`, the time was up and chance decided |
+| `current` | The step that is next, or `null` at the end |
+| `seconds_left` | What is left for this step. It stands still while `waits` is there |
+| `starts_in` | Seconds until the first step. Rounded down, so a choice can come up to a second too early at 0 |
+| `waits` | For how many seconds the time still stands still at most, or `null` |
+| `looks_at` | The name that is about to be chosen. Only the team whose turn it is gets it, and `null` goes to everyone else |
+| `teams` | `people`, `decides`, and `free_in`: while whoever decides is gone, the seconds until a teammate can take over |
+| `last` | At the end, the name that was left, if `has_last` |
+
+- **`PUT …/pick-and-ban/choice`** with `{ "step": 3, "name": 2 }` settles a name for good. `step` is the one that the
+  person had in front of them, so a second press doesn't count for the next step. It is a `409` when it is not their turn, the name is gone
+  or the time was up, and a `403` for someone who doesn't decide.
+- **`PUT …/look`** takes the same, or `null` as `name`. The other team gets a `round_changed` in which nothing is new.
+- **When the time is up,** the server takes one of the names that are left, each with the same chance.
+- **When whoever decides leaves the call** during their turn, the time stops for up to a minute in
+  each step. If they are not back by then, the step starts over with its full time. Once they
+  were gone for a minute, a teammate can take over with `PUT …/decider`.
+- **After the last step** the round comes once more with `ended` as `finished`. The server keeps nothing, so
+  an app that wants to post the result sends it as a normal message.
+
+#### Secret roles
+
+A kind of [round](#rounds) for games such as Werewolf. The server deals the roles, collects what
+people pick at night, and mutes everyone who plays meanwhile. It knows no rules, so whoever
+starts it leads the game. They don't play, aren't muted, and see every role and every pick.
+
+| Request | Body | Needs, besides this device in the call |
+| --- | --- | --- |
+| `POST /channels/{channel}/round/secret-roles` | `roles`, `others` | `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/player` | | `speak` and `send_messages`. Joins the game until the roles are dealt |
+| `DELETE /channels/{channel}/rounds/{round}/player` | | Nothing, not even the call. Leaves the game |
+| `PUT /channels/{channel}/rounds/{round}/pick` | `user_id` | Having a role that picks, at night |
+| `PUT /channels/{channel}/rounds/{round}/roles` | As at the start | Leading the game, before the roles are dealt |
+| `POST /channels/{channel}/rounds/{round}/deal` | | Leading the game |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/night` | | Leading the game. Starts or ends a night |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/players/{user}/out` | | Leading the game. Says that someone is out, or still plays |
+| `DELETE /channels/{channel}/rounds/{round}/players/{user}` | | Leading the game. Takes someone out of it |
+
+```json
+{
+  "roles": [
+    { "name": "Werewolf", "count": 2, "know_each_other": true, "picks": true },
+    { "name": "Seer", "count": 1, "picks": true }
+  ],
+  "others": "Villager"
+}
+```
+
+There are 1 to 10 `roles`, each for at least one person, with different names of up to 30 characters.
+Everyone else gets the role in `others`, and at least one person has to.
+
+**Before someone joins, the app has to say** that the game can mute them at night, that whoever
+leads sees every role and every pick, and that whoever runs the server could. Nobody else can make
+someone join.
+
+Besides what every round has, the round holds:
+
+| Key | What it is | Who gets it |
+| --- | --- | --- |
+| `phase` | `asking`, `day` or `night` | Everyone |
+| `roles` | `name` and `count` of each. The last one is for everyone else, and has no `count` | Everyone. Whoever leads also gets `know_each_other` and `picks` |
+| `needed` | How many have to join before the roles can be dealt | Everyone |
+| `people` | `user_id` and `is_out` of everyone in the game | Everyone |
+| `night` | How many nights have begun | Everyone |
+| `night_seconds_left` | When the night ends at the latest | Everyone, at night |
+| `night_ended` | How the last night ended: `by_leader`, `time_up` or `leader_gone` | Everyone, by day |
+| `kept_seconds` | How long the game still waits for whoever leads | Everyone, while that person's app is gone |
+| `you` | `role`, its place in `roles`. `know`, the others with that role if they know each other. `picks`, whether they pick a name | Everyone in the game, only about themselves |
+| `picked` | `by` and `user_id` of what was picked in this night, or in the last | Whoever picked, those who know each other with them, and whoever leads |
+| `all_roles` | `user_id` and `role` of everyone who got one, also if they left the game since | Whoever leads. At the end, everyone who got one |
+
+- **Nobody else learns that someone picked.** Only the devices of those who may see a pick get
+  `round_changed` for it.
+- **At night, the server mutes everyone in `people`,** whatever their role is and whether they are out.
+  Within about a second it takes away everything that carries sound, as a [mute by a moderator](#moderating-a-call)
+  does: the microphone, the sound of a share, the voice for those who watch it, and whispers into any
+  channel. The picture of a share goes on. The sound of a share comes back only when the app starts the
+  share again.
+- **That mute is kept nowhere but in the game,** so it ends within about a second when the night or the game does,
+  when the person leaves either, and when the server restarts. It is apart from a mute by a
+  moderator, and neither ends the other. `muted_by_game` in [who is in a call](#live-updates) shows it.
+- **After a night, the app must keep the microphone off** until the person turns it on, as after any mute.
+- **Leaving always works,** also during a night and from another device. It is how someone unmutes at
+  night. Leaving the call leaves the game too. Nobody joins once the roles are dealt.
+- **A night ends** when whoever leads ends it, after 5 minutes, or once their app has been gone for 30 seconds.
+- **The game ends** with `leader_gone` once their app has been gone for a minute, and with `stopped` when nobody plays any more or
+  someone ends it. While it asks for people, it ends 10 minutes after the last change, with `time_up`. After that,
+  the 10 minutes don't count while whoever leads is there, and `seconds_left` stays at 600.
+- Nothing about it is stored or logged.
 
 ### Dice and turns
 
@@ -2650,7 +2914,8 @@ start from now. The server then sends:
 - `guests` says who in `calls` is a [guest](#guests), with the name they typed, who made their pass, whether
   it lets them speak and when it ends. It is left out when there is none. Guests are never in `online`. An older app
   finds no name for the id, and must show the person all the same.
-- `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
+- `muted` means muted by a moderator. `muted_by_game` means muted by the night of a game with
+  [secret roles](#secret-roles), and is left out when it is not so. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
@@ -2855,7 +3120,7 @@ nobody else, not even the person themselves:
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds by one person | 20, then 1 a second |
+| Answers to rounds, spins and moves in games by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
