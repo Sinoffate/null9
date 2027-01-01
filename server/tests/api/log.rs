@@ -173,7 +173,7 @@ async fn entries_about_hidden_channels_are_left_out_even_after_deletion(db: PgPo
     ann.put(&format!("/servers/{id}/timeouts/{}", bob.id), json!({ "minutes": 5 })).await.ok(200);
     bob.get(&format!("/servers/{id}/log")).await.ok(403);
 
-    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": dan.id })).await.ok(204);
+    ann.give_server(&id, &dan.id).await.ok(204);
     let handed = entries(&dan, &id, "").await[0].clone();
     assert_eq!(handed["action"], "owner_changed");
     assert_eq!((&handed["actor_id"], &handed["user_id"]), (&json!(ann.id), &json!(dan.id)));

@@ -224,3 +224,94 @@ async fn a_message_goes_with_the_account_of_its_author(db: PgPool) {
     // So that her app forgets the message too.
     while live.next().await["type"] != "resync" {}
 }
+
+#[sqlx::test]
+async fn only_moderators_change_them_while_the_server_is_read_only(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    for (person, permissions) in
+        [(&bob, json!(["edit_welcome"])), (&cat, json!(["edit_welcome", "manage_messages"]))]
+    {
+        let role = json!({ "name": "R", "permissions": permissions, "knows_parts": true });
+        let role = text(&ann.post(&format!("/servers/{id}/roles"), role).await.ok(201)["id"]);
+        let path = format!("/servers/{id}/members/{}/roles/{role}", person.id);
+        ann.put(&path, Value::Null).await.ok(204);
+    }
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    ann.post(&format!("/servers/{id}/lockdown"), lockdown).await.ok(201);
+
+    let daily = format!("/servers/{id}/daily-message");
+    let changes = [
+        (format!("/servers/{id}/welcome"), json!({ "is_on": true, "text": "", "channel_ids": [] })),
+        (daily.clone(), json!({ "heading": "Back soon" })),
+    ];
+    for (path, body) in changes {
+        let refused = bob.put(&path, body.clone()).await.ok(403);
+        assert_eq!(refused["error"]["code"], "read_only");
+        cat.put(&path, body).await.ok(204);
+    }
+    // Taking words away is fine.
+    bob.delete(&daily).await.ok(204);
+}
+
+/// The new permission follows the one to change the server in all that a role says, so that
+/// nobody gets around a "never" or hands on what a role keeps for its people.
+#[sqlx::test(migrations = false)]
+async fn the_update_keeps_what_roles_say_about_changing_the_server(db: PgPool) {
+    crate::common::empty(&db).await;
+    for migration in null9_server::MIGRATOR.iter().filter(|m| m.version < 121) {
+        sqlx::raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
+    }
+    const CHANGES: i64 = 1 << 1;
+    const NEW: i64 = 1 << 55;
+    const OTHER: i64 = 1 << 9;
+    // What a role allows, never allows and keeps.
+    let before = [
+        (OTHER, 0, OTHER),
+        (CHANGES | OTHER, 0, 0),
+        (CHANGES | OTHER, 0, CHANGES),
+        (OTHER, CHANGES, 0),
+    ];
+    sqlx::query(
+        "WITH someone AS (
+             INSERT INTO users (id, username, display_name, password_hash)
+             VALUES (gen_random_uuid(), 'ann', 'Ann', '') RETURNING id)
+         INSERT INTO servers (id, name, owner_id) SELECT gen_random_uuid(), 'x', id FROM someone",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    for (position, (allowed, never, kept)) in (0..).zip(before) {
+        sqlx::query(
+            "INSERT INTO roles (id, server_id, name, position, permissions, never, own_only)
+             SELECT gen_random_uuid(), id, 'r', $1, $2, $3, $4 FROM servers",
+        )
+        .bind::<i32>(position)
+        .bind(allowed)
+        .bind(never)
+        .bind(kept)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    for migration in null9_server::MIGRATOR.iter().filter(|m| m.version == 121) {
+        sqlx::raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
+    }
+    let after: Vec<(i64, i64, i64)> =
+        sqlx::query_as("SELECT permissions, never, own_only FROM roles ORDER BY position")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        after,
+        [
+            (OTHER, 0, OTHER),
+            (CHANGES | OTHER | NEW, 0, 0),
+            (CHANGES | OTHER | NEW, 0, CHANGES | NEW),
+            (OTHER, CHANGES | NEW, 0),
+        ]
+    );
+}

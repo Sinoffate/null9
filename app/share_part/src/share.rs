@@ -23,16 +23,18 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
-use crate::capture::{KeyFrames, Picture, Wanted};
+use crate::capture::{KeyFrames, Picture, Ruled, Wanted};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
-use crate::protocol::{Encoder, KEY_SLOTS, Key, Limits, Report, Token, Why, WhyNoSound};
+use crate::protocol::{Encoder, Format, KEY_SLOTS, Key, Limits, Report, Token, Why, WhyNoSound};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
+/// The same for anything newer than H.264. A server that does not take it gives no answer.
+const AGREEING_ON_NEWER: Duration = Duration::from_secs(4);
 
 /// An encoder gets no lower goal than this. WebRTC asks for 0 when it wants a pause.
 const LEAST_KBPS: u32 = 100;
@@ -78,6 +80,10 @@ struct State {
     gave_encoded: Option<Instant>,
     /// What encodes them, as we told the app.
     encoder: Encoder,
+    /// What the app wants a graphics card to make.
+    format: Format,
+    /// What the media server did not take.
+    ruled: Ruled,
     /// Nothing if we capture the pictures ourselves.
     stream: Option<Stream>,
     /// Nothing for a share without sound.
@@ -85,13 +91,19 @@ struct State {
 }
 
 /// What we know of pictures that are encoded already.
-#[derive(Default)]
 struct Encoded {
+    format: Format,
     /// Whether the last frame went on, so that the next one can build on it.
     goes_on: bool,
     keys: KeyFrames,
     /// What the media library thinks that the connection can take. Nothing before it says so.
     kbps: Option<u32>,
+}
+
+impl Encoded {
+    fn new(format: Format) -> Self {
+        Self { format, goes_on: false, keys: KeyFrames::default(), kbps: None }
+    }
 }
 
 /// What we know of a stream from OBS.
@@ -113,8 +125,8 @@ struct Outlet {
     encryptor: FrameCryptor,
     sender: RtpSender,
     source: NativeVideoSource,
-    /// Whether it takes pictures that are encoded already.
-    is_encoded: bool,
+    /// What the pictures that it takes are encoded as already, if they are.
+    format: Option<Format>,
     sound: Option<FrameCryptor>,
 }
 
@@ -154,9 +166,14 @@ where
 }
 
 impl State {
+    /// What the pictures are encoded as already, if they are.
+    fn format_now(&self) -> Option<Format> {
+        self.encoded.as_ref().map(|encoded| encoded.format)
+    }
+
     /// The connection, if every check has passed.
     fn open(&self) -> Option<&Outlet> {
-        let takes = |outlet: &&Outlet| outlet.is_encoded == self.encoded.is_some();
+        let takes = |outlet: &&Outlet| outlet.format == self.format_now();
         self.outlet.as_ref().filter(takes).filter(|_| self.checks.may_send())
     }
 
@@ -192,7 +209,11 @@ impl State {
         }
         let Some(outlet) = &self.outlet else { return };
         outlet.source.capture_encoded_frame(&EncodedVideoFrame {
-            codec: EncodedVideoCodec::H264,
+            codec: match encoded.format {
+                Format::H264 => EncodedVideoCodec::H264,
+                Format::H265 => EncodedVideoCodec::H265,
+                Format::Av1 => EncodedVideoCodec::AV1,
+            },
             payload: &frame.data,
             // It takes 0 to mean now.
             timestamp_us: time.max(1),
@@ -206,7 +227,8 @@ impl State {
     /// What we want from whoever captures from now on.
     fn wanted(&mut self, now: Instant) -> Wanted {
         let Limits { frame_rate, height, kbps } = self.limits;
-        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false };
+        let format = self.ruled.instead_of(self.format);
+        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false, format };
         let source = self.open().map(|outlet| outlet.source.clone());
         let (Some(source), Some(encoded)) = (source, &mut self.encoded) else { return wanted };
         if let Some(rate) = source.take_rate_control_request() {
@@ -229,6 +251,7 @@ impl Share {
     pub fn new(
         name: String,
         limits: Limits,
+        format: Format,
         with_sound: bool,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
@@ -248,6 +271,8 @@ impl Share {
             encoded: None,
             gave_encoded: None,
             encoder: Encoder::Processor,
+            format,
+            ruled: Ruled::default(),
             stream: None,
             sound: with_sound.then(Sound::default),
         };
@@ -260,11 +285,11 @@ impl Share {
         limits: Limits,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
-        let share = Self::new(name, limits, true, report);
+        let share = Self::new(name, limits, Format::H264, true, report);
         {
             let mut state = share.state();
             state.checks = Checks::of_encoded();
-            state.encoded = Some(Encoded::default());
+            state.encoded = Some(Encoded::new(Format::H264));
             state.stream = Some(Stream { measure: Measure::new(Instant::now()), is_held: false });
         }
         share
@@ -340,6 +365,11 @@ impl Share {
         }
     }
 
+    /// Wants graphics cards to make this from now on.
+    pub fn encode_as(&self, format: Format) {
+        self.state().format = format;
+    }
+
     /// Whether the person has chosen something. We take no key or token before that.
     pub fn has_picture(&self) -> bool {
         self.state().size.is_some()
@@ -357,20 +387,25 @@ impl Share {
         }
         let now = Instant::now();
         let mut state = self.state();
-        let (captured, encoder) = match &picture {
-            Picture::Plain(picture) => ((picture.width(), picture.height()), Encoder::Processor),
-            Picture::Encoded { captured, encoder, .. } => (*captured, *encoder),
+        let (captured, encoder, format) = match &picture {
+            Picture::Plain(picture) => {
+                ((picture.width(), picture.height()), Encoder::Processor, None)
+            }
+            Picture::Encoded { captured, encoder, format, .. } => {
+                (*captured, *encoder, Some(*format))
+            }
         };
-        if state.encoder != encoder {
+        let before = state.format_now();
+        if (state.encoder, before) != (encoder, format) {
             state.encoder = encoder;
-            (self.report)(Report::EncodedBy { encoder });
+            let newer = format.filter(|format| *format != Format::H264);
+            (self.report)(Report::EncodedBy { encoder, format: newer });
         }
-        let is_encoded = encoder != Encoder::Processor;
-        if state.encoded.is_some() != is_encoded {
-            // One track can't have both kinds. The connection ends, and the app gives us a
+        if before != format {
+            // One track can't have two kinds. The connection ends, and the app gives us a
             // token for the next one, which begins with every check.
-            state.encoded = is_encoded.then(Encoded::default);
-            state.checks.change_to(is_encoded);
+            state.encoded = format.map(Encoded::new);
+            state.checks.change_to(format.is_some());
             self.apply(&state, false);
         }
         if state.size.is_none() {
@@ -510,7 +545,7 @@ impl Share {
             }
             self.apply(&state, false);
             state.outlet = None;
-            state.encoded = state.encoded.is_some().then(Encoded::default);
+            state.encoded = state.format_now().map(Encoded::new);
         }
         in_good_order(async move {
             let _ = room.close().await;
@@ -538,8 +573,9 @@ impl Share {
         if is_wanted && sound.is_none() && self.state().stream.is_none() {
             (self.report)(Report::NoSound { why: WhyNoSound::NotAllowed });
         }
+        let format = self.state().format_now();
         let (track, mut sound) = tokio::select! {
-            published = self.publish(room, name, sound) => match published {
+            published = self.publish(room, name, sound, format) => match published {
                 Ok(tracks) => tracks,
                 Err(end) => return end,
             },
@@ -576,7 +612,8 @@ impl Share {
             if self.has_failed(sound.is_some()) {
                 return Ended::Wrong(Why::NotEncrypted);
             }
-            let is_wrong = codec_in_use(&track).await.is_some_and(|codec| !is_allowed(&codec));
+            let is_wrong =
+                codec_in_use(&track).await.is_some_and(|codec| !is_allowed(&codec, format));
             if is_wrong || sound.as_ref().is_some_and(|sound| !has_only_opus(&sound.sender)) {
                 return Ended::Wrong(Why::WrongCodec);
             }
@@ -586,7 +623,7 @@ impl Share {
     /// Whether the pictures are now of a kind that the connection can't take.
     fn has_changed(&self) -> bool {
         let state = self.state();
-        state.outlet.as_ref().is_some_and(|outlet| outlet.is_encoded != state.encoded.is_some())
+        state.outlet.as_ref().is_some_and(|outlet| outlet.format != state.format_now())
     }
 
     fn has_failed(&self, with_sound: bool) -> bool {
@@ -603,11 +640,13 @@ impl Share {
         room: &Room,
         name: &str,
         sound: Option<&str>,
+        format: Option<Format>,
     ) -> Result<(LocalVideoTrack, Option<SoundTrack>), Ended> {
-        let (size, limits, is_encoded) = {
+        let (size, limits) = {
             let state = self.state();
-            (state.size.unwrap_or((1280, 720)), state.limits, state.encoded.is_some())
+            (state.size.unwrap_or((1280, 720)), state.limits)
         };
+        let is_encoded = format.is_some();
         let (width, height) = shrink(size.0, size.1, limits.height);
         let source = if is_encoded {
             NativeVideoSource::new_encoded(VideoResolution { width: size.0, height: size.1 })
@@ -619,7 +658,12 @@ impl Share {
             LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()));
         let options = TrackPublishOptions {
             source: TrackSource::Screenshare,
-            video_codec: if is_encoded { VideoCodec::H264 } else { VideoCodec::VP8 },
+            video_codec: match format {
+                None => VideoCodec::VP8,
+                Some(Format::H264) => VideoCodec::H264,
+                Some(Format::H265) => VideoCodec::H265,
+                Some(Format::Av1) => VideoCodec::AV1,
+            },
             video_encoder: if is_encoded {
                 VideoEncoderBackend::PreEncoded
             } else {
@@ -643,8 +687,17 @@ impl Share {
         let (Some(encryptor), Some(sender)) = (encryptor, track.sender()) else {
             return Err(Ended::Wrong(Why::NotEncrypted));
         };
-        let codec = timeout(AGREEING, agreed_codec(&sender)).await?;
-        if !is_allowed(&codec) {
+        let newer = format.filter(|format| *format != Format::H264);
+        let patience = if newer.is_some() { AGREEING_ON_NEWER } else { AGREEING };
+        let codec = timeout(patience, agreed_codec(&sender)).await;
+        if let Some(newer) = newer
+            && !codec.as_ref().is_ok_and(|codec| is_allowed(codec, format))
+        {
+            // An older media server, or one that leaves this out. H.264 works everywhere.
+            self.state().ruled.out(newer);
+            return Err(Ended::Lost);
+        }
+        if !is_allowed(&codec?, format) {
             return Err(Ended::Wrong(Why::WrongCodec));
         }
         let sound = match sound {
@@ -655,9 +708,9 @@ impl Share {
         // It may have changed since we asked for the track.
         limit(&sender, state.limits);
         let encryptor_of_sound = sound.as_ref().map(|sound| sound.encryptor.clone());
-        let is_right = state.encoded.is_some() == is_encoded;
+        let is_right = state.format_now() == format;
         state.outlet =
-            Some(Outlet { encryptor, sender, source, is_encoded, sound: encryptor_of_sound });
+            Some(Outlet { encryptor, sender, source, format, sound: encryptor_of_sound });
         if !is_right {
             // The pictures changed while we connected.
             return Err(Ended::Lost);

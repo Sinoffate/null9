@@ -4,7 +4,7 @@ mod common;
 
 use common::{ANN, App, BO, DAY, NOW, PAIR, Server, TESS, person, talk};
 use null9_call_keys::direct::{Kind, WhyRemoved};
-use null9_messages::{Content, EntryKind, Error, Event, Next, State, Wait, What};
+use null9_messages::{Content, EntryKind, Error, Event, Next, Standing, State, Wait, What};
 
 fn pair() -> (Server, uuid::Uuid, App, App) {
     let mut server = Server::new();
@@ -292,7 +292,7 @@ fn a_lost_group_is_made_again_with_the_same_people() {
     let new = ann.messages.start_again(id, &offered, server.key()).unwrap();
     let last = server.last(id) + 1_000_000;
     server.put_group(id, ann.identity, Kind::Group, &new, last);
-    ann.messages.started(new.nonce, id, new.group_id, last).unwrap();
+    ann.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
     assert_eq!(ann.say(&mut server, id, "after"), Next::Nothing);
     tess.run(&mut server, id);
     bo.run(&mut server, id);
@@ -301,12 +301,152 @@ fn a_lost_group_is_made_again_with_the_same_people() {
 
 #[test]
 fn a_new_group_never_brings_back_someone_who_left() {
-    let (mut server, id, mut ann, tess, bo) = group();
+    let (mut server, id, mut ann, mut tess, bo) = group();
     ann.messages.take_out(id, BO).unwrap();
     ann.run(&mut server, id);
+    // A server that was restored from a backup still has Bo in its list.
     let offered = [server.offer(tess.identity), server.offer(bo.identity)];
-    let again = ann.messages.start_again(id, &offered, server.key());
-    assert_eq!(again.err(), Some(Error::Rule(null9_call_keys::Error::NotAllowed)));
+    let new = ann.messages.start_again(id, &offered, server.key()).unwrap();
+    let last = server.last(id) + 1_000_000;
+    server.put_group(id, ann.identity, Kind::Group, &new, last);
+    ann.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
+    tess.run(&mut server, id);
+    assert_eq!(ann.say(&mut server, id, "without Bo"), Next::Nothing);
+    tess.run(&mut server, id);
+    assert_eq!(tess.heard(), ["without Bo"]);
+    let there = ann.messages.members(id).unwrap();
+    assert!(there.iter().all(|(one, _)| one.identity.user != BO));
+}
+
+/// Bo was taken out, and then his app makes the new group after the server lost the old one.
+fn brought_back(who: impl Fn(&mut App, &App)) -> (Server, uuid::Uuid, App, App, App) {
+    let (mut server, id, mut ann, mut tess, mut bo) = group();
+    who(&mut ann, &bo);
+    ann.messages.take_out(id, BO).unwrap();
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    let offered = [server.offer(ann.identity), server.offer(tess.identity)];
+    let new = bo.messages.start(Kind::Group, &offered, server.key()).unwrap();
+    let last = server.last(id) + 1_000_000;
+    server.put_group(id, bo.identity, Kind::Group, &new, last);
+    bo.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
+    bo.run(&mut server, id);
+    (server, id, ann, tess, bo)
+}
+
+fn standing_of_bo(app: &App, id: uuid::Uuid) -> Option<Standing> {
+    let there = app.messages.members(id).unwrap();
+    there.iter().find(|(one, _)| one.identity.user == BO).map(|(_, standing)| *standing)
+}
+
+#[test]
+fn whoever_was_taken_out_and_makes_the_new_group_hears_nothing() {
+    let (mut server, id, mut ann, mut tess, mut bo) = brought_back(|_, _| {});
+    assert_eq!(tess.say(&mut server, id, "secret"), Next::Wait(Wait::Held));
+    assert_eq!(ann.say(&mut server, id, "secret"), Next::Wait(Wait::Held));
+    assert_eq!(standing_of_bo(&ann, id), Some(Standing::Returned));
+    bo.run(&mut server, id);
+    assert!(bo.heard().is_empty());
+    // Until someone decides, no other device of his comes in either.
+    assert!(ann.messages.has_left(id, BO).unwrap());
+
+    ann.messages.take_out(id, BO).unwrap();
+    assert_eq!(ann.run(&mut server, id), Next::Nothing);
+    assert_eq!(tess.run(&mut server, id), Next::Nothing);
+    ann.run(&mut server, id);
+    assert_eq!((tess.heard(), ann.heard()), (vec!["secret".to_owned()], vec!["secret".to_owned()]));
+    let _ = bo.read(&server, id);
+    assert!(bo.heard().is_empty());
+}
+
+#[test]
+fn a_verified_person_who_was_taken_out_is_held_back_too() {
+    let (mut server, id, mut ann, ..) =
+        brought_back(|ann, bo| ann.messages.set_verified(&[(BO, bo.device_key.clone())]).unwrap());
+    assert_eq!(ann.say(&mut server, id, "secret"), Next::Wait(Wait::Held));
+    assert_eq!(standing_of_bo(&ann, id), Some(Standing::Returned));
+}
+
+#[test]
+fn someone_who_is_back_may_stay_if_the_person_says_so() {
+    let (mut server, id, mut ann, _, mut bo) = brought_back(|_, _| {});
+    let mut ann = {
+        ann.run(&mut server, id);
+        ann.restart()
+    };
+    assert_eq!(ann.say(&mut server, id, "welcome back"), Next::Wait(Wait::Held));
+    ann.messages.send_anyway(id, bo.identity, &bo.device_key).unwrap();
+    assert_eq!(standing_of_bo(&ann, id), Some(Standing::NotCompared));
+    assert_eq!(ann.run(&mut server, id), Next::Nothing);
+    bo.run(&mut server, id);
+    assert_eq!(bo.heard(), ["welcome back"]);
+    assert!(!ann.messages.has_left(id, BO).unwrap());
+}
+
+/// The server loses the group once more, and Bo's app makes the next one too.
+fn bo_starts_again(server: &mut Server, id: uuid::Uuid, bo: &mut App, others: &[&App]) {
+    bo.run(server, id);
+    let offered: Vec<_> = others.iter().map(|app| server.offer(app.identity)).collect();
+    let new = bo.messages.start_again(id, &offered, server.key()).unwrap();
+    let last = server.last(id) + 1_000_000;
+    server.put_group(id, bo.identity, Kind::Group, &new, last);
+    bo.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
+    bo.run(server, id);
+}
+
+#[test]
+fn only_the_person_ends_the_question_about_someone_who_is_back() {
+    let (mut server, id, mut ann, mut tess, mut bo) = brought_back(|_, _| {});
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    ann.messages.send_anyway(id, bo.identity, &bo.device_key).unwrap();
+    bo_starts_again(&mut server, id, &mut bo, &[&ann, &tess]);
+    assert_eq!(tess.say(&mut server, id, "secret"), Next::Wait(Wait::Held));
+    assert_eq!(standing_of_bo(&tess, id), Some(Standing::Returned));
+    assert_eq!(ann.say(&mut server, id, "to everyone"), Next::Nothing, "Ann has decided");
+}
+
+#[test]
+fn a_new_group_leaves_out_someone_who_is_back_undecided() {
+    let (mut server, id, mut ann, tess, bo) = brought_back(|_, _| {});
+    ann.run(&mut server, id);
+    let offered = [server.offer(tess.identity), server.offer(bo.identity)];
+    let new = ann.messages.start_again(id, &offered, server.key()).unwrap();
+    let last = server.last(id) + 1_000_000;
+    server.put_group(id, ann.identity, Kind::Group, &new, last);
+    ann.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
+    assert_eq!(ann.say(&mut server, id, "without Bo"), Next::Nothing);
+    assert_eq!(standing_of_bo(&ann, id), None);
+    assert!(ann.messages.has_left(id, BO).unwrap());
+}
+
+#[test]
+fn it_is_known_who_left_until_someone_adds_them_again() {
+    let (mut server, id, mut ann, mut tess, mut bo) = group();
+    assert!(!ann.messages.has_left(id, BO).unwrap());
+    bo.messages.leave(id).unwrap();
+    bo.run(&mut server, id);
+    ann.say(&mut server, id, "Bo is out now");
+    tess.run(&mut server, id);
+    assert!(ann.messages.has_left(id, BO).unwrap());
+    assert!(tess.messages.has_left(id, BO).unwrap());
+    ann.add(&mut server, id, &[bo.identity]).unwrap();
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    assert!(!tess.messages.has_left(id, BO).unwrap());
+    ann.messages.take_out(id, BO).unwrap();
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    assert!(tess.messages.has_left(id, BO).unwrap());
+}
+
+#[test]
+fn someone_whose_last_device_the_server_took_out_has_not_left() {
+    let (mut server, id, mut ann, _, bo) = group();
+    server.remove(id, bo.identity);
+    ann.say(&mut server, id, "Bo has no device now");
+    assert!(ann.messages.members(id).unwrap().iter().all(|(one, _)| one.identity.user != BO));
+    assert!(!ann.messages.has_left(id, BO).unwrap());
 }
 
 #[test]
@@ -383,4 +523,71 @@ fn nobody_can_block_a_message_by_using_its_id() {
     assert_eq!(ann.run(&mut server, id), Next::Nothing);
     assert_eq!(ann.heard(), ["not mine"]);
     assert_eq!(ann.say(&mut server, id, "more"), Next::Nothing);
+}
+
+#[test]
+fn a_message_keeps_the_id_that_the_app_chose() {
+    let mut server = Server::new();
+    let mut ann = person(&mut server, ANN, 1).1.remove(0);
+    let mut tess = person(&mut server, TESS, 1).1.remove(0);
+    let id = talk(&mut server, PAIR, &mut ann, &[&tess]);
+    let message = uuid::Uuid::new_v4();
+    let write = |ann: &mut App| {
+        ann.messages.write_as(id, message, &Content::text("chosen"), NOW).unwrap();
+        ann.messages.outgoing(id).unwrap()
+    };
+    assert_eq!(write(&mut ann)[0].id, message);
+    // An app that isn't sure whether it did that before a crash does it again.
+    assert_eq!(write(&mut ann).len(), 1);
+    ann.run(&mut server, id);
+    assert!(write(&mut ann).is_empty());
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert!(app.messages.message(id, message).unwrap().is_some());
+    }
+}
+
+#[test]
+fn a_message_whose_place_ended_comes_once() {
+    let mut server = Server::new();
+    let (_, mut ann) = person(&mut server, ANN, 1);
+    let (_, mut tess) = person(&mut server, TESS, 2);
+    let ann = &mut ann[0];
+    let id = talk(&mut server, PAIR, ann, &[&tess[0], &tess[1]]);
+    ann.say(&mut server, id, "Hello");
+    for app in &mut tess {
+        app.run(&mut server, id);
+    }
+
+    // It takes a place, and the contents reach only one of the two devices.
+    ann.messages.write(id, &Content::text("Once"), NOW).unwrap();
+    ann.read(&server, id).unwrap();
+    let Next::Post(first) = ann.messages.next(id, NOW, false).unwrap() else { panic!() };
+    let number = server.post(id, ann.identity, &first).unwrap();
+    ann.messages.accepted(id, first.nonce, number, NOW).unwrap();
+    let What::Message { message: sealed, .. } = &first.what else { panic!() };
+    assert_eq!(ann.messages.sealed(id, first.nonce).unwrap().as_ref(), Some(sealed));
+    tess[0].read(&server, id).unwrap();
+    assert_eq!(tess[0].heard(), ["Hello", "Once"]);
+
+    let place = server.lines.get_mut(&id).unwrap().entries.last_mut().unwrap();
+    (place.kind, place.data) = (EntryKind::Ended, vec![]);
+    ann.read(&server, id).unwrap();
+    assert_eq!(ann.messages.sealed(id, first.nonce).unwrap(), None);
+    // The server forgets the nonce of a place that ended.
+    server.lines.get_mut(&id).unwrap().entries.last_mut().unwrap().nonce = None;
+    let Next::Post(second) = ann.messages.next(id, NOW, false).unwrap() else { panic!() };
+    assert_eq!(second.nonce, first.nonce);
+    assert_ne!(second.what, first.what);
+
+    ann.run(&mut server, id);
+    ann.say(&mut server, id, "Twice");
+    for app in &mut tess {
+        app.run(&mut server, id);
+        assert_eq!(app.heard(), ["Hello", "Once", "Twice"]);
+        let is_missing =
+            |event: &Event| matches!(event, Event::Message { missing, .. } if *missing > 0);
+        assert!(!app.events.iter().any(is_missing));
+    }
+    assert!(ann.messages.outgoing(id).unwrap().is_empty());
 }

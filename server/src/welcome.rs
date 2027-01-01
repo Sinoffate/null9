@@ -120,6 +120,7 @@ pub async fn set(
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     access.require(Permissions::EDIT_WELCOME)?;
+    access.require_server_not_read_only()?;
     let visible = access.visible_channels(&mut tx).await?;
     // One that is hidden from the person gives the same answer as one that is missing.
     if !ids.iter().all(|id| visible.contains(id)) {
@@ -199,6 +200,7 @@ pub async fn set_message(
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     access.require(Permissions::EDIT_WELCOME)?;
+    access.require_server_not_read_only()?;
     let kept = sqlx::query(
         "UPDATE daily_messages SET ends_at = $4
          WHERE server_id = $1 AND heading = $2 AND body = $3

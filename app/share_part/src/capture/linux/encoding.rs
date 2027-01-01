@@ -7,11 +7,11 @@ use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::I420Buffer;
 
 use super::card::{Card, Failed, Planes, Shape};
-use crate::capture::{Picture, Wanted};
-use crate::obs::h264::Rebuilder;
-use crate::protocol::Encoder;
+use crate::capture::{Picture, Ruled, Wanted};
+use crate::protocol::{Encoder, Format};
+use crate::rebuild::Rebuilder;
 
-/// The largest picture that every encoder for H.264 takes, whichever way it lies.
+/// The largest picture that every encoder takes, whichever way it lies.
 const LONGEST: f64 = 4096.0;
 const MOST_PIXELS: f64 = 4096.0 * 2304.0;
 /// How often the encoder may fail before the processor takes over for good.
@@ -114,6 +114,9 @@ pub struct Encoding<C> {
     failures: u32,
     /// Once this is false, the processor has to do it.
     works: bool,
+    /// The format that the failures were with.
+    format: Format,
+    ruled: Ruled,
     is_key_due: bool,
     start: Instant,
 }
@@ -122,7 +125,17 @@ impl<C: Card + Send + 'static> Encoding<C> {
     pub fn new(chosen: Encoder, preset: u8) -> Self {
         let works = chosen != Encoder::Processor;
         let start = Instant::now();
-        Self { chosen, preset, open: None, failures: 0, works, is_key_due: false, start }
+        Self {
+            chosen,
+            preset,
+            open: None,
+            failures: 0,
+            works,
+            format: Format::H264,
+            ruled: Ruled::default(),
+            is_key_due: false,
+            start,
+        }
     }
 
     /// Gives what the encoder has done to `show`. False if the graphics card can't do it, now
@@ -139,6 +152,10 @@ impl<C: Card + Send + 'static> Encoding<C> {
                 thread::spawn(move || drop(open));
             }
             self.failures += 1;
+            if self.failures == MOST_FAILURES && self.format != Format::H264 {
+                self.ruled.out(self.format);
+                self.failures = 0;
+            }
             self.works = self.failures < MOST_FAILURES;
         }
         self.works
@@ -163,11 +180,10 @@ impl<C: Card + Send + 'static> Encoding<C> {
             patience = Duration::ZERO;
             // It leaves out what would not be encrypted, such as the name of the encoder.
             let frame = open.rebuilder.rebuild(data).map_err(|_| Failed)?;
-            let (Some(frame), Some(size)) = (frame, open.rebuilder.size) else {
-                return Err(Failed);
-            };
+            let Some(frame) = frame else { return Err(Failed) };
             show(Picture::Encoded {
                 encoder: open.encoder,
+                format: open.shape.format,
                 frame,
                 size,
                 captured: picture.size,
@@ -179,7 +195,13 @@ impl<C: Card + Send + 'static> Encoding<C> {
 
     /// Makes sure that there is an encoder for this. False if none works.
     fn prepare(&mut self, captured: (u32, u32), wanted: Wanted) -> bool {
-        let shape = Shape { size: fit(captured, wanted.height), frame_rate: wanted.frame_rate };
+        let format = self.ruled.instead_of(wanted.format);
+        if self.format != format {
+            self.format = format;
+            self.failures = 0;
+        }
+        let size = fit(captured, wanted.height);
+        let shape = Shape { size, frame_rate: wanted.frame_rate, format };
         if let Some(open) = &mut self.open
             && open.shape == shape
         {
@@ -204,17 +226,26 @@ impl<C: Card + Send + 'static> Encoding<C> {
         } else {
             [Encoder::Nvenc, Encoder::Card]
         };
-        self.open = order.into_iter().find_map(|encoder| {
-            let card = C::open(encoder, shape, wanted.kbps, self.preset)?;
-            Some(Open {
-                card,
-                encoder,
-                shape,
-                kbps: wanted.kbps,
-                since: Instant::now(),
-                rebuilder: Rebuilder::default(),
+        let find = |shape: Shape| {
+            order.into_iter().find_map(|encoder| {
+                let card = C::open(encoder, shape, wanted.kbps, self.preset)?;
+                Some(Open {
+                    card,
+                    encoder,
+                    shape,
+                    kbps: wanted.kbps,
+                    since: Instant::now(),
+                    rebuilder: Rebuilder::new(shape.format),
+                })
             })
-        });
+        };
+        self.open = find(shape);
+        if self.open.is_none() && format != Format::H264 {
+            // It would only look again for every change of the size.
+            self.ruled.out(format);
+            self.format = Format::H264;
+            self.open = find(Shape { format: Format::H264, ..shape });
+        }
         // Nobody can use anything of a new encoder before its first key frame.
         self.is_key_due = true;
         self.open.is_some()
@@ -231,16 +262,22 @@ pub(super) mod tests {
 
     /// Its first frame, a key frame, ends at the zeros here.
     const STILL: &[u8] = include_bytes!("../../../tests/still.h264").split_at(2300).0;
+    /// Each is a single key frame.
+    const STILL_H265: &[u8] = include_bytes!("../../../tests/key.h265");
+    const STILL_AV1: &[u8] = include_bytes!("../../../tests/key.av1");
 
     #[derive(Default)]
     struct Plan {
         /// Which of them can be opened.
         works: Vec<Encoder>,
         opened: Vec<(Encoder, Shape, u32)>,
+        /// What can only be opened for H.264.
+        only_h264: Vec<Encoder>,
         /// The time, whether it is a key frame, and the first of the brightness.
         sent: Vec<(i64, bool, u8)>,
         bitrates: Vec<u32>,
         fails: bool,
+        newer_fail: bool,
         /// Closing one takes until the other end is gone.
         hangs: Option<mpsc::Receiver<()>>,
     }
@@ -271,11 +308,10 @@ pub(super) mod tests {
         fn open(encoder: Encoder, shape: Shape, kbps: u32, _: u8) -> Option<Self> {
             plan(|plan| {
                 plan.opened.push((encoder, shape, kbps));
-                plan.works.contains(&encoder).then(|| Self {
-                    shape,
-                    done: VecDeque::new(),
-                    hangs: plan.hangs.take(),
-                })
+                let is_newer = shape.format != Format::H264;
+                let works = plan.works.contains(&encoder)
+                    && !(is_newer && plan.only_h264.contains(&encoder));
+                works.then(|| Self { shape, done: VecDeque::new(), hangs: plan.hangs.take() })
             })
         }
 
@@ -285,7 +321,8 @@ pub(super) mod tests {
             is_key: bool,
             draw: impl FnOnce(Planes),
         ) -> Result<bool, Failed> {
-            if plan(|plan| plan.fails) {
+            let is_newer = self.shape.format != Format::H264;
+            if plan(|plan| plan.fails || is_newer && plan.newer_fail) {
                 return Err(Failed);
             }
             let stride = self.shape.size.0 + 10;
@@ -302,7 +339,12 @@ pub(super) mod tests {
         }
 
         fn take(&mut self, _: Duration) -> Result<Option<(&[u8], i64)>, Failed> {
-            Ok(self.done.pop_front().map(|time| (STILL, time)))
+            let frame = match self.shape.format {
+                Format::H264 => STILL,
+                Format::H265 => STILL_H265,
+                Format::Av1 => STILL_AV1,
+            };
+            Ok(self.done.pop_front().map(|time| (frame, time)))
         }
 
         fn set_bitrate(&mut self, kbps: u32) -> Result<bool, Failed> {
@@ -312,7 +354,7 @@ pub(super) mod tests {
     }
 
     pub const WANTED: Wanted =
-        Wanted { frame_rate: 60, height: None, kbps: 8000, key_frame: false };
+        Wanted { frame_rate: 60, height: None, kbps: 8000, key_frame: false, format: Format::H264 };
 
     /// Encodes one white picture. Gives what came out, and whether the card did it.
     fn encode(
@@ -320,13 +362,25 @@ pub(super) mod tests {
         (width, height): (u32, u32),
         wanted: Wanted,
     ) -> (Vec<(Encoder, bool)>, bool) {
+        let (out, done) = encode_as(encoding, (width, height), wanted);
+        (out.into_iter().map(|(encoder, _, is_key)| (encoder, is_key)).collect(), done)
+    }
+
+    /// The same, and says the format of each.
+    fn encode_as(
+        encoding: &mut Encoding<MadeUp>,
+        (width, height): (u32, u32),
+        wanted: Wanted,
+    ) -> (Vec<(Encoder, Format, bool)>, bool) {
         let data = vec![255; (width * height * 4) as usize];
         let mut out = vec![];
         let picture = Captured { data: &data, stride: width * 4, size: (width, height) };
         let done = encoding.encode(picture, wanted, |picture| {
-            let Picture::Encoded { encoder, frame, captured, .. } = picture else { panic!() };
+            let Picture::Encoded { encoder, format, frame, captured, .. } = picture else {
+                panic!()
+            };
             assert_eq!(captured, (width, height));
-            out.push((encoder, frame.is_key));
+            out.push((encoder, format, frame.is_key));
         });
         (out, done)
     }
@@ -393,6 +447,74 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn makes_the_format_that_is_wanted() {
+        with(&[Encoder::Nvenc, Encoder::Card]);
+        plan(|plan| plan.only_h264 = vec![Encoder::Nvenc]);
+        let mut encoding = Encoding::new(Encoder::Automatic, 5);
+        for (format, encoder) in [
+            (Format::H264, Encoder::Nvenc),
+            (Format::Av1, Encoder::Card),
+            (Format::H265, Encoder::Card),
+            (Format::H264, Encoder::Nvenc),
+        ] {
+            let (out, done) = encode_as(&mut encoding, (320, 180), Wanted { format, ..WANTED });
+            assert!(done);
+            // Each one begins with a key frame.
+            assert_eq!(out, [(encoder, format, true)]);
+        }
+    }
+
+    #[test]
+    fn makes_h264_if_no_card_can_make_the_wanted_format() {
+        with(&[Encoder::Nvenc, Encoder::Card]);
+        plan(|plan| plan.only_h264 = plan.works.clone());
+        let mut encoding = Encoding::new(Encoder::Automatic, 5);
+        let wanted = Wanted { format: Format::Av1, ..WANTED };
+        for size in [(320, 180), (640, 360)] {
+            let (out, done) = encode_as(&mut encoding, size, wanted);
+            assert_eq!((out, done), (vec![(Encoder::Nvenc, Format::H264, true)], true));
+        }
+        // It looked for one only once.
+        assert_eq!(plan(|plan| plan.opened.len()), 4);
+    }
+
+    #[test]
+    fn tries_every_format_that_did_not_fail() {
+        with(&[Encoder::Nvenc]);
+        plan(|plan| plan.newer_fail = true);
+        let mut encoding = Encoding::new(Encoder::Automatic, 5);
+        let [av1, h265] = [Format::Av1, Format::H265].map(|format| Wanted { format, ..WANTED });
+        // Each may fail once, and a failure of one does not count for the other.
+        for wanted in [av1, h265] {
+            assert_eq!(encode_as(&mut encoding, (320, 180), wanted), (vec![], true));
+        }
+        for _ in 0..2 {
+            assert_eq!(encode_as(&mut encoding, (320, 180), av1), (vec![], true));
+        }
+        let made = |format| (vec![(Encoder::Nvenc, format, true)], true);
+        assert_eq!(encode_as(&mut encoding, (320, 180), av1), made(Format::H264));
+        plan(|plan| plan.newer_fail = false);
+        assert_eq!(encode_as(&mut encoding, (320, 180), h265), made(Format::H265));
+    }
+
+    #[test]
+    fn makes_h264_after_the_wanted_format_failed_twice() {
+        with(&[Encoder::Nvenc]);
+        plan(|plan| plan.newer_fail = true);
+        let mut encoding = Encoding::new(Encoder::Automatic, 5);
+        let wanted = Wanted { format: Format::H265, ..WANTED };
+        for _ in 0..2 {
+            assert_eq!(encode_as(&mut encoding, (320, 180), wanted), (vec![], true));
+        }
+        let made = (vec![(Encoder::Nvenc, Format::H264, true)], true);
+        assert_eq!(encode_as(&mut encoding, (320, 180), wanted), made);
+        // If that fails too, the processor has to do it.
+        plan(|plan| plan.fails = true);
+        assert!(encode_as(&mut encoding, (320, 180), wanted).1);
+        assert!(!encode_as(&mut encoding, (320, 180), wanted).1);
+    }
+
+    #[test]
     fn goes_on_while_a_driver_hangs() {
         with(&[Encoder::Nvenc]);
         let (end, hangs) = mpsc::channel();
@@ -419,7 +541,7 @@ pub(super) mod tests {
         encode(&mut encoding, (320, 180), Wanted { kbps: 4000, ..WANTED });
         encode(&mut encoding, (640, 360), Wanted { kbps: 4000, height: Some(90), ..WANTED });
         plan(|plan| {
-            let shape = |size| Shape { size, frame_rate: 60 };
+            let shape = |size| Shape { size, frame_rate: 60, format: Format::H264 };
             assert_eq!(
                 plan.opened,
                 [
