@@ -24,6 +24,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
 | What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
+| The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
+| The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -337,6 +339,25 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Text files
+
+The app shows the start of every text file that people share, and all of it when someone presses it.
+What is in it can be anything.
+
+- **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
+  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+- **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
+  themselves". A larger file shows its start. In a private conversation, a larger one shows only its
+  name, because all of a file has to be there before the app can tell that nobody changed it.
+- **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
+  pasting the text presses no keys. "Save" gives the file as it was sent.
+- **A link to a line** has the server's address and the ids of the message and the file, and for a
+  private conversation its id. It has no name and no text, and gives nobody access: the server answers only
+  people who can see the message, and a private one opens only on a device that has it. Only the app's own
+  messages open such a link. The app leaves it alone when another program or a page opens it.
+- **A long paste becomes a file on the device.** It is sent like any other file, and encrypted in a
+  private conversation. Nothing of it is written to the disk before.
+
 ## Invites as links
 
 An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A
@@ -436,6 +457,22 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Hearing oneself back
+
+The server can open a private room in which someone hears their own voice come back from it, as
+[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+
+- **The server can't listen.** The app makes a key for each check, gives it only to its own two
+  connections, and never sends, saves or logs it. There is no call key in it.
+- **Nobody else gets in.** The two ways in go only to the device that asked, one only sends and the
+  other only receives, and the media server refuses a third connection. The app stops sending when it sees
+  anyone else, in case the server doesn't keep to this.
+- **The call can't hear it.** The server closes the person's microphone for the call before the
+  check starts, so a mistake in the app can't let the test into the call.
+- **It ends by itself.** The server closes the room after a minute at the latest, also if the
+  app crashed or the server started anew.
+- **What the server can see:** who runs a check, when, and how the connection does.
+
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
@@ -464,8 +501,9 @@ picked:
   settings say so.
 - **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
   addresses.
-- **Private messages are never read.** They need a choice of their own first, and must stay silent
-  in [streamer mode](#streamer-mode).
+- **Private messages** are read only if the person turns that on too, and never in
+  [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
+  people and conversations without notifications are left out.
 
 ## Streamer mode
 

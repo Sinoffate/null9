@@ -96,6 +96,7 @@ pub struct Limits {
     watch_changes: Bucket<Uuid>,
     rounds: Bucket<Uuid>,
     round_answers: Bucket<Uuid>,
+    round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
@@ -113,6 +114,7 @@ pub struct Limits {
     direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
+    sound_checks: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -170,6 +172,7 @@ impl Default for Limits {
             watch_changes: Bucket::new(30.0, 0.2),
             rounds: Bucket::new(5.0, 1.0 / 20.0),
             round_answers: Bucket::new(20.0, 1.0),
+            round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
@@ -188,6 +191,7 @@ impl Default for Limits {
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
+            sound_checks: Bucket::new(10.0, 1.0 / 30.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -404,6 +408,11 @@ impl Limits {
         self.round_answers.take(user)
     }
 
+    /// Apart from the answers, so that someone who looks at many names can still choose one.
+    pub fn round_look(&self, user: Uuid) -> Result<()> {
+        self.round_looks.take(user)
+    }
+
     pub fn dice(&self, user: Uuid) -> Result<()> {
         self.dice.take(user)
     }
@@ -465,6 +474,10 @@ impl Limits {
 
     pub fn quality(&self, session: Uuid) -> Result<()> {
         self.quality.take(session)
+    }
+
+    pub fn sound_check(&self, user: Uuid) -> Result<()> {
+        self.sound_checks.take(user)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

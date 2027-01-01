@@ -213,6 +213,9 @@ abstract interface class DirectChat implements Listenable {
   /// [HoldNewDevice.maySendAnyway]. They stay [DirectTrust.nobody].
   Future<void> sendAnyway(HoldNewDevice hold);
 
+  /// The person says that those who had left may be here again.
+  Future<void> letStay(HoldReturned hold);
+
   /// The person goes on after [HoldNotPrivate]. This device asks to be put back.
   Future<void> goOn();
 
@@ -272,6 +275,23 @@ class HoldNewDevice extends DirectHold {
   int get hashCode => Object.hash(maySendAnyway, Object.hashAll(devices));
 }
 
+/// [people] had left the group or were taken out, and are in it again. This device can't know
+/// whether someone added them. Ends with [DirectChat.takeOut] or [DirectChat.letStay].
+class HoldReturned extends DirectHold {
+  const HoldReturned(this.people);
+
+  final List<DirectPerson> people;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HoldReturned && listEquals(other._ids, _ids);
+
+  List<String> get _ids => [for (final one in people) one.id];
+
+  @override
+  int get hashCode => Object.hashAll(_ids);
+}
+
 /// A device under the person's own name that they don't know. It ends with
 /// [DirectChat.removeUnknown], or with comparing codes as with anyone else's device.
 class HoldOwnDevice extends DirectHold {
@@ -317,6 +337,9 @@ enum DirectTrust {
 
   /// Nobody confirmed it, and it came later.
   nobody,
+
+  /// Its person had left the group, and is in it again. See [HoldReturned].
+  returned,
 }
 
 @immutable

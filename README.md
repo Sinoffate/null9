@@ -9,11 +9,17 @@ servers and channels, and Slack's threads and developer focus.
 - **Hosting:** [run your own server](docs/self-hosting.md) on any ordinary Linux machine.
 - **Never:** ads, subscriptions, or a required cloud provider.
 
-**Status:** proving voice and screen sharing. There is no app to install yet. The
-server and the [app](app/README.md) can be run for testing.
+**Status:** in testing. There are [test versions](https://github.com/Sinoffate/null9/releases) for
+all three systems, which change almost every day and have faults. There is no stable release yet.
 
-**Licence:** none chosen yet. You are welcome to read the code, but you do not have
-permission to reuse it beyond what GitHub's terms allow.
+## Try it
+
+- **You have an invite:** [get started as a tester](docs/getting-started.md).
+- **You want a server for your group:** [set up your first server](docs/first-server.md).
+
+**What you may do:** anyone may install and use the app, and run a server, for free. Test versions
+come without any guarantee. No full licence is chosen yet, so you may read the code, but not change it or pass
+it on beyond what GitHub's terms allow.
 
 ## Where things are
 
@@ -37,8 +43,10 @@ permission to reuse it beyond what GitHub's terms allow.
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
-| How to run a test server | [Self-hosting](docs/self-hosting.md) |
-| How to install the app, once there is a release | [Installing](docs/installing.md) |
+| How to install the app, join a server and make a first call | [Get started as a tester](docs/getting-started.md) |
+| How to go from nothing to a server with friends on it | [Set up your first server](docs/first-server.md) |
+| Everything about running a server | [Self-hosting](docs/self-hosting.md) |
+| Everything about installing, updating and removing the app | [Installing](docs/installing.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Where each feature has its place in the app, and how much fits there | [Where things go](docs/design/where-things-go.md) |
@@ -62,6 +70,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How the game shelf and shared saves look | [Screens for the game shelf and shared saves](docs/design/game-shelf-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How news of games and choosing them look | [Screens for patch day](docs/design/patch-day-screens.md) |
+| How spots, the game club, predictions, backgrounds of channels and the run timer look | [Screens for club nights](docs/design/club-night-screens.md) |
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |

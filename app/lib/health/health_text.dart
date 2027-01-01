@@ -103,8 +103,62 @@ Advice adviceOn(
           'With fewer or smaller streams, voices stay clear.',
         ].join(' '),
       );
+    case HealthPart.backup:
+      final reason = _reason(health.backups?.problem);
+      return (
+        title: isUrgent
+            ? 'There was no good backup for 3 days.'
+            : 'The last backup failed.',
+        text: [
+          ?reason,
+          if (reason == null) 'Look at it with ./backups.sh status.',
+          if (reason != null) 'The server tries again every hour.',
+        ].join(' '),
+      );
+    case HealthPart.backupTest:
+      return (
+        title: isUrgent
+            ? 'The newest backup did not pass its test.'
+            : 'The newest backup could not be tested.',
+        text: [
+          ?_reason(health.backups?.testProblem),
+          'The next one is tested again. To do it now, run ./backups.sh now and '
+              'then ./backups.sh test.',
+        ].join(' '),
+      );
+    case HealthPart.backupCopy:
+      return (
+        title: isUrgent
+            ? 'The second folder got no backup for 3 days.'
+            : 'The backup in the second folder failed.',
+        text: [
+          ?_reason(health.backups?.copy?.problem),
+          'Until it works, a broken disk can take the backups with it.',
+        ].join(' '),
+      );
   }
 }
+
+/// What the server's word for a problem with a backup means. Null without a problem.
+String? _reason(String? problem) => switch (problem) {
+  null => null,
+  'space' => 'There is not enough space on the disk.',
+  'database' => 'The database did not answer.',
+  'write' => 'It could not be written.',
+  'missing' => 'Its disk is not there.',
+  'open' => 'Other people on that machine could read it.',
+  'none' => 'There is no backup yet.',
+  'damaged' => 'It is damaged.',
+  'file_damaged' => 'A shared file in it is damaged.',
+  'file_missing' => 'A shared file is missing in it.',
+  'start' => 'The database for the test did not start.',
+  'restore' => 'It could not be restored.',
+  'counts' => 'It has fewer or more entries than the server had.',
+  'server' => 'The Null9 server does not run on it.',
+  'no_answer' => 'The check by the Null9 server did not answer.',
+  // From a newer server.
+  _ => 'For the reason, run ./backups.sh status.',
+};
 
 String diskName(MachineHealth health, {required bool isFiles}) =>
     health.isSameDisk
@@ -151,6 +205,26 @@ Advice noticeOf(HealthWarning warning) {
       text:
           'It sent ${isUrgent ? 95 : 85}% or more of what it can for 10 '
           'minutes. With fewer or smaller streams, voices stay clear.',
+    ),
+    HealthPart.backup => (
+      title: isUrgent ? 'No good backup for 3 days' : 'The last backup failed',
+      text: isUrgent
+          ? 'If its disk breaks now, your Null9 server loses what came since.'
+          : 'Your Null9 server tries again every hour.',
+    ),
+    HealthPart.backupTest => (
+      title: isUrgent
+          ? 'A backup did not pass its test'
+          : 'A backup could not be tested',
+      text: isUrgent
+          ? 'The newest backup of your Null9 server may not work.'
+          : 'Nobody knows yet if the newest backup of your Null9 server works.',
+    ),
+    HealthPart.backupCopy => (
+      title: isUrgent
+          ? 'No backup in the second folder for 3 days'
+          : 'The second folder got no backup',
+      text: 'A broken disk can take the backups of your Null9 server with it.',
     ),
   };
 }
