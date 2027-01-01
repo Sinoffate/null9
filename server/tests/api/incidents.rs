@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     common::{Client, Live, Reply, TestServer, text},
+    free_times, planned,
     presence::Media,
 };
 
@@ -754,6 +755,11 @@ const REFUSED: &[&str] = &[
     "PUT /tournaments/{tournament}/matches/{number}",
     "POST /channels/{channel}/files",
     "PUT /files/{file}/content",
+    "POST /channels/{channel}/gifs",
+    "PUT /messages/{message}/decision",
+    "PUT /messages/{message}/vote",
+    "POST /messages/{message}/poll/end",
+    "PUT /messages/{message}/free-times",
     "POST /incidents/{incident}/entries",
     "PUT /incidents/{incident}/in-charge",
 ];
@@ -766,6 +772,9 @@ const STILL_WORKS: &[&str] = &[
     "DELETE /tournaments/{tournament}",
     "DELETE /tournaments/{tournament}/me",
     "DELETE /files/{file}",
+    "DELETE /files/{file}/words",
+    "DELETE /tasks/{task}",
+    "DELETE /decisions/{decision}",
     "DELETE /incidents/{incident}/entries/{entry}",
     // Managing the channel itself.
     "PATCH /channels/{channel}",
@@ -773,6 +782,11 @@ const STILL_WORKS: &[&str] = &[
     "POST /channels/{channel}/overrides/copy",
     "PUT /channels/{channel}/overrides/{role}",
     "PUT /channels/{channel}/overrides/members/{user}",
+    "PUT /channels/{channel}/members/{user}/roles/{role}",
+    "DELETE /channels/{channel}/members/{user}/roles/{role}",
+    "POST /channels/{channel}/forms",
+    "PUT /forms/{form}",
+    "DELETE /forms/{form}",
     // Only for the person, who sees or hears of it alone.
     "PUT /channels/{channel}/read",
     "PUT /channels/{channel}/notifications",
@@ -781,6 +795,10 @@ const STILL_WORKS: &[&str] = &[
     "PUT /messages/{message}/read",
     "PUT /tasks/{task}/seen",
     "PUT /incidents/{incident}/seen",
+    // Only for a picture that is not sent yet.
+    "PUT /files/{file}/words",
+    // Only for private messages.
+    "POST /files/{file}/have",
     // Whether it is over.
     "POST /incidents/{incident}/end",
     "POST /incidents/{incident}/open-again",
@@ -811,6 +829,67 @@ const STILL_WORKS: &[&str] = &[
     "DELETE /channels/{channel}/call/members/{user}/removal",
     "POST /channels/{channel}/call/members/{user}/move",
     "POST /channels/{channel}/streams",
+    "POST /channels/{channel}/round/ready-check",
+    "POST /channels/{channel}/round/wheel",
+    "POST /channels/{channel}/round/four-in-a-row",
+    "POST /channels/{channel}/round/quiz",
+    "DELETE /channels/{channel}/rounds/{round}",
+    "PUT /channels/{channel}/rounds/{round}/four-in-a-row/place",
+    "POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces",
+    "POST /channels/{channel}/rounds/{round}/four-in-a-row/give-up",
+    "POST /channels/{channel}/rounds/{round}/four-in-a-row/again",
+    "PUT /channels/{channel}/rounds/{round}/quiz/answer",
+    "POST /channels/{channel}/rounds/{round}/quiz/next",
+    "POST /channels/{channel}/round/bingo",
+    "PUT /channels/{channel}/rounds/{round}/bingo/card",
+    "PATCH /channels/{channel}/rounds/{round}/bingo/card",
+    "POST /channels/{channel}/rounds/{round}/bingo/call",
+    "POST /channels/{channel}/rounds/{round}/bingo/verdict",
+    "PUT /channels/{channel}/rounds/{round}/bingo/judge",
+    "POST /channels/{channel}/rounds/{round}/bingo/deal",
+    "POST /channels/{channel}/round/pick-and-ban",
+    "PUT /channels/{channel}/rounds/{round}/pick-and-ban/look",
+    "PUT /channels/{channel}/rounds/{round}/pick-and-ban/choice",
+    "PUT /channels/{channel}/rounds/{round}/pick-and-ban/decider",
+    "POST /channels/{channel}/round/buzzer-quiz",
+    "POST /channels/{channel}/rounds/{round}/buzzer-quiz/press",
+    "POST /channels/{channel}/rounds/{round}/buzzer-quiz/open",
+    "POST /channels/{channel}/rounds/{round}/buzzer-quiz/verdict",
+    "POST /channels/{channel}/rounds/{round}/buzzer-quiz/next",
+    "PUT /channels/{channel}/rounds/{round}/buzzer-quiz/question",
+    "POST /channels/{channel}/rounds/{round}/buzzer-quiz/points",
+    "POST /channels/{channel}/round/secret-roles",
+    "PUT /channels/{channel}/rounds/{round}/roles",
+    "POST /channels/{channel}/rounds/{round}/deal",
+    "PUT /channels/{channel}/rounds/{round}/night",
+    "DELETE /channels/{channel}/rounds/{round}/night",
+    "PUT /channels/{channel}/rounds/{round}/pick",
+    "PUT /channels/{channel}/rounds/{round}/player",
+    "DELETE /channels/{channel}/rounds/{round}/player",
+    "DELETE /channels/{channel}/rounds/{round}/players/{user}",
+    "PUT /channels/{channel}/rounds/{round}/players/{user}/out",
+    "DELETE /channels/{channel}/rounds/{round}/players/{user}/out",
+    "POST /channels/{channel}/rounds/{round}/spin",
+    "PUT /channels/{channel}/rounds/{round}/ready",
+    "DELETE /channels/{channel}/rounds/{round}/ready",
+    "POST /channels/{channel}/predictions",
+    "DELETE /channels/{channel}/predictions/{prediction}",
+    "PUT /channels/{channel}/predictions/{prediction}/guess",
+    "POST /channels/{channel}/predictions/{prediction}/close",
+    "POST /channels/{channel}/predictions/{prediction}/result",
+    "PUT /channels/{channel}/call/line",
+    "DELETE /channels/{channel}/call/line",
+    "PUT /channels/{channel}/call/knock",
+    "DELETE /channels/{channel}/call/knock",
+    "POST /channels/{channel}/call/knocks/{user}/let-in",
+    "POST /channels/{channel}/guest-passes",
+    "DELETE /channels/{channel}/guest-passes/{pass}",
+    "PUT /channels/{channel}/picks/me",
+    "DELETE /channels/{channel}/picks/me",
+    "POST /channels/{channel}/picks/me/chosen",
+    "PUT /channels/{channel}/picks/me/pass",
+    "DELETE /channels/{channel}/picks/me/pass",
+    "DELETE /channels/{channel}/picks/{user}",
 ];
 
 /// Every address that can change something, from the list in `lib.rs`.
@@ -840,7 +919,18 @@ fn every_address_that_writes_to_a_channel_is_known_here() {
     let all = addresses();
     assert!(all.len() > 100, "{all:?}");
     // What else an address starts with is not in one channel.
-    let elsewhere = ["me", "servers", "conversations", "events", "streams", "invites", "version"];
+    let elsewhere = [
+        "me",
+        "servers",
+        "conversations",
+        "events",
+        "streams",
+        "invites",
+        "version",
+        "guest",
+        "own-login",
+        "takeover",
+    ];
     let others = ["register", "setup", "sign-in", "sign-out"];
     for address in &all {
         let place = address.split(['/', ' ']).nth(2).unwrap();
@@ -861,6 +951,12 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     ann.give_role(&s.id, &gus, json!(["administrator"])).await;
     let it = s.open(ann).await;
     let channel = &it.text;
+    let form = json!({ "name": "Bug", "fields": [
+        { "kind": "line", "name": "What is wrong", "required": true }] });
+    let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
+    let answer = json!({ "field_id": form["fields"][0]["id"], "value": "x" });
+    let report = json!({ "nonce": Uuid::new_v4(), "form": {
+        "id": form["id"], "version": form["version"], "answers": [answer] } });
     // Something of each kind to change, for the owner and an administrator.
     let mut sets = Vec::new();
     for who in [ann, &gus] {
@@ -878,13 +974,19 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
         let cup = who.post(&format!("/channels/{channel}/tournaments"), cup).await.ok(201);
         let file = who.announce(channel, "a.txt", 5).await;
         let entry = it.add(who, json!({ "words": "x" })).await.ok(201);
-        sets.push((who, message, pinned, task, counter, cup, file, entry));
+        let poll = json!({ "body": "x", "poll": { "answers": ["a", "b"], "several": false,
+            "minutes": 60 } });
+        let poll = text(&who.post_message(channel, poll).await.ok(201)["id"]);
+        let vote = json!({ "answers": [0] });
+        who.put(&format!("/messages/{poll}/vote"), vote).await.ok(200);
+        let times = free_times::ask(who, channel).await;
+        sets.push((who, message, pinned, task, counter, cup, file, entry, poll, times));
     }
     let mut live = s.bob.live(json!({})).await;
     live.next_of("ready").await;
     it.end(ann, json!({})).await.ok(200);
 
-    for (who, message, pinned, task, counter, cup, file, _) in &sets {
+    for (who, message, pinned, task, counter, cup, file, _, poll, times) in &sets {
         let shown = s.channel(who, channel).await.unwrap();
         let gone = ["send_messages", "attach_files", "add_reactions", "pin_messages"];
         assert!(gone.iter().all(|name| !names(&shown).contains(*name)), "{shown}");
@@ -908,6 +1010,36 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 "POST /channels/{channel}/messages",
                 format!("/channels/{channel}/messages"),
                 json!({ "roll": "d6", "nonce": Uuid::new_v4() }),
+            ),
+            (
+                "POST /channels/{channel}/messages",
+                format!("/channels/{channel}/messages"),
+                report.clone(),
+            ),
+            (
+                "POST /channels/{channel}/gifs",
+                format!("/channels/{channel}/gifs"),
+                json!({ "gif_id": Uuid::new_v4() }),
+            ),
+            (
+                "PUT /messages/{message}/decision",
+                format!("/messages/{message}/decision"),
+                json!({ "line": "y" }),
+            ),
+            (
+                "PUT /messages/{message}/vote",
+                format!("/messages/{poll}/vote"),
+                json!({ "answers": [1] }),
+            ),
+            (
+                "POST /messages/{message}/poll/end",
+                format!("/messages/{poll}/poll/end"),
+                Value::Null,
+            ),
+            (
+                "PUT /messages/{message}/free-times",
+                format!("/messages/{times}/free-times"),
+                json!({ "days": ["2222", "0000"], "instead_of": null }),
             ),
             ("PATCH /messages/{message}", format!("/messages/{message}"), json!({ "body": "y" })),
             (
@@ -1004,7 +1136,10 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     typing.say(json!({ "type": "typing", "channel_id": channel })).await;
 
     // Deleting still works.
-    for (who, message, _, _, counter, cup, file, entry) in &sets {
+    for (who, message, _, task, counter, cup, file, entry, poll, _) in &sets {
+        let no_vote = json!({ "answers": [] });
+        who.put(&format!("/messages/{poll}/vote"), no_vote).await.ok(200);
+        who.delete(&format!("/tasks/{}", text(&task["id"]))).await.ok(204);
         let undo = json!({ "emoji": "👍", "reacted": false });
         who.put(&format!("/messages/{message}/reactions"), undo).await.ok(200);
         who.delete(&format!("/messages/{message}")).await.ok(204);
@@ -1173,4 +1308,64 @@ async fn an_app_from_before_sees_two_ordinary_channels(db: PgPool) {
     s.ann.patch(&format!("/servers/{}", s.id), away).await.ok(400);
     let event = crate::planned::plan(&it.voice, "x", 1);
     crate::planned::make(&s.ann, &s.id, event).await.ok(400);
+}
+
+/// A group can use the overrides of the group around it, and then has none of its own.
+#[sqlx::test]
+async fn a_new_voice_channel_is_as_private_as_the_group_of_the_text_channel(db: PgPool) {
+    let s = Scene::start(db).await;
+    let it = s.open(&s.ann).await;
+    let groups = format!("/servers/{}/groups", s.id);
+    let outer = s.ann.post(&groups, json!({ "name": "outer" })).await.ok(201)["id"].clone();
+    let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
+    for (role, rule) in [
+        (everyone(&details), json!({ "deny": ["view_channel"] })),
+        (s.ops.clone(), json!({ "allow": ["view_channel"] })),
+    ] {
+        s.ann.put(&format!("{groups}/{}/overrides/{role}", text(&outer)), rule).await.ok(204);
+    }
+    let inner = json!({ "name": "inner", "parent_id": outer });
+    let inner = s.ann.post(&groups, inner).await.ok(201);
+    assert_eq!(inner["follows_parent"], true);
+    let follow = json!({ "group_id": inner["id"], "follows_group": true });
+    s.ann.patch(&format!("/channels/{}", it.text), follow).await.ok(204);
+    s.ann.delete(&format!("/channels/{}", it.voice)).await.ok(204);
+    it.end(&s.ann, json!({})).await.ok(200);
+    let voice = text(&it.open_again(&s.ann).await.ok(200)["voice_channel_id"]);
+    assert!(s.channel(&s.dan, &voice).await.is_none());
+    let shown = names(&s.channel(&s.bob, &voice).await.unwrap());
+    assert!(shown.contains("connect"));
+}
+
+/// Moderators can show a message again that they hid because of a report.
+#[sqlx::test]
+async fn a_hidden_message_gets_its_write_up_back(db: PgPool) {
+    let s = Scene::start(db).await;
+    let it = s.open(&s.cat).await;
+    let post = text(&s.cat.say(&s.general, "It was the update").await["id"]);
+    it.end(&s.cat, json!({ "write_up_id": post })).await.ok(200);
+    let before = s.message(&s.ann, &post).await["write_up"].clone();
+    assert!(before["began_at"].is_string());
+    let reports = format!("/servers/{}/reports", s.id);
+    let report = json!({ "message_id": post, "reason": "spam" });
+    let code = text(&s.bob.post(&reports, report).await.ok(201)["code"]);
+    let hidden = format!("{reports}/{code}/hidden");
+    s.ann.put(&hidden, json!({})).await.ok(204);
+    assert_eq!(s.message(&s.ann, &post).await["write_up"], Value::Null);
+    s.ann.delete(&hidden).await.ok(204);
+    assert_eq!(s.message(&s.ann, &post).await["write_up"], before);
+}
+
+#[sqlx::test]
+async fn an_event_cannot_be_posted_in_a_closed_channel(db: PgPool) {
+    let s = Scene::start(db).await;
+    let it = s.open(&s.ann).await;
+    it.end(&s.ann, json!({})).await.ok(200);
+
+    let mut plan = planned::plan(&s.ann.voice_channel(&s.id).await, "Raid", 2);
+    plan["post_in"] = json!(it.text);
+    let refused = planned::make(&s.ann, &s.id, plan.clone()).await;
+    assert_eq!((refused.status, &refused.body["error"]["code"]), (403, &json!("closed")));
+    plan["post_in"] = json!(s.general);
+    planned::make(&s.ann, &s.id, plan).await.ok(201);
 }
