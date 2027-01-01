@@ -5,7 +5,10 @@
 use std::time::{Duration, Instant};
 use std::{env, fs, path::Path};
 
-use null9_voice_effects::{Effect, PIECE, RATE, Voice};
+use null9_voice_effects::{Effect, Voice};
+
+const RATE: usize = 48000;
+const PIECE: usize = RATE / 100;
 
 const EFFECTS: [(&str, Option<Effect>); 10] = [
     ("none", None),
@@ -42,7 +45,7 @@ fn main() {
         let (mut heard, mut behind, mut work, mut louder) = (vec![], vec![], vec![], vec![]);
         for (voice, sound) in &voices {
             let mut out = sound.clone();
-            let mut changer = effect.map(Voice::new);
+            let mut changer = effect.map(|effect| Voice::new(effect, RATE));
             if let Some(changer) = &mut changer {
                 for piece in out.chunks_mut(PIECE) {
                     let start = Instant::now();
@@ -78,7 +81,7 @@ fn main() {
 
 /// The median after a second of loud sound and a minute without any.
 fn in_silence(effect: Effect) -> Duration {
-    let mut voice = Voice::new(effect);
+    let mut voice = Voice::new(effect, RATE);
     voice.change(&mut (0..RATE).map(|i| (i % 300) as f32 * 50.0).collect::<Vec<_>>());
     let mut work: Vec<Duration> = (0..6000)
         .map(|_| {

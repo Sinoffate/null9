@@ -1,7 +1,5 @@
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
-use crate::RATE;
-
 /// Smaller numbers make a processor many times slower, and nobody hears them.
 const NOTHING: f32 = 1e-15;
 
@@ -14,21 +12,21 @@ pub struct Filter {
 }
 
 impl Filter {
-    pub fn low_pass(hz: f32) -> Self {
-        let (cos, alpha) = angles(hz, FRAC_1_SQRT_2);
+    pub fn low_pass(rate: usize, hz: f32) -> Self {
+        let (cos, alpha) = angles(rate, hz, FRAC_1_SQRT_2);
         let b = (1.0 - cos) / 2.0;
         Self::new([b, 2.0 * b, b], cos, alpha)
     }
 
-    pub fn high_pass(hz: f32) -> Self {
-        let (cos, alpha) = angles(hz, FRAC_1_SQRT_2);
+    pub fn high_pass(rate: usize, hz: f32) -> Self {
+        let (cos, alpha) = angles(rate, hz, FRAC_1_SQRT_2);
         let b = (1.0 + cos) / 2.0;
         Self::new([b, -2.0 * b, b], cos, alpha)
     }
 
     /// Leaves the middle of the band as loud as it was.
-    pub fn band_pass(hz: f32, q: f32) -> Self {
-        let (cos, alpha) = angles(hz, q);
+    pub fn band_pass(rate: usize, hz: f32, q: f32) -> Self {
+        let (cos, alpha) = angles(rate, hz, q);
         Self::new([alpha, 0.0, -alpha], cos, alpha)
     }
 
@@ -49,8 +47,8 @@ impl Filter {
     }
 }
 
-fn angles(hz: f32, q: f32) -> (f32, f32) {
-    let w = TAU * hz / RATE as f32;
+fn angles(rate: usize, hz: f32, q: f32) -> (f32, f32) {
+    let w = TAU * hz / rate as f32;
     (w.cos(), w.sin() / (2.0 * q))
 }
 
@@ -62,8 +60,8 @@ pub struct Level {
 }
 
 impl Level {
-    pub fn new(seconds: f32) -> Self {
-        Self { speed: 1.0 - (-1.0 / (seconds * RATE as f32)).exp(), level: 0.0 }
+    pub fn new(rate: usize, seconds: f32) -> Self {
+        Self { speed: 1.0 - (-1.0 / (seconds * rate as f32)).exp(), level: 0.0 }
     }
 
     pub fn next(&mut self, x: f32) -> f32 {

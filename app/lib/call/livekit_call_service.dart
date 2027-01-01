@@ -37,6 +37,7 @@ import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
 import 'people_in_call.dart';
+import 'phone_call.dart';
 import 'phone_screen.dart';
 import 'received_cameras.dart';
 import 'received_shares.dart';
@@ -103,12 +104,14 @@ class LiveKitCallService implements CallService {
       viewerVoice.keysChanged();
     };
     if (this.shareSupport.isPhone) {
-      void tellPhone() => PhoneScreen.useMicrophone(
+      void tellPhone() => PhoneCall.tell(switch (state.value) {
         // Before that, the person may not have allowed the microphone yet.
-        state.value.phase == CallPhase.inCall ||
-            state.value.phase == CallPhase.reconnecting ||
-            viewerVoice.state.value.isOn,
-      );
+        CallState(phase: CallPhase.inCall || CallPhase.reconnecting) &&
+            final call =>
+          call.isMuted || !call.maySpeak ? PhoneCall.muted : PhoneCall.open,
+        _ when viewerVoice.state.value.isOn => PhoneCall.viewers,
+        _ => PhoneCall.none,
+      });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
     }

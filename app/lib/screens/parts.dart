@@ -131,6 +131,7 @@ class LabelledField extends StatelessWidget {
     this.button,
     this.lines = 1,
     this.isSecret = false,
+    this.isCode = false,
     this.isEnabled = true,
     this.autofocus = false,
     this.keyboardType,
@@ -153,6 +154,9 @@ class LabelledField extends StatelessWidget {
   /// How many lines of text it has room for.
   final int lines;
   final bool isSecret;
+
+  /// Whether it is for a code that no keyboard should learn. What is typed can be read.
+  final bool isCode;
   final bool isEnabled;
   final bool autofocus;
   final TextInputType? keyboardType;
@@ -181,7 +185,8 @@ class LabelledField extends StatelessWidget {
           minLines: lines,
           maxLines: lines,
           autocorrect: false,
-          enableSuggestions: !isSecret,
+          enableSuggestions: !isSecret && !isCode,
+          enableIMEPersonalizedLearning: !isSecret && !isCode,
           keyboardType: keyboardType,
           autofillHints: autofillHints,
           textInputAction: lines > 1

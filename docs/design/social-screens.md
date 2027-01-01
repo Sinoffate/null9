@@ -622,8 +622,9 @@ messages, and it is always in the settings, under "Direct messages".
 - **A new code** is asked for when a device was ended, in a line above the conversations and in the
   settings, until there is one. It goes through the same steps, and the old backup is deleted
   only when the new one is complete.
-- The questions about starting over and about signing out of the last device say whether there is a
-  backup, and from when.
+- The question about signing out of the last device says whether there is a backup, and from when.
+  The one about starting over only says that a code brings messages back: before that, the server
+  tells this device nothing about a backup.
 
 ### When something is missing
 
