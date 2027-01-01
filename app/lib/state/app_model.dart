@@ -15,6 +15,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../call/network_changes.dart';
 import '../direct/direct_messages.dart';
 import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkeys.dart';
@@ -54,6 +55,7 @@ class AppModel extends ChangeNotifier {
     this.recordingFiles = const SystemRecordingFiles(),
     this.playRecordingSound,
     this.idleTime,
+    this.networks,
     this.askStillThere,
     this.now = DateTime.now,
     this.games,
@@ -109,6 +111,9 @@ class AppModel extends ChangeNotifier {
   /// How long nobody has used this computer. Null on a system that never says so, where
   /// nobody is moved for being away.
   final Future<Duration?> Function()? idleTime;
+
+  /// Says when this device went to another network. Null where nothing looks.
+  final NetworkChanges? networks;
 
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
@@ -290,6 +295,7 @@ class AppModel extends ChangeNotifier {
       triesLater: () => settings.triesLater,
       settings: settings,
       games: games,
+      networks: networks,
       makeDirect: makeDirect,
       idleness: switch (idleTime) {
         final read? => (

@@ -140,6 +140,9 @@ class WatchingShares implements Watching, WatchHost {
     callChanged();
   }
 
+  /// This device went to another network.
+  void networkChanged() => _agreement?.networkChanged();
+
   /// Someone came into the group of the call or left it, or the media server has something
   /// else.
   void callChanged() {

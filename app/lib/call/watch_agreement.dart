@@ -465,6 +465,12 @@ class SharedWatch {
     });
   }
 
+  void _networkChanged() {
+    if (_keys == null || !_isStarted) return;
+    _isResuming = true;
+    _all._onChanged();
+  }
+
   void _receive(Map<String, Object?> message) {
     final keys = _keys!;
     switch (message['type']) {
@@ -1119,6 +1125,10 @@ class WatchAgreement {
       watch._sharesChanged();
     }
   }
+
+  /// This device went to another network, and the connection to the server is being made
+  /// anew. Nothing of our share is sent until the server has said which keys are in use.
+  void networkChanged() => _shared?._networkChanged();
 
   /// There is a new connection to the server. Call this once the call has said so there.
   void reconnected() {

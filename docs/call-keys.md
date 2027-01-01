@@ -510,6 +510,9 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   that its encryption is attached, uses the current key, and that the codec in use is an
   allowed one. This applies each time a stream starts: first publish, reconnect, republish
   and codec change.
+- **In another network:** when the device moves from Wi-Fi to mobile data or back, nothing is sent
+  until the Null9 server has said which epoch the group is in, and the app uses its keys. See
+  [Coming back](call-key-messages.md#coming-back).
 - **Starting to send:** encryption is attached before the app agrees with the media server
   to send anything. It starts on a slot that never holds a key, so nothing leaves. It
   moves to the real key once the first moment of sound or picture has been dropped,

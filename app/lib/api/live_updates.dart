@@ -591,7 +591,12 @@ class LiveUpdates {
   /// Changes with every attempt, so that an old one can tell it was replaced.
   int _attempt = 0;
 
-  void start() => unawaited(_run(++_attempt));
+  bool _isRunning = false;
+
+  void start() {
+    _isRunning = true;
+    unawaited(_run(++_attempt));
+  }
 
   void tryNow() {
     if (_retry?.isActive ?? false) {
@@ -600,7 +605,21 @@ class LiveUpdates {
     }
   }
 
+  /// Gives up the connection and makes another one, because this device went to another
+  /// network. Nobody would say that the old one is dead.
+  void networkChanged() {
+    if (!_isRunning) return;
+    _retry?.cancel();
+    _attempt++;
+    _socket?.close();
+    _socket = null;
+    _failures = 0;
+    status.value = const LiveStatus();
+    start();
+  }
+
   void stop() {
+    _isRunning = false;
     _attempt++;
     _retry?.cancel();
     _socket?.close();

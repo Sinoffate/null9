@@ -125,6 +125,8 @@ def servers(folder, system, null9_server):
     inside, address = system.inside(system.HOST), system.SERVER
     config = yaml.safe_load(SHIPPED_CONFIG.read_text(encoding="utf-8"))
     config["rtc"].update(node_ip=address, ips={"includes": [f"{address}/32"]})
+    if "PACKETS" in os.environ:  # TRIAL
+        config["logging"] = {"level": "debug", "pion_level": "debug"}
     (folder / "livekit.yaml").write_text(yaml.safe_dump(config))
     (folder / "livekit-server").write_bytes(binary())
     (folder / "livekit-server").chmod(0o700)
@@ -151,8 +153,13 @@ def servers(folder, system, null9_server):
                 address, "8443=8080", "7443=7880"),
     ):
         time.sleep(3)
+        # TRIAL
+        sniff = subprocess.Popen([*inside, "sh", "-c", "tcpdump -i any -nn -tt -l -s 80 'udp and not port 53' > $PACKETS 2>/dev/null"], start_new_session=True) if "PACKETS" in os.environ else None
         yield {"server": f"https://{address}:8443",
                "certificate": (folder / "tls.crt").read_text()}, password
+        if sniff:
+            subprocess.run(["cp", folder / "livekit.log", "/tmp/media.log"])
+            os.killpg(sniff.pid, 15)
 
 
 def measure(stays, moves, whispers, began, new, watched, silent=False):
@@ -237,12 +244,8 @@ def main():
                         help="seconds in which the Wi-Fi loses everything before it is gone")
     parser.add_argument("--whispers", action="store_true", help="whisper instead of talking")
     parser.add_argument("--untold", action="store_true", help="the system names no network")
-    parser.add_argument("--at-once", action="store_true",
-                        help="connect again as soon as the system names the new network")
-    parser.add_argument("--prefer", action="store_true",
-                        help="have a phone send over the network that it names")
-    parser.add_argument("--receiving", type=int)
-    parser.add_argument("--unwritable", type=int)
+    parser.add_argument("--wait", action="store_true",
+                        help="wait until the old connection fails, as Null9 did at first")
     parser.add_argument("--no-delay", action="store_true",
                         help="for a kernel that can't make a network slower")
     parser.add_argument("--phone", metavar="ADDRESS",
@@ -270,8 +273,7 @@ def main():
                     start_new_session=True))
                 moves = App("moves", system.open(
                     {**plan, "others": stays.wait("others"), "whispers": options.whispers,
-                     "atOnce": options.at_once, "prefer": options.prefer,
-                     "receiving": options.receiving, "unwritable": options.unwritable}, environment_for(folder, "moves")))
+                     "wait": options.wait}, environment_for(folder, "moves")))
                 try:
                     stays.wait("whisper" if options.whispers else "voice")
                     moves.wait("voice")

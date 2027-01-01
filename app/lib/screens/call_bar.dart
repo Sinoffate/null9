@@ -21,6 +21,7 @@ import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/moving_sign.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
@@ -852,12 +853,16 @@ class CallBar extends StatelessWidget {
               children: [
                 if (!isSignFixed) sign,
                 if (isShort)
-                  CallDetailsButton(
-                    connection: calls.connection,
+                  MovingSign(
+                    isMoving: state.isMoving,
                     colour: palette.listText,
-                    warning: palette.listAccent,
-                    isSmall: true,
-                    onCheck: () => showSoundCheck(context, session),
+                    child: CallDetailsButton(
+                      connection: calls.connection,
+                      colour: palette.listText,
+                      warning: palette.listAccent,
+                      isSmall: true,
+                      onCheck: () => showSoundCheck(context, session),
+                    ),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],

@@ -16,6 +16,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_details.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/network_changes.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/account_page.dart';
@@ -51,6 +52,7 @@ import '../certificates/examples.dart';
 import '../fake_card_reader.dart';
 import '../fake_key_reader.dart';
 import '../fake_live.dart';
+import '../fake_networks.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_releases.dart';
@@ -135,6 +137,8 @@ void main() {
     Size size = _desktop,
     bool isSignedIn = true,
     StreamWindows? streamWindows,
+    NetworkChanges? networks,
+    String address = 'voice.example.org',
   }) async {
     // A ring that turns would never let the test go on.
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -146,7 +150,7 @@ void main() {
     addTearDown(tester.view.reset);
     if (isSignedIn) {
       store.saved = SavedSession(
-        ServerAddress.parse('voice.example.org'),
+        ServerAddress.parse(address),
         'token',
         api.account,
       );
@@ -159,6 +163,7 @@ void main() {
       settings: settings,
       soundFiles: sounds,
       soundPlayer: ears,
+      networks: networks,
     );
     notices = FakeNotices();
     final notifications = AppNotifications(
@@ -1593,6 +1598,28 @@ void main() {
         expect(find.text('In Workshop'), findsOneWidget);
       });
     }
+
+    _testDesktop('say that a server only works at home', (tester) async {
+      final networks = FakeNetworks();
+      await open(tester, networks: networks, address: '192.168.1.2');
+      await join(tester);
+      networks.controller.add(NetworkKind.mobile);
+      calls.state.value = const CallState(notice: 'Lost.', wasLost: true);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This server is only reachable at home'),
+        findsOneWidget,
+      );
+      expect(button('Join again'), findsNothing);
+      expect(find.byTooltip('Close this message'), findsOneWidget);
+      networks.controller.add(NetworkKind.wifi);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('You can reach '), findsOneWidget);
+      expect(find.text('You were in Workshop.'), findsOneWidget);
+      await tapOn(tester, button('Join again'));
+      expect(find.textContaining('You can reach '), findsNothing);
+      expect(find.text('In Workshop'), findsOneWidget);
+    });
 
     _testDesktop('never blame encryption for a full channel', (tester) async {
       await open(tester);

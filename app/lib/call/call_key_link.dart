@@ -325,9 +325,18 @@ class CallKeyLink implements WhisperHost {
     return _firstAnswer.future.timeout(_longestWait, onTimeout: () {});
   }
 
+  /// This device went to another network. Nothing is sent until the server has said which
+  /// keys are in use.
+  void networkChanged() => _keys.networkChanged();
+
+  /// Whether that is so now.
+  bool get isHeld => _keys.isHeld;
+
   void _changed() {
     // Before anything else, because the keys go as soon as this returns.
-    _encryption.hasKeys = phase == KeyPhase.ready;
+    _encryption
+      ..hasKeys = phase == KeyPhase.ready
+      ..isHeld = _keys.isHeld;
     if (phase != KeyPhase.joining && !_firstAnswer.isCompleted) {
       _firstAnswer.complete();
     }

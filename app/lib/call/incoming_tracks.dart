@@ -160,7 +160,7 @@ class _Connection extends RTCPeerConnectionNative {
   @override
   Future<void> setConfiguration(Map<String, dynamic> configuration) async {
     await super.setConfiguration(configuration);
-    await preferAgain();
+    await CallNetwork.preferAgain();
   }
 
   @override

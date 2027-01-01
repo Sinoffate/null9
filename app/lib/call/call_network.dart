@@ -1,25 +1,31 @@
-import 'package:flutter/foundation.dart';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
-const _system = MethodChannel('null9/call_network');
-String? _kind;
-int? receiving;
-int? unwritable;
+import 'network_changes.dart';
 
-/// Has all open connections send over this kind of network, if they can.
-Future<Object?> preferNetwork(String? kind) {
-  _kind = kind;
-  return preferAgain();
-}
+/// Has the connections of calls send over the network that this phone uses now.
+///
+/// The media library likes Wi-Fi better than mobile data, and would go on sending over a
+/// Wi-Fi that is gone for more than 3 seconds. The other half is `CallNetwork.kt`. Windows
+/// and Linux don't have this yet.
+class CallNetwork {
+  static const _channel = MethodChannel('null9/call_network');
+  static NetworkKind? _kind;
 
-/// The kit's new settings for a connection take the preference away.
-Future<Object?> preferAgain() async {
-  if (defaultTargetPlatform != TargetPlatform.android || _kind == null) {
-    return null;
+  static Future<void> prefer(NetworkKind kind) {
+    _kind = kind;
+    return preferAgain();
   }
-  return _system.invokeMethod('prefer', {
-    'kind': _kind,
-    'receiving': receiving,
-    'unwritable': unwritable,
-  });
+
+  /// New settings for a connection take the preference away.
+  static Future<void> preferAgain() async {
+    final kind = _kind;
+    if (kind == null || !Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('prefer', kind.name);
+    } on PlatformException {
+      // Then it takes longer, as without this.
+    }
+  }
 }

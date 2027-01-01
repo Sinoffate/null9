@@ -8,6 +8,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/check_microphone.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/gated_tracks.dart';
+import 'package:null9/call/network_changes.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/share_support.dart';
@@ -254,6 +255,16 @@ class FakeCallService implements CallService {
   late final FakeCheckMicrophone check = FakeCheckMicrophone(this);
 
   int leaveCount = 0;
+  final moves = <NetworkKind>[];
+
+  void Function()? onMove;
+
+  @override
+  void networkChanged(NetworkKind kind) {
+    moves.add(kind);
+    onMove?.call();
+  }
+
   int stopShareCount = 0;
   CallAccess? joined;
 

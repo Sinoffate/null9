@@ -76,6 +76,12 @@ class CallEncryption extends E2EEManager {
   /// Whether we are in the group of the call. Without it, nothing is sent or played.
   bool hasKeys = true;
 
+  /// Whether nothing may be sent for now, although there are keys. What comes in still plays.
+  bool isHeld = false;
+
+  /// Whether anything may be sent.
+  bool get maySend => hasKeys && !isHeld;
+
   // Some tracks have keys of their own, which never mix with those of the call. Such a
   // track is published under the name of its keys.
 
@@ -306,6 +312,7 @@ class CallEncryption extends E2EEManager {
   bool isWorkingOn(TrackPublication publication) => switch (publication.track) {
     final track? =>
       hasKeys &&
+          (track is! LocalTrack || maySend) &&
           _gate.isOpen(track) &&
           _readable.isReadable(track) &&
           _hasRightKeys(track),

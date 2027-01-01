@@ -12,6 +12,7 @@ import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
+import 'call/network_changes.dart';
 import 'call/share_part.dart';
 import 'invites/invite_links.dart';
 import 'notifications/app_notifications.dart';
@@ -179,6 +180,7 @@ Future<void> main(List<String> arguments) async {
     idleTime: phone == null
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
+    networks: NetworkChanges.ofThisSystem(),
     askStillThere: sounds.askStillThere,
     headset: switch (HeadsetSystem.forThisSystem()) {
       null => null,
