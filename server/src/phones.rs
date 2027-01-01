@@ -31,7 +31,7 @@ use crate::{
     extract::Query,
     health::{self, Warning},
     home_screen::{self, Questions},
-    live::{self, End, RESTARTING, Wire},
+    live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
     planned, tasks,
@@ -69,6 +69,9 @@ struct Notices {
     /// Private messages, by the name of their author alone. This server has no text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     direct: Vec<direct::Notice>,
+    /// Private calls that ring now or were missed. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    calls: Vec<direct::CallNotice>,
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
@@ -123,9 +126,11 @@ pub async fn connect(
 
 async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
     let ping_every = pace.ping_every();
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut rings = app.rings.told.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
@@ -174,6 +179,13 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     }
                 },
                 Ok(()) = warnings.changed() => true,
+                told = rings.recv() => {
+                    // At once, because someone is waiting.
+                    if told.map_or(true, |told| direct::concerns_phone(&told, caller.user_id)) {
+                        phone.update().await?;
+                    }
+                    false
+                }
                 () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
                     due = None;
                     phone.update().await?;
@@ -189,7 +201,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     false
                 }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
                         if let Frame::Text(text) = frame {
@@ -200,7 +212,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > ping_every * 5 / 2 {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     phone.wire.require_session().await?;
                     // Not every app gets to see a ping, so it could not tell a quiet
@@ -216,6 +228,9 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("phone", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         phone.wire.close(reason).await;
     }
@@ -358,6 +373,7 @@ impl Phone {
             warnings,
             notices: find(&mut db, user_id, self.streams).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
+            calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],

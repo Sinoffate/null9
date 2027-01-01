@@ -5,6 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
+use tokio::task::JoinError;
 use uuid::Uuid;
 
 use crate::{forms, slow_mode};
@@ -158,6 +159,14 @@ impl From<sqlx::Error> for Error {
             )),
             _ => Error::Internal(error.to_string()),
         }
+    }
+}
+
+impl From<JoinError> for Error {
+    /// Its own text would quote the message of a panic, which can hold anything.
+    fn from(error: JoinError) -> Self {
+        let what = if error.is_panic() { "crashed" } else { "was stopped" };
+        Error::Internal(format!("a part of the work {what}"))
     }
 }
 

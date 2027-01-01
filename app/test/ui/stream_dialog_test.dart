@@ -12,10 +12,12 @@ void main() {
   late FakeCallService calls;
   late FakeSecretStore store;
   late List<Object?> copied;
+  bool? tells;
 
   setUp(() {
     calls = FakeCallService();
     store = FakeSecretStore();
+    tells = null;
   });
 
   Future<void> open(WidgetTester tester) async {
@@ -40,6 +42,8 @@ void main() {
                 password: StreamPassword(store),
                 kbps: 7000,
                 limitsInWords: 'This server allows at most 1080 lines.',
+                tellsFollowers: tells,
+                onTellsFollowers: (tell) => tells = tell,
               ),
             ),
             child: const Text('Open'),
@@ -61,6 +65,16 @@ void main() {
   }
 
   final dialog = find.byType(StreamDialog);
+
+  testWidgets('can tell followers until the stream begins', (tester) async {
+    await open(tester);
+    expect(find.text('Tell people who follow me'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    tells = true;
+    await open(tester);
+    await tap(tester, 'Tell people who follow me');
+    expect(tells, isFalse);
+  });
 
   testWidgets('waits at once, and closes when the stream begins', (
     tester,

@@ -4,7 +4,7 @@ The exact messages behind [direct-messages.md](direct-messages.md), which explai
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
-is built, apart from [calls](#calls).
+is built.
 That includes the server's part of [direct connections](direct-connections.md).
 
 ## Basics
@@ -145,7 +145,8 @@ A conversation:
   Whoever was left out is in `waiting`. A pair always needs both people.
 - **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
   conversation, only an approved device may make the new group. An app that was never in the
-  group before has no list to compare, so it treats every device as one that it never saw.
+  group before has no list to compare, so it treats every device as one that it never saw. If it has a copy, it still
+  leaves out those who had left.
 - **`leave` without `group_id`, `epoch` and `proposal`** is only for when the group is lost, or no device of this
   person is in it, not counting those that the server already proposed to remove. Otherwise the answer is `409` with `stale`.
 - **In a closed pair** the server takes `leave`, and makes its own proposals, but takes no commits. They come before the
@@ -334,6 +335,7 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 ```json
 { "conversation_id": "<id>", "kind": "pair", "people": ["<user id>", "<user id>"], "number": 340, "seen_at": 1798617600000, "read": 331, "missing": [] }
 { "conversation_id": "<id>", "number": 1, "sent_at": 1798617600000, "from": { "user_id": "<user id>", "session_id": "<session id>" }, "device_key": "<base64>", "message": "{\"v\":1, ...}" }
+{ "conversation_id": "<id>", "number": 12, "sent_at": 1798617600000, "news": "taken_out", "by": "<user id>", "about": ["<user id>"] }
 ```
 
 - Times are in milliseconds since 1970.
@@ -344,7 +346,10 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 - `message` is the text that was in the MLS message, letter for letter. `doubtful` is `true` for one from a device that nobody
   vouched for, if it would change something older. It is left out otherwise.
 - Only messages that people see go along, and what corrects, deletes or reacts to them. Deleted ones don't.
-- The new device skips ids and numbers that it has. It ignores a line without `kind` and `message`. Anything else
+- `news` says who came and went in a group: `added`, `taken_out` or `left`. `by` did it, or is the one who left, and is `null` for the
+  server. `about` has the others that it happened to. Several can have the same number, and their order counts.
+- The new device takes `news` only for entries that it said were missing, and ignores any other word there.
+- The new device skips ids and numbers that it has. It ignores a line without `kind`, `message` and `news`. Anything else
   that doesn't fit makes the whole file unusable.
 
 ## The locked backup
@@ -392,6 +397,7 @@ random bytes are new each time that anything is sealed, so no key seals two thin
 - `sha256` and `size` are those of the sealed part.
 - `numbers` are the entries that the part covers, as a list of `[from, to]` for each conversation. That includes entries without a
   line in it, such as commits.
+- Lines with `news` go with the entry of their `number`, like messages.
 - `deleted` are those among them that the part leaves out because they were deleted. It is left out when empty.
 - The line of a conversation about itself can come more than once in a part. `numbers` counts instead of its `number` and `missing`.
 
@@ -436,15 +442,62 @@ On the [quiet connection for phones](server-api.md#the-quiet-connection-for-phon
 
 ## Calls
 
-Built with [#484](https://github.com/Sinoffate/null9/issues/484), and settled in detail there.
+The rules are in [Calls in a conversation](direct-messages.md#calls-in-a-conversation). The server's part is built, and the
+app's part follows with [#484](https://github.com/Sinoffate/null9/issues/484).
 
-- `POST /conversations/{id}/call`, `/share`, and the others under `/channels/{channel}` that a call
-  needs, with the same bodies and answers. Whispers and moderation don't exist here.
-- The [call key messages](call-key-messages.md) carry `conversation_id` in the place of `channel_id`.
-  The server refuses a device that isn't in the group of the conversation as `forbidden`.
-- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person.
-- `direct_call` on `/live`, and `calls` on the quiet connection: `conversation_id`, `from`, `state` of
-  `ringing`, `answered`, `over` or `missed`, and `ends_at` while it rings.
+**A call is there as long as someone is in its key group,** so this works the same when the sound goes directly between two
+devices. An app that only needs the keys never asks for a way into the media server.
+
+- **Keys:** the [call key messages](call-key-messages.md) and `watch_start` carry `conversation_id` in the place of
+  `channel_id`. The first `call_join` makes it ring.
+- **Who may join:** a device in the group that the conversation has now, with a sign-in, that isn't about to be taken out. Its person
+  has accepted the conversation, and a pair isn't `closed`. Anyone else gets `forbidden`. The server looks again every second. Whoever may
+  not be there any more gets `call_ended` with `removed`, is disconnected from the media server, and the others get new keys.
+- **The media server:** `POST /conversations/{id}/call`, `/share`, `/share-voice` and `/watch` answer as those under
+  `/channels/{channel}`, but without `screen_limits` and `has_signs`. Whispers, streams, raised hands and moderation don't exist here.
+- `voice_state` on `/live` takes `conversation_id` as well.
+
+`direct_call` on `/live` says how a call stands:
+
+```json
+{
+  "type": "direct_call", "conversation_id": "<id>", "call_id": "<id>", "from": "<user id>",
+  "state": "ringing", "called_at": "2026-12-31T00:05:46Z", "ends_at": "2026-12-31T00:06:31Z"
+}
+```
+
+| `state` | The app of someone who is called | The app of the caller |
+| --- | --- | --- |
+| `ringing` | Rings, at most until `ends_at` | Shows that it calls |
+| `answered` | Stops ringing. Shows that a call goes on, which it can join | The same |
+| `over` | Stops ringing, or the call has ended | Everyone declined, or the call has ended |
+| `missed` | Stops ringing. Stores that a call was missed | "No answer", whatever the reason |
+
+- `answered` carries `people`: everyone in the call by user id, as in [presence](server-api.md#live-updates). It comes again when that changes, at most
+  about once a second. The parts about sharing and cameras are only there for what goes through the media server.
+- After each connection, the app hears of every call that rings or goes on, and of every missed one that it hasn't stored. It
+  forgets any other call that it knew of.
+- `POST /conversations/{id}/call/have` with `{ "call_id": "<id>" }`: this device has stored the missed call. Until then the server
+  keeps it, for 30 days at most, and the newest 100 for each device.
+- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person. The caller hears of it once
+  everyone has declined.
+- Someone with "Do not disturb", or who muted the conversation, hears nothing while it rings, and `missed` after it. Someone who
+  hasn't accepted, or who blocked the caller in a group, hears nothing at all. The caller can't tell these apart from
+  someone who doesn't answer.
+- A restart of the server ends no call. One that was ringing counts as missed.
+- **Limit:** one person can ring one conversation 5 times, then once a minute, and 10 times in all, then once a minute. After that,
+  `call_join` gets `slow_down`.
+
+The [quiet connection](server-api.md#the-quiet-connection-for-phones) carries `calls`, at once and without the usual 3 seconds:
+
+```json
+{ "calls": [{ "conversation_id": "<id>", "kind": "pair", "call_id": "<id>", "from": "<user id>", "from_name": "Ann",
+  "state": "ringing", "called_at": "2026-12-31T00:05:46Z", "ends_at": "2026-12-31T00:06:31Z" }] }
+```
+
+- `state` is `ringing` or `missed`. A missed call is there for a day, or until the person opens that conversation on any device, which sends
+  `PUT /conversations/{id}/read`. It is left out when there is none.
+- An app shows `from_name` on a locked phone only if the person allowed names there.
 
 ## Errors
 

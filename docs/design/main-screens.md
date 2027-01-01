@@ -21,6 +21,31 @@ interface: the service's own documentation decides the shape.
 
 A new feature gets its place from [where things go](where-things-go.md).
 
+## The first tour
+
+![A note of the tour beside the first voice channel](desktop-tour.png)
+
+Someone who just made an account gets up to four short notes: the first voice channel, the message box,
+the line "Streams", and the settings. People who had an account before the tour existed, or who sign in
+on another device, don't get it. `app/lib/tour/` has it.
+
+- **A small card** with an arrow stands beside its place, and a line goes around that place. The card never covers
+  it. The rest of the window isn't darkened and works as always. Nothing slides.
+- **It presses nothing,** joins no call and sends nothing.
+- **Only what is there:** a note is left out without the permission, on an older server, or where this device
+  can't share.
+- **"Skip"** is on every note but the last, which has "Done". Escape does the same while the
+  card has the keyboard. The card takes the keyboard only if nobody is typing, and gives it back.
+- **Opening something or joining a call is not "Skip".** The card goes away, and the next note comes once the
+  channels are on screen again without a call.
+- **It counts as seen** from the first note on, also if the app closes. This is kept on the device, and the server
+  doesn't learn of it. "Show the tour" under "Updates" starts it again.
+- **The first note** has "Test your microphone", which opens "Voice and sound".
+- **On a phone** the second note points at the first text channel, because the message box is on its own page.
+- **In another interface** the same sentences stand in one window without arrows.
+
+![The tour on a phone](android-tour.png)
+
 ## Using the room
 
 ![A channel in the tighter layout](desktop-tight-chat.png)
@@ -208,6 +233,27 @@ A press on a heading closes the channels below it, and another one opens them. "
 - **Arranging** works as before. A channel dropped on a closed heading goes to the top of the group,
   which stays closed. Adding a spacer opens the group, so that it can be seen.
 - **Screen readers** read a heading as a button that is expanded or collapsed, with what is new.
+
+### Groups in groups
+
+![Two groups, Discord and TeamSpeak, each with a channel and two groups in it](desktop-inner-groups.png)
+
+A group can hold other groups, for example one for each place that people moved in from. They stand
+below its channels, a little to the right. Nothing changes on a server until someone makes one.
+
+- **One level deep.** More levels would leave no room for names in the list, above all on a phone.
+- **Making one:** "Make a group in Discord" in the menu of the outer group. It follows the
+  permissions of that group until someone changes that.
+- **Moving one:** drag it by its heading to right below another heading or between the groups there.
+  For an empty group, that is the middle of its heading. The line starts further right when the group
+  would go inside. Below all groups is a place to make it the last one.
+  "Move to a group" in its menu does the same without a mouse. Moving asks about permissions the way
+  it does for a channel.
+- **Closing** the outer group closes everything in it, and its heading counts all that is new
+  there. The inner ones keep their own choice for when it opens again.
+- **Deleting** a group keeps its channels. They go to the group around it, or out of every group.
+  Nobody gains or loses access.
+- An older server has no groups in groups, and the app then leaves these entries out.
 
 ### Spacers
 
@@ -473,6 +519,7 @@ release after 0.5.0, it needs the switch "Try what comes after 0.5.0".
   and 64 by 48 above the keyboard. The gap keeps a thumb from leaving by accident.
 - The row keeps its width on a large phone, so that nothing moves out of reach.
 - With large text there are two rows: mute and deafen in the lower one, "More" and leave above.
+  With more space in large text too, they are one row of icons above the keyboard.
 - "More" opens from the same side. What opens over the page of a call ends above the buttons, so
   mute, deafen and leave stay in view.
 - Buttons never move by themselves. News, such as a stream to watch, goes above them.
@@ -798,8 +845,8 @@ People start from a ready-made theme and change it with a live preview. The
 
 ### Easier reading
 
-More space in text, in three steps, and the font OpenDyslexic. The setting has no drawing yet
-([issue 828](https://github.com/Sinoffate/null9/issues/828)), so nobody can choose it so far.
+More space in text, in three steps, and the font OpenDyslexic. It is the first part of
+the page "Look" ([drawings](easier-reading-screens.md)), and behind the switch for what comes after 0.5.0.
 
 - It is the person's own and not a part of a theme. No theme, theme file, server or time of day
   changes it, and a shared theme does not carry it. The small picture of a shared theme shows
@@ -807,10 +854,12 @@ More space in text, in three steps, and the font OpenDyslexic. The setting has n
 - "Messages only" is chosen at first. That is what people wrote, in every interface, and the field
   for a new message. "The whole app" is everything, also the lettering of other interfaces.
 - The widest step puts 0.12 times the size of the letters between them and 0.16 times between
-  words. Messages always have lines of 1.5 times the size, and the whole app gets those too.
+  words. Messages always have lines of 1.5 times the size. The whole app gets 1.4 to 1.5.
+- With the widest step in the whole app, the list of channels is 320 pixels wide. Words that no
+  longer fit beside each other in a choice go below each other.
 - With "the whole app", letters larger than those of messages, such as headings, get the same
   space as messages and so a smaller share of their size. Flutter takes one number for all sizes.
-- Code keeps its own font.
+- Code keeps its own font and the space between its letters, so that columns line up.
 - Mute, deafen, leave and the call sign stay whole and in view with all of it, on a phone too.
 - What no longer fits in the panel of the call scrolls, and its buttons do not. Another interface
   that would have too little room gives way to the normal view, and a line above says so.
@@ -1104,6 +1153,32 @@ over other apps, because that takes a permission to draw over everything.
   fires are rows below. A press on one opens its usual page, and only "Walk over" joins it.
 
 ![The campfire on a phone, during a call](android-campfire.png)
+
+### Arcade hall
+
+![A hall of lit machines, the one of the call with people at both sides](desktop-arcade.png)
+
+- Each voice channel is a machine. The one of the call stands in front, with its people at both
+  sides, and the others are in rows behind it. The whole hall scrolls.
+- Only "Join" joins a call. Clicks on a machine or a person never do. The glass says how many
+  people are there and who records.
+- Someone who shares a screen has it on the glass of their machine. It plays there once this
+  person watches it, and never by itself. A share outside of their call is on a screen on the
+  wall, in front of all machines, also when it comes from another server.
+- The machine of the call stays in front, with its people, while another server is open.
+- The account decides what each person wears, so it is the same for everybody. This person has a
+  white shirt with a yellow stripe. A click on someone else opens the usual menu.
+- Whoever talks has a sign of sound waves and an open mouth. Mutes, recordings and warnings have
+  the usual signs. In a full call the places go as on the old radio.
+- Text channels are signs on the wall. Those with something new are lit and get a place first.
+- The usual panel about the call and the four buttons stand below the hall. The buttons stay in
+  place when someone shares a screen.
+- Lamps go round the machine of the call, and whoever talks stands on their toes. Both only move
+  while someone in the call talks, as the fish of the dive.
+- On a phone the people stand in front of their machine, and the signs slide sideways above.
+- The machines can't be played. Nothing in the hall is from a real game.
+
+![The arcade hall on a phone, during a call](android-arcade.png)
 
 ### Role-playing game
 

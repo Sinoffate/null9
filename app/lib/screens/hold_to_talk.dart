@@ -6,6 +6,7 @@ import '../call/call_service.dart';
 import '../theme/palette.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import 'parts.dart' show hasLargeText;
 
 /// The large button that opens the microphone, on a device without keys to hold. Nothing
 /// if the microphone opens when the person speaks.
@@ -192,6 +193,24 @@ class _TalkButtonState extends State<_TalkButton> {
     }
   }
 
+  /// Above the keyboard, large words get smaller rather than take a second line. Why a person
+  /// can't talk can be long, so that only gets a little smaller.
+  Widget _words(String words, TextStyle style) {
+    final isTight = widget.height < 60 && hasLargeText(context);
+    final isReason = words == widget.refusal;
+    final text = Text(
+      words,
+      textAlign: TextAlign.center,
+      style: style,
+      textScaler: isTight && isReason
+          ? MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3)
+          : null,
+    );
+    return isTight && !isReason
+        ? FittedBox(fit: BoxFit.scaleDown, child: text)
+        : text;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -207,6 +226,11 @@ class _TalkButtonState extends State<_TalkButton> {
         : height < 88
         ? (8.0, 17.0)
         : (16.0, 20.0);
+    final words = TextStyle(
+      fontSize: size,
+      fontWeight: FontWeight.bold,
+      color: front,
+    );
     final face = Container(
       constraints: BoxConstraints(minHeight: height),
       // The border of the usual look takes the other 4.
@@ -242,16 +266,7 @@ class _TalkButtonState extends State<_TalkButton> {
             child: IndexedStack(
               alignment: Alignment.center,
               children: [
-                for (final each in [text, _closed, _open])
-                  Text(
-                    each,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: size,
-                      fontWeight: FontWeight.bold,
-                      color: front,
-                    ),
-                  ),
+                for (final each in [text, _closed, _open]) _words(each, words),
               ],
             ),
           ),

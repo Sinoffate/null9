@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import 'arcade/arcade_interface.dart';
 import 'bridge/bridge_interface.dart';
 import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
@@ -142,6 +143,7 @@ final interfaces = <AppInterface>[
   frontPageInterface,
   powerInterface,
   bridgeInterface,
+  arcadeInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,

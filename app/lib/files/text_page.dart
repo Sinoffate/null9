@@ -2,22 +2,25 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/call_places.dart';
-import '../screens/parts.dart' show phoneWidth;
+import '../screens/menu_parts.dart';
+import '../screens/parts.dart' show hasLargeText, phoneWidth, windowTitle;
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../ui/phone_sheet.dart';
 import 'file_list.dart' show sizeText;
 import 'file_source.dart';
 import 'line_link.dart';
+import 'marked_text.dart';
 import 'shown_text.dart';
 import 'text_files.dart';
-import 'text_preview.dart' show linesText;
+import 'text_preview.dart' show CopyTextButton, linesText;
 import 'text_rows.dart';
 
 /// Shows all of a text file, from [line] on if there is one.
@@ -43,38 +46,55 @@ Future<void> showTextPage(
       : showCallWindow(context, page);
 }
 
-/// Fills the screen with [page]. On a phone the call's buttons stay below it.
-class _TextWindow extends StatelessWidget {
+/// A window with [page]. On a phone it fills the screen, above the call's buttons.
+class _TextWindow extends StatefulWidget {
   const _TextWindow({required this.page});
 
   final Widget page;
 
   @override
+  State<_TextWindow> createState() => _TextWindowState();
+}
+
+class _TextWindowState extends State<_TextWindow> {
+  /// Keeps what is on the page when the window gets as narrow as a phone.
+  final _page = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final isLow = size.height < 480;
+    final palette = context.palette;
+    // So that messages from below show in front of it, and not over the call.
+    final page = ScaffoldMessenger(
+      key: _page,
+      child: Scaffold(backgroundColor: palette.panel, body: widget.page),
+    );
     // Held sideways, a phone is wider than [phoneWidth].
     final isPhone =
         size.width < phoneWidth ||
         defaultTargetPlatform == TargetPlatform.android;
-    final sheet = isPhone ? CallPlaces.maybeOf(context)?.sheet : null;
-    // So that messages from below show in front of it, and not over the call.
-    final body = ScaffoldMessenger(
-      child: Scaffold(backgroundColor: context.palette.main, body: page),
-    );
+    if (!isPhone) {
+      return Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(width: 1000, height: 900, child: page),
+      );
+    }
+    final sheet = CallPlaces.maybeOf(context)?.sheet;
     return Dialog.fullscreen(
-      backgroundColor: context.palette.main,
+      backgroundColor: palette.panel,
       child: SafeArea(
         child: Column(
           children: [
             Expanded(
               child: sheet == null
-                  ? body
-                  : PhoneSheetPlace(sheet: sheet, child: body),
+                  ? page
+                  : PhoneSheetPlace(sheet: sheet, child: page),
             ),
             if (sheet != null)
-              CallBarBelow(isTyping: keyboard > 0, isLow: isLow),
+              CallBarBelow(
+                isTyping: MediaQuery.viewInsetsOf(context).bottom > 0,
+                isLow: size.height < 480,
+              ),
           ],
         ),
       ),
@@ -124,99 +144,79 @@ class _TextPageState extends State<_TextPage> {
     if (mounted) setState(() => _problem = problem);
   }
 
-  Future<void> _copy(SharedText text) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(ClipboardData(text: text.copied));
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          text.isCut ? 'What you see here is copied.' : 'The text is copied.',
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = _text;
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        children: [
-          // With the keyboard open, a small phone needs the room for the search and the lines.
-          if (box.maxHeight >= 240)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(widget.file.name, overflow: TextOverflow.ellipsis),
-                        Text(
-                          [
-                            sizeText(widget.file.size),
-                            if (text != null) linesText(text),
-                          ].join(', '),
-                          style: TextStyle(fontSize: 14, color: palette.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (text != null)
-                    IconButton(
-                      tooltip: 'Copy',
-                      icon: const Icon(Icons.copy_outlined),
-                      onPressed: () => unawaited(_copy(text)),
-                    ),
-                  widget.save,
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-          if (box.maxHeight >= 240 && text != null && text.isCut)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'This is only the first ${sizeText(largestShownText)}. Save '
-                  'the file to see the rest.',
-                  style: TextStyle(fontSize: 14, color: palette.muted),
-                ),
-              ),
-            ),
-          Expanded(
-            key: const ValueKey('lines'),
-            child: text != null
-                ? _Lines(
-                    lines: _onScreen(context, text),
-                    line: widget.line,
-                    onLink: widget.linkTo == null ? null : _copyLink,
-                  )
-                : Center(
-                    child: _problem == null
-                        ? const Text('Loading…')
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 12,
-                            children: [
-                              Text(_problem!),
-                              OutlinedButton(
-                                onPressed: () => unawaited(_load()),
-                                child: const Text('Try again'),
-                              ),
-                            ],
-                          ),
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          widget.file.name,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        Text(
+          [
+            ?(text == null ? null : linesText(text)),
+            sizeText(widget.file.size),
+          ].join(', '),
+          style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+      ],
+    );
+    final isPhone = defaultTargetPlatform == TargetPlatform.android;
+    final close = IconButton(
+      tooltip: isPhone ? 'Back' : 'Close',
+      icon: Icon(isPhone ? Icons.arrow_back : Icons.close),
+      onPressed: () => Navigator.pop(context),
+    );
+    final buttons = [widget.save, if (!isPhone) close];
+    if (text != null) {
+      return _Lines(
+        text: text,
+        lines: _onScreen(context, text),
+        line: widget.line,
+        onLink: widget.linkTo == null ? null : _copyLink,
+        title: title,
+        actions: [
+          CopyTextButton(text, of: widget.file.name),
+          ...buttons,
+        ],
+        back: isPhone ? close : null,
+      );
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(isPhone ? 8 : 20, 8, 8, 8),
+          child: Row(
+            children: [
+              if (isPhone) close,
+              Expanded(child: title),
+              ...buttons,
+            ],
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: _problem == null
+                ? const Text('Loading…')
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 12,
+                    children: [
+                      Text(_problem!),
+                      OutlinedButton(
+                        onPressed: () => unawaited(_load()),
+                        child: const Text('Try again'),
+                      ),
+                    ],
                   ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -233,18 +233,9 @@ class _TextPageState extends State<_TextPage> {
     ];
   }
 
-  Future<void> _copyLink(int line) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final link = widget.linkTo!(widget.file, line);
-    await Clipboard.setData(ClipboardData(text: '$link'));
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('The link to line ${countText(line)} is copied.'),
-        ),
-      );
-  }
+  Future<void> _copyLink(int line) => Clipboard.setData(
+    ClipboardData(text: '${widget.linkTo!(widget.file, line)}'),
+  );
 }
 
 /// Where a search found something.
@@ -252,8 +243,19 @@ typedef _Match = ({int line, int at});
 
 /// The lines of a file with their numbers, and a search in them.
 class _Lines extends StatefulWidget {
-  const _Lines({required this.lines, required this.line, required this.onLink});
+  const _Lines({
+    required this.text,
+    required this.lines,
+    required this.line,
+    required this.onLink,
+    required this.title,
+    required this.actions,
+    this.back,
+  });
 
+  final SharedText text;
+
+  /// As they are on screen, which can hide more than [text] does.
   final List<String> lines;
 
   /// The one to begin at, counted from 1.
@@ -261,6 +263,13 @@ class _Lines extends StatefulWidget {
 
   /// Copies a link to a line. Null if there are none.
   final Future<void> Function(int line)? onLink;
+  final Widget title;
+
+  /// What can be done with all of it, as buttons.
+  final List<Widget> actions;
+
+  /// Leaves the page on a phone.
+  final Widget? back;
 
   @override
   State<_Lines> createState() => _LinesState();
@@ -275,12 +284,29 @@ class _LinesState extends State<_Lines> {
     height: 1.5,
   );
 
+  /// A longer row takes too long to lay out.
+  static const _longestRow = 2000;
+  static const _gap = 12.0;
+
   final _scroll = ScrollController();
+  final _across = ScrollController();
+  final _field = GlobalKey();
   final _query = TextEditingController();
   final _searching = FocusNode();
+
+  /// Has the keys while nobody types.
+  final _keys = FocusNode();
   TextRows? _rows;
   int _columns = 0;
   double _rowHeight = 21;
+  double _letter = 8;
+  double _gutter = 48;
+
+  /// Whether long lines go on below, and not to the side.
+  bool _breaks = false;
+
+  /// Whose link was copied last, counted from 0.
+  int? _copied;
 
   /// What a link or a search led to, counted from 0.
   int? _marked;
@@ -312,8 +338,10 @@ class _LinesState extends State<_Lines> {
   @override
   void dispose() {
     _scroll.dispose();
+    _across.dispose();
     _query.dispose();
     _searching.dispose();
+    _keys.dispose();
     super.dispose();
   }
 
@@ -365,9 +393,74 @@ class _LinesState extends State<_Lines> {
     _wanted = place;
   }
 
-  void _copyLink(int line) {
+  Future<void> _copyLink(int line) async {
     setState(() => _marked = line);
-    unawaited(widget.onLink!(line + 1));
+    await widget.onLink!(line + 1);
+    if (mounted) setState(() => _copied = line);
+  }
+
+  void _say(String words) => ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(words)));
+
+  /// Goes from line to line, from the one that is marked or the first on screen.
+  void _stepLine(int by) {
+    final rows = _rows;
+    if (rows == null || !_scroll.hasClients) return;
+    final top = (_scroll.offset / _rowHeight).ceil().clamp(0, rows.length - 1);
+    final line = switch (_marked) {
+      final marked? => (marked + by).clamp(0, widget.lines.length - 1),
+      null => rows.lineOf(top),
+    };
+    setState(() => _marked = line);
+    _jumpTo((line: line, at: 0), above: null);
+    final text = widget.lines[line];
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        'line ${countText(line + 1)}, '
+        '${text.length > 300 ? String.fromCharCodes(text.runes.take(300)) : text}',
+        TextDirection.ltr,
+      ),
+    );
+  }
+
+  Future<void> _goToLine() async {
+    final line = await showDialog<int>(
+      context: context,
+      builder: (_) => _GoToLine(last: widget.lines.length),
+    );
+    if (line == null || !mounted) return;
+    setState(() => _show((line: line - 1, at: 0)));
+  }
+
+  /// A phone has no pointer that could show what a press on a number does.
+  void _openLine(int line) {
+    setState(() => _marked = line);
+    // What the last press said would lie over the sheet.
+    ScaffoldMessenger.of(context).clearSnackBars();
+    Scaffold.of(context).showBottomSheet(
+      backgroundColor: context.palette.panel,
+      shape: Border(top: BorderSide(color: context.palette.line)),
+      (context) => _LineSheet(
+        line: line + 1,
+        text: widget.lines[line],
+        onLink: widget.onLink == null
+            ? null
+            : () {
+                unawaited(_copyLink(line));
+                _say('The link to line ${countText(line + 1)} is copied.');
+              },
+        onCopy: () {
+          unawaited(
+            Clipboard.setData(
+              ClipboardData(text: widget.text.copiedLine(line)),
+            ),
+          );
+          _say('Line ${countText(line + 1)} is copied.');
+        },
+      ),
+    );
   }
 
   void _scrollBy(double pages) {
@@ -408,63 +501,146 @@ class _LinesState extends State<_Lines> {
         if (mounted && _scroll.hasClients) what();
       });
 
-  void _jumpTo(_Match place, {required double above}) {
+  /// Leaves [above] of the height over the place. With null, it scrolls no further than needed.
+  void _jumpTo(_Match place, {required double? above}) {
+    final rows = _rows!;
+    final row = rows.rowOf(place.line, at: place.at);
+    _jumpAcross(place.at - rows.startOf(row));
     final position = _scroll.position;
-    final top = _rows!.rowOf(place.line, at: place.at) * _rowHeight;
-    final isInSight =
-        above > 0 &&
-        top >= position.pixels &&
-        top + _rowHeight <= position.pixels + position.viewportDimension;
-    if (isInSight) return;
-    _scroll.jumpTo(
-      (top -
-              min(
-                position.viewportDimension * above,
-                max(0, position.viewportDimension - _rowHeight),
-              ))
-          .clamp(0, position.maxScrollExtent),
-    );
+    final top = row * _rowHeight;
+    final most = max(0.0, position.viewportDimension - _rowHeight);
+    final isInSight = top >= position.pixels && top <= position.pixels + most;
+    if (isInSight && above != 0) return;
+    final over = above == null
+        ? (top < position.pixels ? 0.0 : most)
+        : min(position.viewportDimension * above, most);
+    _scroll.jumpTo((top - over).clamp(0, position.maxScrollExtent));
+  }
+
+  void _jumpAcross(int letters) {
+    if (!_across.hasClients) return;
+    final position = _across.position;
+    final left = letters * _letter;
+    final room = position.viewportDimension - _gutter - 2 * _gap;
+    if (left >= position.pixels &&
+        left + 10 * _letter <= position.pixels + room) {
+      return;
+    }
+    _across.jumpTo((left - room * 0.3).clamp(0, position.maxScrollExtent));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-            _searching.requestFocus,
-        const SingleActivator(LogicalKeyboardKey.pageDown): () => _scrollBy(1),
-        const SingleActivator(LogicalKeyboardKey.pageUp): () => _scrollBy(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _scrollBy(0.1),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _scrollBy(-0.1),
-      },
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+          _searching.requestFocus,
+      const SingleActivator(LogicalKeyboardKey.keyG, control: true): () =>
+          unawaited(_goToLine()),
+      const SingleActivator(LogicalKeyboardKey.pageDown): () => _scrollBy(1),
+      const SingleActivator(LogicalKeyboardKey.pageUp): () => _scrollBy(-1),
+      const SingleActivator(LogicalKeyboardKey.arrowDown): () => _stepLine(1),
+      const SingleActivator(LogicalKeyboardKey.arrowUp): () => _stepLine(-1),
+    },
+    child: Focus(
+      focusNode: _keys,
       child: LayoutBuilder(
-        builder: (context, box) => Column(
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: box.maxHeight),
-              child: SingleChildScrollView(
-                child: _searchBar(context, takesFocus: hasKeyboard),
+        builder: (context, box) {
+          // With the keyboard open, a small phone needs the room for the search and the lines.
+          final isTight = box.maxHeight < 240;
+          return Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight),
+                child: SingleChildScrollView(
+                  child: _header(
+                    context,
+                    isWide: box.maxWidth >= 700 && !hasLargeText(context),
+                    isTight: isTight,
+                    isStacked: box.maxWidth < 600 && hasLargeText(context),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ColoredBox(
+                  color: context.palette.code,
+                  child: LayoutBuilder(builder: _list),
+                ),
+              ),
+              if (!isTight) ...[
+                if (widget.text.isCut) _cutNote(context),
+                if (!_isPhone && widget.onLink != null)
+                  if (_marked case final marked?) _lineBar(context, marked),
+              ],
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  static bool get _isPhone => defaultTargetPlatform == TargetPlatform.android;
+
+  Widget _cutNote(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        'This is only the first ${sizeText(largestShownText)}, and the search '
+        'looks only through this part. Save the file to see the rest.',
+        style: TextStyle(fontSize: 14, color: context.palette.muted),
+      ),
+    ),
+  );
+
+  Widget _lineBar(BuildContext context, int marked) {
+    final number = countText(marked + 1);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+      child: Row(
+        spacing: 12,
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _copied == marked
+                    ? 'Link to line $number copied'
+                    : 'Line $number',
               ),
             ),
-            Expanded(
-              child: ColoredBox(
-                color: context.palette.code,
-                child: LayoutBuilder(builder: _list),
-              ),
-            ),
-          ],
-        ),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => unawaited(_copyLink(marked)),
+            icon: const Icon(Icons.link),
+            label: const Text('Copy a link'),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _searchBar(BuildContext context, {required bool takesFocus}) {
+  Widget _header(
+    BuildContext context, {
+    required bool isWide,
+    required bool isTight,
+    required bool isStacked,
+  }) {
     final palette = context.palette;
-    final marked = _marked;
+    final count = _pattern == null
+        ? null
+        : Semantics(
+            liveRegion: true,
+            child: Text(
+              _matches.isEmpty
+                  ? 'Nothing found'
+                  : '${countText(_current + 1)} of '
+                        '${countText(_matches.length)}'
+                        '${_matches.length == _mostMatches ? '+' : ''}',
+              style: TextStyle(fontSize: 14, color: palette.muted),
+            ),
+          );
     final field = CallbackShortcuts(
+      key: _field,
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter): () => _step(1),
         const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
@@ -473,66 +649,83 @@ class _LinesState extends State<_Lines> {
       child: TextField(
         controller: _query,
         focusNode: _searching,
-        autofocus: takesFocus,
+        autofocus: !_isPhone,
+        onTapOutside: _isPhone ? null : (_) => _keys.requestFocus(),
         textInputAction: TextInputAction.search,
-        onSubmitted: takesFocus ? null : (_) => _step(1),
-        decoration: const InputDecoration(
+        onSubmitted: _isPhone ? (_) => _step(1) : null,
+        decoration: InputDecoration(
           hintText: 'Search in this file',
-          prefixIcon: Icon(Icons.search),
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: count == null || isStacked
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: count,
+                ),
+          suffixIconConstraints: const BoxConstraints(),
         ),
       ),
     );
-    final buttons = [
-      if (_pattern != null) ...[
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            _matches.isEmpty
-                ? 'Not found'
-                : '${countText(_current + 1)} of '
-                      '${countText(_matches.length)}'
-                      '${_matches.length == _mostMatches ? '+' : ''}',
-            style: TextStyle(fontSize: 14, color: palette.muted),
-          ),
-        ),
-        IconButton(
-          tooltip: 'The one before',
-          icon: const Icon(Icons.keyboard_arrow_up),
-          onPressed: _matches.isEmpty ? null : () => _step(-1),
-        ),
-        IconButton(
-          tooltip: 'The next one',
-          icon: const Icon(Icons.keyboard_arrow_down),
-          onPressed: _matches.isEmpty ? null : () => _step(1),
-        ),
-      ],
-      // The numbers can't be reached with the keyboard.
-      if (marked != null && widget.onLink != null)
-        IconButton(
-          tooltip: 'Copy a link to line ${countText(marked + 1)}',
-          icon: const Icon(Icons.link),
-          onPressed: () => _copyLink(marked),
-        ),
+    final arrows = [
+      IconButton(
+        tooltip: 'The one before',
+        icon: const Icon(Icons.keyboard_arrow_up),
+        onPressed: _matches.isEmpty ? null : () => _step(-1),
+      ),
+      IconButton(
+        tooltip: 'The next one',
+        icon: const Icon(Icons.keyboard_arrow_down),
+        onPressed: _matches.isEmpty ? null : () => _step(1),
+      ),
     ];
-    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final actions = [
+      IconButton(
+        tooltip: 'Break long lines',
+        isSelected: _breaks,
+        color: _breaks ? palette.warning : null,
+        icon: const Icon(Icons.wrap_text),
+        onPressed: () => setState(() => _breaks = !_breaks),
+      ),
+      ...widget.actions,
+    ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
-      child: isNarrow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      padding: widget.back == null
+          ? const EdgeInsets.fromLTRB(20, 14, 12, 14)
+          : const EdgeInsets.all(8),
+      child: isWide
+          ? Row(
               children: [
-                field,
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: buttons,
-                ),
+                ?widget.back,
+                Expanded(child: widget.title),
+                const SizedBox(width: 12),
+                SizedBox(width: 300, child: field),
+                const SizedBox(width: 4),
+                ...arrows,
+                ...actions,
               ],
             )
-          : Row(
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: field),
-                const SizedBox(width: 12),
-                ...buttons,
+                if (!isTight)
+                  Row(
+                    children: [
+                      ?widget.back,
+                      Expanded(child: widget.title),
+                      ...actions,
+                    ],
+                  ),
+                Row(
+                  children: [
+                    Expanded(child: field),
+                    if (!isStacked) ...arrows,
+                  ],
+                ),
+                if (isStacked && count != null)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [count, ...arrows],
+                  ),
               ],
             ),
     );
@@ -545,78 +738,61 @@ class _LinesState extends State<_Lines> {
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
-    final letter = painter.width / 100;
+    _letter = painter.width / 100;
     final rowHeight = painter.height.ceilToDouble();
     painter.dispose();
-    const gap = 12.0;
-    final gutter = max(48.0, letter * '${widget.lines.length}'.length + 16);
-    final width = box.maxWidth - gutter - 2 * gap;
-    _lay(max(1, (width / letter).floor()), rowHeight);
+    _gutter = max(48, _letter * countText(widget.lines.length).length + 16);
+    final room = box.maxWidth - _gutter - 2 * _gap;
+    _lay(_breaks ? max(1, (room / _letter).floor()) : _longestRow, rowHeight);
     final rows = _rows!;
-    return Scrollbar(
-      controller: _scroll,
-      child: ListView.builder(
+    final width = _breaks
+        ? box.maxWidth
+        : max(box.maxWidth, _gutter + 2 * _gap + rows.widest * _letter);
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      // This one stays at the edge while the lines move to the side.
+      child: Scrollbar(
         controller: _scroll,
-        itemExtent: rowHeight,
-        itemCount: rows.length,
-        itemBuilder: (context, row) =>
-            _row(context, rows, row, gutter: gutter, gap: gap),
+        notificationPredicate: (scroll) => scroll.depth == 1,
+        child: Scrollbar(
+          controller: _across,
+          child: SingleChildScrollView(
+            controller: _across,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: width,
+              child: ListView.builder(
+                controller: _scroll,
+                itemExtent: rowHeight,
+                itemCount: rows.length,
+                itemBuilder: (context, row) => _row(context, rows, row),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _row(
-    BuildContext context,
-    TextRows rows,
-    int row, {
-    required double gutter,
-    required double gap,
-  }) {
+  Widget _row(BuildContext context, TextRows rows, int row) {
     final palette = context.palette;
     final line = rows.lineOf(row);
-    final number = Align(
-      alignment: Alignment.centerRight,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: Text(
-          '${line + 1}',
-          maxLines: 1,
-          softWrap: false,
-          style: _style.copyWith(color: palette.muted),
-        ),
-      ),
-    );
+    final isMarked = line == _marked;
+    final background = isMarked
+        ? Color.alphaBlend(
+            palette.warning.withValues(alpha: 0.16),
+            palette.code,
+          )
+        : palette.code;
     return ColoredBox(
-      color: line == _marked
-          ? palette.warning.withValues(alpha: 0.16)
-          : Colors.transparent,
+      color: background,
       // A letter with many marks would reach into the lines around it.
       child: ClipRect(
-        child: Row(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            SizedBox(
-              width: gutter,
-              child: !rows.startsLine(row)
-                  ? null
-                  : widget.onLink == null
-                  ? number
-                  : Semantics(
-                      button: true,
-                      label: 'Copy a link to line ${line + 1}',
-                      excludeSemantics: true,
-                      onTap: () => _copyLink(line),
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _copyLink(line),
-                          child: number,
-                        ),
-                      ),
-                    ),
-            ),
-            SizedBox(width: gap),
-            Expanded(
+            Padding(
+              padding: EdgeInsets.only(left: _gutter + _gap),
               child: Text.rich(
                 TextSpan(children: _spans(palette, rows, row)),
                 maxLines: 1,
@@ -626,7 +802,69 @@ class _LinesState extends State<_Lines> {
                 style: _style.copyWith(color: palette.text),
               ),
             ),
+            // The numbers stay in sight.
+            AnimatedBuilder(
+              animation: _across,
+              builder: (_, number) => Transform.translate(
+                offset: Offset(
+                  _across.hasClients && _across.position.hasPixels
+                      ? _across.offset
+                      : 0,
+                  0,
+                ),
+                child: number,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  width: _gutter,
+                  height: double.infinity,
+                  decoration: BoxDecoration(
+                    color: background,
+                    border: isMarked
+                        ? Border(
+                            left: BorderSide(color: palette.warning, width: 3),
+                          )
+                        : null,
+                  ),
+                  child: rows.startsLine(row) ? _number(context, line) : null,
+                ),
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _number(BuildContext context, int line) {
+    final number = Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Text(
+          countText(line + 1),
+          maxLines: 1,
+          softWrap: false,
+          style: _style.copyWith(color: context.palette.muted),
+        ),
+      ),
+    );
+    if (!_isPhone && widget.onLink == null) return number;
+    void press() => _isPhone ? _openLine(line) : unawaited(_copyLink(line));
+    return Semantics(
+      button: true,
+      label: _isPhone
+          ? lineText(line + 1)
+          : 'Copy a link to line ${countText(line + 1)}',
+      excludeSemantics: true,
+      onTap: press,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: press,
+          child: number,
         ),
       ),
     );
@@ -634,38 +872,164 @@ class _LinesState extends State<_Lines> {
 
   /// The text of a row, with what the search found in it.
   List<TextSpan> _spans(Palette palette, TextRows rows, int row) {
-    final pattern = _pattern;
-    final text = rows.textOf(row);
-    if (pattern == null) return [TextSpan(text: text)];
     final line = rows.lineOf(row);
     final whole = widget.lines[line];
     final start = rows.startOf(row);
-    // What begins in the row before can end in this one.
-    final from = max(0, start - _asked.length + 1);
-    final to = min(whole.length, rows.endOf(row) + _asked.length - 1);
-    final spans = <TextSpan>[];
-    var at = 0;
-    for (final match in pattern.allMatches(whole.substring(from, to))) {
-      final first = (from + match.start - start).clamp(at, text.length);
-      final last = (from + match.end - start).clamp(first, text.length);
-      if (first == last) continue;
-      final isCurrent =
-          _matches.isNotEmpty &&
-          _matches[_current] == (line: line, at: from + match.start);
-      spans
-        ..add(TextSpan(text: text.substring(at, first)))
-        ..add(
-          TextSpan(
-            text: text.substring(first, last),
-            style: TextStyle(
-              backgroundColor: palette.warning.withValues(
-                alpha: isCurrent ? 0.6 : 0.3,
+    final end = rows.endOf(row);
+    final found = <Found>[];
+    if (_pattern case final pattern?) {
+      // What begins in the row before can end in this one.
+      final from = max(0, start - _asked.length + 1);
+      final to = min(whole.length, end + _asked.length - 1);
+      for (final match in pattern.allMatches(whole.substring(from, to))) {
+        found.add((
+          start: from + match.start,
+          end: from + match.end,
+          isCurrent:
+              _matches.isNotEmpty &&
+              _matches[_current] == (line: line, at: from + match.start),
+        ));
+      }
+    }
+    return markedSpans(
+      palette,
+      whole,
+      start: start,
+      end: end,
+      marks: identical(whole, widget.text.lines[line])
+          ? widget.text.marksIn(line)
+          : const [],
+      found: found,
+    );
+  }
+}
+
+/// Asks for the number of a line.
+class _GoToLine extends StatefulWidget {
+  const _GoToLine({required this.last});
+
+  final int last;
+
+  @override
+  State<_GoToLine> createState() => _GoToLineState();
+}
+
+class _GoToLineState extends State<_GoToLine> {
+  final _number = TextEditingController();
+
+  @override
+  void dispose() {
+    _number.dispose();
+    super.dispose();
+  }
+
+  void _go() {
+    final line = int.tryParse(_number.text);
+    if (line != null) Navigator.pop(context, line.clamp(1, widget.last));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Go to a line'),
+    content: TextField(
+      controller: _number,
+      autofocus: true,
+      keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(9),
+      ],
+      decoration: InputDecoration(hintText: '1 to ${countText(widget.last)}'),
+      onSubmitted: (_) => _go(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _go, child: const Text('Go')),
+    ],
+  );
+}
+
+/// What can be done with one line, on a phone.
+class _LineSheet extends StatelessWidget {
+  const _LineSheet({
+    required this.line,
+    required this.text,
+    required this.onLink,
+    required this.onCopy,
+  });
+
+  /// Counted from 1.
+  final int line;
+  final String text;
+  final VoidCallback? onLink;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    VoidCallback closing(VoidCallback what) => () {
+      Navigator.pop(context);
+      what();
+    };
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(lineText(line), style: windowTitle(context)),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close this line',
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.code,
+              borderRadius: palette.corners,
+            ),
+            child: Text(
+              text.length > 1000
+                  ? String.fromCharCodes(text.runes.take(1000))
+                  : text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                fontFamily: Palette.codeFont,
+                fontSize: 14,
+                color: palette.text,
               ),
             ),
           ),
-        );
-      at = last;
-    }
-    return spans..add(TextSpan(text: text.substring(at)));
+          if (onLink case final onLink?)
+            MenuRow(
+              icon: Icons.link,
+              text: 'Copy a link to this line',
+              overflowAxis: Axis.vertical,
+              onPressed: closing(onLink),
+            ),
+          MenuRow(
+            icon: Icons.copy_outlined,
+            text: 'Copy this line',
+            overflowAxis: Axis.vertical,
+            onPressed: closing(onCopy),
+          ),
+        ],
+      ),
+    );
   }
 }

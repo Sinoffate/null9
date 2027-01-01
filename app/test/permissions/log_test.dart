@@ -94,6 +94,8 @@ void main() {
           'pinned a message by Tess in netcode',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
+      entry('decision_removed', user: 'tess', channel: 'netcode'):
+          'took off a decision that Tess marked in netcode',
       entry(
         'role_given',
         user: 'tess',
@@ -212,6 +214,16 @@ void main() {
         group: 'staff',
         details: change('reordered', false, true),
       ): 'moved the group Staff in the channel list',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('moved', false, true),
+      ): 'moved the group Staff into another group or out of one',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('follows_parent', true, false),
+      ): 'gave the group Staff its own settings',
       entry('spacer_updated', details: change('reordered', false, true)):
           'moved a spacer in the channel list',
       entry(

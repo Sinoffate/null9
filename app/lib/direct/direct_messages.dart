@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../files/file_source.dart';
 import '../files/outgoing_file.dart';
 import '../two_factor/models.dart';
+import '../voice_messages/voice_draft.dart';
 
 /// Private conversations, as the screens see them. Keys, storing and sending are behind
 /// this, and `docs/direct-messages.md` says how they work.
@@ -65,6 +66,37 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   /// different" and a lost device. Answers the devices that only [device] had let in, because
   /// whoever had it may have let in one of their own. Mostly there are none.
   Future<List<OwnDevice>> endDevice(OwnDevice device);
+
+  /// Copies of older messages between this device and the person's others, also those that
+  /// they can be asked about.
+  List<DirectCopy> get copies;
+
+  /// Copies every message on this device to [device], which has to be approved. It is done
+  /// once that device can load them.
+  Future<void> copyTo(OwnDevice device);
+
+  /// The person said no, or has seen how it went. Does nothing while [copy] is on its way.
+  Future<void> closeCopy(DirectCopy copy);
+
+  /// The sealed copy of the messages on the server, which only the backup code opens.
+  DirectBackup get backup;
+
+  /// A new code, which counts only after [turnOnBackup].
+  NewBackupCode makeBackupCode();
+
+  /// Keeps a backup that [code] opens from now on, in place of any other. The person should
+  /// have the code by then. It is uploaded after this, which can take a while.
+  Future<void> turnOnBackup(NewBackupCode code);
+
+  /// Brings back what is in the backup. [typed] is the code from the person, or null for the
+  /// key that this device has. What came back stays if it ends halfway.
+  Future<DirectRestored> restoreBackup({String? typed});
+
+  /// Deletes the backup on the server for good. No device adds to it any more.
+  Future<void> deleteBackup();
+
+  /// The person doesn't want to be asked about the backup now.
+  Future<void> putOffBackup();
 
   /// Goes on with this device alone, without the ones before.
   Future<void> startOver({required String password, Proof? proof});
@@ -148,6 +180,11 @@ abstract interface class DirectChat implements Listenable {
   /// Loads as far back as the message with [id].
   Future<void> loadTo(String id);
 
+  /// Messages with files on this device, but no voice messages, the newest first. The next
+  /// ones are those [before] the number of the last one, and there are no more once it is
+  /// empty.
+  Future<List<DirectMessage>> messagesWithFiles({int? before});
+
   /// The person's own messages that the server does not have yet, oldest first. One leaves
   /// as it appears in [entries], with the same id.
   List<DirectOutgoing> get outgoing;
@@ -156,6 +193,10 @@ abstract interface class DirectChat implements Listenable {
   String get draft;
   set draft(String text);
   ValueNotifier<List<OutgoingFile>> get draftFiles;
+
+  /// A voice message that is recorded or waits to be sent. Only in memory, and thrown away
+  /// with the end of [DirectMessages].
+  ValueNotifier<VoiceDraft?> get voiceDraft;
 
   /// Why nothing can be sent now, or null if it can. Before [id] is set this can come a
   /// moment after opening, once the devices of the others are known.
@@ -411,6 +452,115 @@ class OwnDevice {
 
   /// Whether it went on alone, without being let in by this one.
   final bool startedOver;
+}
+
+enum DirectCopyState {
+  /// The person can say whether that device gets the messages.
+  offered,
+  sending,
+
+  /// That device can load them now.
+  sent,
+  receiving,
+  received,
+
+  /// Nothing of it came in. [DirectCopy.problem] says why.
+  failed,
+}
+
+/// The messages of the person on their way between this device and another one of theirs.
+@immutable
+class DirectCopy {
+  const DirectCopy({
+    required this.sessionId,
+    required this.name,
+    required this.state,
+    this.part,
+    this.messages = 0,
+    this.problem = '',
+  });
+
+  /// The other device.
+  final String sessionId;
+  final String name;
+  final DirectCopyState state;
+
+  /// How much is there, from 0 to 1. Null while that is not known.
+  final double? part;
+
+  /// How many this device didn't have.
+  final int messages;
+  final String problem;
+}
+
+enum DirectBackupState {
+  /// The server wasn't asked yet, or this device can't read private messages.
+  unknown,
+  off,
+  on,
+
+  /// Nothing is added until there is a new code, because someone else may have the key.
+  needsNewCode,
+
+  /// There is one, and this device can't open it without its code.
+  locked,
+}
+
+/// The locked backup, as far as this device knows.
+@immutable
+class DirectBackup {
+  const DirectBackup({
+    required this.state,
+    this.updatedAt,
+    this.size = 0,
+    this.part,
+    this.problem = '',
+    this.wasOpened = false,
+    this.asks = false,
+  });
+
+  final DirectBackupState state;
+
+  /// When something was last added, or null if there is nothing on the server.
+  final DateTime? updatedAt;
+
+  /// In bytes, as the server keeps it.
+  final int size;
+
+  /// How much of it came back so far, from 0 to 1. Null while nothing is brought back.
+  final double? part;
+
+  /// Why the last try to add something failed.
+  final String problem;
+
+  /// Whether it needs a new code because its old one was typed here.
+  final bool wasOpened;
+
+  /// Whether the person should be asked about it above the conversations.
+  final bool asks;
+}
+
+/// What came back from the backup.
+@immutable
+class DirectRestored {
+  const DirectRestored({required this.messages, this.newest});
+
+  /// How many this device didn't have.
+  final int messages;
+
+  /// When the newest message in the backup was sent.
+  final DateTime? newest;
+}
+
+/// A backup code that is shown once. Nothing stores it.
+abstract interface class NewBackupCode {
+  /// Eight groups of four.
+  String get text;
+
+  /// Whether [typed] is the group at [place], counted from 0.
+  bool isGroup(int place, String typed);
+
+  void dispose();
 }
 
 /// One thing in a conversation.
