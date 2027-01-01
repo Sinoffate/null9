@@ -18,6 +18,8 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
+import '../phone_call/making_way.dart';
+import '../phone_call/making_way_settings.dart';
 import '../voice_input/voice_input.dart';
 import '../whispers/whisper_parts.dart';
 import 'call_places.dart';
@@ -30,6 +32,7 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
     required VoiceInput voice,
     this.hotkeys,
     this.headset,
+    this.makingWay,
     this.onHotkeys,
     required super.child,
   }) : super(notifier: voice);
@@ -40,6 +43,9 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
   /// Null where the app can't ask for the buttons of headsets.
   final HeadsetButtons? headset;
 
+  /// Null on a computer.
+  final MakingWay? makingWay;
+
   /// Opens the page of the hotkeys.
   final VoidCallback? onHotkeys;
 
@@ -48,6 +54,9 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
 
   static Hotkeys? hotkeysOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.hotkeys;
+
+  static MakingWay? makingWayOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.makingWay;
 
   static (HeadsetButtons, VoidCallback?)? headsetOf(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<VoiceScope>()!;
@@ -135,6 +144,8 @@ class _SoundPageState extends State<SoundPage> {
             usesButton: voice.usesButton,
             hasSigns: widget.settings.triesLater,
           ),
+          if (VoiceScope.makingWayOf(context) case final way?)
+            MakingWaySettings(way: way),
           if (VoiceScope.headsetOf(context) case (
             final headset,
             final onHotkeys,

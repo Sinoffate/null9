@@ -158,7 +158,8 @@ impl Permissions {
             | Self::HANDLE_REPORTS.0
             | Self::LOCK_DOWN.0
             | Self::VIEW_LOG.0
-            | Self::MAKE_EVENTS.0,
+            | Self::MAKE_EVENTS.0
+            | Self::MANAGE_EMOJI.0,
     );
 
     /// The ones that can be changed for a single channel.
@@ -388,6 +389,9 @@ mod tests {
         // Nobody would get less from a new server or role than before the split.
         for (broad, parts) in Permissions::PARTS {
             for set in [Permissions::DEFAULT, Permissions::MODERATOR] {
+                // Emoji are newer than the split, and moderators have them alone.
+                let parts =
+                    if set.contains(broad) { parts } else { parts & !Permissions::MANAGE_EMOJI };
                 assert_eq!(set.contains(broad), set.contains(parts));
                 assert_eq!(set.contains(broad), set.has_any(parts));
             }

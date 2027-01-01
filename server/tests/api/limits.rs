@@ -5,6 +5,7 @@ use sqlx::PgPool;
 
 use crate::{
     common::{Client, TestServer, text},
+    gifs,
     presence::Media,
 };
 
@@ -205,6 +206,11 @@ async fn files_keep_to_the_limits_of_their_server(db: PgPool) {
     let invite = s.ann.invite(&other).await;
     s.dan.post("/invites/accept", json!({ "code": invite })).await.ok(200);
     assert_eq!(announce(&channel, 5000).await, 201);
+
+    // Nor does a GIF that the server keeps.
+    let gif = gifs::add(&s.ann, &s.id, "dance").await;
+    let body = json!({ "gif_id": gif });
+    s.dan.post(&format!("/channels/{}/gifs", s.text), body).await.ok(201);
 
     assert_eq!(announce(&s.text, 1001).await, 403);
     assert_eq!(announce(&s.text, 1000).await, 201);

@@ -61,6 +61,8 @@ mod forms;
 mod four;
 mod free_times;
 mod friends;
+mod gif;
+mod gifs;
 mod guests;
 pub mod health;
 mod home_screen;
@@ -120,6 +122,7 @@ mod sound_check;
 mod sound_packs;
 mod spacers;
 pub mod spare;
+pub mod stand_ins;
 mod statuses;
 mod stream_follows;
 mod stream_reactions;
@@ -314,6 +317,8 @@ pub async fn serve(
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
+    background.spawn(stand_ins::tell_what_started_anew(app.clone()));
+    background.spawn(stand_ins::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -384,6 +389,8 @@ fn router(app: App) -> Router {
         .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))
+        .route("/me/here", post(stand_ins::here))
+        .route("/me/stand-ins", get(stand_ins::show))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))
@@ -433,6 +440,14 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/delete", post(servers::delete))
         .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/stand-in", put(stand_ins::pick).delete(stand_ins::remove))
+        .route("/servers/{server}/stand-in/accept", post(stand_ins::accept))
+        .route(
+            "/servers/{server}/stand-in/step-in",
+            post(stand_ins::step_in).delete(stand_ins::stop_stepping_in),
+        )
+        .route("/servers/{server}/stand-in/seen", post(stand_ins::seen))
+        .route("/servers/{server}/take-back", post(stand_ins::take_back))
         .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
         .route("/servers/{server}/search", post(messages::search))
@@ -483,6 +498,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
+        .route("/servers/{server}/gifs/{gif}", patch(gifs::rename).delete(gifs::remove))
+        .route("/gifs/{gif}", get(gifs::content))
         .route(
             "/servers/{server}/lockdown",
             post(lockdown::start).patch(lockdown::change).delete(lockdown::end),
@@ -697,6 +714,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
         .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
+        .route("/channels/{channel}/gifs", post(gifs::choose))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route(
             "/files/{file}/words",
@@ -764,6 +782,7 @@ fn router(app: App) -> Router {
             get(sound_packs::list).post(sound_packs::share),
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

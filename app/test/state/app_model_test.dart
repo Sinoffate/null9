@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/debug_log/debug_log.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
@@ -30,7 +31,15 @@ import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 
+class _Log extends DebugLog {
+  int cleared = 0;
+
+  @override
+  Future<void> clear() async => cleared++;
+}
+
 void main() {
+  late _Log log;
   late FakeNull9Api api;
   late FakeSessionStore store;
   late AppModel app;
@@ -72,6 +81,7 @@ void main() {
         store: plexStore,
         openPage: (_) async => true,
       ),
+      log: log = _Log(),
     );
     addTearDown(() => app.dispose());
   });
@@ -99,6 +109,19 @@ void main() {
     app.openRun.open(Run(id: 'a', name: 'Lantern Road'));
     await app.signOut();
     expect(app.openRun.timer, isNull);
+  });
+
+  test('signing out deletes the debug log, but the server cannot', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    api.onSignedOut!();
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect(log.cleared, 0);
+
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await app.signOut();
+    expect(log.cleared, 1);
   });
 
   test('asks to sign in the first time', () async {

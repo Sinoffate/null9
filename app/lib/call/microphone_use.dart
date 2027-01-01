@@ -63,6 +63,13 @@ class MicrophoneUse {
     _tellListener();
   }
 
+  /// Whether to do so for a check that the person started, whatever [wantsTrouble] says.
+  bool _isChecking = false;
+  set isChecking(bool isChecking) {
+    _isChecking = isChecking;
+    _tellListener();
+  }
+
   /// Call this after opening a [track] of the microphone, and [closing] before it closes. So
   /// nothing ever listens for trouble while the microphone is closed.
   void opened(Object track) {
@@ -77,7 +84,7 @@ class MicrophoneUse {
   }
 
   void _tellListener() {
-    final listens = _wantsTrouble && _open.isNotEmpty;
+    final listens = (_wantsTrouble || _isChecking) && _open.isNotEmpty;
     if (listens == _listens) return;
     _listen(_listens = listens);
   }

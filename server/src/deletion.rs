@@ -20,7 +20,10 @@ use crate::{
     extract::Json,
     friends, members,
     own_login::ties,
-    reports, servers, tasks,
+    reports,
+    servers::{self, Handover},
+    stand_ins::{self, Going},
+    tasks,
     two_factor::{self, Change},
 };
 
@@ -36,11 +39,10 @@ const EVERY: Duration = Duration::from_secs(60);
 pub async fn delete_me(app: State, caller: Caller, Json(body): Json<Change>) -> Result<StatusCode> {
     let mut db = app.db.acquire().await?;
     // A fresh sign-in counts only once, so say before that this can't work.
-    if ties::person_of(&mut db, caller.user_id).await?.is_some() {
-        let query = "SELECT EXISTS (SELECT FROM servers WHERE owner_id = $1)";
-        if sqlx::query_scalar(query).bind(caller.user_id).fetch_one(&mut *db).await? {
-            return Err(OWNS_SERVERS);
-        }
+    if ties::person_of(&mut db, caller.user_id).await?.is_some()
+        && stand_ins::owns_without_way_back(&mut db, caller.user_id).await?
+    {
+        return Err(OWNS_SERVERS);
     }
     drop(db);
     let purpose = Purpose::Delete(caller.session_id);
@@ -61,8 +63,10 @@ pub struct Summary {
     pub messages: i64,
     pub files: i64,
     pub reactions: i64,
-    /// The names of the servers they own.
+    /// The names of the servers they own, without those in `returns`.
     pub owns: Vec<String>,
+    /// Those that go back to the owner from before, who can still take them back.
+    pub returns: Vec<String>,
 }
 
 /// Fails with `NotFound` if there is no such account.
@@ -74,7 +78,11 @@ pub async fn look_up(db: &PgPool, username: &str) -> Result<Summary> {
              (SELECT count(*) FROM files WHERE uploader_id = u.id AND in_backup IS NULL)
                  AS files,
              (SELECT count(*) FROM reactions WHERE user_id = u.id) AS reactions,
-             ARRAY(SELECT name FROM servers WHERE owner_id = u.id ORDER BY name) AS owns
+             ARRAY(SELECT name FROM servers s WHERE owner_id = u.id AND NOT EXISTS (
+                 SELECT FROM owner_changes c WHERE c.server_id = s.id AND NOT c.by_host)
+                 ORDER BY name) AS owns,
+             ARRAY(SELECT name FROM servers s JOIN owner_changes c ON c.server_id = s.id
+                 WHERE owner_id = u.id AND NOT c.by_host ORDER BY name) AS returns
          FROM users u WHERE username = $1",
     )
     .bind(username)
@@ -84,7 +92,8 @@ pub async fn look_up(db: &PgPool, username: &str) -> Result<Summary> {
 }
 
 /// The first step. `password_hash` is the one that was checked: if it has changed since,
-/// nothing is deleted. Servers that the person owns go to `heir`.
+/// nothing is deleted. Servers that the person owns go to `heir`, but for those that their old
+/// owner can still take back: these go to that one.
 pub async fn close(
     db: &PgPool,
     user_id: Uuid,
@@ -126,16 +135,20 @@ pub async fn close(
         .fetch_all(&mut *tx)
         .await?;
     for server_id in owned {
-        let Some(heir) = heir else {
-            return Err(OWNS_SERVERS);
+        // Otherwise a new owner could neither give the server away nor go.
+        let old_owner = stand_ins::way_back(&mut tx, server_id).await?;
+        let (new_owner, how) = match (old_owner, heir) {
+            (Some(old_owner), _) => (old_owner, Handover::Returned),
+            (None, Some(heir)) => (heir, Handover::ByHost),
+            (None, None) => return Err(OWNS_SERVERS),
         };
-        servers::set_owner(&mut tx, server_id, heir, None).await?;
+        servers::set_owner(&mut tx, server_id, new_owner, how).await?;
     }
 
     // Before anything else is announced, so that their devices hear first why this happens.
     events::wake_user(&mut tx, user_id).await?;
     for server_id in servers {
-        members::remove_member(&mut tx, server_id, user_id).await?;
+        members::remove_member(&mut tx, server_id, user_id, Going::Leaves).await?;
     }
     // Before the sign-ins go, because a message that is on its way takes them in this order.
     direct::account_closes(&mut tx, user_id).await?;
@@ -157,6 +170,7 @@ pub async fn close(
         "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         "DELETE FROM sound_packs WHERE shared_by = $1",
+        "DELETE FROM owner_changes WHERE $1 IN (old_owner_id, new_owner_id)",
         "DELETE FROM stream_follows WHERE $1 IN (follower_id, followed_id)",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
@@ -254,6 +268,7 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM gifs WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
          WHERE d.marked_by = $1 LIMIT 1",
@@ -316,6 +331,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            // Other people's messages with one still list a file, which has its name.
+            "UPDATE files SET name = 'GIF.gif' WHERE gif_id IN (
+                 SELECT id FROM gifs WHERE added_by = $1 AND server_id = $2)",
+            "DELETE FROM gifs WHERE added_by = $1 AND server_id = $2",
             // The tasks stay, for whoever has them.
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false

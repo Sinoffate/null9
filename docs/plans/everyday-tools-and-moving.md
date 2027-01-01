@@ -1,7 +1,7 @@
 # Everyday tools, and moving a server
 
 Eight features that the project owner picked on 30 December 2026. They follow the plans for [chat and hosting](chat-and-hosting.md) and for
-[the host and tools](host-and-tools.md), and the same rules hold. **The owner approved all eight on 31 December 2026. Nothing of it is built yet.**
+[the host and tools](host-and-tools.md), and the same rules hold. **The owner approved all eight on 31 December 2026. Of these, [moving the server](../move-server.md) is built.**
 
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |

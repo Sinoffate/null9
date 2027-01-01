@@ -70,30 +70,52 @@ class NewReport {
     : messageId = id,
       fileId = null,
       userId = null,
-      channelId = null;
+      channelId = null,
+      isPrivate = false,
+      excerpt = const [];
 
   const NewReport.file(String id)
     : messageId = null,
       fileId = id,
       userId = null,
-      channelId = null;
+      channelId = null,
+      isPrivate = false,
+      excerpt = const [];
 
   /// [channelId] is for something they said in the call there.
   const NewReport.person(String id, {this.channelId})
     : messageId = null,
       fileId = null,
-      userId = id;
+      userId = id,
+      isPrivate = false,
+      excerpt = const [];
+
+  /// What [id] wrote in private messages. [excerpt] are those that the person chose to show.
+  const NewReport.privateMessages(String id, {this.excerpt = const []})
+    : messageId = null,
+      fileId = null,
+      userId = id,
+      channelId = null,
+      isPrivate = true;
+
+  /// The server takes no more texts at once, and no more characters in all of them.
+  static const mostTexts = 20;
+  static const mostCharacters = 16000;
 
   final String? messageId;
   final String? fileId;
   final String? userId;
   final String? channelId;
+  final bool isPrivate;
+  final List<String> excerpt;
 
   Json toJson(ReportReason reason, String words) => {
     'message_id': ?messageId,
     'file_id': ?fileId,
     'user_id': ?userId,
     'channel_id': ?channelId,
+    if (isPrivate) 'from_private_messages': true,
+    if (excerpt.isNotEmpty) 'excerpt': excerpt,
     'reason': reason.name,
     if (words.isNotEmpty) 'words': words,
   };

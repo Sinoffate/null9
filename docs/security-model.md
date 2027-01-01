@@ -212,6 +212,21 @@ pictures.
 - They hold still for people who turned off moving pictures, or whose system asks for less
   motion.
 
+## GIFs of a server
+
+- The app takes notes, and anything else that is not part of the picture, out of a GIF before it
+  sends it to the server. The server checks what is left against a short list of parts, with
+  limits for its size and frames, and never decodes it.
+- Apps treat one in a message like any file from others: they check the format and the size before
+  decoding, and only show GIFs up to the limits for pictures.
+- Only members of a server can load its GIFs. Sending one makes a file in one channel, and only
+  people who can see that channel can load that.
+- The same permission as for emoji covers adding, renaming and removing them. The log says who did
+  it, without the name of the GIF.
+- Removing one erases it, also from messages. So does deleting the account that added it. Only a
+  report of a message with it keeps a copy, as with other files.
+- Null9 has no search for GIFs on the internet, because each search would go to another company.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.
@@ -374,6 +389,8 @@ own microphone, on their device.
 - Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
   else learns of the hint.
 - It never opens the microphone or changes how loud it is.
+- The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
+  does so also when the hint is switched off, because the person started the check.
 
 ## Text files
 
@@ -435,6 +452,13 @@ A person can have Null9 join their usual voice channel when they start it. It is
   have left by then.
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
+
+## The app's debug log
+
+The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
+of its own. The file is not encrypted, and says when this device was in a call. It takes no free text,
+so it can't hold messages, names, keys or addresses. The app never sends it. Turning the log off,
+signing out or deleting the account deletes it. [Debug logs](debug-logs.md) has the rules.
 
 ## What the app contacts
 
@@ -598,6 +622,30 @@ person chooses that, and only during a call.
   it on a locked phone.
 - Trying the button in the settings changes nothing in a call.
 
+## Making way for a phone call
+
+When an Android phone rings during a call, Null9 closes the microphone and plays nothing of the call
+until the phone is free again. It is on at first, and can be turned off.
+
+- **The microphone stays closed afterwards,** until the person presses "Unmute". Somebody may still
+  be talking to people in the room.
+- **One switch is an exception, and it is off at first.** With it on, the app opens the microphone
+  again, after a sound that says so. It opens only one that this phone call closed. It stays closed
+  if the person or a moderator had closed it, or if anything about it changed meanwhile: another
+  microphone, a mute, a lost right to speak, a call that was joined while the phone rang. The text
+  beside the switch says it.
+- **The camera goes off, and a shared screen turns black.** Both stay so until the person turns them
+  on again. The phone says that it rings only once it does, so viewers can see the first moment, such
+  as who calls. The app says so where a share starts.
+- **The app learns only that the phone rings or is in use.** Android tells that to every app without a
+  permission, and not who calls. Nothing of it is kept, logged or sent. Others see the usual signs for
+  muted and deafened.
+- **A phone that rings silently** may count only once the person answers. Until then the call goes on
+  as before, and so does a shared screen.
+- **The notification on a locked phone** can't open the microphone after a phone call. It only opens
+  the app.
+- **Calls in other apps** don't count, because Android doesn't tell them apart from ours.
+
 ## Words in pictures
 
 The app can read the words in a picture that someone is about to send, so that people find it
@@ -718,6 +766,8 @@ lists the commands. This part comes after 0.5.0.
   also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
   still give away that there was a channel to ask for, which the person can join anyway.
 - **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **On Windows, scripts start the app in any folder.** So the app tells Windows first of all to look for no DLLs in
+  the folder that it was started in. Its own stand next to it, and Windows looks there first.
 - **The link of an invite is never a command,** because a web page chooses what stands in it.
 - **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
   a channel it joined. Nothing of it goes to the server or into a log.
@@ -826,7 +876,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open
 - [Looking around in a copy](look-around.md) before an update, which only the real server can reach
-- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back. The server part is built, the app is not
 
 ## What we do not promise
 

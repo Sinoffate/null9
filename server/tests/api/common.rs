@@ -129,6 +129,7 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
             max_person_bytes: max_file_bytes * 2,
         }),
         max_emoji_bytes: 1_000_000,
+        max_gif_bytes: 300,
         about: About {
             host_name: Some("Ann".into()),
             host_contact: Some("ann@example.org".into()),

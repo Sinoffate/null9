@@ -1302,6 +1302,19 @@ void main() {
         expect(calls.state.value.isMuted, isFalse);
       });
 
+      test('stay muted after a phone call, but hear again', () async {
+        for (final wasDeafened in [false, true]) {
+          calls.showPhone(
+            PhoneBreak(isBusy: true, wasDeafened: wasDeafened),
+            isMuted: true,
+            isDeafened: true,
+          );
+          await session.joinCall(channel(wasDeafened ? 'workshop' : 'lounge'));
+          expect(calls.state.value.isMuted, isTrue);
+          expect(calls.state.value.isDeafened, wasDeafened);
+        }
+      });
+
       test('keep a mute from while the server was asked', () async {
         final hold = api.holdCall = Completer();
         final moving = session.joinCall(channel('lounge'));

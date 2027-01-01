@@ -23,6 +23,11 @@ without the switch "Try what comes after 0.5.0", which
 - **Your call comes along when you leave the Wi-Fi.** On Android, Windows and Linux, the call moves to
   mobile data or another network at once, and back again at home. "Changing networks" shows if it
   takes longer than a moment. If your server can only be reached at home, Null9 says so.
+- **A phone call comes first.** When your Android phone rings during a call, Null9 mutes you, goes
+  quiet, turns your camera off and covers your shared screen. Afterwards you hear the call again and
+  stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this
+  off, or let Null9 unmute you afterwards. If your phone rings silently, this may start only once you
+  answer.
 - **Raise your hand.** "Raise hand" on the page of a call, under "More" or with a key of your own shows
   everyone who is next. After you have talked, Null9 asks whether to lower it. Someone who may mute
   people can lower any hand. The sound for it has its own volume, and can be turned off.
@@ -125,6 +130,8 @@ without the switch "Try what comes after 0.5.0", which
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
+- Bring both your Discord and your TeamSpeak server into one Null9 server. Each goes into a group of its
+  own with its old groups inside, so they stay apart.
 
 ## Make it yours
 

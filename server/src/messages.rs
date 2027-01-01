@@ -25,7 +25,7 @@ use crate::{
     permissions::Permissions,
     picture_words, pins, polls,
     reactions::{self, Reaction},
-    slow_mode, streams, tasks, text, threads,
+    slow_mode, stand_ins, streams, tasks, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -441,6 +441,8 @@ pub async fn create(
         }
         let message =
             by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
+        drop(tx);
+        stand_ins::owner_is_here(&app.db, caller.user_id).await?;
         return Ok((StatusCode::OK, Json(message)));
     }
 
@@ -505,6 +507,7 @@ pub async fn create(
     let message =
         by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
 

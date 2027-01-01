@@ -16,6 +16,7 @@ use crate::{
     extract::{Json, Path, Query},
     media,
     permissions::Permissions,
+    stand_ins,
 };
 
 /// What everyone in a conversation may do in its calls. Nothing else: there is nobody who could
@@ -94,6 +95,7 @@ fn config(app: &App) -> Result<&CallConfig> {
 /// to the other doesn't need this.
 pub async fn join(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Json<Call>> {
     let name = require(&app, caller, id).await?;
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     let device = (caller.user_id, caller.session_id);
     // As in `calls::join`.
     app.sound_checks.end(caller.session_id);

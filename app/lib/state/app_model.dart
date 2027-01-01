@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../debug_log/debug_log.dart';
 import '../activity/game_sharing.dart';
 import '../control/programs.dart';
 import '../forms/form_draft.dart';
@@ -20,6 +21,7 @@ import '../call/call_key_link.dart';
 import '../call/network_changes.dart';
 import '../direct/direct_messages.dart';
 import '../headset/headset_buttons.dart';
+import '../phone_call/making_way.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
@@ -51,6 +53,7 @@ class AppModel extends ChangeNotifier {
     required this.settings,
     this.hotkeys,
     this.headset,
+    this.makingWay,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.voiceOutput,
@@ -70,13 +73,16 @@ class AppModel extends ChangeNotifier {
     this.eraseDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
-  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
+    DebugLog? log,
+  }) : _log = log ?? debugLog,
+       _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
         _eraseLeftBehind(ServerAddress.parse(server), accountId);
   }
 
   final SessionStore store;
+  final DebugLog _log;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -96,6 +102,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't ask for the buttons of headsets.
   final HeadsetButtons? headset;
+
+  /// Null on a computer.
+  final MakingWay? makingWay;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;
@@ -438,6 +447,8 @@ class AppModel extends ChangeNotifier {
     Future<bool> directEnd, {
     required bool isByPerson,
   }) async {
+    // It says when this device was in a call.
+    if (isByPerson) unawaited(_log.clear());
     final isDirectGone = await directEnd;
     final left = [
       if (!isDirectGone)

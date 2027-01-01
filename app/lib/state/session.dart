@@ -32,6 +32,7 @@ import '../health/machine_health.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
+import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
@@ -52,6 +53,7 @@ import 'connection_news.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
 import 'settings.dart';
+import 'slow_wait.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -212,6 +214,7 @@ class Session extends ChangeNotifier {
     _moves = _networks?.changes.listen(_onNetworkChanged);
     _needsNetwork.addListener(_lookForNetworks);
     _lookForNetworks();
+    calls.watching.state.addListener(_followPredictions);
     streams.addListener(notifyListeners);
     signs = CallSigns(this);
     voice.onTalkKey = signs.onTalkKey;
@@ -254,6 +257,36 @@ class Session extends ChangeNotifier {
   bool hasStreamReactions(String channelId) =>
       triesLater &&
       (_details[_serverOf(channelId)]?.hasStreamReactions ?? false);
+
+  /// The predictions in the call of this device and on its streams.
+  late final predictions = Predictions(api);
+
+  /// Whether people can guess who wins in a channel, and this person sees what comes after the
+  /// next release.
+  bool hasPredictions(String channelId) =>
+      triesLater && (_details[_serverOf(channelId)]?.hasPredictions ?? false);
+
+  /// Looks where this device can take part now. The server says nothing about predictions that
+  /// started before that.
+  void _followPredictions() {
+    final watching = calls.watching.state.value;
+    final own = watching.own;
+    final places = <PredictionPlace, bool>{
+      if (_callChannelId case final channelId?)
+        (channelId: channelId, streamId: null):
+            calls.state.value.phase == CallPhase.inCall,
+      if (own?.streamId case final streamId?)
+        (channelId: own!.channelId, streamId: streamId): true,
+      for (final share in watching.watched)
+        if (share.streamId case final streamId?)
+          (channelId: share.channelId, streamId: streamId):
+              share.phase == WatchPhase.watching,
+    };
+    predictions.follow({
+      for (final MapEntry(key: place, value: isReady) in places.entries)
+        if (hasPredictions(place.channelId)) place: isReady,
+    });
+  }
 
   final bool Function() _triesNext;
 
@@ -489,7 +522,38 @@ class Session extends ChangeNotifier {
 
   /// The messages of [channel], for a place beside the channel on screen.
   Timeline timelineOf(Channel channel) =>
-      _timelines[channel.id] ??= Timeline.channel(api, channel.id)..load();
+      _timelines[channel.id] ??= _channelTimeline(channel.id)..load();
+
+  Timeline _channelTimeline(String channelId) =>
+      Timeline.channel(api, channelId, wait: slowWaitIn(channelId));
+
+  Timeline _threadTimeline(Message root) =>
+      Timeline.thread(api, root, wait: slowWaitIn(root.channelId));
+
+  /// By channel.
+  final Map<String, SlowWait> _slowWaits = {};
+
+  /// How long this person still has to wait in a channel. For every thread of it too.
+  SlowWait slowWaitIn(String channelId) =>
+      _slowWaits[channelId] ??= SlowWait(() => _secondsBetween(channelId));
+
+  /// How long slow mode makes this person wait between two messages. 0 for not at all.
+  int _secondsBetween(String channelId) {
+    if (!triesNext) return 0;
+    final channel = loadedChannel(channelId);
+    if (channel == null || channel.may('manage_messages')) return 0;
+    return channel.slowModeSeconds ?? 0;
+  }
+
+  void _tellSlowWaits(ServerDetails server) {
+    for (final channel in server.channels) {
+      if ((channel.slowModeSeconds ?? 0) == 0 &&
+          !_slowWaits.containsKey(channel.id)) {
+        continue;
+      }
+      slowWaitIn(channel.id).tell(channel.slowModeWait, seq: server.seq);
+    }
+  }
 
   static Channel? _channel(ServerDetails? server, String? id) =>
       server?.channels.where((channel) => channel.id == id).firstOrNull;
@@ -729,8 +793,13 @@ class Session extends ChangeNotifier {
 
   /// The names of the servers that [userId] is on too.
   List<String> serversWith(String userId) => [
+    for (final server in sharedServers(userId)) server.name,
+  ];
+
+  /// The servers that [userId] is on too.
+  List<ServerSummary> sharedServers(String userId) => [
     for (final server in servers)
-      if (_members[server.id]?.containsKey(userId) ?? false) server.name,
+      if (_members[server.id]?.containsKey(userId) ?? false) server,
   ];
 
   /// Null for someone who is not on the server on screen.
@@ -922,6 +991,7 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _countPosts(serverId);
         _watchTimeout(details);
+        _tellSlowWaits(details);
         if (serverId == _callServerId) {
           _limitShare(details.myScreenLimits);
           if (callChannel case final channel?) {
@@ -1199,7 +1269,7 @@ class Session extends ChangeNotifier {
     _inWindows.add(stream.id);
     final open = chatInWindow(stream.id);
     if (open != null) return open;
-    final chat = _closedThreads[stream.id] = Timeline.thread(api, stream);
+    final chat = _closedThreads[stream.id] = _threadTimeline(stream);
     unawaited(chat.load());
     return chat;
   }
@@ -1229,7 +1299,7 @@ class Session extends ChangeNotifier {
     _closeThread();
     final kept = _closedThreads.remove(root.id);
     kept?.root = root;
-    return thread = kept ?? Timeline.thread(api, root);
+    return thread = kept ?? _threadTimeline(root);
   }
 
   /// Brings [message] on screen, in its channel or thread. Throws an
@@ -1256,8 +1326,7 @@ class Session extends ChangeNotifier {
       return openStream(message);
     }
     if (root == null) {
-      final open = _timelines[message.channelId] ??= Timeline.channel(
-        api,
+      final open = _timelines[message.channelId] ??= _channelTimeline(
         message.channelId,
       );
       notifyListeners();
@@ -1368,6 +1437,7 @@ class Session extends ChangeNotifier {
         _missEmoji(serverId);
         streams.miss(serverId);
         events.miss(serverId);
+        predictions.reload();
         channelPeople.changed();
         tasks.missed();
         _messageChanges.add(null);
@@ -1427,6 +1497,10 @@ class Session extends ChangeNotifier {
         typing.onNews(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
+      case LivePrediction(:final channelId, :final prediction):
+        if (prediction != null && hasPredictions(channelId)) {
+          predictions.onNews(channelId, prediction);
+        }
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
@@ -1921,6 +1995,7 @@ class Session extends ChangeNotifier {
     // everything is asked for again that shows what a server can do.
     if (_wasReady) {
       _reconnections.add(null);
+      predictions.reconnected();
       unawaited(_loadAccount());
       _friends.changed();
       _members.keys.forEach(_loadMembers);
@@ -1968,6 +2043,10 @@ class Session extends ChangeNotifier {
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
+          // Perhaps from another device. Starting a stream is free.
+          if (message.authorId == account.id && !message.isStream) {
+            slowWaitIn(message.channelId).start(seq: message.seq);
+          }
           // Before it counts as unread, so that nothing is drawn for that.
           _shownFor(message).forEach(markRead);
           _count(serverId, message);
@@ -2900,7 +2979,7 @@ class Session extends ChangeNotifier {
     }
     if (_isCallOpen) {
       final before = calls.state.value;
-      final now = (isMuted: before.isMuted, isDeafened: before.isDeafened);
+      final now = _closedByPerson(before);
       // The next call may not have begun yet, and then only this has it.
       final closed = _closed = before.phase == CallPhase.idle
           ? _closed ?? now
@@ -3082,6 +3161,7 @@ class Session extends ChangeNotifier {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
     _movedAway = null;
+    _followPredictions();
     _sayWhetherTalking();
     _sayWhatIsClosed();
     notifyListeners();
@@ -3092,12 +3172,13 @@ class Session extends ChangeNotifier {
 
   void _onCallState() {
     _onMicrophone();
+    _followPredictions();
     _sayWhetherTalking();
     _sayWhatIsClosed();
     final state = calls.state.value;
     if (state.people.any((one) => one.isMe && one.isTalking)) _idleNews?.used();
     if (state.phase != CallPhase.idle) {
-      _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
+      _lastClosed = _closedByPerson(state);
     }
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
@@ -3124,6 +3205,13 @@ class Session extends ChangeNotifier {
     _endCall();
     if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
   }
+
+  /// What goes along to the next call. A phone call deafens them only for as long as it
+  /// lasts, and the microphone stays closed after it.
+  static _Closed _closedByPerson(CallState state) => (
+    isMuted: state.isMuted,
+    isDeafened: state.phone.isBusy ? state.phone.wasDeafened : state.isDeafened,
+  );
 
   MicrophoneProblem? _microphoneProblem;
 
@@ -3261,6 +3349,7 @@ class Session extends ChangeNotifier {
     unawaited(_moves?.cancel());
     _needsNetwork.removeListener(_lookForNetworks);
     _networks?.isUrgent = false;
+    calls.watching.state.removeListener(_followPredictions);
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
@@ -3281,6 +3370,7 @@ class Session extends ChangeNotifier {
     emojiPictures.dispose();
     typing.dispose();
     streamReactions.dispose();
+    predictions.dispose();
     _friends.dispose();
     _startAgain?.cancel();
     _healthIsOver?.cancel();
@@ -3299,6 +3389,9 @@ class Session extends ChangeNotifier {
       timeline.dispose();
     }
     unawaited(closeDirect(erases: false));
+    for (final wait in _slowWaits.values) {
+      wait.dispose();
+    }
     for (final stream in [
       _arrivals,
       _chatRequests,

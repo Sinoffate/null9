@@ -18,6 +18,7 @@ import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
+import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
@@ -142,6 +143,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       seq: 100,
       permissions: {'create_invites'},
       hasStreamReactions: true,
+      hasPredictions: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -745,6 +747,80 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       for (final one in emojiList!.all)
         if (one.id != emojiId) one,
     ]);
+  }
+
+  GifList? gifList = GifList(const [], maxBytes: 1000000);
+  final Map<String, Uint8List> gifFiles = {};
+
+  /// Adds one as if someone had done it.
+  ServerGif putGif(String name, Uint8List gif, {String by = 'ann'}) {
+    final added = ServerGif(
+      id: 'g${gifFiles.length + 1}',
+      name: name,
+      size: gif.length,
+      addedBy: by,
+      addedAt: DateTime(2026, 12, 3),
+    );
+    gifFiles[added.id] = gif;
+    _setGifs([added, ...gifList!.all]);
+    return added;
+  }
+
+  void _setGifs(List<ServerGif> all) =>
+      gifList = GifList(all, maxBytes: gifList!.maxBytes);
+
+  @override
+  Future<GifList?> serverGifs(String serverId) async {
+    _check('gifs of $serverId');
+    return gifList;
+  }
+
+  @override
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif) async {
+    _check('add gif $name to $serverId');
+    return putGif(name, gif, by: account.id);
+  }
+
+  @override
+  Future<void> renameGif(String serverId, String gifId, String name) async {
+    _check('rename gif $gifId $name');
+    _setGifs([
+      for (final one in gifList!.all)
+        one.id == gifId
+            ? ServerGif(
+                id: one.id,
+                name: name,
+                size: one.size,
+                addedBy: one.addedBy,
+                addedAt: one.addedAt,
+              )
+            : one,
+    ]);
+  }
+
+  @override
+  Future<void> removeGif(String serverId, String gifId) async {
+    _check('remove gif $gifId');
+    _setGifs([
+      for (final one in gifList!.all)
+        if (one.id != gifId) one,
+    ]);
+  }
+
+  @override
+  Future<Uint8List> readGif(String gifId) async {
+    _check('read gif $gifId');
+    return gifFiles[gifId]!;
+  }
+
+  @override
+  Future<String> shareGif(String channelId, String gifId) async {
+    _check('share gif $gifId in $channelId');
+    final id = 'f${++seq}';
+    final gif = gifList!.all.firstWhere((one) => one.id == gifId);
+    announced[id] = SharedFile(id: id, name: '${gif.name}.gif', size: gif.size);
+    contents[id] = gifFiles[gifId]!;
+    return id;
   }
 
   @override
@@ -1405,6 +1481,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
                     kind: one.kind,
                     groupId: one.groupId,
                     permissions: one.permissions,
+                    slowModeSeconds: one.slowModeSeconds,
+                    slowModeWait: one.slowModeWait,
                     isFormOnly: isFormOnly ?? one.isFormOnly,
                     forms: [
                       for (final form in formsIn[channelId] ?? <ChannelForm>[])
@@ -2083,6 +2161,47 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   WhisperChoices whispers = const WhisperChoices();
+
+  /// What [predictions] answers, by channel.
+  final predictionsIn = <String, List<Prediction>>{};
+
+  /// Holds back the answers to [predictions] until it completes.
+  Completer<void>? holdPredictions;
+
+  @override
+  Future<List<Prediction>> predictions(String channelId) async {
+    _check('predictions $channelId');
+    final found = [...?predictionsIn[channelId]];
+    await holdPredictions?.future;
+    return found;
+  }
+
+  @override
+  Future<void> askPrediction(String channelId, NewPrediction asked) async =>
+      _check('ask $channelId ${asked.toJson()}');
+
+  @override
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  }) async => _check('guess $channelId $predictionId $answer $points');
+
+  @override
+  Future<void> closePrediction(String channelId, String predictionId) async =>
+      _check('close $channelId $predictionId');
+
+  @override
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  ) async => _check('settle $channelId $predictionId $answer');
+
+  @override
+  Future<void> callOffPrediction(String channelId, String predictionId) async =>
+      _check('call off $channelId $predictionId');
 
   @override
   Future<WhisperChoices> whisperChoices() async {

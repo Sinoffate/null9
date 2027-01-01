@@ -11,10 +11,47 @@ typedef MoveProblem = ({String title, String text});
 /// What a person ticks in the preview of [plan].
 class MoveChoices extends ChangeNotifier {
   /// Without a [server], a new one is made.
-  MoveChoices(this.plan, {this.server});
+  MoveChoices(this.plan, {this.server, this.canBeTogether = false});
 
   final MovePlan plan;
   final ServerDetails? server;
+
+  /// Whether the server can hold groups in groups.
+  final bool canBeTogether;
+
+  late bool _isTogether = canBeTogether && server != null;
+
+  /// Whether everything goes into one group, apart from what is here.
+  bool get isTogether => _isTogether;
+  set isTogether(bool isTogether) {
+    _isTogether = isTogether;
+    notifyListeners();
+  }
+
+  late String _together = _freeName(plan.source.label);
+
+  /// The name of that group.
+  String get together => _together;
+  set together(String name) {
+    _together = name;
+    notifyListeners();
+  }
+
+  String _freeName(String name) {
+    final taken = {
+      for (final group in server?.groups ?? const <Group>[])
+        group.name.toLowerCase(),
+    };
+    if (!taken.contains(name.toLowerCase())) return name;
+    var number = 2;
+    while (taken.contains('$name $number'.toLowerCase())) {
+      number++;
+    }
+    return '$name $number';
+  }
+
+  bool get _makesOuter =>
+      isTogether && (_rows.isNotEmpty || _groups.isNotEmpty);
 
   final _leftOut = Set<Object>.identity();
   late final _groupOf = Map<Object, MovedGroup>.identity()
@@ -92,16 +129,19 @@ class MoveChoices extends ChangeNotifier {
 
     final server = this.server;
     if (server == null) return names;
-    look(
-      _channels.map((one) => (one, one.name)),
-      server.channels.map((one) => one.name),
-      longestChannelName,
-    );
-    look(
-      _groups.map((one) => (one, one.name)),
-      server.groups.map((one) => one.name),
-      longestChannelName,
-    );
+    // In a group of its own, nothing is mixed up with what is here.
+    if (!isTogether) {
+      look(
+        _channels.map((one) => (one, one.name)),
+        server.channels.map((one) => one.name),
+        longestChannelName,
+      );
+      look(
+        _groups.map((one) => (one, one.name)),
+        server.groups.map((one) => one.name),
+        longestChannelName,
+      );
+    }
     look(
       _roles.map((one) => (one, one.name)),
       server.roles.map((one) => one.name),
@@ -135,6 +175,11 @@ class MoveChoices extends ChangeNotifier {
     return [
       if (inWords == 'Nothing' && spacers == 0)
         (title: 'Nothing is ticked', text: 'Tick what should come over.'),
+      if (_makesOuter && cleanLine(together, longestChannelName).isEmpty)
+        (
+          title: 'The group has no name',
+          text: 'Type one, or untick "Keep it together in one group".',
+        ),
       ?mayNot(
         'manage_roles',
         _roles.isNotEmpty || changesEveryone,
@@ -157,7 +202,12 @@ class MoveChoices extends ChangeNotifier {
         'change the voice quality',
       ),
       ?tooMany(_channels.length, server?.channels.length ?? 0, 500, 'channels'),
-      ?tooMany(_groups.length, server?.groups.length ?? 0, 100, 'groups'),
+      ?tooMany(
+        _groups.length + (_makesOuter ? 1 : 0),
+        server?.groups.length ?? 0,
+        100,
+        'groups',
+      ),
       ?tooMany(spacers, server?.spacers.length ?? 0, 200, 'spacers'),
       ?tooMany(
         _roles.length,
@@ -242,6 +292,7 @@ class MoveChoices extends ChangeNotifier {
   Json toJson() => plan.toJson(
     leftOut: _leftOut,
     names: renamed,
+    together: isTogether ? cleanLine(together, longestChannelName) : null,
     everyoneNow: changesEveryone
         ? null
         : server!.roles
