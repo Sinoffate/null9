@@ -92,6 +92,9 @@ no database.
 
 For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
 
+For changes in `app/words_part/`, run the same four there, with `--release` for clippy and the
+tests. They need no database, but CMake and a C++ compiler, and download Tesseract.
+
 For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
 They need no database, but clang 21 or newer and a LiveKit server, as its README says.
 

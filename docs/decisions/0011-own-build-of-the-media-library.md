@@ -46,4 +46,6 @@ For the decoder:
   When Opus fixes a security hole, we have to notice it ourselves until WebRTC catches up.
 - Since 2026-12-30 a patch also puts two steps of ours around the encryption, because encrypted
   AV1 gives no picture without them. They know no key and leave the encryption itself as it is.
-- If `libwebrtc` gets an opening like this one, we can go back to its ready-made files.
+- Since 2026-12-30 another patch passes on an opening that WebRTC has itself: frames that are
+  decrypted, but still encoded, for a buffer in memory. It adds no way around the encryption.
+- If `libwebrtc` gets openings like these, we can go back to its ready-made files.

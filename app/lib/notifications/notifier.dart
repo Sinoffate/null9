@@ -450,8 +450,8 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
-  /// These go on downwards, so nothing else may have an id below -4.
-  static int _healthId(HealthPart about) => -5 - about.index;
+  /// These go on downwards, far from the others, so that both can grow.
+  static int _healthId(HealthPart about) => -100 - about.index;
 
   /// Warns the person who runs the server. A newer warning about the same thing replaces
   /// the one before.

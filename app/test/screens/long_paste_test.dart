@@ -49,7 +49,12 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Look: ');
     await paste(tester, _long);
     expect(written(tester), 'Look: ');
-    expect(find.textContaining('paste.txt, '), findsOneWidget);
+    expect(
+      find.text(
+        'Your paste is long, so it goes as a file. 30 lines, 260 characters',
+      ),
+      findsOneWidget,
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(it.api.posted.single.body, 'Look:');
@@ -63,6 +68,26 @@ void main() {
     await tapOn(tester, find.text('Keep it as text'));
     expect(written(tester), 'Look: $_long');
     expect(files(), isEmpty);
+
+    // And another one a file.
+    expect(find.text('This stays text, 30 lines'), findsOneWidget);
+    await tapOn(tester, find.text('Make it a file'));
+    expect(written(tester), 'Look: ');
+    expect(files().single.pastedText, _long);
+    expect(find.textContaining('This stays text'), findsNothing);
+  });
+
+  testDesktop('the offer to make it a file ends with the message', (
+    tester,
+  ) async {
+    await it.open(tester);
+    await paste(tester, _long);
+    await tapOn(tester, find.text('Keep it as text'));
+    await tapOn(tester, find.byType(TextField).last);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(it.api.posted.single.body, _long);
+    expect(find.text('Make it a file'), findsNothing);
   });
 
   testDesktop('it stays a file if it does not fit into a message', (
@@ -79,11 +104,22 @@ void main() {
   testDesktop('the file can have another name', (tester) async {
     await it.open(tester);
     await paste(tester, _long);
-    await tapOn(tester, find.text('Rename'));
-    await tester.enterText(find.byType(TextField).last, 'logs/server.log');
-    await tapOn(tester, find.widgetWithText(FilledButton, 'Rename'));
+    final name = find.byType(TextField).first;
+    await tapOn(tester, name);
+    final field = tester.widget<TextField>(name);
+    // Typing replaces the name, and leaves its ending.
+    expect(
+      field.controller!.selection.textInside(field.controller!.text),
+      'paste',
+    );
+    await tester.enterText(name, 'logs/server');
+    await tester.enterText(find.byType(TextField).first, 'logs/server.log');
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isTrue);
     expect(files().single.name, 'server.log');
     expect(files().single.pastedText, _long);
+    await tester.enterText(find.byType(TextField).first, ' ');
+    expect(files().single.name, 'paste.txt');
   });
 
   testDesktop('short text stays text', (tester) async {
@@ -112,7 +148,13 @@ void main() {
     await it.open(tester);
     await paste(tester, 'x' * 8010);
     expect(written(tester), 'x' * 8010);
-    expect(find.text('10 characters too long to send.'), findsOneWidget);
+    expect(
+      find.text(
+        "10 characters too long to send. You can't attach files here, and a "
+        'message holds 8,000 characters.',
+      ),
+      findsOneWidget,
+    );
     expect(files(), isEmpty);
   });
 
@@ -183,16 +225,16 @@ void main() {
     ) async {
       const invite = 'voice.example.org#abcdefghijklmnopq';
       it.settings.setChoice('streamer.use', 'always');
-      it.api.contents['f1'] = utf8.encode('join $invite');
+      it.api.contents['f1'] = utf8.encode('join $invite${' ' * 60}');
       it.api.posted.add(withFile);
       await it.open(tester);
-      expect(find.text('join (invite hidden)'), findsOneWidget);
-      await tapOn(tester, find.text('Open'));
-      expect(shown('join (invite hidden)'), findsOneWidget);
+      expect(find.textContaining('join (invite hidden)'), findsOneWidget);
+      await tapOn(tester, find.text('Show whole lines'));
+      expect(shown('join (invite hidden)${' ' * 60}'), findsOneWidget);
       expect(find.textContaining(invite, findRichText: true), findsNothing);
       await tester.enterText(find.byType(TextField).last, 'abcdef');
       await tester.pumpAndSettle();
-      expect(find.text('Not found'), findsOneWidget);
+      expect(find.text('Nothing found'), findsOneWidget);
     });
 
     testDesktop('says when it leads nowhere', (tester) async {
@@ -303,7 +345,7 @@ void main() {
           );
           final number = find.descendant(
             of: inFile(find.byType(ListView)),
-            matching: find.text('1204'),
+            matching: find.text('1,204'),
           );
           expect(number.hitTestable(), findsOne);
           await tapOn(tester, inFile(find.bySemanticsLabel('Mute')));
@@ -322,7 +364,7 @@ void main() {
         );
         await openFile(tester, line: 1204);
         expect(shown('entry 1204'), findsOneWidget);
-        await tapOn(tester, inFile(find.byTooltip('Copy')));
+        await tapOn(tester, inFile(find.byTooltip('Copy game.log')));
         expect(find.text('The text is copied.'), findsOneWidget);
         expectControls();
         await tapOn(tester, inFile(find.textContaining('In ')));

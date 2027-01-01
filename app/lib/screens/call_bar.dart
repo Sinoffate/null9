@@ -419,6 +419,117 @@ List<CallControl> callControls(
   ];
 }
 
+/// Who shares a screen in this person's own call that they don't watch yet.
+String? _nextShare(Session session, Channel channel) {
+  final watching = session.calls.watching;
+  final watched = {
+    for (final one in watching.state.value.watched)
+      if (one.channelId == channel.id) one.userId,
+  };
+  return session
+      .callers(channel.id)
+      .keys
+      .where(
+        (id) =>
+            id != session.account.id &&
+            !watched.contains(id) &&
+            watching.canWatch(channel.id, id),
+      )
+      .firstOrNull;
+}
+
+/// The screens and streams that this person can watch, watches or sends during a call. Only
+/// what is there, because each one takes room.
+List<Widget> _shares(
+  BuildContext context,
+  Session session,
+  Channel channel, {
+  required VoidCallback? stopSharing,
+  required VoidCallback onWatch,
+  required bool isStreamOpen,
+}) {
+  final calls = session.calls;
+  final next = _nextShare(session, channel);
+  return [
+    if (next != null)
+      FilledButton.icon(
+        onPressed: () => CallPlaces.of(context).watch(channel.id, next),
+        icon: const Icon(Icons.monitor),
+        label: Text("Watch ${session.nameOf(next)}'s screen"),
+      ),
+    if (!isStreamOpen &&
+        calls.watching.state.value.watched.any(
+          (one) => one.phase != WatchPhase.ended,
+        ))
+      WatchPanel(session: session, onOpen: onWatch),
+    if (calls.streaming.state.value.isOn) ...[
+      if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
+        StreamingPanel(session: session),
+    ] else if (calls.watching.state.value.own != null)
+      OwnSharePanel(session: session, onStop: stopSharing),
+  ];
+}
+
+/// The part of a [CallBar] about shared screens and streams, for a screen that has it at
+/// another place. Its bar has [CallBar.hasShares] off. It is empty while there is no call,
+/// because the bar then has them in any case.
+class CallShares extends StatelessWidget {
+  const CallShares({
+    super.key,
+    required this.session,
+    required this.settings,
+    required this.priority,
+    required this.onWatch,
+  });
+
+  final Session session;
+  final Settings settings;
+  final PrioritySpeakers priority;
+
+  /// Shows what this person watches.
+  final VoidCallback onWatch;
+
+  @override
+  Widget build(BuildContext context) {
+    final channel = session.callChannel;
+    if (channel == null) return const SizedBox.shrink();
+    final calls = session.calls;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        calls.state,
+        calls.watching.state,
+        calls.streaming.state,
+        calls.viewerVoice.state,
+      ]),
+      builder: (context, _) {
+        final shares = _shares(
+          context,
+          session,
+          channel,
+          stopSharing: CallActions(
+            context,
+            session,
+            settings,
+            priority,
+          ).stopSharing,
+          onWatch: onWatch,
+          isStreamOpen: false,
+        );
+        if (shares.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: shares,
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// The call this device is in. It stays on screen whatever else is open.
 class CallBar extends StatelessWidget {
   const CallBar({
@@ -438,6 +549,7 @@ class CallBar extends StatelessWidget {
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.hasShares = true,
   });
 
   final Session session;
@@ -478,24 +590,8 @@ class CallBar extends StatelessWidget {
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
 
-  /// Who shares a screen in this person's own call that they don't watch yet.
-  String? _nextShare(Channel channel) {
-    final watching = session.calls.watching;
-    final watched = {
-      for (final one in watching.state.value.watched)
-        if (one.channelId == channel.id) one.userId,
-    };
-    return session
-        .callers(channel.id)
-        .keys
-        .where(
-          (id) =>
-              id != session.account.id &&
-              !watched.contains(id) &&
-              watching.canWatch(channel.id, id),
-        )
-        .firstOrNull;
-  }
+  /// False where the screen has [CallShares] at another place.
+  final bool hasShares;
 
   @override
   Widget build(BuildContext context) {
@@ -759,25 +855,16 @@ class CallBar extends StatelessWidget {
                 ),
               )
             : RecordingPanel(recordings: recordings);
-        final watched = calls.watching.state.value.watched;
-        final next = _nextShare(channel);
-        // Only what is there, because each one takes room.
-        final shares = [
-          if (next != null)
-            FilledButton.icon(
-              onPressed: () => CallPlaces.of(context).watch(channel.id, next),
-              icon: const Icon(Icons.monitor),
-              label: Text("Watch ${session.nameOf(next)}'s screen"),
-            ),
-          if (!isStreamOpen &&
-              watched.any((one) => one.phase != WatchPhase.ended))
-            WatchPanel(session: session, onOpen: onWatch),
-          if (calls.streaming.state.value.isOn) ...[
-            if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
-              StreamingPanel(session: session),
-          ] else if (calls.watching.state.value.own != null)
-            OwnSharePanel(session: session, onStop: actions.stopSharing),
-        ];
+        final shares = hasShares
+            ? _shares(
+                context,
+                session,
+                channel,
+                stopSharing: actions.stopSharing,
+                onWatch: onWatch,
+                isStreamOpen: isStreamOpen,
+              )
+            : const <Widget>[];
         if (isTyping || isLow) {
           final isLong =
               isIn &&
