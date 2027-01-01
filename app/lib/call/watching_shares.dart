@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart'
@@ -10,6 +11,7 @@ import 'call_key_link.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
 import 'share_preview.dart' show wholePicture;
+import 'shown_picture.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
 import 'watch_allowance.dart';
@@ -36,6 +38,7 @@ class WatchingShares implements Watching, WatchHost {
     this._connect = _connectAlone,
     this._loadLibrary = loadCallKeyLibrary,
     this._makeAgreement = _realAgreement,
+    this._count = _countPackets,
   });
 
   static WatchAgreement _realAgreement(
@@ -58,6 +61,7 @@ class WatchingShares implements Watching, WatchHost {
   final Future<void> Function() _loadLibrary;
   final WatchAgreement Function(WatchHost host, void Function() onChanged)
   _makeAgreement;
+  final Future<({int received, int lost})> Function(VideoTrack picture) _count;
 
   @override
   final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
@@ -72,11 +76,15 @@ class WatchingShares implements Watching, WatchHost {
   /// How long the message about a share that is over stays.
   static const _overFor = Duration(seconds: 10);
 
+  /// How long a picture still comes in after it went off the screen. Each time it comes
+  /// back, the sharer has to send a whole picture, which costs everyone.
+  static const _restsAfter = Duration(seconds: 5);
+
   CurrentCall? _call;
 
   /// By channel, for those whose call we are not in.
   final _alone = <String, ShareConnection>{};
-  final _allowance = WatchAllowance();
+  var _allowance = WatchAllowance();
   final _opened = <_Opened>[];
 
   /// How loud the shares of a person are, also the next ones.
@@ -87,7 +95,21 @@ class WatchingShares implements Watching, WatchHost {
 
   /// The groups of shares that this device was taken out of.
   final _takenOutOf = <String>{};
-  int _count = 0;
+  int _lastId = 0;
+
+  /// Runs while several pictures come in and there is no call whose voice tells how the
+  /// connection does.
+  Timer? _looks;
+  bool _isCounting = false;
+
+  /// What each picture had counted at the last look, and what came in all since.
+  Map<int, ({int received, int lost})> _counted = const {};
+  int _received = 0;
+  int _lost = 0;
+
+  /// How long these looks have gone on.
+  Duration _looked = Duration.zero;
+  static const _lookEvery = Duration(seconds: 2);
 
   /// The [WatchedShare.id] of the share that pauses last.
   int? _preferred;
@@ -106,7 +128,7 @@ class WatchingShares implements Watching, WatchHost {
     _agreement?.close();
     _agreement = null;
     for (final one in _opened) {
-      one.closing?.cancel();
+      one.stopTimers();
     }
     _opened.clear();
     _volumes.clear();
@@ -136,6 +158,8 @@ class WatchingShares implements Watching, WatchHost {
 
   /// We came into a call, or left it. The pictures go on over the other connection.
   void useCall(CurrentCall? call) {
+    // The voice of a call and the pictures count different packets.
+    if ((call == null) != (_call == null)) _allowance = WatchAllowance();
     _call = call;
     callChanged();
   }
@@ -155,6 +179,13 @@ class WatchingShares implements Watching, WatchHost {
     required Duration? delay,
     required int received,
     required int lost,
+  }) => _look(now: now, delay: delay, received: received, lost: lost);
+
+  void _look({
+    required Duration now,
+    required Duration? delay,
+    required int received,
+    required int lost,
   }) {
     final before = _allowance.paused;
     _allowance.look(
@@ -169,21 +200,23 @@ class WatchingShares implements Watching, WatchHost {
     _show();
   }
 
-  /// The shares that can pause for the voice of our call, the one to keep longest first.
-  /// The first one in that call never does, because its connection puts the voice first.
-  /// Several there could still be too much for it.
+  /// The shares that can pause, the one to keep longest first. The first one in our call
+  /// never does, because its connection puts the voice first. Several there could still be
+  /// too much for it. Without a call, the first one never does either. Those that nobody
+  /// sees don't come in anyway.
   List<Watch> get _canWait {
     final call = _call;
-    if (call == null) return const [];
     final open = [
       for (final one in [
         ..._opened.where((one) => one.id == _preferred),
         ..._opened.where((one) => one.id != _preferred),
       ])
-        if (one.watch case final watch? when watch.group != null) watch,
+        if (one.watch case final watch?
+            when watch.group != null && !watch.isResting)
+          watch,
     ];
     final first = open
-        .where((watch) => watch.channelId == call.channelId)
+        .where((watch) => call == null || watch.channelId == call.channelId)
         .firstOrNull;
     return [
       for (final watch in open)
@@ -197,6 +230,100 @@ class WatchingShares implements Watching, WatchHost {
 
   /// A picture came or went.
   void pictureChanged() => _show();
+
+  /// Has the shares make room for each other while no call does it. When more arrives than
+  /// the connection carries, all of them would stutter.
+  void _lookAtPictures() {
+    final needsLook =
+        _call == null &&
+        _opened.where((one) => one.watch?.mayReceive ?? false).length > 1;
+    if (!needsLook) {
+      _looks?.cancel();
+      _looks = null;
+      _counted = const {};
+    } else {
+      _looks ??= Timer.periodic(_lookEvery, (_) => unawaited(_countPictures()));
+    }
+  }
+
+  Future<void> _countPictures() async {
+    _looked += _lookEvery;
+    if (_isCounting) return;
+    _isCounting = true;
+    try {
+      final pictures = {
+        for (final one in _opened)
+          if (one.watch case final watch? when !watch.isResting)
+            one.id: ?_receiverOf(watch)?.trackOf(watch),
+      };
+      final counts = await Future.wait(pictures.values.map(_count));
+      if (_looks == null) return;
+      final before = _counted;
+      _counted = Map.fromIterables(pictures.keys, counts);
+      // Only what came since the last look, because pictures come and go.
+      for (final MapEntry(key: id, value: now) in _counted.entries) {
+        final last = before[id];
+        if (last == null || now.received < last.received) continue;
+        _received += now.received - last.received;
+        _lost += now.lost - last.lost;
+      }
+      _look(now: _looked, delay: null, received: _received, lost: _lost);
+    } catch (_) {
+      // A connection is being rebuilt.
+    } finally {
+      _isCounting = false;
+    }
+  }
+
+  static Future<({int received, int lost})> _countPackets(
+    VideoTrack picture,
+  ) async {
+    var (received, lost) = (0, 0);
+    if (picture case final RemoteTrack track) {
+      for (final report in await track.receiver?.getStats() ?? const []) {
+        if (report.type != 'inbound-rtp') continue;
+        received += (report.values['packetsReceived'] as num? ?? 0).toInt();
+        lost += (report.values['packetsLost'] as num? ?? 0).toInt();
+      }
+    }
+    return (received: received, lost: lost);
+  }
+
+  /// Says how large the picture of a share is in one [place] on the screen, in its pixels,
+  /// or that it can't be seen there any more.
+  void place(int shareId, Object place, Size? size) {
+    final one = _opened.where((one) => one.id == shareId).firstOrNull;
+    if (one == null) return;
+    size == null ? one.places.remove(place) : one.places[place] = size;
+    final wasResting = one.watch?.isResting ?? false;
+    _lookAtPlaces(one);
+    if (wasResting && !one.watch!.isResting) _connections();
+  }
+
+  void _lookAtPlaces(_Opened one) {
+    final watch = one.watch;
+    if (watch == null) return;
+    watch.shownSize = one.places.values.fold<Size?>(
+      null,
+      (most, size) => most == null
+          ? size
+          : Size(max(most.width, size.width), max(most.height, size.height)),
+    );
+    // Without a picture there is nothing to put on the screen yet.
+    if (one.places.isNotEmpty || _receiverOf(watch)?.trackOf(watch) == null) {
+      one.resting?.cancel();
+      one.resting = null;
+      watch.isResting = false;
+      return;
+    }
+    if (watch.isResting) return;
+    one.resting ??= Timer(_restsAfter, () {
+      one.resting = null;
+      watch.isResting = true;
+      _connections();
+      _show();
+    });
+  }
 
   /// Gets our own device ready, which has the same key as in a call.
   Future<void> prepare() =>
@@ -274,10 +401,10 @@ class WatchingShares implements Watching, WatchHost {
           one.channelId == channelId &&
           one.userId == userId &&
           (streamId == null || one.streamId == streamId);
-      if (isOld) one.closing?.cancel();
+      if (isOld) one.stopTimers();
       return isOld;
     });
-    unawaited(_open(_Opened(++_count, channelId, userId, streamId)));
+    unawaited(_open(_Opened(++_lastId, channelId, userId, streamId)));
     _show();
   }
 
@@ -363,7 +490,7 @@ class WatchingShares implements Watching, WatchHost {
     final opened = _find(share);
     if (opened == null) return;
     _opened.remove(opened);
-    opened.closing?.cancel();
+    opened.stopTimers();
     opened.watch?.stop();
     _changed();
   }
@@ -412,7 +539,12 @@ class WatchingShares implements Watching, WatchHost {
   @override
   Widget pictureOf(WatchedShare share) {
     final track = trackOf(share);
-    return track == null ? const SizedBox.shrink() : wholePicture(track);
+    if (track == null) return const SizedBox.shrink();
+    return ShownPicture(
+      key: ValueKey(share.id),
+      onShown: (place, size) => this.place(share.id, place, size),
+      child: wholePicture(track),
+    );
   }
 
   // It looks for the track each time, because the picture can move to another connection.
@@ -466,6 +598,7 @@ class WatchingShares implements Watching, WatchHost {
         case WatchEnd.over:
           one.closing ??= Timer(_overFor, () {
             _opened.remove(one);
+            one.stopTimers();
             _show();
           });
         default:
@@ -526,6 +659,8 @@ class WatchingShares implements Watching, WatchHost {
 
   void _show() {
     final server = _server;
+    _opened.forEach(_lookAtPlaces);
+    _lookAtPictures();
     if (server == null) {
       state.value = const WatchState();
       return;
@@ -634,6 +769,17 @@ class _Opened {
 
   /// Puts away the message that the share is over.
   Timer? closing;
+
+  /// How large its picture is in each place where it is on the screen.
+  final places = <Object, Size>{};
+
+  /// Runs while it is nowhere, until it may rest.
+  Timer? resting;
+
+  void stopTimers() {
+    closing?.cancel();
+    resting?.cancel();
+  }
 
   bool get isEnded => problem != null || watch?.end != null;
 }

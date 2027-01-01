@@ -18,7 +18,7 @@ use super::{
 };
 
 /// How many shares one device can watch.
-const WATCHED: usize = 4;
+const WATCHED: usize = 15;
 /// How many people a sharer can take out of one share.
 const TAKEN_OUT: usize = 1000;
 

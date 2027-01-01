@@ -414,7 +414,7 @@ void main() {
       expect(find.text('Reconnecting'), findsNWidgets(2));
       await show(tester, [share(isPaused: true, hasPicture: false)]);
       expect(
-        find.text('Paused, so that your call stays clear'),
+        find.text('Paused, so that the rest stays clear'),
         findsOneWidget,
       );
     });

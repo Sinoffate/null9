@@ -238,9 +238,10 @@ The first version of the app, for testing calls between a few people.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
-- Watch up to four shared screens and streams at once. Click one to make it large, or open
-  each in a window of its own. If your connection is too slow for all of them, some pause so
-  that your call stays clear.
+- Watch up to 15 shared screens and streams at once. Those that you scroll out of sight don't use
+  your connection. Click one to make it large, or open each in a window of its own. If your
+  connection is too slow for all of them, some pause so that the rest stays clear. The person
+  who runs the server has to update it first.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
