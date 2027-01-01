@@ -12,7 +12,7 @@ libc = "0.2.192"
 seccompiler = "0.5.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Isolation",
@@ -27,7 +27,7 @@ windows-sys = { version = "0.61.2", features = [
 
 # To find the locked half in a test.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_Diagnostics_ToolHelp"] }
 
 # Gets, checks and compiles Tesseract and Leptonica.
 [build-dependencies]
