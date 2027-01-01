@@ -869,6 +869,10 @@ server passes it on to the app of the person who shares and to nobody else. It k
 memory only until that person's app has let the viewer in, and never writes it down. It passes
 on only names that it knows, and refuses a list of more than 8.
 
+A share can go out [in two sizes](watch-keys.md#two-sizes), sharp and light, both encrypted for the same people. The media
+server learns which one each viewer gets, and so roughly how large the picture stands on their screen and whether their
+connection is slow. Nobody else learns it, and the sharer's app doesn't show it.
+
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as

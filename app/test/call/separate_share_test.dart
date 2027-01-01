@@ -590,6 +590,41 @@ void main() {
     });
   });
 
+  test('sends a light size only if the upload has room for it', () {
+    const limits = PartLimits(
+      frameRate: 30,
+      height: null,
+      kbps: 8000,
+      hasLight: true,
+    );
+    Object? light(Object? command) =>
+        // ignore: avoid_dynamic_calls
+        ((command! as Map).values.single as Map)['limits']?['light'] ??
+        ((command as Map).values.single as Map)['light'];
+    for (final inTwoSizes in [false, true]) {
+      run((time) {
+        share
+            .start(
+              limits,
+              encoder: EncoderChoice(
+                ShareEncoder.automatic,
+                EncoderChoice.bestPreset,
+                ShareFormat.h264,
+                inTwoSizes,
+              ),
+            )
+            .ignore();
+        time.flushMicrotasks();
+        final sent = {'height': 540, 'kbps': 1200};
+        expect(light(program.commands.last), inTwoSizes ? sent : null);
+        if (!inTwoSizes) return;
+        share.limit(limits.withoutLight);
+        time.flushMicrotasks();
+        expect(light(program.commands.last), isNull);
+      });
+    }
+  });
+
   test('says new limits to the program only when they change', () {
     run((time) {
       connect(time);

@@ -702,7 +702,7 @@ class LiveKitCallService implements CallService {
     _level.lose();
     _share = null;
     _ownShare = null;
-    _received?.forgetPlayed();
+    _received?.stop();
     _received = null;
     for (final id in _played.keys) {
       StreamSpeaker.shared.forget(id).ignore();
@@ -2138,6 +2138,8 @@ class LiveKitCallService implements CallService {
       frameRate: all.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
       kbps: _allowance.apply(all.bitrate ~/ 1000),
+      // Once the voice has suffered, the second size is the first thing to go.
+      hasLight: !_allowance.isCareful,
     );
   }
 

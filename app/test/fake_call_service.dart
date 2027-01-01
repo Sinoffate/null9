@@ -88,6 +88,9 @@ class FakeWatching implements Watching {
   void setVolume(WatchedShare share, double volume) =>
       asked.add('volume ${share.id} $volume');
   @override
+  void chooseSize(WatchedShare share, PictureChoice choice) =>
+      asked.add('size ${share.id} ${choice.name}');
+  @override
   void answer(ShareDevice device, {required bool mayWatch}) =>
       asked.add('answer ${device.identity} $mayWatch');
   @override

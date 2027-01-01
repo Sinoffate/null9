@@ -63,6 +63,7 @@ class EncoderChoice {
     this.encoder = ShareEncoder.automatic,
     this.preset = bestPreset,
     this.format = ShareFormat.h264,
+    this.inTwoSizes = false,
   ]);
 
   final ShareEncoder encoder;
@@ -75,15 +76,19 @@ class EncoderChoice {
   /// It is H.264 anyway while someone watches who can't play this.
   final ShareFormat format;
 
+  /// Whether a smaller picture goes out too, for viewers with a slow connection.
+  final bool inTwoSizes;
+
   @override
   bool operator ==(Object other) =>
       other is EncoderChoice &&
       other.encoder == encoder &&
       other.preset == preset &&
-      other.format == format;
+      other.format == format &&
+      other.inTwoSizes == inTwoSizes;
 
   @override
-  int get hashCode => Object.hash(encoder, preset, format);
+  int get hashCode => Object.hash(encoder, preset, format, inTwoSizes);
 }
 
 /// What this computer can share.

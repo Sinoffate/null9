@@ -22,6 +22,7 @@ class ShareAllowance {
 
   /// Whether the voice has suffered during this share. Then more could be too much.
   bool _isCareful = false;
+  bool get isCareful => _isCareful;
   Duration? _usualDelay;
   double _usualLoss = 0;
   int _good = 0;

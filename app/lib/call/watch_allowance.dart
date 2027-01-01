@@ -1,8 +1,9 @@
 /// How many shares have to wait so that the voice of a call stays clear.
 ///
 /// Voice and the picture of another channel have a connection each, and neither knows of
-/// the other. A share has one size, so a viewer can't ask for less of it. When the voice
-/// suffers, half of the pictures pause, then half of the rest. They come back one by one.
+/// the other. When the voice suffers, pictures that come in two sizes go to the light one.
+/// If that is not enough, half of them pause, then half of the rest. They come back one by
+/// one, and the sharp size last.
 class WatchAllowance {
   static const _slower = Duration(milliseconds: 80);
   static const _moreLost = 0.05;
@@ -36,24 +37,31 @@ class WatchAllowance {
   /// How many of the pictures have to wait.
   int get paused => _paused;
 
+  /// Whether those that have a light size have to take it.
+  bool get isLighter => _isLighter;
+  bool _isLighter = false;
+
   /// Whether the voice did badly at the last look.
   bool get isBad => _isBad;
   bool _isBad = false;
 
   /// Takes in how the voice of the call does at the time [now]: how long it takes to the
   /// server and back, and how many packets have arrived and got lost so far. Call this
-  /// every few seconds, also without a picture that could wait. [pictures] counts those.
+  /// every few seconds, also without a picture that could wait. [pictures] counts those, and
+  /// [sharp] those of them that come in the larger of two sizes.
   void look({
     required Duration now,
     required Duration? delay,
     required int received,
     required int lost,
     required int pictures,
+    int sharp = 0,
   }) {
     final loss = _lossSince(received, lost);
     _isBad = false;
     if (pictures == 0) {
       _paused = 0;
+      _isLighter = false;
       _cameBack = false;
       _pause = _firstPause;
       _since = now;
@@ -80,13 +88,17 @@ class WatchAllowance {
             ? _longestPause
             : _pause * 2;
       }
-      _paused += (playing + 1) ~/ 2;
+      if (sharp > 0 && !_isLighter) {
+        _isLighter = true;
+      } else {
+        _paused += (playing + 1) ~/ 2;
+      }
       _cameBack = false;
       _since = now;
       _bad = 0;
       return;
     }
-    if (_paused == 0 || now - _since < _pause) return;
+    if (_paused == 0 && !_isLighter || now - _since < _pause) return;
     if (isBad) {
       // While others play, it may be because of them.
       if (playing > 0) return;
@@ -94,7 +106,7 @@ class WatchAllowance {
       _usualDelay = delay ?? _usualDelay;
       _usualLoss = loss ?? _usualLoss;
     }
-    _paused--;
+    _paused > 0 ? _paused-- : _isLighter = false;
     _cameBack = true;
     _since = now;
     _bad = 0;

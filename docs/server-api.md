@@ -3653,7 +3653,8 @@ server never sees call keys.
 sharing a screen. `null` means no limit, and all three start that way. The app must
 apply them before a share starts, and again when `server_updated` arrives. They spare
 the owner's connection, but a changed app could ignore them: the media server cannot
-see inside encrypted video. In the answer of a call or a share, each is the lower of the server's
+see inside encrypted video. The [light size](watch-keys.md#two-sizes) of a share comes on top, with up to
+1200 kbps. In the answer of a call or a share, each is the lower of the server's
 and the one in the person's own [`limits`](#limits-for-roles). Elsewhere they are the server's alone, and
 the app compares them with `share_height`, `share_fps` and `share_kbps` itself. Setting `screen_limits` replaces all three.
 

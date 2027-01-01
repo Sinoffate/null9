@@ -351,6 +351,8 @@ class StreamSender implements Streaming {
       frameRate: encoding.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
       kbps: encoding.bitrate ~/ 1000,
+      // Once the voice has suffered, the second size is the first thing to go.
+      hasLight: !(_allowance?.isCareful ?? false),
     );
   }
 

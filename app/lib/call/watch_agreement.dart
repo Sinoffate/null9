@@ -10,6 +10,7 @@ import 'keys/api.dart';
 import 'keys/terminals.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
+import 'picture_sizes.dart';
 import 'share_support.dart';
 
 /// What the app can say about a device that shares or watches.
@@ -837,6 +838,12 @@ class Watch {
   /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
   /// and before it first came.
   Size? shownSize;
+
+  /// How sharp the person wants it, if it comes in two sizes.
+  PictureChoice choice = PictureChoice.automatic;
+
+  /// Whether the picture is to make room for a voice or for other pictures.
+  bool mustSave = false;
 
   /// Whether nobody has seen the picture for a while, so that it need not come in. The
   /// sound goes on.
