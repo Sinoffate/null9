@@ -68,6 +68,7 @@ permissions! {
     PIN_MESSAGES = 46, "pin_messages";
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
+    HANDLE_REPORTS = 49, "handle_reports";
     MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
@@ -153,6 +154,7 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
+            | Self::HANDLE_REPORTS.0
             | Self::VIEW_LOG.0
             | Self::MAKE_EVENTS.0,
     );
@@ -181,6 +183,7 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::MAKE_TEMPORARY_CHANNELS.0
             | Self::MANAGE_ROLES.0
+            | Self::GIVE_ROLES.0
             | Self::CHANGE_CHANNEL_PERMISSIONS.0
             | Self::EXPLAIN_ACCESS.0
             | Self::INVITE_GUESTS.0
@@ -194,6 +197,28 @@ impl Permissions {
             | Self::DELETE_CHANNELS.0
             | Self::ARRANGE_CHANNELS.0
             | Self::CHANGE_CHANNEL_SOUND.0,
+    );
+
+    /// The ready-made roles for one channel or group. Each has what the one before it has.
+    pub const VOICE: Self =
+        Self(Self::VIEW_CHANNEL.0 | Self::SEND_MESSAGES.0 | Self::CONNECT.0 | Self::SPEAK.0);
+    pub const OPERATOR: Self = Self(
+        Self::VOICE.0
+            | Self::MANAGE_MESSAGES.0
+            | Self::REMOVE_REACTIONS.0
+            | Self::PIN_MESSAGES.0
+            | Self::MUTE_MEMBERS.0
+            | Self::MOVE_MEMBERS.0
+            | Self::TAKE_OUT_MEMBERS.0
+            | Self::JOIN_FULL_CHANNELS.0,
+    );
+    pub const CHANNEL_ADMIN: Self = Self(
+        Self::OPERATOR.0
+            | Self::MANAGE_CHANNELS.0
+            | Self::CHANGE_CHANNEL_SOUND.0
+            | Self::GIVE_ROLES.0
+            | Self::CHANGE_CHANNEL_PERMISSIONS.0
+            | Self::EXPLAIN_ACCESS.0,
     );
 
     /// All that is left to someone during a timeout.
@@ -246,6 +271,7 @@ impl Rules {
         // These came later and are no part of anything. An app that doesn't know them sends them
         // back as they were, so for these the names do say what the person meant.
         let later = Permissions::POKE
+            | Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS;
@@ -324,7 +350,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 53);
+        assert_eq!(Permissions::ALL.each().count(), 54);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -333,7 +359,8 @@ mod tests {
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
         // Nobody but the owner and administrators has these until someone gives them.
-        let nobody = Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        let nobody =
+            Permissions::HANDLE_REPORTS | Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {
@@ -381,7 +408,7 @@ mod tests {
     #[test]
     fn an_older_app_sets_a_channel_only_to_what_fits_there() {
         let (broad, part) = (Permissions::MANAGE_ROLES, Permissions::EXPLAIN_ACCESS);
-        let here = part | Permissions::CHANGE_CHANNEL_PERMISSIONS;
+        let here = part | Permissions::CHANGE_CHANNEL_PERMISSIONS | Permissions::GIVE_ROLES;
         let deny = |deny| Rules { deny, ..Rules::default() };
         let save = |stored: Rules, sent: Rules| sent.read_older_app(stored, Permissions::CHANNEL);
         assert_eq!(save(deny(broad | here), allow(broad | here)), allow(broad | here));

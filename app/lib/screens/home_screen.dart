@@ -15,12 +15,18 @@ import '../call/watching.dart';
 import '../direct/chat_view.dart';
 import '../direct/direct_list.dart';
 import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
 import '../events/event_page.dart';
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
+import '../files/file_list.dart';
+import '../files/file_source.dart';
+import '../files/line_link.dart';
+import '../files/text_files.dart';
+import '../files/text_page.dart';
 import '../friends/friends_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
@@ -1083,6 +1089,74 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } on ApiException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(error.message)));
     }
+  }
+
+  /// Shows the message with a text file, and then a line of the file.
+  Future<void> _openLine(LineLink link) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String words) =>
+        messenger.showSnackBar(SnackBar(content: Text(words)));
+    if (link.server != _session.address.authority) {
+      return say('That file is on another server.');
+    }
+    if (link.chatId case final chatId?) return _openPrivateLine(link, chatId);
+    try {
+      final message = await _session.api.message(link.messageId);
+      if (!mounted) return;
+      await _openMessage(message);
+      if (!mounted) return;
+      _showLine(link, _session.api, message.files);
+    } on ApiException catch (error) {
+      say(error.message);
+    }
+  }
+
+  Future<void> _openPrivateLine(LineLink link, String chatId) async {
+    final chat = !_hasDirect
+        ? null
+        : _session.direct?.chats.where((chat) => chat.id == chatId).firstOrNull;
+    if (chat == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('That private conversation is not on this device.'),
+        ),
+      );
+      return;
+    }
+    _openChat(chat, target: link.messageId);
+    // Files of someone new stay closed until the person accepts.
+    if (chat.state == DirectState.request) return;
+    await chat.open();
+    await chat.loadTo(link.messageId);
+    if (!mounted) return;
+    final message = chat.entries
+        .whereType<DirectMessage>()
+        .where((message) => message.id == link.messageId)
+        .firstOrNull;
+    // The conversation says so.
+    if (message == null) return;
+    if (chat.isGroup && _session.hasBlocked(message.authorId)) return;
+    _showLine(link, _session.direct!, message.files);
+  }
+
+  void _showLine(LineLink link, FileSource source, List<SharedFile> files) {
+    final file = files.where((file) => file.id == link.fileId).firstOrNull;
+    if (file == null || !mayBeText(source, file)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That file is not there any more.')),
+      );
+      return;
+    }
+    unawaited(
+      showTextPage(
+        _inside.currentContext!,
+        api: source,
+        file: file,
+        linkTo: (_, line) => link.at(line),
+        save: SaveFileButton(source, file),
+        line: link.line,
+      ),
+    );
   }
 
   Future<void> _openThread(Message root) async {
@@ -2303,7 +2377,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LineLinks(
+    open: widget.settings.triesLater ? _openLine : null,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final palette = context.palette;
     _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(

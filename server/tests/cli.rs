@@ -265,3 +265,52 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
     }
     fails_with(run(program(&["help"], &[]), "").await, "Usage: null9-server");
 }
+
+#[sqlx::test]
+async fn only_the_host_reads_the_most_serious_reports(db: PgPool) {
+    let url = address(&db);
+    let files = std::env::temp_dir().join(format!("null9-cli-{}", uuid::Uuid::new_v4()));
+    let dir = files.to_str().unwrap();
+    let command =
+        |args: &[&str]| program(args, &[("DATABASE_URL", &url), ("NULL9_FILES_DIR", dir)]);
+    let out = |output: Output| {
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(out(run(command(&["reports"]), "").await), "There are no reports for you.\n");
+
+    assert!(run(command(&["create-admin", "ann"]), PASSWORD).await.status.success());
+    // Not valid as text, to see that it comes out unchanged.
+    let picture = [0x89, b'P', 0xff, 0, b'\n'];
+    let id = uuid::Uuid::from_u128(7);
+    std::fs::create_dir_all(files.join("kept")).unwrap();
+    std::fs::write(files.join("kept").join(id.to_string()), picture).unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO servers (id, name, owner_id) SELECT gen_random_uuid(), 'Home', id FROM users;
+         INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+             VALUES (gen_random_uuid(), 'AB23', true, 'message', 'eve', now(), '', '{}');
+         INSERT INTO reports (id, code, server_id, for_host, kind, body, excerpt)
+             SELECT gen_random_uuid(), 'CD45', id, false, 'message', '', '{}' FROM servers;
+         INSERT INTO report_files (report_id, file_id, position, name, size, kept)
+             SELECT id, '00000000-0000-0000-0000-000000000007', 0, E'a\\x1b[2J.png', 5, true
+             FROM reports WHERE code = 'AB23';",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let listed = out(run(command(&["reports"]), "").await);
+    assert!(listed.starts_with("AB23  OPEN") && !listed.contains("CD45"), "{listed}");
+    let shown = out(run(command(&["report", "ab23"]), "").await);
+    assert!(shown.contains("eve") && shown.contains("\\u{1b}[2J.png"), "{shown}");
+    let copy = run(command(&["report", "AB23", "file", "1"]), "").await;
+    assert_eq!(copy.stdout, picture);
+
+    fails_with(run(command(&["report", "CD45"]), "").await, "no such report");
+    fails_with(run(command(&["report", "AB23", "file", "2"]), "").await, "have that file");
+    fails_with(run(command(&["report", "AB23", "hide"]), "").await, "no message to hide");
+    fails_with(run(command(&["report", "AB23", "keep", "soon"]), "").await, "days");
+    let kept = out(run(command(&["report", "AB23", "keep", "30"]), "").await);
+    assert!(kept.starts_with("It is kept until"), "{kept}");
+    assert!(out(run(command(&["report", "AB23", "close"]), "").await).starts_with("Closed."));
+    std::fs::remove_dir_all(files).unwrap();
+}
