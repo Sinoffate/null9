@@ -71,7 +71,10 @@ class ReceivedCameras {
                 publication.encryptionType != EncryptionType.kNone)
               person.identity: publication,
     };
-    _cameras.removeWhere((id, camera) => found[id] != camera.publication);
+    // The kit calls a camera from before a rebuilt connection equal to the new one.
+    _cameras.removeWhere(
+      (id, camera) => !identical(found[id], camera.publication),
+    );
     for (final MapEntry(key: id, value: publication) in found.entries) {
       _cameras.putIfAbsent(id, () => _Received(publication));
     }

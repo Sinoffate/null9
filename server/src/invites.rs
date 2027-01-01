@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    lockdown,
     log::Entry,
     permissions::Permissions,
     role_limits::Limit,
@@ -96,6 +97,7 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
     if banned {
         return Err(INVALID);
     }
+    lockdown::require_open(db, server_id).await?;
     let used: Option<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "UPDATE invites SET uses = uses + 1
          WHERE code = $1 AND expires_at > now() AND uses < max_uses
@@ -110,12 +112,15 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
         None => None,
     };
     let seq = events::emit(db, server_id, Event::MemberJoined(user_id)).await?;
-    sqlx::query("INSERT INTO members (server_id, user_id, joined_seq) VALUES ($1, $2, $3)")
-        .bind(server_id)
-        .bind(user_id)
-        .bind(seq)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO members (server_id, user_id, joined_seq, welcome_due)
+         VALUES ($1, $2, $3, EXISTS (SELECT FROM welcome WHERE server_id = $1 AND is_on))",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .bind(seq)
+    .execute(&mut *db)
+    .await?;
     let entry = Entry::new("member_joined").person(made_by).detail("invite_id", invite_id);
     entry.add_by(db, server_id, Some(user_id)).await?;
     if let Some(role_id) = role_id {
@@ -150,7 +155,7 @@ pub async fn create(
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     access.require(Permissions::CREATE_INVITES)?;
     if let Some(role_id) = body.role_id {
-        let role = roles::require_giving(&mut tx, &access, role_id).await?;
+        let role = roles::require_handing_out(&mut tx, &access, role_id, None).await?;
         roles::require_for_newcomers(&mut tx, &access, &role).await?;
     }
     let refusal = "That is longer than your roles let an invite of yours last.";

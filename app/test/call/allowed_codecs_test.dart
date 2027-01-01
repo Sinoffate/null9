@@ -1,8 +1,40 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/allowed_codecs.dart';
+import 'package:null9/call/share_support.dart';
 
 void main() {
   String lines(List<String> lines) => lines.map((line) => '$line\r\n').join();
+
+  test('leaves a newer format only where one may arrive', () {
+    final offer = lines([
+      'v=0',
+      'm=video 9 UDP/TLS/RTP/SAVPF 96 45 46 49',
+      'a=rtpmap:96 VP8/90000',
+      'a=rtpmap:45 AV1/90000',
+      'a=rtpmap:46 rtx/90000',
+      'a=fmtp:46 apt=45',
+      'a=rtpmap:49 H265/90000',
+    ]);
+    expect(
+      withAllowedCodecs(offer),
+      lines(['v=0', 'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=rtpmap:96 VP8/90000']),
+    );
+    expect(
+      withAllowedCodecs(offer, newerIn: {1}, newer: {ShareFormat.av1}),
+      withAllowedCodecs(offer),
+    );
+    expect(
+      withAllowedCodecs(offer, newerIn: {0}, newer: {ShareFormat.av1}),
+      lines([
+        'v=0',
+        'm=video 9 UDP/TLS/RTP/SAVPF 96 45 46',
+        'a=rtpmap:96 VP8/90000',
+        'a=rtpmap:45 AV1/90000',
+        'a=rtpmap:46 rtx/90000',
+        'a=fmtp:46 apt=45',
+      ]),
+    );
+  });
 
   test('leaves only the codecs that we encrypt, and their resending', () {
     expect(

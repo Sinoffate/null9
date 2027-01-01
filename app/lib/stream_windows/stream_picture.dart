@@ -36,7 +36,7 @@ class StreamPicture extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 12,
             children: [
-              Text("${source.name}'s screen is open in its own window"),
+              Text('${source.title} is open in its own window'),
               OutlinedButton(
                 onPressed: () => windows!.close(source),
                 child: const Text('Show it here'),
