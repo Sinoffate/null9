@@ -28,6 +28,7 @@ const logActions = {
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
   'decision_removed': 'Decisions taken off',
+  'task_deleted': 'Tasks deleted',
   'reaction_removed': 'Reactions removed',
   'report_hidden': 'Reported messages hidden',
   'report_shown': 'Reported messages shown again',
@@ -132,6 +133,7 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'task_deleted' => 'deleted a task that $whom made in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'report_hidden' =>

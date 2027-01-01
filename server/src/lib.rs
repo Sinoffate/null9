@@ -661,7 +661,7 @@ fn router(app: App) -> Router {
         .route("/decisions/{decision}", delete(decisions::remove))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
-        .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
+        .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))

@@ -885,6 +885,7 @@ or name of a person.
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `task_deleted` | None. `user_id` is who made the [task](#tasks) |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
@@ -1841,6 +1842,7 @@ Each text channel has a short list of tasks. A task often comes from a message.
 | `POST /channels/{channel}/tasks` | `title`, `message_id`?, `assigned_to`?, `due`? | `send_messages` |
 | `GET /tasks/{task}` | | `view_channel` |
 | `PATCH /tasks/{task}` | `version`, `title`?, `assigned_to`?, `due`?, `done`? | `send_messages`. Only `view_channel` to hand your own task back |
+| `DELETE /tasks/{task}` | | `manage_messages` |
 | `GET /me/tasks` | | |
 | `PUT /tasks/{task}/seen` | | Having the task. Does nothing for anyone else |
 
@@ -1865,6 +1867,8 @@ Each text channel has a short list of tasks. A task often comes from a message.
   `seen`, the person changes the task, or it is done or given to someone else. Their devices then
   get `task_seen`. An app that was away finds new ones in `GET /me/tasks`. `/live` sends
   `task_given` whatever the person's [settings](#notifications) are, so the app applies them as for a mention.
+  Nothing tells them of a task from someone they [blocked](#blocked-people). It is in their lists all the same,
+  and whoever gave it isn't told.
 - **Deleting the message** takes the link out of its tasks, and sets `message_deleted`. The title
   is emptied if it has words from the message or the name of one of its files: 10 letters in a
   row, or the whole of a shorter message or title. The answers of a poll count as its words too. The server compares them whenever a title is written. The
@@ -1873,7 +1877,10 @@ Each text channel has a short list of tasks. A task often comes from a message.
 - **History.** `GET /tasks/{task}` also has the last 100 changes in `history`, the oldest first. Each
   has `what`, `changed_by`, `changed_by_name`, `person_id`, `person_name` and `changed_at`. `what` is
   `made`, `title`, `due`, `given` (to `person_id`), `freed`, `left` (`person_id` left the server), `done` or
-  `reopened`. It never says what a title was. Nothing about tasks is in the server's log.
+  `reopened`. It never says what a title was.
+- **Deleting a task** is for moderators, also when they made it or it is done. It takes the history
+  along, and the server's log gets `task_deleted`, without the title. Everyone else ticks a task
+  off. Apps hear of it with `task_changed`, and the task then answers `404`.
 - **Limits.** A channel holds 200 open tasks, and another one answers `409`. Channels for voice
   have none.
 
@@ -2238,7 +2245,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tasks](#tasks), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.

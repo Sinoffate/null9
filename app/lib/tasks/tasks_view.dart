@@ -67,6 +67,9 @@ Future<void> makeTaskIn(
 /// Whether this person may make and change tasks in [channel].
 bool mayChangeTasks(Channel channel) => channel.may('send_messages');
 
+/// Whether this person may delete tasks in [channel].
+bool mayDeleteTasks(Channel channel) => channel.may('manage_messages');
+
 /// What can be done to a task, with a line that says what went wrong.
 class _Doing {
   _Doing(BuildContext context, this.session, {required this.onOpenMessage})
@@ -1011,11 +1014,17 @@ class _OneTaskState extends State<_OneTask> {
     ],
   );
 
+  Future<void> _delete(Task task) async {
+    final onBack = widget.onBack;
+    if (await deleteTask(context, _session, task)) onBack();
+  }
+
   List<Widget> _parts(BuildContext context, TaskHistory shown) {
     final (:task, :history) = shown;
     final doing = widget.doing;
     final mayWrite = mayChangeTasks(widget.channel);
     final mayChange = mayWrite && !task.isDone;
+    final mayDelete = mayDeleteTasks(widget.channel);
     final isMine = task.assignedTo == _session.account.id;
     final small = OutlinedButton.styleFrom(
       minimumSize: const Size(48, 40),
@@ -1087,7 +1096,7 @@ class _OneTaskState extends State<_OneTask> {
           padding: const EdgeInsets.only(top: 12),
           child: TaskSource(session: _session, message: message),
         ),
-      if (task.messageId != null || isMine && !task.isDone)
+      if (task.messageId != null || isMine && !task.isDone || mayDelete)
         Padding(
           padding: const EdgeInsets.only(top: 12),
           child: Wrap(
@@ -1108,6 +1117,13 @@ class _OneTaskState extends State<_OneTask> {
                       unawaited(doing.change(task, assignedTo: (null,))),
                   icon: const Icon(Icons.undo, size: 18),
                   label: const Text('Hand it back'),
+                ),
+              if (mayDelete)
+                OutlinedButton.icon(
+                  style: small,
+                  onPressed: () => unawaited(_delete(task)),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Delete'),
                 ),
             ],
           ),

@@ -77,7 +77,8 @@ without the switch "Try what comes after 0.5.0", which
   like. The open ones are under "Kept here" at the top of the channel.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
   can be looked up.
-- When the message behind a task is deleted, its words go from the task too.
+- When the message behind a task is deleted, its words go from the task too. Moderators can delete a task, and
+  the server's log says so.
 - **Forms.** A text channel can have up to 3 forms, so that a bug report always says what is needed. "Fill in the
   form" stands above the message box, and what you wrote shows as a list that people answer in its thread.
 - Close a form halfway and go on later: it stays on your device until you send it or sign out. Added files stay
