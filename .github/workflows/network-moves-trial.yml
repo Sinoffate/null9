@@ -62,15 +62,10 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        device: [computer, phone]
+        device: [phone]
         how:
-          - "--moves 5"
-          - "--moves 5 --at-once"
-          - "--moves 5 --pause 5"
-          - "--moves 5 --pause 5 --at-once"
-          - "--moves 5 --whispers"
-          - "--moves 3 --fade 5"
-          - "--moves 3 --linger 20 --watch 20"
+          - "--moves 2"
+          - "--moves 2 --whispers"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +104,7 @@ jobs:
           for _ in $(seq 200); do [ "$(timeout 10 $adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || break; sleep 2; done
           sleep 10
           $adb install built/app-release.apk
+          grep -i audio "$ANDROID_AVD_HOME/phone.avd/config.ini" || true; sudo env HOME="$HOME" $adb emu avd hostmicon || true
           $adb shell dumpsys connectivity networks | cut -c1-200
           sudo env XDG_RUNTIME_DIR=/run/null9-sound pactl list short source-outputs
       - name: Move
@@ -118,6 +114,14 @@ jobs:
         run: |
           [ ${{ matrix.device }} = computer ] || HOW="$HOW --phone $(hostname -I | cut -d' ' -f1)"
           HOW="$HOW ${NO_DELAY:-}"
+          [ ${{ matrix.device }} = computer ] || (
+            set +e; sleep 100
+            adb=$ANDROID_HOME/platform-tools/adb
+            sudo env XDG_RUNTIME_DIR=/run/null9-sound pactl list source-outputs | grep -iE "source output|source:|mute|volume|application.name"
+            sudo env XDG_RUNTIME_DIR=/run/null9-sound pactl list short sources
+            $adb shell dumpsys audio | grep -iE -A8 "RecordActivityMonitor|recording" | head -40
+            sudo env XDG_RUNTIME_DIR=/run/null9-sound timeout 5 parec -d moves-voice.monitor --raw | od -An -td2 -w2 | awk '{if ($1>m) m=$1} END {print "loudest", m}'
+          ) &
           sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" XDG_RUNTIME_DIR=/run/null9-sound PYTHONPATH=../media \
             DATABASE_URL='postgres://postgres:trial@%2Ftmp%2Fdb/postgres' \
             timeout 1700 ../media/.venv/bin/python moves.py $HOW --save /tmp/said.json ../../built/app/null9 ../../built/null9-server

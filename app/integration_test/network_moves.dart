@@ -340,6 +340,30 @@ Future<void> _move(Map<String, Object?> plan) async {
       unawaited(room?.engine.handleReconnect(ClientDisconnectReason.signal));
     }
   });
+  // What the connection that the stream comes over goes through.
+  final seen = <Room>{};
+  var before = '';
+  Timer.periodic(const Duration(milliseconds: 100), (_) {
+    final room = watchRoom();
+    if (room != null && seen.add(room)) {
+      room.createListener()
+        ..on<RoomReconnectingEvent>((_) => _say('link', 'reconnecting'))
+        ..on<RoomResumingEvent>((_) => _say('link', 'resuming'))
+        ..on<RoomAttemptReconnectEvent>(
+          (event) => _say('link', 'attempt ${event.attempt}'),
+        )
+        ..on<RoomReconnectedEvent>((_) => _say('link', 'reconnected'))
+        ..on<RoomDisconnectedEvent>(
+          (event) => _say('link', 'ended: ${event.reason?.name}'),
+        );
+    }
+    final watched = watching.state.value.watched.firstOrNull;
+    final now =
+        'connection ${seen.length} ${room?.connectionState.name}, '
+        '${watched?.phase.name} ${watched?.end?.name}, '
+        'picture ${watched?.hasPicture}';
+    if (now != before) _say('watching', before = now);
+  });
   await _report(app, {
     'voice': () => app.soundOf(talker, whispers: false),
     'picture': () => watching.trackOf(watching.state.value.watched.single),
