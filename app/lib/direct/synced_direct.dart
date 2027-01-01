@@ -204,6 +204,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   Timer? after(Duration wait, void Function() work) {
     if (_isClosed) return null;
+    _timers.removeWhere((timer) => !timer.isActive);
     late final Timer timer;
     timer = Timer(wait, () {
       _timers.remove(timer);

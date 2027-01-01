@@ -181,7 +181,6 @@ class SealedFiles {
     }
   }
 
-  /// Runs [work] with a folder of its own, which is gone afterwards.
   /// Runs [work] with an empty folder for sealed files, which is gone after.
   Future<T> withFolder<T>(Future<T> Function(Directory folder) work) async {
     final folder = await (await _temporary()).createTemp('sealed');
