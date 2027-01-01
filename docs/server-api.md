@@ -2885,6 +2885,7 @@ token, and these answer no member:
 | `POST /guest/join` | `code`, `name` | Uses the pass once. `token`, `user_id`, `session_id`, `channel_id` and `expires_at`. Needs no token |
 | `POST /guest/call` | | `url`, `room` and `token` for LiveKit, as for a [member](#calls) |
 | `GET /guest/live` | | A WebSocket of its own kind |
+| `GET /guest/terminals/{group}/live` | | A WebSocket to watch a [terminal](#the-connection-of-a-terminal) with, as a viewer |
 | `GET /guest/pictures/{picture}` | | The picture of someone in the call, while the guest is in it too |
 | `POST /guest/leave` | | Ends their part. The use is not given back |
 
@@ -2908,11 +2909,11 @@ token, and these answer no member:
 | Those for [call keys](call-key-messages.md) and [watching](watch-keys.md) | As for members, but nothing about whispers or for those who share |
 
 - Each person has `display_name`, `picture`, `is_guest`, `muted`, `self_muted`, `deafened`, `voice_effect`, `sharing_screen`,
-  `has_camera_on`, `being_removed`, `priority`, `recording` and `watch_groups`, as in `presence`. A guest also has `guest_of`, if that
+  `has_camera_on`, `being_removed`, `priority`, `recording`, `watch_groups` and `terminals`, as in `presence`. A guest also has `guest_of`, if that
   person is in the call.
 - The app sends [`talking`](#talking), [`voice_state`](#muted-and-deafened) and its messages for keys. What a guest
   may not do gets no answer.
-- To watch a share, the guest has to be in the call.
+- To watch a share or a terminal, the guest has to be in the call.
 - It closes with `4003` when the pass ends.
 
 ### Priority speakers
@@ -3948,6 +3949,7 @@ of the terminal's [group](call-key-messages.md#sharing-a-terminal).
   It gets nothing back.
 - **A viewer** opens it after `watch_ask`, or later. The first message comes once they are in the group. A
   viewer never sends anything: any frame but a ping, a pong or a close ends the connection.
+- [Guests](#guests) watch at `/guest/terminals/{group}/live`, and can't share.
 - Any other device gets `404`, as for a terminal that isn't there. So does a viewer whose
   `watch_ask` the server hasn't handled yet, so try again after a moment.
 - The server takes only a sealed MLS message for this group. It passes it on, unchanged, to those
@@ -3965,6 +3967,7 @@ of the terminal's [group](call-key-messages.md#sharing-a-terminal).
 | Close code | Meaning |
 | --- | --- |
 | 1000 | The device has no part in this terminal any more, or has a newer connection for it |
+| 4003 | The session rests, or the guest pass has ended |
 | 4004 | It sent something that it may not send |
 | Others | As for `/live` |
 

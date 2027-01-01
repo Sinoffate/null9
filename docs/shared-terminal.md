@@ -67,7 +67,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 - **A group of its own,** made as for a [share](watch-keys.md#the-watch-group): the sharer makes it, is the only one to change it, and everyone who can read is on the viewers list. The sharer can take someone out.
 - **Only devices in the call.** The sharer's app lets in a device only if the call's group has it with the same name and key. Unlike a shared screen, it can't be watched from outside the call. Whoever leaves the call, or is taken out, is out here too.
 - **Permission:** `share_screen`, as for a screen. No new one. Someone who loses it stops being live.
-- [Guests](guests.md) can watch, as any share. One device shows one terminal, besides a screen if it likes.
+- [Guests](guests.md) in the call can watch, over an address of their own. They can't share one. One device shows one terminal, besides a screen if it likes.
 
 ## How it is sealed
 

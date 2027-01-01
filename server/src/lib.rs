@@ -673,6 +673,7 @@ fn router(app: App) -> Router {
         .route("/guest/leave", post(guests::leave))
         .route("/guest/call", post(calls::join_as_guest))
         .route("/guest/live", get(guests::live::connect))
+        .route("/guest/terminals/{group}/live", get(terminals::connect_guest))
         .route("/guest/pictures/{picture}", get(guests::picture))
         .route(
             "/messages/{message}",

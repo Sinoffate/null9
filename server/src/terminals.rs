@@ -13,7 +13,10 @@ use axum::{
     },
     response::Response,
 };
-use futures_util::StreamExt;
+use futures_util::{
+    StreamExt,
+    stream::{SplitSink, SplitStream},
+};
 use tokio::{
     sync::{broadcast::error::RecvError, mpsc},
     time,
@@ -26,6 +29,7 @@ use crate::{
     error::{Error, Result},
     events::Wake,
     extract::Path,
+    guests::{self, GuestCaller},
     keys::{Part, sealed_epoch},
     live::{self, End, LEFT, PING_EVERY, RESTARTING, SILENCE_LIMIT, SILENT, Wire},
 };
@@ -51,22 +55,67 @@ pub async fn connect(
     let device = (caller.user_id, caller.session_id);
     let (part, messages) = app.keys.open_terminal(device, group_id).ok_or(Error::NotFound)?;
     live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
-        run(app, caller, group_id, part, messages, socket)
+        let (sink, incoming) = socket.split();
+        let to = Way::Member(Wire { db: app.db.clone(), caller, sink });
+        run(app, device, group_id, part, messages, to, incoming)
     })
+}
+
+/// The same for a guest in the call, who can only watch. The server gives them no seat
+/// anywhere else.
+pub async fn connect_guest(
+    app: axum::extract::State<App>,
+    guest: GuestCaller,
+    Path(group_id): Path<Uuid>,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response> {
+    let app = app.0;
+    let slot = app.terminals.open(guest.id)?;
+    let device = (guest.id, guest.session_id);
+    let (part, messages) = app.keys.open_terminal(device, group_id).ok_or(Error::NotFound)?;
+    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
+        let (sink, incoming) = socket.split();
+        let to = Way::Guest { app: app.clone(), guest, sink };
+        run(app, device, group_id, part, messages, to, incoming)
+    })
+}
+
+/// The server's end of the connection, and who is at the other one.
+enum Way {
+    Member(Wire),
+    Guest { app: App, guest: GuestCaller, sink: SplitSink<WebSocket, Frame> },
+}
+
+impl Way {
+    fn sink(&mut self) -> &mut SplitSink<WebSocket, Frame> {
+        match self {
+            Self::Member(wire) => &mut wire.sink,
+            Self::Guest { sink, .. } => sink,
+        }
+    }
+
+    /// Whether they are still signed in, or their pass still lasts.
+    async fn require_session(&self) -> Result<(), End> {
+        match self {
+            Self::Member(wire) => wire.require_session().await.map(|_| ()),
+            Self::Guest { app, guest, .. } => {
+                guests::live::require_pass(app, guest).await.map(|_| ())
+            }
+        }
+    }
 }
 
 async fn run(
     app: App,
-    caller: Caller,
+    device: (Uuid, Uuid),
     group_id: Uuid,
     part: Part,
     mut messages: mpsc::Receiver<Bytes>,
-    socket: WebSocket,
+    mut to: Way,
+    mut incoming: SplitStream<WebSocket>,
 ) {
     let opened = time::Instant::now();
     let mut wakes = app.wakes.subscribe();
-    let (sink, mut incoming) = socket.split();
-    let mut wire = Wire { db: app.db.clone(), caller, sink };
     let work = async {
         let mut ping = time::interval(PING_EVERY);
         let mut heard = time::Instant::now();
@@ -75,15 +124,14 @@ async fn run(
         let mut held: Option<(u64, Bytes)> = None;
         loop {
             if let Some((epoch, message)) = &held
-                && app.limits.terminal(caller.session_id, message.len()).is_ok()
+                && app.limits.terminal(device.1, message.len()).is_ok()
             {
-                let device = (caller.user_id, caller.session_id);
                 app.keys.pass_on(device, group_id, *epoch, message);
                 held = None;
             }
             tokio::select! {
                 message = messages.recv() => match message {
-                    Some(message) => wire.send_frame(Frame::Binary(message)).await?,
+                    Some(message) => live::send_frame(to.sink(), Frame::Binary(message)).await?,
                     None => return Err(End::Close(OVER)),
                 },
                 wake = wakes.recv() => {
@@ -110,8 +158,8 @@ async fn run(
                     if heard.elapsed() > SILENCE_LIMIT {
                         return Err(SILENT);
                     }
-                    wire.require_session().await?;
-                    wire.send_frame(Frame::Ping(Default::default())).await?;
+                    to.require_session().await?;
+                    live::send_frame(to.sink(), Frame::Ping(Default::default())).await?;
                 }
             }
         }
@@ -121,6 +169,6 @@ async fn run(
         end.log("terminal", opened);
     }
     if let Err(End::Close(reason)) = ended {
-        wire.close(reason).await;
+        live::close(to.sink(), reason).await;
     }
 }
