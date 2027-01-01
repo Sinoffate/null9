@@ -246,7 +246,10 @@ class TypeToTalk extends ChangeNotifier {
       TalkProblem? problem;
       try {
         problem = await _read(line);
-      } on CallException {
+      } on Object {
+        // Whatever it is, such as the person's own speaker, the next line must still go on.
+        // The error could quote the line, so it goes nowhere.
+        await _silence();
         problem = TalkProblem.failed;
       }
       _line = null;

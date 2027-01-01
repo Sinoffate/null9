@@ -251,6 +251,19 @@ void main() {
     expect((talk.draft, talk.problem), ('One', TalkProblem.failed));
   });
 
+  testWidgets('goes on after the own speaker failed', (tester) async {
+    player.failure = StateError('One');
+    say('One');
+    await look(tester);
+    expect((talk.draft, talk.problem), ('One', TalkProblem.failed));
+    expect(calls.sentSound, isNull);
+    player.failure = null;
+    say('Two');
+    await look(tester);
+    expect(talk.reading?.text, 'Two');
+    await endSound(tester);
+  });
+
   testWidgets('finds out that there is no voice', (tester) async {
     speech.error = SpeechProblem.noVoice;
     say('One');
