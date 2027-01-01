@@ -180,8 +180,11 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPins = false,
+    this.hasPolls = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
+    this.hasTournaments = false,
+    this.hasEvents = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
@@ -211,11 +214,14 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
+      hasPolls = json['has_polls'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      hasTournaments = json['has_tournaments'] as bool? ?? false,
+      hasEvents = json['has_events'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
@@ -281,11 +287,20 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to pin messages.
   final bool hasPins;
 
+  /// Whether the server is new enough for polls.
+  final bool hasPolls;
+
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether the server is new enough to have tournaments.
+  final bool hasTournaments;
+
+  /// Whether people can plan events there.
+  final bool hasEvents;
 
   /// The most that the person's roles let them do. Null if this server is too old for that,
   /// and then its bans can't end either.
@@ -359,10 +374,13 @@ class ServerDetails extends ServerSummary {
     knowsAway: knowsAway,
     maxViewers: maxViewers,
     hasPins: hasPins,
+    hasPolls: hasPolls,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    hasTournaments: hasTournaments,
+    hasEvents: hasEvents,
     limits: limits,
   );
 }
@@ -548,11 +566,12 @@ class Channel implements ListRow {
     this.isCameraStoppedHere = false,
     this.isTakenOut = false,
     this.readSeq = 0,
-    this.unread = 0,
+    int unread = 0,
+    this.unreadEvents = 0,
     this.mentions = 0,
     this.sound = const VoiceSound(),
     this.permissions = const {},
-  });
+  }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
     : id = json['id'] as String,
@@ -575,7 +594,8 @@ class Channel implements ListRow {
       isCameraStoppedHere = json['camera_stopped'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
-      unread = json['unread'] as int,
+      unreadMessages = json['unread'] as int,
+      unreadEvents = 0,
       mentions = json['mentions'] as int,
       // Older servers have no choice of it.
       sound = switch (json['sound']) {
@@ -614,8 +634,13 @@ class Channel implements ListRow {
   /// Whether a moderator took this person out of the call here.
   final bool isTakenOut;
   final int readSeq;
-  final int unread;
+  final int unreadMessages;
+
+  /// The events posted here after [readSeq]. The session counts them.
+  final int unreadEvents;
   final int mentions;
+
+  int get unread => unreadMessages + unreadEvents;
 
   /// Only voice channels use it.
   final VoiceSound sound;
@@ -626,9 +651,12 @@ class Channel implements ListRow {
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
       _with(readSeq: readSeq, unread: unread, mentions: mentions);
 
+  Channel withUnreadEvents(int count) => _with(unreadEvents: count);
+
   Channel _with({
     int? readSeq,
     int? unread,
+    int? unreadEvents,
     int? mentions,
     Set<String>? permissions,
   }) => Channel(
@@ -646,7 +674,8 @@ class Channel implements ListRow {
     isCameraStoppedHere: isCameraStoppedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
-    unread: unread ?? this.unread,
+    unread: unread ?? unreadMessages,
+    unreadEvents: unreadEvents ?? this.unreadEvents,
     mentions: mentions ?? this.mentions,
     sound: sound,
     permissions: permissions ?? this.permissions,
@@ -969,6 +998,7 @@ class Message {
     this.isStream = false,
     this.streamEndedAt,
     this.isPinned = false,
+    this.poll,
     this.emoji = const {},
   });
 
@@ -1002,7 +1032,11 @@ class Message {
         _ => null,
       },
       // An older server has no pins.
-      isPinned = json['pinned'] as bool? ?? false;
+      isPinned = json['pinned'] as bool? ?? false,
+      poll = switch (json['poll']) {
+        final Json poll => Poll.fromJson(poll),
+        _ => null,
+      };
 
   final String id;
   final String channelId;
@@ -1039,6 +1073,12 @@ class Message {
   /// Whether it is in the list of pins of its channel.
   final bool isPinned;
 
+  /// If there is one, [body] is only a text about it, for apps that know no polls.
+  final Poll? poll;
+
+  /// What was written, on its own.
+  String get words => poll?.question ?? body;
+
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
   final Map<String, String> emoji;
@@ -1069,10 +1109,106 @@ class Message {
       isStream: isStream,
       streamEndedAt: streamEndedAt,
       isPinned: isPinned,
+      poll: poll,
       emoji: emoji,
     );
   }
 }
+
+/// A question with answers to choose from. Everyone who can read it sees who chose what.
+@immutable
+class Poll {
+  const Poll({
+    required this.question,
+    required this.several,
+    required this.endsAt,
+    this.isEnded = false,
+    required this.voters,
+    required this.answers,
+  });
+
+  Poll.fromJson(Json json)
+    : question = json['question'] as String,
+      several = json['several'] as bool,
+      endsAt = DateTime.parse(json['ends_at'] as String).toLocal(),
+      isEnded = json['ended'] as bool,
+      voters = json['voters'] as int,
+      answers = listOf(json['answers'], PollAnswer.fromJson);
+
+  final String question;
+
+  /// Whether one person can choose more than one answer.
+  final bool several;
+  final DateTime endsAt;
+
+  /// Whether it had ended when the server sent this.
+  final bool isEnded;
+
+  /// How many people voted.
+  final int voters;
+  final List<PollAnswer> answers;
+
+  bool get isOver => isEnded || !DateTime.now().isBefore(endsAt);
+
+  /// The places of the answers that this person chose.
+  Set<int> get mine => {
+    for (final (at, answer) in answers.indexed)
+      if (answer.mine) at,
+  };
+
+  /// The same poll once this person has chosen [places] and nothing else.
+  Poll choosing(Set<int> places) {
+    int one(bool isTrue) => isTrue ? 1 : 0;
+    return Poll(
+      question: question,
+      several: several,
+      endsAt: endsAt,
+      isEnded: isEnded,
+      voters: voters + one(places.isNotEmpty) - one(mine.isNotEmpty),
+      answers: [
+        for (final (at, answer) in answers.indexed)
+          PollAnswer(
+            text: answer.text,
+            votes: answer.votes + one(places.contains(at)) - one(answer.mine),
+            mine: places.contains(at),
+            people: answer.people,
+          ),
+      ],
+    );
+  }
+}
+
+@immutable
+class PollAnswer {
+  const PollAnswer({
+    required this.text,
+    this.votes = 0,
+    this.mine = false,
+    this.people = const [],
+  });
+
+  PollAnswer.fromJson(Json json)
+    : text = json['text'] as String,
+      votes = json['votes'] as int,
+      mine = json['mine'] as bool,
+      people = listOf(
+        json['people'],
+        (person) =>
+            (id: person['user_id'] as String, name: person['name'] as String),
+      );
+
+  final String text;
+  final int votes;
+
+  /// Whether this person chose it.
+  final bool mine;
+
+  /// Those who chose it first, or everyone when asked for that.
+  final List<({String id, String name})> people;
+}
+
+/// A poll that goes with a new message, whose text is the question.
+typedef NewPoll = ({List<String> answers, bool several, int minutes});
 
 /// A message that people keep easy to find in its channel.
 class Pin {

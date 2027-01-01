@@ -10,6 +10,7 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -70,7 +71,7 @@ const roles = [
     position: 2,
     permissions: {'kick_members', 'from_a_newer_server'},
   ),
-  Role(id: 'builder', name: 'Builder', position: 1),
+  Role(id: 'builder', name: 'Builder', position: 1, isHiddenInList: false),
   Role(id: 'all', name: 'everyone', position: 0, permissions: _member),
 ];
 
@@ -92,6 +93,8 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  bool hasTournaments = false,
+  bool hasEvents = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -100,8 +103,10 @@ ServerDetails serverWith({
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasEvents: hasEvents,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasTournaments: hasTournaments,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -189,6 +194,9 @@ class OpenApp {
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
+  /// The clock of the sleep timer. Null for the real one.
+  DateTime Function()? now;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -255,6 +263,7 @@ class OpenApp {
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      now: now ?? DateTime.now,
       games: games,
       plex: plex,
       seerr: seerr,
@@ -273,7 +282,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
-      connectQuiet: (_, _) => FakeLive().connect(),
+      connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(
@@ -300,10 +309,13 @@ class OpenApp {
   }) async {
     await open(tester, size: size);
     await tapOn(tester, find.text('Server settings'));
-    await tapOn(tester, find.text(part).first);
+    await tapOn(tester, settingsPage(part));
     api.log.clear();
   }
 }
+
+/// The entry of a page in the list of settings. A heading can have the same name.
+Finder settingsPage(String title) => find.widgetWithText(ListButton, title);
 
 Finder field(String label) => find.descendant(
   of: find.byWidgetPredicate((w) => w is LabelledField && w.label == label),

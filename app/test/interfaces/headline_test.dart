@@ -38,6 +38,30 @@ void main() {
     expect(_quote('two\n  lines'), 'two lines');
   });
 
+  test('a poll is quoted by its question', () {
+    final message = Message(
+      id: 'm1',
+      channelId: 'c1',
+      seq: 1,
+      authorId: 'tess',
+      authorName: 'Tess',
+      body: 'When?\n\n- Now\n- Later\n\nUpdate Null9 to vote.',
+      nonce: 'm1',
+      createdAt: DateTime(2026, 12, 26, 14),
+      poll: Poll(
+        question: 'When?',
+        several: false,
+        endsAt: DateTime(2026, 12, 27),
+        voters: 0,
+        answers: const [
+          PollAnswer(text: 'Now'),
+          PollAnswer(text: 'Later'),
+        ],
+      ),
+    );
+    expect(headlineOf(message, (id) => id), 'When?');
+  });
+
   test('the signs that format a message are not part of its words', () {
     expect(_quote('this is **perfect**'), 'this is perfect');
     expect(_quote('waits `800 ms` first'), 'waits 800 ms first');

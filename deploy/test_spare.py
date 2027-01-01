@@ -2,8 +2,8 @@
 
   python3 -I deploy/test_spare.py
 
-Both run on this machine, with separate networks, and meet only at a private address that the
-test makes. It needs Docker 28, openssl, root and the ports that test.sh needs, and refuses to
+All run on this machine, and meet only at private addresses that the test makes. Each has an
+address inside the machine of its own in place of 127.0.0.1, so they don't see each other. It needs Docker 28, openssl, root and the ports that test.sh needs, and refuses to
 run where a server is set up. The numbers in brackets are those in docs/spare-server.md.
 """
 
@@ -29,10 +29,11 @@ SPARE = "null9-spare-test"
 AGAIN = "null9-again-test"
 ADDRESS = "10.123.45.1"
 INTERFACE = "null9-private"
-SITE = "http://127.0.0.1:18480/api/v1"
+# What setup.sh gets on the other machines.
+PUBLIC = "203.0.113.5"
 PASSWORD = "only for this test"
 LEFT = ("secrets", "files", "nightly", "update", "spare", ".env")
-GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare-main.yaml").read_text())[1]
+GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare.yaml").read_text())[1]
 POSTGRES = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
 OUTSIDE = "null9-outside-test"
 
@@ -65,9 +66,30 @@ def wait_for(what, is_true, seconds=60):
 class Machine:
     """A folder like the one that a host has, and a project of its own in Docker."""
 
-    def __init__(self, folder, project):
-        self.folder, self.project = folder, project
+    def __init__(self, folder, project, place=1):
+        self.folder, self.project, self.place = folder, project, place
+        self.address = f"10.123.45.{place}"
+        self.name = "localhost" if place == 1 else f"spare{place}.example.org"
+        self.port = 18479 + place
+        self.site = f"http://127.0.0.{place}:{self.port}/api/v1"
         self.env = {**os.environ, "COMPOSE_PROJECT_NAME": project, "NULL9_SPARE_KEEP": "64MB"}
+
+    @classmethod
+    def another(cls, folder, project, place, image=f"{MAIN}-server"):
+        """Another machine with the same Null9. What would listen in the same place moves."""
+        shutil.copytree(DEPLOY, folder, ignore=shutil.ignore_patterns(*LEFT, "backups", "compose.override.yaml"))
+        for path in (folder / name for name in ("compose.yaml", "compose.spare.yaml", "Caddyfile", "livekit.yaml",
+                                                "spare-parts.sh")):
+            text = path.read_text().replace("127.0.0.1", f"127.0.0.{place}")
+            # The tunnel program takes no other address for one inside the machine.
+            text = text.replace(f"client --listen 127.0.0.{place}", f"client --unsafe-listen --listen 127.0.0.{place}")
+            path.write_text(re.sub(r"(tcp_port|udp_port): (788\d|3478)$", rf"\1: {place}\2", text, flags=re.M))
+        (folder / "settings.env").write_text(f"LIVEKIT_URL=http://127.0.0.{place}:7880\n")
+        run("docker", "tag", image, f"{project}-server")
+        return cls(folder, project, place)
+
+    def set_up(self, domain="localhost"):
+        self("./setup.sh", "--proxy-port", str(self.port), domain, PUBLIC)
 
     def __call__(self, *command, **options):
         command = self.as_root(command)
@@ -135,7 +157,7 @@ def fingerprint_of(waiting):
 
 
 def use(spare, code):
-    joining = spare.start("./spare.sh", "join")
+    joining = spare.start("./spare.sh", "join", spare.name, spare.address)
     answer(joining, code.strip())
     return joining, fingerprint_of(joining)
 
@@ -153,22 +175,26 @@ def join(main, spare):
     check("TLS 1.2 is refused on port 7887", "alert protocol version" in old, old)
     answer(waiting, "yes")
     (result, said), (copied, more) = ended(waiting), ended(joining)
-    check("a spare joins", (result, copied) == (0, 0) and "follows the main one" in more, said + more)
+    check("a spare joins", (result, copied) == (0, 0) and "follows machine" in more, said + more)
 
 
 def make_private_network():
     network_tool("link", "add", INTERFACE, "type", "bridge")
-    network_tool("addr", "add", f"{ADDRESS}/32", "dev", INTERFACE)
+    for place in (1, 2, 3):
+        network_tool("addr", "add", f"10.123.45.{place}/32", "dev", INTERFACE)
     network_tool("link", "set", INTERFACE, "up")
 
 
 class Person:
-    def __init__(self, token=None):
-        self.token = token
+    def __init__(self, machine, token=None):
+        self.machine, self.token = machine, token
+
+    def at(self, machine):
+        return Person(machine, self.token)
 
     def ask(self, method, path, body=None):
         raw = isinstance(body, bytes)
-        request = urllib.request.Request(SITE + path, method=method, data=body if raw else body and json.dumps(body).encode())
+        request = urllib.request.Request(self.machine.site + path, method=method, data=body if raw else body and json.dumps(body).encode())
         request.add_header("Content-Type", "application/octet-stream" if raw else "application/json")
         if self.token:
             request.add_header("Authorization", f"Bearer {self.token}")
@@ -182,13 +208,19 @@ class Person:
         return file, message["id"]
 
 
-def wait_for_server():
-    def answers():
-        try:
-            return Person().ask("GET", "/about")
-        except (urllib.error.URLError, ConnectionError, TimeoutError):
-            return None
-    wait_for("the server answers", answers)
+def serves(machine):
+    """Whether it is open for everyone, and not only waits."""
+    try:
+        Person(machine).ask("GET", "/servers")
+    except urllib.error.HTTPError as error:
+        # That one comes from the server itself, which wants a sign-in.
+        return error.code == 401
+    except (urllib.error.URLError, ConnectionError, TimeoutError):
+        return False
+
+
+def wait_for_server(machine, what="the server answers", seconds=60):
+    wait_for(what, lambda: serves(machine), seconds)
 
 
 def network_tool(*command, ok=True):
@@ -230,7 +262,7 @@ def attack(main, spare, work):
     good = ("-cert", noted / "cert.pem", "-key", noted / "key.pem")
     listing = tls("-tls1_3", "-quiet", *good, port=7886)
     check("[6] the noted certificate gets an answer", "HTTP/1.0 404" in listing, listing)
-    for port in (7885, 7886):
+    for port in (7885, 7886, 7888):
         for what, arguments in (
             ("without a certificate", ("-tls1_3",)),
             ("with a stranger's certificate", ("-tls1_3", "-cert", work / "stranger.pem", "-key", work / "stranger.key")),
@@ -289,9 +321,10 @@ def attack(main, spare, work):
           "href" not in said, said)
 
     # [7] What listens where.
-    ours = {(address, port) for address, port in listening() - BEFORE if port in (5432, 7885, 7886, 7887, 8080)}
+    ours = {(address, port) for address, port in listening() - BEFORE if port in (5432, 7885, 7886, 7887, 7888, 8080, *range(7891, 7895))}
     check("[7] the tunnel listens only on the private address and inside the machine",
-          ours == {(ADDRESS, 7885), (ADDRESS, 7886), ("127.0.0.1", 7885), ("127.0.0.1", 7886)}, ours)
+          ours == {(address, port) for address in (ADDRESS, spare.address, "127.0.0.1", "127.0.0.2")
+                   for port in (7885, 7886, 7888)} | {("127.0.0.1", 7891), ("127.0.0.2", 7891)}, ours)
     inner = run("docker", "inspect", "--format", f'{{{{(index .NetworkSettings.Networks "{MAIN}_copying").IPAddress}}}}',
                 f"{MAIN}-database-1").stdout.strip()
     direct = run("timeout", "3", "bash", "-c", f"</dev/tcp/{inner}/5432", ok=False)
@@ -300,10 +333,11 @@ def attack(main, spare, work):
     check("[7] and the database reaches nothing outside", out.startswith("1") and "default" not in out, out)
     attached = run("docker", "network", "inspect", f"{MAIN}_copying", "--format",
                    "{{range .Containers}}{{.Name}} {{end}}").stdout.split()
-    check("only the tunnel is in the database's network",
-          sorted(attached) == [f"{MAIN}-database-1", f"{MAIN}-spare-tunnel-1"], attached)
+    check("only the two ends of the tunnel are in the database's network",
+          sorted(attached) == [f"{MAIN}-{name}-1" for name in ("database", "spare-tunnel", "spare-way")], attached)
     mounts = "".join(run("docker", "inspect", "--format", "{{range .Mounts}}{{.Destination}} {{end}}",
-                         f"{MAIN}-{name}-1").stdout for name in ("spare-tunnel", "spare-files-tunnel", "spare-door", "spare-files"))
+                         f"{MAIN}-{name}-1").stdout for name in ("spare-tunnel", "spare-files-tunnel", "spare-door",
+                                                                 "spare-files", "spare-way", "spare-ask"))
     check("the tunnel never gets the database's socket", "postgresql" not in mounts, mounts)
 
 
@@ -336,9 +370,6 @@ def same_programs():
 def main_test(work):
     same_programs()
     main = Machine(DEPLOY, MAIN)
-    folder = work / "deploy"
-    shutil.copytree(DEPLOY, folder)
-    spare = Machine(folder, SPARE)
     # The images of this test are the ones that compose.yaml would build.
     if not run("docker", "image", "inspect", "null9-server:trial", ok=False).returncode and "NULL9_TEST_TRIAL" in os.environ:
         run("docker", "tag", "null9-server:trial", f"{MAIN}-server")
@@ -346,10 +377,12 @@ def main_test(work):
         run("docker", "build", "-t", f"{MAIN}-server", "-f", "server/Dockerfile", ".", cwd=DEPLOY.parent, timeout=1200,
             capture_output=False)
 
+    spare = Machine.another(work / "deploy", SPARE, 2)
+    other = Machine.another(work / "again", AGAIN, 3)
     main("./setup.sh", "--proxy-port", "18480", "localhost")
     main.compose("up", "-d", "--no-build", "--wait")
-    wait_for_server()
-    ann = Person()
+    wait_for_server(main)
+    ann = Person(main)
     code = (DEPLOY / "secrets/setup-code").read_text().strip()
     ann.token = ann.ask("POST", "/setup", {"code": code, "username": "ann", "password": PASSWORD})["token"]
     server = ann.ask("POST", "/servers", {"name": "Test"})["id"]
@@ -368,35 +401,36 @@ def main_test(work):
 
     # A code that nobody uses.
     waiting, late = begin(main, "add", ADDRESS, NULL9_TEST_SECONDS="12")
-    spare("./setup.sh", "other.example.org", "203.0.113.5")
-    joining = spare("./spare.sh", "join", input=late, ok=False)
+    spare.set_up("other.example.org")
+    joining = spare("./spare.sh", "join", spare.name, spare.address, input=late, ok=False)
     check("a machine that is set up for another server is told so", "have to be the" in joining.stderr, joining.stderr)
     result, said = ended(waiting)
     check("the code ends when no machine joins", result == 1 and "no machine joined" in said, said)
-    check("its place is gone too", main.sql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'null9_copy%'") == "0")
-    wait_for_server()
+    check("its place is gone too", main.sql("SELECT count(*) FROM pg_roles WHERE rolname LIKE 'null9_copy%'") == "1")
+    wait_for_server(main)
     check("nobody has to sign in again", ann.ask("GET", "/servers")[0]["name"] == "Test")
 
-    spare("./setup.sh", "localhost", "203.0.113.5")
-    other = Machine(work / "again", AGAIN)
-    shutil.copytree(DEPLOY, other.folder, ignore=shutil.ignore_patterns(*LEFT))
-    other("./setup.sh", "localhost", "203.0.113.5")
+    spare.set_up()
+    other.set_up()
+    for name, why in (("localhost", "a name of its own"), ("spare", "not a public name"), ("a.example.org b", "not a public name")):
+        done = spare("./spare.sh", "join", name, spare.address, input=late, ok=False)
+        check(f"a spare can't be called {name}", why in done.stderr, done.stderr)
     own = {name: (spare.folder / "secrets" / name).read_text() for name in
            ("call-signing-key", "livekit-keys.yaml", "setup-code", "two-factor-key")}
 
     waiting, code = begin(main, "add")
     for wrong in (late, "nonsense\n", code[:-9] + "\n"):
-        done = spare("./spare.sh", "join", input=wrong, ok=False)
+        done = spare("./spare.sh", "join", spare.name, spare.address, input=wrong, ok=False)
         if done.returncode == 0 or (spare.folder / "spare/settings").exists():
             sys.exit(f"FAIL: a wrong code worked: {done.stdout}{done.stderr}")
     check("an old code, half a code and nonsense do nothing", waiting.poll() is None)
     joining, shown = use(spare, code)
     fingerprint_of(waiting)
-    done = other("./spare.sh", "join", input=code, ok=False)
+    done = other("./spare.sh", "join", other.name, other.address, input=code, ok=False)
     check("[6] of two machines with one code, the second gets nothing", "used already" in done.stderr, done.stderr)
     run("docker", "restart", "-t", "0", f"{MAIN}-spare-join-1", f"{MAIN}-spare-join-tunnel-1")
     time.sleep(2)
-    done = other("./spare.sh", "join", input=code, ok=False)
+    done = other("./spare.sh", "join", other.name, other.address, input=code, ok=False)
     check("[6] a restart doesn't bring the code back", "used already" in done.stderr, done.stderr)
     answer(waiting, "no")
     (result, said), (failed, more) = ended(waiting), ended(joining)
@@ -404,10 +438,20 @@ def main_test(work):
           own["two-factor-key"] == (spare.folder / "secrets/two-factor-key").read_text() and
           not (spare.folder / "spare/settings").exists(), said + more)
     del own["two-factor-key"]
+    channel_for_calls = ann.ask("POST", f"/servers/{server}/channels", {"name": "calls", "kind": "voice"})["id"]
     join(main, spare)
     follow(main, spare, ann, server, channel, early, own)
     attack(main, spare, work)
+    take_over(main, spare, ann, server, channel, channel_for_calls)
     several(main, spare, other, ann)
+
+
+def refusal(person, method, path, body=None):
+    try:
+        return 200, person.ask(method, path, body)
+    except urllib.error.HTTPError as error:
+        said = error.read()
+        return error.code, said.startswith(b"{") and json.loads(said)["error"]["code"]
 
 
 def follow(main, spare, ann, server, channel, early, own):
@@ -426,14 +470,19 @@ def follow(main, spare, ann, server, channel, early, own):
     check("nothing of the joining is left", not (DEPLOY / "spare/joining").exists() and
           not (spare.folder / "spare/joining").exists())
     running = spare.compose("ps", "--services").stdout.split()
-    check("no server runs on the spare", sorted(running) == ["database", "spare-fetch", "spare-files-way", "spare-way"],
-          running)
+    parts = ["caddy", "database", "livekit", "server", "spare-ask", "spare-beat", "spare-door", "spare-fetch",
+             "spare-files", "spare-files-tunnel", "spare-files-way", "spare-tunnel", "spare-way"]
+    check("both machines run the same parts", sorted(running) == parts and
+          sorted(main.compose("ps", "--services").stdout.split()) == parts, running)
+    check("but the spare serves nobody", refusal(ann.at(spare), "GET", "/servers") == (503, "not_in_charge"))
+    said = Person(spare).ask("GET", "/takeover")
+    check("it says how fresh its copy is", said["state"] == "waiting" and said["machine"] == 4 and said["follows"], said)
 
     file, message = ann.share(channel, b"soon gone\n")
     wait_for("a new file arrives", lambda: file in spare.files())
     here = f"SELECT (SELECT count(*) FROM messages WHERE id = '{message}' AND deleted_at IS NULL) || ' ' || (SELECT count(*) FROM users)"
     invite = ann.ask("POST", f"/servers/{server}/invites", {"expires_in_hours": 24, "max_uses": 5})["code"]
-    bob = Person()
+    bob = Person(main)
     bob.token = bob.ask("POST", "/register", {"invite": invite, "username": "bob", "password": PASSWORD})["token"]
     wait_for("messages and accounts are copied", lambda: spare.sql(here) == "1 2", 10)
     ann.ask("DELETE", f"/messages/{message}")
@@ -442,9 +491,9 @@ def follow(main, spare, ann, server, channel, early, own):
              lambda: spare.sql(here) == "0 1" and file not in spare.files())
     check("other files stay", early in spare.files())
     said = spare("./spare.sh", "status").stdout
-    check("the spare says that it follows", "It follows the main machine" in said and "not here yet: 0" in said, said)
+    check("the spare says that it follows", "It follows. The copy is" in said and "not here yet: 0" in said, said)
     said = main("./spare.sh", "status").stdout
-    check("the main says so too", "Spare 4: follows" in said and "Spare 2" not in said, said)
+    check("the main says so too", "Spare 4 (spare2.example.org): follows" in said and "Spare 2 " not in said, said)
     done = main.compose("exec", "-T", "--user", "postgres", "database", "psql", "-U", "null9", "-d", "spares", "-c",
                         "DELETE FROM machines", ok=False)
     check("the Null9 server's role can't change the list of spares", "permission denied" in done.stderr, done.stderr)
@@ -453,13 +502,15 @@ def follow(main, spare, ann, server, channel, early, own):
     main.compose("exec", "-T", "database", "sh", "-c", "pg_dump -U null9 -Fc null9 > /dev/null")
     main("./setup.sh", "--proxy-port", "18480", "localhost")
     main.compose("up", "-d", "--no-build", "--wait")
-    check("setup.sh keeps the spare", f"NULL9_SPARE_ADDRESS={ADDRESS}" in (DEPLOY / ".env").read_text())
+    check("setup.sh keeps the spare", f"NULL9_MACHINE_ADDRESS={ADDRESS}" in (DEPLOY / ".env").read_text())
     # As after an update.
-    spare("./setup.sh", "localhost", "203.0.113.5")
+    spare.set_up()
+    done = spare("./setup.sh", "--proxy-port", "18481", "other.example.org", PUBLIC, ok=False)
+    check("a server with a spare keeps its name", "has to stay localhost" in done.stderr, done.stderr)
     spare.compose("up", "-d", "--no-build", "--force-recreate", "--wait")
     wait_for("the spare follows again after an update of it", lambda: spare("./spare.sh", "status", ok=False).returncode == 0)
     main.compose("up", "-d", "--no-build", "--force-recreate", "--wait")
-    wait_for_server()
+    wait_for_server(main)
     wait_for("and after one of the main", lambda: spare("./spare.sh", "status", ok=False).returncode == 0)
 
     away(main, spare, ann)
@@ -469,35 +520,41 @@ def away(main, spare, ann):
     spare.compose("stop")
     done = spare("./spare.sh", "status", ok=False)
     check("a spare that is off says so", done.returncode == 1, done.stdout)
-    wait_for("the main sees that it is away", lambda: "Spare 4: AWAY since" in main("./spare.sh", "status").stdout)
+    wait_for("the main sees that it is away", lambda: "Spare 4 (spare2.example.org): AWAY since" in main("./spare.sh", "status").stdout)
 
     # The helper calls it too, so these are rolled back.
     def beat_after(how_long, told):
         return main.sql(f"BEGIN; UPDATE machines SET last_seen = now() - interval '{how_long}', told = {told} WHERE number = 4; "
-                        "SELECT beat(); ROLLBACK", "spares")
+                        "SELECT beat(1); ROLLBACK", "spares")
 
     check("the host is not told at once", beat_after("50 minutes", 0) == "", "")
     check("the host is told after an hour", "Spare 4 has been away since" in beat_after("61 minutes", 0))
     check("only once", beat_after("61 minutes", 1) == "")
     check("and after a day", "Spare 4 has been away since" in beat_after("25 hours", 1))
     said = main.sql("BEGIN; UPDATE machines SET last_seen = now() - interval '6 days 23 hours'; UPDATE sign_of_life SET at = "
-                    "now() - interval '9 days'; SELECT beat(); SELECT now() - last_seen < interval '1 minute' FROM machines "
+                    "now() - interval '9 days'; SELECT beat(1); SELECT now() - last_seen < interval '1 minute' FROM machines "
                     "WHERE number = 4; ROLLBACK", "spares")
     check("time that the main itself was off doesn't count", said == "t", said)
     main.sql("UPDATE machines SET last_seen = now() - interval '7 days 1 minute' WHERE number = 4", "spares")
     wait_for("[9] after 7 days the main drops the place of the spare",
              lambda: main.sql("SELECT count(*) FROM pg_replication_slots") == "0")
     said = main("./spare.sh", "status").stdout
-    check("it says what to do", "Spare 4: has to copy everything again" in said, said)
+    check("it says what to do", "Spare 4 (spare2.example.org): has to copy everything again" in said, said)
     logs = main.compose("logs", "spare-beat").stdout
     check("so does its log", 'Run "spare.sh copy" on it' in logs, logs)
+    # A new copy has its place before it follows, so a check of the main can fall in between.
+    said = main.sql("BEGIN; SELECT 1 FROM pg_create_physical_replication_slot('machine_4', true); SELECT beat(1); "
+                    "SELECT dropped_at IS NULL AND last_seen > now() - interval '1 minute' FROM machines WHERE number = 4; "
+                    "ROLLBACK; SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'machine_4'; "
+                    "SELECT pg_drop_replication_slot('machine_4')", "spares")
+    check("a new place for a spare that was away for long is kept", said.split() == ["1", "t", "1"], said)
     spare.compose("start")
     time.sleep(3)
     done = spare("./spare.sh", "status", ok=False)
     check("a copy that lost its place doesn't look fine", "does NOT follow" in done.stdout, done.stdout + done.stderr)
     spare("./spare.sh", "copy")
     check("the spare copies everything again", spare("./spare.sh", "status").returncode == 0)
-    wait_for("and the main knows", lambda: "Spare 4: follows" in main("./spare.sh", "status").stdout)
+    wait_for("and the main knows", lambda: "Spare 4 (spare2.example.org): follows" in main("./spare.sh", "status").stdout)
 
     # [9] The limit is 64 MB in this test, and 5 GB on a real server.
     spare.compose("stop")
@@ -519,6 +576,151 @@ def away(main, spare, ann):
     wait_for("its lost place is dropped", lambda: main.sql("SELECT count(*) FROM pg_replication_slots") == "0")
     ann.ask("GET", "/servers")
     spare("./spare.sh", "copy")
+
+
+def write(person, channel, text):
+    return person.ask("POST", f"/channels/{channel}/messages", {"nonce": str(uuid.uuid4()), "body": text})["id"]
+
+
+def has(machine, message):
+    return machine.sql(f"SELECT count(*) FROM messages WHERE id = '{message}'") == "1"
+
+
+def power_cut(machine, *parts):
+    """All of it, or only some parts."""
+    ids = machine.compose("ps", "-q", *parts).stdout.split()
+    run("docker", "kill", *ids)
+
+
+def power_on(machine):
+    machine.compose("up", "-d", "--no-build", "--no-recreate")
+
+
+def copies_again(machine, main, *said):
+    """The way back for a machine that was in charge."""
+    aside = machine.folder / "spare/aside"
+    before = set(aside.iterdir())
+    done = machine("./spare.sh", "copy", input="no\n", ok=False)
+    check("a machine that was in charge is not replaced without a yes", done.returncode == 1 and
+          set(aside.iterdir()) == before and "nothing was changed" in done.stderr, done.stdout + done.stderr)
+    done = machine("./spare.sh", "copy", input="yes\n")
+    check("with one, it follows the other", "follows machine" in done.stdout and all(what in done.stdout for what in said), done.stdout)
+    kept, = set(aside.iterdir()) - before
+    check("its old database is set aside for root only", kept.stat().st_mode & 0o777 == 0o600 and kept.stat().st_uid == 0 and
+          kept.read_bytes()[:5] == b"PGDMP", kept.stat())
+    wait_for("the one in charge knows", lambda: ": follows" in main("./spare.sh", "status").stdout)
+
+
+def is_in_charge(machine, term, planned):
+    """[17] However it got there, nothing is left out or done twice."""
+    machine_number = Person(machine).ask("GET", "/takeover")["machine"]
+    found = machine.sql(f"SELECT machine || ' ' || planned || ' ' || (SELECT count(*) FROM call_groups) FROM takeovers WHERE term = {term}")
+    check(f"machine {machine_number} is in charge with term {term}, without old call groups",
+          found == f"{machine_number} {str(planned).lower()} 0", found)
+
+
+def take_over(main, spare, ann, server, channel, calls):
+    groups = f"INSERT INTO call_groups (channel_id, state) VALUES ('{calls}', '\\x01') ON CONFLICT DO NOTHING"
+    there = ann.at(spare)
+
+    # A planned change.
+    main.sql(groups)
+    before = write(ann, channel, "before the change")
+    done = main("./spare.sh", "take-over", ok=False)
+    check("the machine in charge can't take over", "in charge already" in done.stderr, done.stderr)
+    began = time.monotonic()
+    said = spare("./spare.sh", "take-over").stdout
+    check("the command takes over while both run", "is in charge now" in said and "spare.sh copy" in said, said)
+    wait_for_server(spare, "the spare serves", 10)
+    print(f"    after {time.monotonic() - began:.1f} seconds")
+    check("nothing is lost, and nobody signs in again", has(spare, before) and there.ask("GET", "/servers")[0]["id"] == server)
+    is_in_charge(spare, 1, True)
+    check("the old main serves nobody", refusal(ann, "GET", "/servers") == (503, "not_in_charge"))
+    call = there.ask("POST", f"/channels/{calls}/call")
+    check("[15] calls go to the media server of the spare", call["url"] == "wss://spare2.example.org:443", call["url"])
+    known = there.ask("GET", "/machines")["machines"]
+    check("apps learn where both are", [(m["number"], m["address"]) for m in known] ==
+          [(1, "https://localhost"), (4, "https://spare2.example.org")], known)
+    main.compose("restart")
+    time.sleep(12)
+    check("[16] it stays shut after a restart", refusal(ann, "GET", "/servers") == (503, "not_in_charge"))
+    said = main("./spare.sh", "status", ok=False)
+    check("it says what to do", said.returncode == 1 and "Machine 4 is in charge" in said.stdout and "spare.sh copy" in said.stdout, said.stdout)
+    for command in (("add",), ("remove", "4")):
+        done = main("./spare.sh", *command, input="yes\n", ok=False)
+        check(f"it can't {command[0]} a spare", "Do this on machine 4" in done.stderr, done.stderr)
+    after = write(there, channel, "after the change")
+    file, _ = there.share(channel, b"on the spare\n")
+    copies_again(main, spare, "nothing of that is missing")
+    check("it has what was written since", has(main, after))
+    wait_for("and the files", lambda: file in main.files())
+    check("a copy that follows is not set aside", "Type yes" not in main("./spare.sh", "copy").stdout)
+
+    # The machine in charge loses its power, and then the other one, in the middle of each step.
+    in_charge, waiting = spare, main
+    for term, pause in enumerate((0.2, 0.7, 1.2, None), 2):
+        here, there = ann.at(in_charge), ann.at(waiting)
+        in_charge.sql(groups)
+        before = write(here, channel, f"term {term}")
+        wait_for("the copy has the message", lambda: has(waiting, before))
+        event = int(waiting.sql(f"SELECT last_event FROM servers WHERE id = '{server}'"))
+        power_cut(in_charge)
+        done = waiting("./spare.sh", "take-over", ok=False)
+        check("a machine that can't be reached stops the command", done.returncode == 1 and
+              "--main-is-off" in done.stderr, done.stdout + done.stderr)
+        done = waiting("./spare.sh", "take-over", "--main-is-off", input="no\n", ok=False)
+        check("and nothing happens without a yes", "nothing was changed" in done.stderr, done.stderr)
+        if pause is None:
+            body = {"username": "ann", "password": PASSWORD}
+            check("the button asks whether the other one is off", refusal(there, "POST", "/takeover/start", body) == (409, "main_not_reached"))
+            check("and works", refusal(there, "POST", "/takeover/start", {**body, "main_is_off": True})[0] == 200)
+        else:
+            command = waiting.start("./spare.sh", "take-over", "--main-is-off")
+            answer(command, "yes")
+            wait_for("it takes over", lambda: (waiting.folder / "spare/takeover/takeover").exists() or
+                     waiting.sql(f"SELECT count(*) FROM takeovers WHERE term = {term}") == "1", 20)
+            time.sleep(pause)
+            power_cut(waiting)
+            command.communicate(timeout=120)
+            power_on(waiting)
+        wait_for_server(waiting, "[17] it serves")
+        is_in_charge(waiting, term, False)
+        check("what was there is there", has(waiting, before) and there.ask("GET", "/servers")[0]["id"] == server)
+        now = int(waiting.sql(f"SELECT last_event FROM servers WHERE id = '{server}'"))
+        check("[14] no number of an event is used again, and it is raised once", 1_000_000 <= now - event < 2_000_000, now - event)
+        power_on(in_charge)
+        time.sleep(3)
+        check("[16] the one that was off doesn't open its door", not serves(in_charge) and
+              refusal(here, "GET", "/servers")[0] in (502, 503))
+        wait_for("it knows who is in charge", lambda: refusal(here, "GET", "/servers") == (503, "not_in_charge") and
+                 (in_charge.folder / "spare/takeover/record").read_text() == (waiting.folder / "spare/takeover/record").read_text(), 40)
+        copies_again(in_charge, waiting)
+        in_charge, waiting = waiting, in_charge
+
+    # [2] The line between the two is cut, and both serve for a while.
+    check("the first machine waits again", waiting is main)
+    here, there = ann.at(in_charge), ann.at(waiting)
+    addresses = (main.address, spare.address)
+    for address in addresses:
+        network_tool("addr", "del", f"{address}/32", "dev", INTERFACE)
+    time.sleep(3)
+    done = waiting("./spare.sh", "take-over", "--main-is-off", input="yes\n")
+    wait_for_server(waiting, "it takes over while the line is cut")
+    lost = write(here, channel, "only on the old one")
+    check("both serve", serves(in_charge) and not has(waiting, lost))
+    kept = write(there, channel, "only on the new one")
+    record = (waiting.folder / "spare/takeover/record").read_text()
+    made_up = record[:-6] + ("aaaaaa" if record[-6:] != "aaaaaa" else "bbbbbb")
+    check("[3] a made-up record changes nothing", refusal(here, "POST", "/takeover/record", {"record": made_up})[0] == 422 or
+          serves(in_charge))
+    check("[2] an app that shows the record stops the old one", refusal(here, "POST", "/takeover/record", {"record": record})[0] == 200)
+    wait_for("it serves nobody", lambda: refusal(here, "GET", "/servers") == (503, "not_in_charge"), 10)
+    for address in addresses:
+        network_tool("addr", "add", f"{address}/32", "dev", INTERFACE)
+    copies_again(in_charge, waiting, " messages and ")
+    check("[2] nothing of it is mixed in", has(in_charge, kept) and not has(in_charge, lost) and not has(waiting, lost))
+    is_in_charge(main, 6, False)
+    wait_for("the spare follows", lambda: spare("./spare.sh", "status", ok=False).returncode == 0)
 
 
 def code_from(key):
@@ -557,7 +759,7 @@ def several(main, spare, other, ann):
     main("./backups.sh", "on")
     done = main("./spare.sh", "remove", "4", input="yes\n")
     check("a spare can be removed", "Spare 4 is shut out" in done.stdout and "renew 5" in done.stdout, done.stdout)
-    wait_for_server()
+    wait_for_server(main)
     check("nobody has to sign in again after that", ann.ask("GET", "/servers")[0]["name"] == "Test")
     fresh = (DEPLOY / "secrets/two-factor-key").read_text()
     check("the keys that it had are replaced", fresh != key and re.fullmatch("[0-9a-f]{64}", fresh) and
@@ -568,7 +770,7 @@ def several(main, spare, other, ann):
     old = work_key(main, key)
     check("[6] the old key opens nothing on the main", "Sealed 0 keys" in old, old)
     check("the database forgot it", main.sql("SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolname LIKE "
-                                             "'null9_copy%'") == "null9_copy_5")
+                                             "'null9_copy%'") in ("null9_copy_1 null9_copy_5", "null9_copy_5 null9_copy_1"))
     wait_for("[6] the removed one is cut off", lambda: "does NOT follow" in spare("./spare.sh", "status", ok=False).stdout, 30)
     refused = run("openssl", "s_client", "-ign_eof", "-connect", f"{ADDRESS}:7886", "-tls1_3", "-cert",
                   spare.folder / "spare/tunnel/cert.pem", "-key", spare.folder / "spare/tunnel/key.pem", ok=False, timeout=10,
@@ -591,14 +793,14 @@ def several(main, spare, other, ann):
     following = "ab" * 32
     (DEPLOY / "secrets/new-two-factor-key").write_text(following)
     main("./spare.sh", "remove", "5", input="yes\n")
-    wait_for_server()
+    wait_for_server(main)
     running = main.compose("ps", "--services", "--status", "running").stdout.split()
     check("the nightly backups go on", {"backup", "backup-check"} <= set(running), running)
     check("a new key that was cut short is used by the next run",
           (DEPLOY / "secrets/two-factor-key").read_text() == following)
     networks = run("docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", f"{MAIN}-database-1").stdout.strip()
     check("without a spare, the database has no network again", networks == "none" and not [
-        port for _, port in listening() if port in (7885, 7886, 7887)], networks)
+        port for address, port in listening() if port in (7885, 7886, 7887, 7888) and address == ADDRESS], networks)
     done = main.compose("logs").stdout + spare.compose("logs").stdout
     secrets = [(spare.folder / "spare/password").read_text(), key, fresh, spare_key, app, code.split(":")[3].strip()]
     check("no key, code or password is in the logs", not [secret for secret in secrets if secret in done])
@@ -607,9 +809,9 @@ def several(main, spare, other, ann):
 def clean_up(work):
     for folder, project in ((DEPLOY, MAIN), (work / "deploy", SPARE), (work / "again", AGAIN)):
         if (folder / ".env").exists():
-            Machine(folder, project).compose("--profile", "joining", "--profile", "not-on-a-spare", "down", "--volumes",
+            Machine(folder, project).compose("--profile", "joining", "down", "--volumes",
                                              "--remove-orphans", ok=False)
-    run("docker", "image", "rm", f"{MAIN}-server", ok=False)
+    run("docker", "image", "rm", *(f"{project}-server" for project in (MAIN, SPARE, AGAIN)), ok=False)
     network_tool("link", "del", INTERFACE, ok=False)
     for name in LEFT:
         path = DEPLOY / name

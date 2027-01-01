@@ -140,6 +140,13 @@ impl Calls {
         places.unwrap_or_default().keys().map(|device| device.user).collect()
     }
 
+    /// The same without the guests, for what only people with an account do together.
+    pub fn accounts_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        let places = places.unwrap_or_default().into_iter();
+        places.filter(|(_, place)| !place.guest).map(|(device, _)| device.user).collect()
+    }
+
     /// True if this device is in the group of that call, and not only on its way in.
     pub fn is_member(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
@@ -784,6 +791,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
+    app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
     app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
     app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
@@ -984,7 +992,8 @@ mod tests {
             update_dir: None,
             domain: None,
             guests: true,
-            machine: crate::health::Machine::real(None, None, None),
+            machine: crate::health::Machine::real(None, None, None, None),
+            spare: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

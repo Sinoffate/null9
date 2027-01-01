@@ -1,0 +1,472 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../permissions/parts.dart';
+import '../random_id.dart';
+import '../screens/call_places.dart';
+import '../screens/message_tile.dart' show timeOf;
+import '../screens/parts.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'event_words.dart';
+import 'planned_event.dart';
+
+/// Plans an event on the server on screen, or changes [before].
+Future<void> showPlanWindow(
+  BuildContext context,
+  Session session, {
+  PlannedEvent? before,
+}) => showCallWindow(
+  context,
+  PlanWindow(session: session, before: before),
+  // That would lose what was typed.
+  closesBeside: false,
+);
+
+class PlanWindow extends StatefulWidget {
+  const PlanWindow({super.key, required this.session, this.before});
+
+  final Session session;
+
+  /// Null for a new event.
+  final PlannedEvent? before;
+
+  @override
+  State<PlanWindow> createState() => _PlanWindowState();
+}
+
+class _PlanWindowState extends State<PlanWindow> {
+  /// These are as on the server.
+  static const _longestTitle = 100, _longestWords = 1000;
+  static const _longestEvent = Duration(days: 7);
+
+  late final String _serverId = widget.session.serverId!;
+  late final _title = TextEditingController(text: widget.before?.title);
+  late final _words = TextEditingController(text: widget.before?.words);
+  late DateTime _start = widget.before?.startsAt ?? _firstStart();
+  late DateTime? _end = widget.before?.endsAt;
+  late String? _channelId = widget.before?.channelId ?? _firstChannel();
+
+  /// The text channel to post it in. Null for none.
+  late String? _postIn = widget.before?.post?.channelId;
+
+  /// So that it is seen when the start passes while the window is open.
+  late final Timer _clock;
+
+  /// What was sent with [_nonce], so that trying the same again plans it once only.
+  String? _sent;
+  String _nonce = randomId();
+  bool _isBusy = false;
+  String? _problem;
+
+  Session get _session => widget.session;
+  DateTime get _now => _session.events.now();
+
+  /// The next evening.
+  DateTime _firstStart() {
+    final now = _now;
+    final isLate = now.hour >= 19;
+    return DateTime(now.year, now.month, now.day + (isLate ? 1 : 0), 20);
+  }
+
+  /// The channel of the call that the person is in, or the first one.
+  String? _firstChannel() {
+    final channels = _session.channelsForEvents;
+    return (channels
+                .where((one) => one.id == _session.callChannel?.id)
+                .firstOrNull ??
+            channels.firstOrNull)
+        ?.id;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => setState(() {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    _title.dispose();
+    _words.dispose();
+    super.dispose();
+  }
+
+  Future<DateTime?> _pickDay(
+    DateTime day, {
+    required DateTime first,
+    required DateTime last,
+    required String help,
+  }) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: day.isBefore(first)
+          ? first
+          : day.isAfter(last)
+          ? last
+          : day,
+      firstDate: first,
+      lastDate: last,
+      helpText: help,
+    );
+    return picked == null || !mounted
+        ? null
+        : DateTime(picked.year, picked.month, picked.day, day.hour, day.minute);
+  }
+
+  Future<DateTime?> _pickTime(DateTime day, {required String help}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(day),
+      helpText: help,
+    );
+    return picked == null || !mounted
+        ? null
+        : DateTime(day.year, day.month, day.day, picked.hour, picked.minute);
+  }
+
+  /// Moves the end along.
+  void _setStart(DateTime? start) {
+    if (start == null) return;
+    setState(() {
+      _end = _end?.add(start.difference(_start));
+      _start = start;
+    });
+  }
+
+  Future<void> _pickStartDay() async {
+    final now = _now;
+    _setStart(
+      await _pickDay(
+        _start,
+        first: _start.isBefore(now) ? _start : now,
+        last: DateTime(now.year, now.month, now.day + 364),
+        help: 'Day',
+      ),
+    );
+  }
+
+  Future<void> _pickEndDay() async {
+    final end = await _pickDay(
+      _end!,
+      first: _start,
+      last: _start.add(_longestEvent),
+      help: 'Day of the end',
+    );
+    if (end != null) setState(() => _end = end);
+  }
+
+  /// A time before the start is one on the next day.
+  Future<void> _pickEndTime() async {
+    final end = await _pickTime(_end!, help: 'Ends');
+    if (end == null) return;
+    setState(() {
+      _end = end.isAfter(_start) || !DateUtils.isSameDay(end, _start)
+          ? end
+          : DateTime(end.year, end.month, end.day + 1, end.hour, end.minute);
+    });
+  }
+
+  String? get _startProblem =>
+      _start == widget.before?.startsAt || _start.isAfter(_now)
+      ? null
+      : 'This time has passed.';
+
+  String? get _endProblem => switch (_end) {
+    final end? when !end.isAfter(_start) => 'The end is before the start.',
+    final end? when end.difference(_start) > _longestEvent =>
+      'An event lasts up to 7 days.',
+    _ => null,
+  };
+
+  Future<void> _save() async {
+    if (_isBusy) return;
+    final plan = EventPlan(
+      title: _title.text.trim(),
+      words: _words.text.trim(),
+      startsAt: _start,
+      endsAt: _end,
+      channelId: _channelId!,
+      postIn: _postIn,
+      // Left out, it stays as it is, also where this person can't see it.
+      setsPost: _postIn != widget.before?.post?.channelId,
+    );
+    final content = plan.toJson().toString();
+    if (_sent != null && _sent != content) _nonce = randomId();
+    _sent = content;
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    try {
+      if (widget.before case final before?) {
+        await _session.events.change(_serverId, before.id, plan);
+      } else {
+        await _session.events.plan(_serverId, plan, nonce: _nonce);
+      }
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _problem = error.message;
+      });
+    }
+  }
+
+  List<Widget> _fields(BuildContext context, List<Channel> channels) {
+    final now = _now;
+    final place = channels.where((one) => one.id == _channelId).firstOrNull;
+    final end = _end;
+    final before = widget.before?.post?.channelId;
+    // It stays where it is, even if this person may no longer write there.
+    final posts = [
+      ..._session.channelsForPosts,
+      if (_session.channelHere(before) case final channel?
+          when !channel.may('send_messages'))
+        channel,
+    ];
+    final postIn = posts.any((one) => one.id == _postIn) ? _postIn : null;
+    return [
+      _TextPart(
+        label: 'What',
+        controller: _title,
+        longest: _longestTitle,
+        autofocus: widget.before == null,
+      ),
+      _Pair(
+        _PickField(
+          label: 'Day',
+          value: dayText(_start, now),
+          icon: Icons.calendar_today_outlined,
+          onPressed: _pickStartDay,
+        ),
+        _PickField(
+          label: 'Starts',
+          value: timeOf(context, _start),
+          icon: Icons.schedule,
+          onPressed: () async =>
+              _setStart(await _pickTime(_start, help: 'Starts')),
+        ),
+      ),
+      if (_startProblem case final problem?) Problem(problem),
+      if (end == null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () =>
+                setState(() => _end = _start.add(const Duration(hours: 2))),
+            icon: const Icon(Icons.add, size: 20),
+            label: const Text('Add an end'),
+          ),
+        )
+      else ...[
+        _Pair(
+          _PickField(
+            label: 'Last day',
+            value: dayText(end, now),
+            icon: Icons.calendar_today_outlined,
+            onPressed: _pickEndDay,
+          ),
+          _PickField(
+            label: 'Ends',
+            value: timeOf(context, end),
+            icon: Icons.schedule,
+            onPressed: _pickEndTime,
+          ),
+        ),
+        if (_endProblem case final problem?) Problem(problem),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _end = null),
+            icon: const Icon(Icons.close, size: 20),
+            label: const Text('Remove the end'),
+          ),
+        ),
+      ],
+      DropdownButtonFormField<String>(
+        key: ValueKey(place?.id),
+        initialValue: place?.id,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Voice channel'),
+        items: [
+          for (final one in channels)
+            DropdownMenuItem(
+              value: one.id,
+              child: Text(one.name, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (id) => setState(() => _channelId = id),
+      ),
+      if (posts.isNotEmpty)
+        DropdownButtonFormField<String?>(
+          key: ValueKey('post $postIn'),
+          initialValue: postIn,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Tell people in'),
+          items: [
+            const DropdownMenuItem(child: Text('Nobody')),
+            for (final one in posts)
+              DropdownMenuItem(
+                value: one.id,
+                child: Text(one.name, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (id) => setState(() => _postIn = id),
+        ),
+      _TextPart(
+        label: 'More about it',
+        controller: _words,
+        longest: _longestWords,
+        lines: 3,
+      ),
+      Muted(
+        'This is your time. Others see it in theirs.'
+        '${place == null ? '' : ' Only people who can see ${place.name} '
+                  'see the event.'}',
+        size: 15,
+      ),
+      if (_problem case final problem?) Problem(problem),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([_session, _title]),
+    builder: (context, _) {
+      final channels = _session.channelsForEvents;
+      final maySave =
+          !_isBusy &&
+          _title.text.trim().isNotEmpty &&
+          _startProblem == null &&
+          _endProblem == null &&
+          // The server on screen can change behind the window.
+          _session.serverId == _serverId &&
+          channels.any((one) => one.id == _channelId);
+      final title = widget.before == null
+          ? 'Plan an event'
+          : 'Change the event';
+      final fields = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: _fields(context, channels),
+      );
+      final cancel = OutlinedButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      );
+      final save = FilledButton(
+        onPressed: maySave ? _save : null,
+        child: Text(widget.before == null ? 'Plan it' : 'Save'),
+      );
+      if (MediaQuery.sizeOf(context).width >= phoneWidth) {
+        return AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: SizedBox(width: 450, child: fields),
+          actions: [cancel, save],
+        );
+      }
+      return CallWindow(title: title, actions: [save], children: [fields]);
+    },
+  );
+}
+
+/// Two fields side by side, or below each other in large text.
+class _Pair extends StatelessWidget {
+  const _Pair(this.first, this.second);
+
+  final Widget first;
+  final Widget second;
+
+  @override
+  Widget build(BuildContext context) => hasLargeText(context)
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [first, second],
+        )
+      : Row(
+          spacing: 12,
+          children: [
+            Expanded(child: first),
+            Expanded(child: second),
+          ],
+        );
+}
+
+/// Looks like a field, and opens something to pick from.
+class _PickField extends StatelessWidget {
+  const _PickField({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '$label, $value',
+    excludeSemantics: true,
+    onTap: onPressed,
+    child: InkWell(
+      borderRadius: context.palette.corners,
+      onTap: onPressed,
+      child: InputDecorator(
+        decoration: InputDecoration(labelText: label, suffixIcon: Icon(icon)),
+        child: Text(
+          value,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16),
+        ),
+      ),
+    ),
+  );
+}
+
+class _TextPart extends StatelessWidget {
+  const _TextPart({
+    required this.label,
+    required this.controller,
+    required this.longest,
+    this.lines = 1,
+    this.autofocus = false,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final int longest;
+  final int lines;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    autofocus: autofocus,
+    minLines: lines,
+    maxLines: lines == 1 ? 1 : lines * 2,
+    // The server counts characters in another way than people do.
+    inputFormatters: [
+      TextInputFormatter.withFunction(
+        (old, now) => now.text.runes.length > longest ? old : now,
+      ),
+    ],
+    decoration: InputDecoration(labelText: label, alignLabelWithHint: true),
+  );
+}
