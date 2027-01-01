@@ -32,7 +32,7 @@ class Pace {
     last_ = now;
     line_ += rate_ * passed;
     const double off = count - line_;
-    if (std::abs(off) < kStep || now - begin_ < 3) {
+    if (std::abs(off) < kStep) {
       off_since_ = -1;
     } else if (off_since_ < 0 || (off > 0) != (off_sum_ > 0)) {
       off_since_ = now;
@@ -169,6 +169,8 @@ class SecondPlayer {
   static constexpr double kMost = 100 * 48;
   // Never leaves out so much that it runs empty.
   static constexpr double kLeast = 10 * 48;
+  // Further off than this takes too long to make up for by speed.
+  static constexpr double kFar = 10 * 48;
   // No one hears a change of pitch this small.
   static constexpr double kMostSpeed = 0.002;
 
@@ -214,8 +216,12 @@ class SecondPlayer {
     const double held = Level(now);
     // Any amount near the target is as good, and moving to it would change the delay, which
     // the echo removal has to follow.
-    if (kept_ == 0)
+    if (kept_ == 0) {
       kept_ = std::clamp(held, target_ - 5 * 48, target_ + 20 * 48);
+      // Late from the start, because one of the two began slowly.
+      if (std::abs(held - kept_) > kFar)
+        CatchUp(now);
+    }
     const double wanted = in_.rate() / out_.rate() + 0.01 * (held - kept_) / 48000;
     speed_ = std::clamp(wanted, 1 - kMostSpeed, 1 + kMostSpeed);
   }

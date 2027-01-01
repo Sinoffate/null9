@@ -96,6 +96,8 @@ class WindowsOutput : public Output {
 }  // namespace
 
 Output* Open(const std::string& id) {
+  // Before other work, as WebRTC does for its own speaker.
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
   auto output = std::make_unique<WindowsOutput>();
   return output->Open(id) ? output.release() : nullptr;
 }

@@ -1,4 +1,5 @@
 // Plays through PulseAudio, or through PipeWire, which takes the same calls.
+#include <pthread.h>
 #include <pulse/pulseaudio.h>
 #include <pulse/simple.h>
 
@@ -81,6 +82,10 @@ class PulseOutput : public Output {
 }  // namespace
 
 Output* Open(const std::string& id) {
+  // Before other work, as WebRTC does for its own speaker. Many systems don't allow it, and
+  // then it plays as it is.
+  const sched_param priority{sched_get_priority_min(SCHED_FIFO) + 1};
+  pthread_setschedparam(pthread_self(), SCHED_FIFO, &priority);
   const std::string name = NameOf(id);
   if (name.empty())
     return nullptr;

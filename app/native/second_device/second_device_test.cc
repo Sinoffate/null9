@@ -162,6 +162,32 @@ void TestShortStall() {
   }
 }
 
+// The same while a stream begins, when the computer is at its busiest.
+void TestEarlyStall() {
+  for (const bool is_push : {false, true}) {
+    for (const double at : {0.5, 1.5, 2.5}) {
+      Devices devices(150);
+      devices.RunUntil(at);
+      (is_push ? devices.push_stalled : devices.pull_stalled) = 0.08;
+      devices.RunUntil(8);
+      const std::string name = std::string(is_push ? "WebRTC" : "the device") +
+                               " stood still after " + std::to_string(at).substr(0, 3) +
+                               " seconds";
+      double most = 0, least = 1000, speed = 0;
+      for (int second = 9; second < 40; ++second) {
+        devices.RunUntil(second);
+        const auto state = devices.player.state();
+        most = std::max(most, state.held_ms);
+        least = std::min(least, state.held_ms);
+        speed = std::max(speed, std::abs(state.speed - 0.99985));
+      }
+      printf("%.0f to %.0f ms, speed off by %.5f\n", least, most, speed);
+      Check(most < 85 && most - least < 25, "soon in time once " + name);
+      Check(speed < 0.0003, "the right speed once " + name);
+    }
+  }
+}
+
 void TestSum() {
   std::vector<std::vector<int16_t>> pieces;
   SoundSum sum([&](const int16_t* piece) {
@@ -261,6 +287,7 @@ int main(int count, char** arguments) {
   TestPause();
   TestStall();
   TestShortStall();
+  TestEarlyStall();
   TestNoDevice();
   if (count < 2) {
     printf("No speaker was named, so nothing was played.\n");

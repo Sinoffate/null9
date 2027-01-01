@@ -631,7 +631,12 @@ class LiveKitCallService implements CallService {
     _level.lose();
     _share = null;
     _ownShare = null;
+    _received?.forgetPlayed();
     _received = null;
+    for (final id in _played.keys) {
+      StreamSpeaker.shared.forget(id).ignore();
+    }
+    _played.clear();
     ownShare?.keys.stop();
     final separateShare = _separateShare;
     _separateShare = null;

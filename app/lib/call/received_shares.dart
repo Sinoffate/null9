@@ -58,9 +58,7 @@ class ReceivedShares implements ShareReceiver {
       if (wanted.contains(key) && received.group == key.$1.group) continue;
       _open.remove(key);
       _encryption.stopReceiving(received.name);
-      if (received.played?.$1 case final id?) {
-        StreamSpeaker.shared.forget(id).ignore();
-      }
+      received.forgetPlayed();
     }
     for (final (watch, track) in wanted) {
       _ask(watch, track);
@@ -110,6 +108,7 @@ class ReceivedShares implements ShareReceiver {
         track,
       );
     }
+    before?.forgetPlayed();
     _open[(watch, track)] = _Received(group, name, person, publication);
     unawaited(publication.subscribe());
   }
@@ -177,6 +176,7 @@ class ReceivedShares implements ShareReceiver {
       if (track == WatchTrack.picture || media == null) continue;
       final played = (media.id, watch.volume);
       if (played == received.played) continue;
+      if (media.id != received.played?.$1) received.forgetPlayed();
       received.played = played;
       // The sharer's voice stays with the other voices.
       (track == WatchTrack.sound
@@ -186,6 +186,13 @@ class ReceivedShares implements ShareReceiver {
             // It is too new, or gone. The next look tries again.
             if (received.played == played) received.played = null;
           });
+    }
+  }
+
+  /// Call this when the connection closes. The speaker for streams would keep the tracks.
+  void forgetPlayed() {
+    for (final received in _open.values) {
+      received.forgetPlayed();
     }
   }
 
@@ -251,4 +258,9 @@ class _Received {
 
   /// The track that has its volume, and which.
   (String?, double)? played;
+
+  /// It has ended, or another track takes its place.
+  void forgetPlayed() {
+    if (played?.$1 case final id?) StreamSpeaker.shared.forget(id).ignore();
+  }
 }

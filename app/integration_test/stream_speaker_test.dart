@@ -15,6 +15,8 @@ import 'package:null9/call/stream_speaker.dart';
 import 'package:soundboard/soundboard.dart';
 
 import 'test_server.dart';
+import 'tones.dart';
+import 'watch_person.dart';
 
 const _tone = 1000;
 
@@ -55,13 +57,21 @@ Future<double> _heardOn(String speaker) async {
   final sound = await _record(speaker);
   // PulseAudio puts a speaker to sleep that nothing plays on.
   if (sound.isEmpty) return 0;
-  var (sine, cosine) = (0.0, 0.0);
-  for (final (i, sample) in sound.indexed) {
-    final angle = 2 * pi * _tone * i / 48000;
-    sine += sample * sin(angle);
-    cosine += sample * cos(angle);
+  // The middle of short pieces, because a stream's sound can have a tiny gap on a busy
+  // machine, and then the tone goes on a bit earlier or later.
+  const length = 2400;
+  final pieces = <double>[];
+  for (var from = 0; from + length <= sound.length; from += length) {
+    var (sine, cosine) = (0.0, 0.0);
+    for (var i = 0; i < length; i++) {
+      final angle = 2 * pi * _tone * i / 48000;
+      sine += sound[from + i] * sin(angle);
+      cosine += sound[from + i] * cos(angle);
+    }
+    pieces.add(2 * sqrt(sine * sine + cosine * cosine) / length / 32767);
   }
-  return 2 * sqrt(sine * sine + cosine * cosine) / sound.length / 32767;
+  pieces.sort();
+  return pieces[pieces.length ~/ 2];
 }
 
 Future<void> _until(String what, FutureOr<bool> Function() isTrue) async {
@@ -166,5 +176,51 @@ void main() {
     (voices, streams) = await heard();
     expect(voices, closeTo(0.1, 0.02));
     expect(streams, lessThan(0.001));
+  });
+
+  // Nothing else may play on this machine meanwhile.
+  testWidgets('a stream plays on its own speaker, and is not recorded again', (
+    _,
+  ) async {
+    await _addSpeakers();
+    await _load(['module-null-sink', 'sink_name=test_game']);
+    final call = await TestCall.create();
+    Future<WatchPerson> someone() async {
+      final one = await WatchPerson.start(await call.person());
+      addTearDown(one.service.leave);
+      await one.join(call.channel);
+      await one.service.setMuted(true);
+      return one;
+    }
+
+    final sharer = await someone();
+    final viewer = await someone();
+    final speakers = await viewer.service.speakers();
+    AudioDevice named(String name) =>
+        speakers.firstWhere((device) => device.id == name);
+    await viewer.service.useSpeaker(named('Test_voices'));
+
+    await play('test_game', left: _tone, right: _tone, isOwn: false);
+    await sharer.share(withSound: true);
+    await viewer.watch(sharer, call.channel);
+    await _until('there is sound', () => viewer.watched.hasSound);
+    await _until('it plays', () async => await _heardOn('test_voices') > 0.1);
+
+    await viewer.service.useStreamSpeaker(named('Test_streams'));
+    await _until('it moves', () async => await _heardOn('test_streams') > 0.1);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(await _heardOn('test_voices'), lessThan(0.001));
+    // The sharer runs in this program too. If the share recorded the other speaker, the tone
+    // would come around again and get louder.
+    expect(await _heardOn('test_streams'), closeTo(0.18, 0.03));
+
+    viewer.watching.setVolume(viewer.watched, 0.5);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await _heardOn('test_streams'), closeTo(0.09, 0.02));
+
+    await viewer.service.useStreamSpeaker(null);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await _heardOn('test_voices'), closeTo(0.09, 0.02));
+    expect(await _heardOn('test_streams'), lessThan(0.001));
   });
 }

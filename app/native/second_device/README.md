@@ -13,6 +13,7 @@ track is set to 0. Two things then need care:
   later and later. So about 40 ms wait here, and are played up to 0.2% faster or slower to keep
   it at that. Nobody hears that difference. If one of the two stands still for a moment, as on
   a busy computer, this goes back to the same delay in one jump.
+  Its thread goes before other work where the system allows that, like WebRTC's own.
 
 | File | What is in it |
 | --- | --- |
