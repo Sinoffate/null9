@@ -371,6 +371,62 @@ async fn a_team_lets_in_nobody_whom_the_channel_keeps_out(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_role_held_only_in_the_channel_counts_in_its_teams(db: PgPool) {
+    let s = Scene::start(db).await;
+    let dan = s.server.join(&s.ann, &s.id, "dan").await;
+    let body = json!({ "name": "Not tonight", "permissions": [], "never": ["connect"] });
+    let role = s.ann.post(&format!("/servers/{}/roles", s.id), body).await.ok(201);
+    let role = text(&role["id"]);
+    let held = format!("/channels/{}/members/{}/roles/{role}", s.lounge, dan.id);
+    s.ann.put(&held, Value::Null).await.ok(204);
+    let join = |channel: &str| format!("/channels/{channel}/call");
+    dan.post(&join(&s.lounge), Value::Null).await.ok(403);
+
+    let all = [device(&s.bob, json!([])).await, device(&s.cat, json!([])).await];
+    s.media.set(json!({ (s.lounge.as_str()): all }));
+    let (_, one, _) = s.split().await;
+    dan.post(&join(&one), Value::Null).await.ok(403);
+    s.bob.post(&join(&one), Value::Null).await.ok(200);
+}
+
+#[sqlx::test]
+async fn whom_one_may_not_move_alone_is_asked_in_a_split_too(db: PgPool) {
+    let s = Scene::start(db).await;
+    let roles = format!("/servers/{}/roles", s.id);
+    // Nobody but the owner may move Bob.
+    let role = s.ann.give_role(&s.id, &s.bob, json!([])).await;
+    let guarded = json!({ "protection": { "move": [] } });
+    s.ann.patch(&format!("{roles}/{role}"), guarded).await.ok(200);
+    // Cat ranks above Max in the lounge, and nowhere else.
+    let role = json!({ "name": "Host", "permissions": [] });
+    let role = text(&s.ann.post(&roles, role).await.ok(201)["id"]);
+    s.ann.patch(&format!("{roles}/{role}"), json!({ "position": 3 })).await.ok(200);
+    let held = format!("/channels/{}/members/{}/roles/{role}", s.lounge, s.cat.id);
+    s.ann.put(&held, Value::Null).await.ok(204);
+
+    let maxs = device(&s.max, json!([])).await;
+    let bobs = device(&s.bob, json!([])).await;
+    let cats = device(&s.cat, json!([])).await;
+    s.media.set(json!({ (s.lounge.as_str()): [maxs, bobs, cats] }));
+    for who in [&s.bob, &s.cat] {
+        let path = format!("/channels/{}/call/members/{}/removal", s.lounge, who.id);
+        s.max.put(&path, Value::Null).await.ok(403);
+    }
+    let (people, one, _) = s.split().await;
+    assert_eq!(people, json!([result(&s.bob, "asked"), result(&s.cat, "asked")]));
+    s.media.wait_for(&s.lounge, &[&maxs, &bobs, &cats]).await;
+
+    // The same when everyone is brought back.
+    s.bob.post(&s.path("/answer"), json!({ "go": true })).await.ok(204);
+    s.media.set(json!({ (s.lounge.as_str()): [maxs, cats], (one.as_str()): [bobs] }));
+    let back = s.max.post(&s.path("/end"), Value::Null).await.ok(200);
+    assert_eq!(back, json!([result(&s.bob, "asked")]));
+    // The owner may move him.
+    let back = s.ann.post(&s.path("/end"), Value::Null).await.ok(200);
+    assert_eq!(back, json!([result(&s.bob, "moved")]));
+}
+
+#[sqlx::test]
 async fn teams_can_be_shown_without_moving_anyone(db: PgPool) {
     let s = Scene::start(db).await;
     let mut bobs = Phone::new(&s.bob, &s.lounge).await;
@@ -400,4 +456,9 @@ async fn teams_can_be_shown_without_moving_anyone(db: PgPool) {
     s.max.delete(&own).await.ok(204);
     wait(&mut live, |now| now["shown_teams"].is_null()).await;
     s.media.wait_for(&s.lounge, &[&inside[0], &inside[1]]).await;
+
+    // The names are words, which a lockdown can leave to moderators.
+    let lockdown = json!({ "minutes": 5, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    s.bob.put(&own, two_teams(&[&s.bob], &[&s.cat])).await.ok(403);
 }

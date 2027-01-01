@@ -839,6 +839,33 @@ async fn taking_a_guest_out_ends_the_pass_with_all_its_uses(db: PgPool) {
 
 /// Number 5.
 #[sqlx::test]
+async fn a_guest_stays_behind_when_the_call_is_split(db: PgPool) {
+    let s = Scene::start(db).await;
+    let bob = s.server.join(&s.ann, &s.id, "bob").await;
+    let bobs = device(&bob, json!([])).await;
+    let gus = s.guest(&s.code().await, "Gus").await;
+    let guss = gus.device(microphone());
+    s.room(&[&bobs, &guss]);
+    let teams = json!({ "teams": [
+        { "name": "Team 1", "people": [bob.id, gus.client.id] },
+        { "name": "Team 2", "people": [s.ann.id] },
+    ] });
+    let done = s.ann.post(&format!("/channels/{}/teams", s.lounge), teams).await.ok(200);
+    let results: Vec<_> =
+        done["people"].as_array().unwrap().iter().map(|person| text(&person["result"])).collect();
+    assert_eq!(results, ["moved", "refused", "moved"]);
+    s.media.wait_for(&s.lounge, &[&guss]).await;
+
+    // Their pass is still for the first channel, and nothing lets them into the other.
+    let one = text(&done["teams"][0]);
+    let call = gus.client.post("/guest/call", Value::Null).await.ok(200);
+    assert_eq!(call["room"], json!(s.lounge));
+    gus.client.post(&format!("/channels/{one}/call"), Value::Null).await.ok(401);
+    s.media.set(json!({ (one.as_str()): [bobs, guss], (s.lounge.as_str()): [s.anns] }));
+    s.media.wait_for(&one, &[&bobs]).await;
+}
+
+#[sqlx::test]
 async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     let s = Scene::start(db).await;
     let (later, code) = (s.code().await, s.code().await);

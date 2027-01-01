@@ -55,7 +55,8 @@ that the app uses for [verified people](call-keys.md#what-the-app-shows). That t
 and the mark still tells them apart. The app draws the mark itself, outside the name, so nobody can type one.
 
 **A guest is never alone.** They get in only while a member is in the call. When the last member leaves, the guests have 60 seconds before they are taken
-out. Otherwise a link that got around would give strangers free calls on someone's machine.
+out. Otherwise a link that got around would give strangers free calls on someone's machine. The same goes when the call is
+[split into teams](server-api.md#teams): a guest stays in the channel of their pass, and never comes along to a team's.
 
 ## What a guest can reach
 
