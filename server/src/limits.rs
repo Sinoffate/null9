@@ -72,6 +72,7 @@ pub struct Limits {
     tasks: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
@@ -152,6 +153,7 @@ impl Default for Limits {
             tasks: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
@@ -333,6 +335,11 @@ impl Limits {
 
     pub fn typing(&self, session: Uuid) -> Result<()> {
         self.typing.take(session)
+    }
+
+    /// For the emoji that float over a stream.
+    pub fn stream_reaction(&self, user: Uuid) -> Result<()> {
+        self.stream_reactions.take(user)
     }
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {

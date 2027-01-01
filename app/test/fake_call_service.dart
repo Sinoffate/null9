@@ -140,6 +140,31 @@ class FakeStreaming implements Streaming {
   @override
   Widget? preview;
 
+  /// How the picture does now.
+  StreamDetails? details;
+  bool canMeasure = true;
+
+  /// Whether someone asks how it does.
+  bool isMeasured = false;
+
+  @override
+  Stream<StreamDetails?>? measure({required Duration every}) {
+    if (!canMeasure) return null;
+    late final StreamController<StreamDetails?> looks;
+    Timer? timer;
+    looks = StreamController(
+      onListen: () {
+        isMeasured = true;
+        timer = Timer.periodic(every, (_) => looks.add(details));
+      },
+      onCancel: () {
+        isMeasured = false;
+        timer?.cancel();
+      },
+    );
+    return looks.stream;
+  }
+
   @override
   Future<void> stop() async {
     stops++;
@@ -366,6 +391,26 @@ class FakeCallService implements CallService {
     if (fixError case final error?) throw error;
   }
 
+  MicrophoneTrouble? microphoneTrouble;
+  bool evensVoices = false;
+  bool hasMicrophoneAlerts = false;
+
+  /// Says that others may hear this person badly.
+  void findTrouble(MicrophoneTrouble? trouble) {
+    microphoneTrouble = trouble;
+    _change();
+  }
+
+  /// Says whose encryption does not work, by [CallPerson.id].
+  void findOverdue(Set<String> people) => _change(overdue: people);
+
+  @override
+  void setEvenVoices(bool isOn) => evensVoices = isOn;
+  @override
+  void setMicrophoneAlerts(bool isOn) => hasMicrophoneAlerts = isOn;
+  @override
+  void closeMicrophoneTrouble() => findTrouble(null);
+
   /// Changes the state as a call does, and leaves the rest of it as it is.
   void _change({
     bool? isMuted,
@@ -377,6 +422,7 @@ class FakeCallService implements CallService {
     FinishedRecording? end,
     CallWhispers? whispers,
     PhoneBreak? phone,
+    Set<String>? overdue,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -384,6 +430,7 @@ class FakeCallService implements CallService {
       phase: old.phase,
       isMuted: muted,
       microphoneProblem: microphoneProblem,
+      microphoneTrouble: microphoneTrouble,
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
@@ -396,6 +443,7 @@ class FakeCallService implements CallService {
       notPrivate: old.notPrivate,
       recordings: recordings ?? old.recordings,
       whispers: whispers ?? old.whispers,
+      overdue: overdue ?? old.overdue,
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
       phone: phone ?? old.phone,
@@ -571,9 +619,9 @@ class FakeCallService implements CallService {
   bool _wasMuted = false;
 
   @override
-  Future<void> setDeafened(bool deafened) async {
+  Future<void> setDeafened(bool deafened, {bool staysMuted = false}) async {
     if (deafened) _wasMuted = state.value.isMuted;
-    _change(isMuted: deafened || _wasMuted, isDeafened: deafened);
+    _change(isMuted: deafened || staysMuted || _wasMuted, isDeafened: deafened);
   }
 
   @override

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call_check/check_window.dart';
 import '../cameras/camera_settings.dart';
+import '../control/programs.dart';
 import '../headset/headset_buttons.dart';
 import '../headset/headset_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
@@ -141,6 +142,7 @@ class _SoundPageState extends State<SoundPage> {
               _ => null,
             },
             usesButton: voice.usesButton,
+            hasSigns: widget.settings.triesLater,
           ),
           if (VoiceScope.makingWayOf(context) case final way?)
             MakingWaySettings(way: way),
@@ -170,13 +172,25 @@ class HotkeysPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: context.palette.page(top: 12),
-    child: HotkeySettings(
-      hotkeys: VoiceScope.hotkeysOf(context)!,
-      system: KeySystem.current,
-      hasCameras: settings.triesNext,
-      sounds: hotkeysOn(SoundboardScope.of(context)),
-      whispers: WhisperScope.of(context)?.keys ?? const [],
-      showsLater: settings.triesLater,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        HotkeySettings(
+          hotkeys: VoiceScope.hotkeysOf(context)!,
+          system: KeySystem.current,
+          hasCameras: settings.triesNext,
+          hasSigns: settings.triesLater,
+          sounds: hotkeysOn(SoundboardScope.of(context)),
+          whispers: WhisperScope.of(context)?.keys ?? const [],
+          showsLater: settings.triesLater,
+        ),
+        if (ProgramsScope.pageOf(context) case final open?)
+          TextButton(
+            onPressed: open,
+            child: const Text('Let a button box or a script press buttons'),
+          ),
+      ],
     ),
   );
 }

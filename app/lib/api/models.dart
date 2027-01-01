@@ -202,6 +202,7 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasStreamReactions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -247,6 +248,7 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -375,6 +377,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether the server passes on reactions to streams.
+  final bool hasStreamReactions;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -437,6 +442,7 @@ class ServerDetails extends ServerSummary {
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    hasStreamReactions: hasStreamReactions,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
@@ -783,6 +789,8 @@ class Caller {
     this.hasCameraOn = false,
     this.isCameraStopped = false,
     this.watchGroups = const [],
+    this.raisedHand,
+    this.breakMinutes,
   });
 
   Caller.fromJson(Json json)
@@ -799,7 +807,9 @@ class Caller {
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
-      ];
+      ],
+      raisedHand = json['raised_hand'] as int?,
+      breakMinutes = json['break_minutes'] as int?;
 
   /// By a moderator.
   final bool isMuted;
@@ -831,6 +841,12 @@ class Caller {
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
+  /// The place of their hand among the raised ones, from 1. Null while it is down.
+  final int? raisedHand;
+
+  /// For how many full minutes they have been on a break. Null without one.
+  final int? breakMinutes;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -843,6 +859,8 @@ class Caller {
       other.isRecording == isRecording &&
       other.hasCameraOn == hasCameraOn &&
       other.isCameraStopped == isCameraStopped &&
+      other.raisedHand == raisedHand &&
+      other.breakMinutes == breakMinutes &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -857,12 +875,15 @@ class Caller {
     hasCameraOn,
     isCameraStopped,
     Object.hashAll(watchGroups),
+    raisedHand,
+    breakMinutes,
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups)';
+      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
+      '$raisedHand, $breakMinutes)';
 }
 
 @immutable
@@ -1566,16 +1587,21 @@ class CallGrant {
     required this.url,
     required this.token,
     this.screenLimits = const ScreenLimits(),
+    this.hasSigns = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
-      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json);
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      hasSigns = json['has_signs'] as bool? ?? false;
 
   final String url;
   final String token;
   final ScreenLimits screenLimits;
+
+  /// Whether the server knows raised hands and breaks. Older ones don't.
+  final bool hasSigns;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

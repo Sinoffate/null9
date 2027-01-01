@@ -1895,13 +1895,17 @@ void main() {
   test('deletes an account, and hands over or deletes a server', () async {
     answer = (request, _) => reply(request, 204);
     await api.deleteAccount('long enough');
-    await api.handOver('s1', 'u2');
+    await api.handOver('s1', 'u2', 'long enough', proof: const CodeProof('1'));
     await api.deleteServer('s1');
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
         ('POST', '/api/v1/me/delete', '{password: long enough}'),
-        ('PUT', '/api/v1/servers/s1/owner', '{user_id: u2}'),
+        (
+          'PUT',
+          '/api/v1/servers/s1/owner',
+          '{user_id: u2, password: long enough, code: 1}',
+        ),
         ('DELETE', '/api/v1/servers/s1', 'null'),
       ],
     );
@@ -2099,6 +2103,25 @@ void main() {
       };
       expect(await api.readPicture('p1'), [1, 2, 3]);
       expect(requests.last.$2, '/api/v1/pictures/p1');
+    });
+
+    test('raises and lowers hands, and starts and ends breaks', () async {
+      answer = (request, _) => reply(request, 204);
+      await api.setHand('c1', isUp: true);
+      await api.setHand('c1', isUp: false);
+      await api.lowerHand('c1', 'u2');
+      await api.setBreak('c1', isOn: true);
+      await api.setBreak('c1', isOn: false);
+      expect(
+        [for (final (method, path, _, _) in requests) '$method $path'],
+        [
+          'PUT /api/v1/channels/c1/call/hand',
+          'DELETE /api/v1/channels/c1/call/hand',
+          'DELETE /api/v1/channels/c1/call/members/u2/hand',
+          'PUT /api/v1/channels/c1/call/break',
+          'DELETE /api/v1/channels/c1/call/break',
+        ],
+      );
     });
 
     test('takes a join sound as it is, and gives it back', () async {

@@ -212,7 +212,12 @@ abstract interface class Null9Api implements FileSource {
   Future<List<String>> moveIn(String serverId, Json moveIn);
 
   /// Makes another member the owner.
-  Future<void> handOver(String serverId, String userId);
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  });
   Future<void> deleteServer(String serverId);
 
   /// Answers with the invite's code. Whoever joins with it gets the role.
@@ -442,6 +447,16 @@ abstract interface class Null9Api implements FileSource {
 
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
+
+  /// Raises or lowers this person's hand in the call that this device is in.
+  Future<void> setHand(String channelId, {required bool isUp});
+
+  /// Lowers the hand of someone else.
+  Future<void> lowerHand(String channelId, String userId);
+
+  /// Shows others that this person is back soon, or ends that. The microphone has to be
+  /// closed first, because the server shows it only for someone who is muted.
+  Future<void> setBreak(String channelId, {required bool isOn});
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.

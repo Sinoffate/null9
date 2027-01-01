@@ -115,10 +115,12 @@ async fn a_call_rings_until_someone_answers_and_both_hear_how_it_goes(db: PgPool
     // Each hears what the other does, also without the media server.
     let muted = json!({
         "type": "voice_state", "conversation_id": p.id, "muted": true, "deafened": false,
+        "voice_effect": true,
     });
     hers.live.say(muted).await;
     let news = hears(&mut ann_live, "answered").await;
     assert_eq!(news["people"][&p.tess.id]["self_muted"], true);
+    assert_eq!(news["people"][&p.tess.id]["voice_effect"], true);
     assert!(news["people"][&p.ann.id]["self_muted"].is_null());
 
     anns.leave().await;

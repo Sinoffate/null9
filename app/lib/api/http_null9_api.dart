@@ -701,8 +701,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> handOver(String serverId, String userId) =>
-      _ask('PUT', '/servers/$serverId/owner', body: {'user_id': userId});
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/owner',
+    body: {'user_id': userId, ..._proven(password, proof)},
+  );
 
   @override
   Future<void> deleteServer(String serverId) =>
@@ -1274,6 +1282,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
+
+  @override
+  Future<void> setHand(String channelId, {required bool isUp}) =>
+      _ask(isUp ? 'PUT' : 'DELETE', '/channels/$channelId/call/hand');
+
+  @override
+  Future<void> lowerHand(String channelId, String userId) =>
+      _ask('DELETE', '/channels/$channelId/call/members/$userId/hand');
+
+  @override
+  Future<void> setBreak(String channelId, {required bool isOn}) =>
+      _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
 
   @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>

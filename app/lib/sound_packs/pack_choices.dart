@@ -12,7 +12,7 @@ import 'sound_pack.dart';
 /// The sounds that a pack from [choices] would have. The original ones are not among them,
 /// because everyone has those.
 List<Tone> tonesToShare(Map<Tone, ToneChoice> choices) => [
-  for (final tone in Tone.values)
+  for (final tone in packTones)
     if (choices[tone] case final choice?
         when choice.file != null || choice.style != ToneStyle.original)
       tone,
@@ -70,7 +70,8 @@ Future<Map<Tone, ToneChoice>> choicesFor(
 ) async {
   try {
     return {
-      for (final tone in Tone.values)
+      ...before,
+      for (final tone in packTones)
         tone: switch ((pack.sounds[tone], before[tone] ?? const ToneChoice())) {
           (null, final choice) => choice.withStyle(ToneStyle.original),
           (final samples?, final choice) => choice.withFile(

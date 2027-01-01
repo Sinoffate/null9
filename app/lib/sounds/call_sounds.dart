@@ -167,6 +167,9 @@ class CallSounds {
     }
   }
 
+  /// Says that someone else raised a hand.
+  void sayHandUp() => _announce(Tone.hand);
+
   /// Asks whether the person is still there.
   void askStillThere() {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));

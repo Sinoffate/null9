@@ -2,6 +2,7 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include "../../native/control_command/control_command.h"
 #include "flutter_window.h"
 #include "links.h"
 #include "tray.h"
@@ -17,6 +18,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+
+  // A command for the copy that runs, such as `null9 mute`.
+  int exit_code = EXIT_SUCCESS;
+  if (RunControlCommand(command_line_arguments, &exit_code)) return exit_code;
 
   // The copy that runs already takes the link of an invite.
   if (Links::OpenOther(kWindowClassName, command_line_arguments)) {
