@@ -3,7 +3,7 @@
 # docker build -t null9-server -f server/Dockerfile .
 #
 # The Debian that builds must not be newer than the one below that runs the program.
-FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS build
+FROM rust:1.101.0-slim-bookworm@sha256:caa025454039d15b7ee1b7b546feda744fd691614fb9a9299c92b33459e0d7de AS build
 WORKDIR /build/server
 COPY call-keys ../call-keys
 COPY app/CHANGELOG.md ../app/CHANGELOG.md
