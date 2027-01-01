@@ -333,7 +333,13 @@ pub async fn create(
     if !access.channel(channel_id).contains(needed) {
         return Err(Error::Forbidden("You may not start a video in that channel."));
     }
-    let new = streams::New { channel_id, title, nonce: body.nonce, video_from: Some(YOUTUBE) };
+    let new = streams::New {
+        channel_id,
+        title,
+        nonce: body.nonce,
+        video_from: Some(YOUTUBE),
+        may_be_planned: false,
+    };
     let begun = streams::begin(&mut tx, &access, caller, new).await?;
     if begun.is_new {
         sqlx::query(
@@ -643,11 +649,17 @@ mod tests {
             calls: None,
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            guests: true,
+            own_login: None,
+            machine: crate::health::Machine::real(None, None, None, None),
+            spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {
@@ -655,7 +667,7 @@ mod tests {
                  WHERE s.ended_at IS NULL ORDER BY 1";
             sqlx::query_scalar(running).fetch_all(&db).await.unwrap()
         };
-        let caller = Caller { user_id: ann, session_id: Uuid::now_v7() };
+        let caller = Caller { user_id: ann, session_id: Uuid::now_v7(), token_hash: [0; 32] };
         let connection = Uuid::now_v7();
         let mut heard = app.videos.connect(&caller, connection);
         app.videos.set(connection, Some((watched, channel)));
@@ -663,10 +675,10 @@ mod tests {
         // Watching counts as using the channel, so that a temporary one stays.
         let mut calls = calls::Seen::default();
         let wait = Duration::from_millis(50);
-        calls::end_removals(&app, &mut calls, &[]).await.unwrap();
-        clock::sleep(wait).await;
         let now = Instant::now();
-        calls::end_removals(&app, &mut calls, &[]).await.unwrap();
+        calls::end_removals(&app, &mut calls, &[], now).await.unwrap();
+        let now = now + wait;
+        calls::end_removals(&app, &mut calls, &[], now).await.unwrap();
         assert!(!calls.is_over(now, channel, wait));
         assert!(calls.is_over(now, server, wait), "nobody is there");
 
@@ -733,7 +745,8 @@ mod tests {
     #[tokio::test]
     async fn an_app_that_is_too_slow_loses_its_connection() {
         let videos = Videos::default();
-        let caller = Caller { user_id: Uuid::now_v7(), session_id: Uuid::now_v7() };
+        let caller =
+            Caller { user_id: Uuid::now_v7(), session_id: Uuid::now_v7(), token_hash: [0; 32] };
         let connection = Uuid::now_v7();
         let mut heard = videos.connect(&caller, connection);
         let video = Uuid::now_v7();

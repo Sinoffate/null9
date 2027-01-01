@@ -30,6 +30,9 @@ pub enum EntryKind {
     Commit,
     Message,
     Erased,
+    /// The place of a message whose contents never came to the server. Whoever sent it sends
+    /// it again, with the same id.
+    Ended,
 }
 
 /// One entry of the line, as the server gives it.
@@ -148,6 +151,10 @@ impl Change<'_> {
             events.push(Event::Erased { number: entry.number, sent_at: entry.sent_at });
             return Ok(());
         }
+        if entry.kind == EntryKind::Ended {
+            // It leaves no sign here. If the message never comes again, its count is missing.
+            return Ok(self.send_again(conversation.id, entry.nonce)?);
+        }
         let mut group = self.group(conversation.group_id)?.ok_or(Error::Storage)?;
         if entry.group_id != conversation.group_id || entry.epoch != group.epoch().as_u64() {
             return Err(Trouble::Entry(Rule::WrongGroup));
@@ -163,7 +170,7 @@ impl Change<'_> {
             EntryKind::Proposal => self.take_proposal(conversation, &mut group, entry),
             EntryKind::Commit => self.take_commit(conversation, &mut group, entry, events),
             EntryKind::Message => self.take_message(conversation, &mut group, entry, events),
-            EntryKind::Erased => Ok(()),
+            EntryKind::Erased | EntryKind::Ended => Ok(()),
         }
     }
 
@@ -207,7 +214,7 @@ impl Change<'_> {
             // From here on it is one of the open proposals, like anyone else's. The row
             // stays until someone made the commit.
             EntryKind::Proposal => return self.take_proposal(conversation, group, entry),
-            EntryKind::Erased => {}
+            EntryKind::Erased | EntryKind::Ended => {}
         }
         self.db.execute("DELETE FROM outbox WHERE nonce = ?1", [entry.nonce])?;
         Ok(())
@@ -356,7 +363,7 @@ impl Change<'_> {
         let opened = content::open(&text);
         let missing = self.count(conversation, &from, opened.count, entry.number)?;
         let is_new = match opened.id {
-            Some(id) => !self.has_message(conversation.id, id)?,
+            Some(id) => !self.has_message(conversation.id, id, entry.number)?,
             None => true,
         };
         let id = opened.id.filter(|_| is_new);
@@ -387,11 +394,15 @@ impl Change<'_> {
         Ok(())
     }
 
-    pub fn has_message(&self, conversation: Uuid, id: Uuid) -> Result<bool> {
+    /// Whether a message with this id is there already. The entry `number` itself may be,
+    /// from a copy.
+    fn has_message(&self, conversation: Uuid, id: Uuid, number: u64) -> Result<bool> {
         Ok(self
             .db
-            .prepare_cached("SELECT 1 FROM message WHERE conversation = ?1 AND id = ?2")?
-            .exists(params![conversation, id])?)
+            .prepare_cached(
+                "SELECT 1 FROM message WHERE conversation = ?1 AND id = ?2 AND number <> ?3",
+            )?
+            .exists(params![conversation, id, number])?)
     }
 
     /// How many messages of this device never arrived before this one. Those that the server
@@ -451,7 +462,7 @@ impl Change<'_> {
         // Someone may have used its id for theirs, if this one was put back in between. That
         // must not stop the line, and the id stays with whoever came first here.
         let mut opened = content::open(content.as_bytes());
-        if self.has_message(conversation.id, id)? {
+        if self.has_message(conversation.id, id, entry.number)? {
             opened.id = None;
         }
         self.keep(conversation, entry, Some(self.me), &Kept::new(content.as_bytes(), &opened))?;
@@ -459,11 +470,16 @@ impl Change<'_> {
         Ok(id)
     }
 
-    pub fn has_entry(&self, conversation: Uuid, number: u64) -> Result<bool> {
+    /// Whether something else than the message with this nonce has that place in the line. The
+    /// message itself may be there from a copy.
+    pub fn is_taken(&self, conversation: Uuid, nonce: Uuid, number: u64) -> Result<bool> {
         Ok(self
             .db
-            .prepare_cached("SELECT 1 FROM message WHERE conversation = ?1 AND number = ?2")?
-            .exists(params![conversation, number])?)
+            .prepare_cached(
+                "SELECT 1 FROM message WHERE conversation = ?1 AND number = ?2
+                    AND id IS NOT (SELECT id FROM outbox WHERE nonce = ?3)",
+            )?
+            .exists(params![conversation, number, nonce])?)
     }
 
     /// The server took it, but this device was put back before it came to that entry.

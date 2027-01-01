@@ -4,7 +4,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, Live, Reply, TestServer, text};
+use crate::{
+    common::{Client, Live, Reply, TestServer, text},
+    planned,
+};
 
 const YOUTUBE_ID: &str = "dQw4w9WgXcQ";
 
@@ -225,6 +228,33 @@ async fn a_video_stands_among_the_streams(db: PgPool) {
     assert_eq!(known, [second.parse::<Uuid>().unwrap()]);
     anns.say("video_watch").await;
     assert_eq!(anns.closed().await, "over");
+}
+
+/// Nothing may be in front of YouTube's player, and a planned stream is not a video.
+#[sqlx::test]
+async fn a_video_shows_no_counter_and_begins_no_planned_stream(db: PgPool) {
+    let s = Scene::new(db.clone()).await;
+    let server = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
+    assert_eq!(server["has_videos"], true);
+    let mut plan = planned::plan(&s.lounge, "My stream", 0);
+    plan["starts_at"] = json!(planned::in_minutes(30));
+    plan["is_stream"] = json!(true);
+    planned::make(&s.ann, &s.id, plan).await.ok(201);
+
+    let video = start(&s.ann, &s.lounge, "").await;
+    let (begun, may_begin): (i64, bool) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM planned_events WHERE stream_id IS NOT NULL), may_be_planned
+         FROM streams",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((begun, may_begin), (0, false));
+
+    let path = format!("/channels/{}/counters", s.lounge);
+    let counter = s.ann.post(&path, json!({ "name": "Deaths" })).await.ok(201);
+    let body = json!({ "counter_id": counter["id"], "corner": "top_left" });
+    s.ann.put(&format!("/streams/{video}/counter"), body).await.ok(409);
 }
 
 #[sqlx::test]

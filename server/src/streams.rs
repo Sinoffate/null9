@@ -2,7 +2,7 @@
 //! rules are in `docs/streams.md`. The picture never comes past here.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
 
@@ -17,6 +17,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    counters,
     error::{Error, Result, is_duplicate},
     events::{self, Event},
     extract::{Json, Path, Query},
@@ -25,7 +26,7 @@ use crate::{
     messages::{self, Message, NONCE_USED},
     overrides::Place,
     permissions::Permissions,
-    text,
+    planned, stream_follows, text,
 };
 
 type State = axum::extract::State<App>;
@@ -42,6 +43,17 @@ pub struct Create {
     title: String,
     /// As for a message.
     nonce: Uuid,
+    /// Whether people who follow this person hear of it. An app that doesn't know of this
+    /// never asked its user, so then nobody does.
+    #[serde(default)]
+    tell_followers: bool,
+    /// False if it is not the one that this person planned in that channel.
+    #[serde(default = "yes")]
+    is_planned: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Serialize)]
@@ -92,11 +104,29 @@ pub async fn create(
     if !access.channel(channel_id).contains(Permissions::STREAM) {
         return Err(Error::Forbidden("You may not stream in that channel."));
     }
-    let new = New { channel_id, title, nonce: body.nonce, video_from: None };
+    let new = New {
+        channel_id,
+        title,
+        nonce: body.nonce,
+        video_from: None,
+        may_be_planned: body.is_planned,
+    };
     let begun = begin(&mut tx, &access, caller, new).await?;
+    if begun.is_new && body.is_planned {
+        planned::stream_started(&mut tx, caller.user_id, channel_id, begun.id).await?;
+    }
     let message = messages::by_id(&mut tx, begun.id, caller.user_id).await?;
     tx.commit().await?;
     app.keys.end_streams(&begun.ended);
+    if begun.is_new && body.tell_followers {
+        let stream = stream_follows::Started {
+            streamer: caller.user_id,
+            server_id: access.server_id,
+            channel_id,
+            message_id: begun.id,
+        };
+        stream_follows::tell(&app, stream);
+    }
     let status = if begun.is_new { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(Started { message, server_key })))
 }
@@ -107,6 +137,8 @@ pub struct New {
     pub nonce: Uuid,
     /// For a video that people watch together: the service that has it. No device streams it.
     pub video_from: Option<&'static str>,
+    /// Whether a stream that this person planned in that channel can begin with it.
+    pub may_be_planned: bool,
 }
 
 pub struct Begun {
@@ -150,6 +182,8 @@ pub async fn begin(
         }
         return Ok(Begun { id, is_new: false, ended: Vec::new() });
     }
+    // Its title is a message that everyone in the channel sees.
+    access.require_open(new.channel_id)?;
 
     let session = new.video_from.is_none().then_some(caller.session_id);
     let ended: Vec<Uuid> = match session {
@@ -194,13 +228,14 @@ pub async fn begin(
         other => other?,
     };
     let inserted = sqlx::query(
-        "INSERT INTO streams (message_id, channel_id, session_id, video_from)
-         VALUES ($1, $2, $3, $4)",
+        "INSERT INTO streams (message_id, channel_id, session_id, video_from, may_be_planned)
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(id)
     .bind(new.channel_id)
     .bind(session)
     .bind(new.video_from)
+    .bind(new.may_be_planned)
     .execute(&mut *db)
     .await;
     match inserted {
@@ -308,6 +343,7 @@ pub async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<bool> {
     .await?;
     let Some((channel, server_id)) = ended else { return Ok(false) };
     sqlx::query("DELETE FROM videos WHERE message_id = $1").bind(id).execute(&mut *db).await?;
+    counters::take_off_stream(db, id).await?;
     events::emit(db, server_id, Event::MessageUpdated { channel, message: id }).await?;
     Ok(true)
 }
@@ -331,6 +367,20 @@ pub async fn is_running(
     .fetch_one(db)
     .await?;
     Ok(found)
+}
+
+/// Which of these have not ended.
+pub async fn still_running(db: &PgPool, ids: &[Uuid]) -> Result<HashSet<Uuid>> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let running: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT message_id FROM streams WHERE message_id = ANY($1) AND ended_at IS NULL",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    Ok(running.into_iter().collect())
 }
 
 /// Ends what is still shared of streams that have ended, such as one that was ended while its

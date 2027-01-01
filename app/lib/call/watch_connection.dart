@@ -94,6 +94,8 @@ class WatchConnection implements ShareConnection {
       connections,
     );
     connections.isStereo = (track) => isShareSoundIn(room, track);
+    connections.isWatched = (track) => encryption.isWatched(room, track);
+    connections.setNewer = encryption.setNewer;
     final ended = Completer<void>();
     final events = room.createListener();
     Timer? checks;

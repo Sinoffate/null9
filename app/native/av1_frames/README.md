@@ -1,7 +1,8 @@
 # Encrypted AV1
 
 Two small steps around the encryption of AV1 shares
-([#536](https://github.com/Sinoffate/null9/issues/536)). Nothing in the app sends AV1 yet.
+([#536](https://github.com/Sinoffate/null9/issues/536)). The apps for
+Windows and Linux send and play it, if someone chooses it.
 
 WebRTC reads an AV1 frame to cut it into packets, but only after the frame was encrypted. It finds
 nothing it knows, and viewers get no picture. So:

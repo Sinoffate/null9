@@ -20,6 +20,7 @@ class LookPreview extends StatelessWidget {
     Widget row(IconData icon, String text, {bool isOpen = false}) => ListButton(
       icon: icon,
       text: text,
+      mayCut: true,
       colour: isOpen ? palette.listText : palette.listMuted,
       isBold: isOpen,
       isSelected: isOpen,

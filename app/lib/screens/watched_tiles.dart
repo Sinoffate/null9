@@ -245,7 +245,9 @@ class _Tile extends StatelessWidget {
     final buttons = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        StreamButtons(source: WatchedShareSource(session, share)),
+        StreamButtons(
+          source: WatchedShareSource(session, share, canReact: false),
+        ),
         IconButton(
           tooltip: 'Make $name large',
           onPressed: onLarge,

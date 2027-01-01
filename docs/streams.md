@@ -46,6 +46,9 @@ The person chooses the channel when they start. It decides who may do what:
 | See that there is a stream, its title and its chat | `view_channel` |
 | Write in the chat | `send_messages`, and `attach_files` for files |
 | Delete what others wrote | `manage_messages` |
+| Guess in a [prediction](server-api.md#predictions) on the stream | Watching it, and `send_messages` |
+| Play [bingo](server-api.md#bingo-beside-a-stream) beside the stream | Watching it, and `send_messages` |
+| Show a [counter](server-api.md#counters) of that channel over one's own stream | Being the person who streams |
 
 - **Sound** is off until the person switches it on in the start window. It works like
   [the sound of a share](watch-keys.md#the-sound-of-a-share), with the same keys and
@@ -134,8 +137,9 @@ log, and "Threads".
 
 - A voice channel holds only such messages and the replies to them. Anything else is
   refused, as now.
-- The message about a new stream does not make a channel unread, and tells nobody. Mentions
-  in the chat do, as in every thread.
+- The message about a new stream does not make a channel unread, and tells nobody but
+  [people who asked for it](server-api.md#following-someones-streams), if the streamer allows
+  that. Mentions in the chat do, as in every thread.
 - The chat stays when the stream ends, like any other message. If the channel is deleted, it
   is gone with it.
 - Someone who was taken out of a stream by the person who streams can still read and write
@@ -148,11 +152,64 @@ two stand side by side:
 - The sign "Encrypted" stands with the picture and never with the chat.
 - The window that explains encryption says that the chat and the title are not part of it.
 
+## How a stream went
+
+Whoever streamed can look afterwards how it went. A line, "Your stream ended. See how it went.",
+stands where the running stream was. It waits while streamer mode is on, and goes with the next stream. Later,
+the stream has the same button under "Ended streams". Until the switch "Try what comes after
+0.5.0" is gone, nothing is counted without it.
+
+- **It counts** how long the stream was, how many people watched at once and in all, and how long the picture was
+  smooth. It names the three longest times in which it was not, with the reason and what helps.
+- **Everything is counted on the device that streams.** The server gets no new message, and the app logs
+  nothing about it.
+- **Who watched is never kept.** The app holds the ids of the viewers in memory while the stream runs, so that someone
+  who comes back counts once. At the end only the two numbers are left.
+- **The last ten stay on the device,** with their title and their channel. The person can delete each or all. Signing
+  out deletes them, and so does everything else that ends the sign-in.
+- **It knows only the way to the media server.** It can't know how the picture looked for a viewer, and the page says so.
+
+The app looks every 2 seconds while someone watches. The same numbers as in [the details of a
+stream](design/main-screens.md#the-details-of-a-stream) decide: lost packets, a slow connection or a slow device. A long delay does
+not count, because the picture is smooth all the same. Trouble shorter than 10 seconds is left out. In the first 10
+seconds of a picture it must last 30, because the media library first has to find out how fast the connection is.
+
+Null9 can't always know it all, and says so on the page:
+
+| Stream | What is missing |
+| --- | --- |
+| From OBS | Everything about the picture, which doesn't go through the app. The rest counts only while Null9 is open |
+| Under Wayland, or encoded by a graphics card | Everything about the picture. The program that sends it gives no numbers yet |
+| Null9 closes during a stream | The whole page. It is made at the end of the stream |
+| A share in a call | The whole page |
+
+## Reactions
+
+Viewers can press an emoji, and it floats up over the picture for everyone who watches. This is for
+[#633](https://github.com/Sinoffate/null9/issues/633), and the app shows it only with the switch
+"Try what comes after 0.5.0".
+
+![Reactions over a stream](design/desktop-stream-reactions.png)
+
+- **Each app draws them** over the picture, at the lower right. They are never in the picture itself. They stay out of the top of it,
+  where the controls lie, and nothing about them can be pressed. When the app has something to say in place
+  of the picture, or over it, there are none.
+- **Whoever streams** sees them over their preview, and as numbers in the panel of the stream.
+- **Many of the same** are one with a number, and there are never more than 12 on a picture. So a flood
+  costs a viewer's computer no more than that.
+- **Each person can turn them off,** in the panel with the emoji or in the panel of their own stream. That
+  holds on this device, for all streams.
+- **Without animations,** as set in the system, they stand still for a moment.
+- **The server can read them,** like the chat, and stores none. [Nobody is told who sent
+  one](server-api.md#reactions-to-a-stream).
+- They need `add_reactions` in the voice channel. Taking someone out of the stream ends theirs too.
+
 ## What this does not hide
 
 Besides what [watch keys](watch-keys.md#what-this-does-not-hide) lists:
 
 - The server and everyone who can see the channel know who streams, when, and the title.
+- The server knows who reacts to a stream, and when.
 - A dishonest server can show a wrong title, or say that someone is or is not in voice. It
   can't show a picture in someone's name without it being on the viewers list as a device
   whose code was not compared.

@@ -26,8 +26,16 @@ services:
       NULL9_TWO_FACTOR_KEY_FILE: /run/secrets/two-factor-key
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
+      # Where a login service sends people back to, if settings.env names one.
+      NULL9_ADDRESS: https://${NULL9_DOMAIN:?run setup.sh first}:${NULL9_HTTPS_PORT:-443}
+      NULL9_LOGIN_CLIENT_SECRET_FILE: /run/secrets/login-client-secret
+      NULL9_LOGIN_CA_FILE: /run/secrets/login-ca.pem
       NULL9_FILES_DIR: /files
+      # Docker keeps this folder next to the database, so it shows how full that disk is.
+      NULL9_DATABASE_DISK: /run/postgresql
       NULL9_UPDATE_DIR: /update
+      NULL9_BACKUP_STATUS: /backup-status
+      NULL9_SPARE_DIR: /spare/takeover
     volumes:
       - database-socket:/run/postgresql
       # A folder made by setup.sh, because a volume would not belong to this user.
@@ -35,11 +43,18 @@ services:
       # How it asks the helper of app-updates.sh for an update, and sees how that goes.
       - {type: bind, source: ./update/request, target: /update/request, bind: *existing}
       - {type: bind, source: ./update/status, target: /update/status, read_only: true, bind: *existing}
+      # How the nightly backups went, to warn the host. It can't see the backups.
+      - {type: bind, source: ./nightly/status, target: /backup-status, read_only: true, bind: *existing}
+      # Which machine is in charge, if there ever was another one. The server stays shut if it
+      # can't read that. Outside the database, so that no copy or backup sets it back.
+      - {type: bind, source: ./spare/takeover, target: /spare/takeover, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/setup-code, target: /run/secrets/setup-code, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/two-factor-key, target: /run/secrets/two-factor-key, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/login-client-secret, target: /run/secrets/login-client-secret, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/login-ca.pem, target: /run/secrets/login-ca.pem, read_only: true, bind: *existing}
     depends_on:
       database: {condition: service_healthy}
     read_only: true
@@ -54,7 +69,9 @@ services:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     # The full error log would include the values of a refused row, such as a
     # message.
-    command: ["postgres", "-c", "listen_addresses=", "-c", "log_error_verbosity=terse"]
+    # The last one is for a spare that spare.sh added once. Without it, what the database
+    # keeps for that one could fill the disk.
+    command: ["postgres", "-c", "listen_addresses=", "-c", "log_error_verbosity=terse", "-c", "max_slot_wal_keep_size=5GB"]
     network_mode: none
     user: postgres
     environment:
@@ -140,8 +157,65 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # The next two are off until backups.sh turns them on. This one backs up the server every
+  # night and restores a backup every week, into a database of its own.
+  backup:
+    profiles: [backups]
+    # The same as for the database, so that its programs fit. The quotes matter: helpers of
+    # app-updates.sh from before this was here refuse a second line that looks like the first.
+    image: "postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    command: [run]
+    network_mode: none
+    user: ${NULL9_USER:?run setup.sh first}
+    env_file: [{path: settings.env, required: false}]
+    environment:
+      # A copy of the machine's own time zone. Without it, night is by UTC.
+      TZ: ":/nightly/localtime"
+      NULL9_BACKUP_COPY: ${NULL9_BACKUP_COPY:-}
+    volumes:
+      - {type: bind, source: ./backup.sh, target: /backup.sh, read_only: true, bind: *existing}
+      - {type: bind, source: ./files, target: /files, read_only: true, bind: *existing}
+      - {type: bind, source: ./nightly, target: /nightly, bind: *existing}
+      # The second folder. If its disk is missing, the other backups must go on, so this may
+      # make an empty folder. backup.sh notices.
+      - {type: bind, source: "${NULL9_BACKUP_COPY:-./nightly}", target: /copy}
+      - {type: volume, source: database-socket, target: /database, read_only: true}
+      # The database for the test. The real one is never in here.
+      - backup-test:/var/lib/postgresql/data
+      - backup-socket:/var/run/postgresql
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+  # Tries whether the Null9 server runs on a restored backup. It sees only that.
+  backup-check:
+    profiles: [backups]
+    # The one that the server uses, which is only ever built or loaded here.
+    image: ${COMPOSE_PROJECT_NAME}-server
+    pull_policy: never
+    command: [check-backups]
+    network_mode: none
+    user: ${NULL9_USER:?run setup.sh first}
+    environment:
+      DATABASE_URL: postgres:///null9?host=/run/postgresql&user=null9
+    volumes:
+      - backup-socket:/run/postgresql
+    healthcheck: {disable: true}
+    depends_on: [backup]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
 volumes:
   database:
   database-socket:
+  backup-test:
+  backup-socket:
   caddy-data:
   caddy-config:

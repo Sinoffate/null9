@@ -247,6 +247,7 @@ async fn deleting_a_message_erases_its_reactions(db: PgPool) {
 /// Whoever could send messages before can also react, and whoever was kept from it cannot.
 #[sqlx::test(migrations = false)]
 async fn the_update_lets_people_react_where_they_can_write(db: PgPool) {
+    crate::common::empty(&db).await;
     let update = null9_server::MIGRATOR.iter().find(|m| m.description == "reactions").unwrap();
     for migration in null9_server::MIGRATOR.iter().filter(|m| m.version < update.version) {
         raw_sql(migration.sql.clone()).execute(&db).await.unwrap();

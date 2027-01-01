@@ -234,12 +234,13 @@ class _Sample {
   final num held;
 }
 
-/// Measures a stream every second for as long as someone listens. Gives null while there
-/// is nothing to measure. [reports] asks for the newest reports, and may throw while the
-/// connection is being rebuilt.
+/// Measures a stream as often as [every] says, for as long as someone listens. Gives null
+/// while there is nothing to measure. [reports] asks for the newest reports, and may throw
+/// while the connection is being rebuilt.
 Stream<StreamDetails?> measureStream({
   required bool isMine,
   required Future<List<StatsReport>> Function() reports,
+  Duration every = const Duration(seconds: 1),
 }) {
   final meter = StreamMeter(isMine: isMine);
   final clock = Stopwatch()..start();
@@ -262,7 +263,7 @@ Stream<StreamDetails?> measureStream({
 
   details = StreamController(
     onListen: () {
-      timer = Timer.periodic(const Duration(seconds: 1), (_) => look());
+      timer = Timer.periodic(every, (_) => look());
       unawaited(look());
     },
     onCancel: () {
