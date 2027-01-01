@@ -226,8 +226,18 @@ is on purpose.
 
 - **Copying from your other device.** After step 4, the phone asks "Copy your messages to Laptop?" It packs
   the history into a sealed file, and sends the key through the own group. The new device deletes the
-  file from the server once it has everything, and the server does so after 7 days at the latest. Only messages go along, never keys of groups.
-  Files don't. Those that the server has no more can come from [another device](direct-connections.md#messages-between-two-people).
+  file from the server once it has everything, and the server does so after 7 days at the latest. Keys of groups never go along.
+- **Files can come along too.** If the old device has any, it says how many and how large, and the person chooses between
+  "Only messages" and "Messages and files". It then sends each file through the server once more, just as it keeps it: sealed, with
+  the key that is only in the message. The newest come first. The new device keeps a file only if one of its messages names it and that
+  message's key opens all of it.
+  - The messages never wait for files. If a file is damaged, or the old device doesn't have it, only that file is
+    missing, and the message says so. The person can copy again, and only what is missing is kept anew.
+  - If either app closes or loses its connection, it goes on later with what is left.
+  - At most 500 MB wait on the server at once, and a file there is deleted after 7 days at the latest. The next ones follow once the
+    new device took some. They count towards the person's space for files until then.
+  - The server could compare the bytes and see that it is a file it had before. It can't open it.
+  - A file that didn't come can still come from [another device](direct-connections.md#messages-between-two-people) while that is connected.
 - **All of it or nothing.** The new device takes the file in as one change. If it is damaged, cut short or gone, everything
   stays as it was, and the person can copy again.
 - **What the old device didn't have itself** is still missing on the new one, and the conversation says where.
@@ -241,7 +251,7 @@ is on purpose.
 - **Without another device,** the [locked backup](#the-locked-backup) brings older messages back. Without that too, they are
   gone. The app says this before signing out of the last device.
 
-The app does this in `app/lib/direct/history_copies.dart`. The new device reads every line first, so that a welcome
+The app does this in `app/lib/direct/history_copies.dart`, and for files in `history_files.dart` next to it. The new device reads every line first, so that a welcome
 from before the copy isn't passed over. A conversation that ended before the new device was there is only in
 the copy. The app shows it as closed, with the people who wrote in it.
 

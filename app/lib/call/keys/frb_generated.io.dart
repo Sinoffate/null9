@@ -315,6 +315,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ConversationState dco_decode_conversation_state(dynamic raw);
 
   @protected
+  CopiedFile dco_decode_copied_file(dynamic raw);
+
+  @protected
+  CopiedFiles dco_decode_copied_files(dynamic raw);
+
+  @protected
   DeviceStanding dco_decode_device_standing(dynamic raw);
 
   @protected
@@ -358,6 +364,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ConversationMember> dco_decode_list_conversation_member(dynamic raw);
+
+  @protected
+  List<CopiedFile> dco_decode_list_copied_file(dynamic raw);
+
+  @protected
+  List<CopiedFiles> dco_decode_list_copied_files(dynamic raw);
 
   @protected
   List<DraftPart> dco_decode_list_draft_part(dynamic raw);
@@ -786,6 +798,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ConversationState sse_decode_conversation_state(SseDeserializer deserializer);
 
   @protected
+  CopiedFile sse_decode_copied_file(SseDeserializer deserializer);
+
+  @protected
+  CopiedFiles sse_decode_copied_files(SseDeserializer deserializer);
+
+  @protected
   DeviceStanding sse_decode_device_standing(SseDeserializer deserializer);
 
   @protected
@@ -831,6 +849,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ConversationMember> sse_decode_list_conversation_member(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<CopiedFile> sse_decode_list_copied_file(SseDeserializer deserializer);
+
+  @protected
+  List<CopiedFiles> sse_decode_list_copied_files(SseDeserializer deserializer);
 
   @protected
   List<DraftPart> sse_decode_list_draft_part(SseDeserializer deserializer);
@@ -1337,6 +1361,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_copied_file(CopiedFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_copied_files(CopiedFiles self, SseSerializer serializer);
+
+  @protected
   void sse_encode_device_standing(
     DeviceStanding self,
     SseSerializer serializer,
@@ -1390,6 +1420,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_conversation_member(
     List<ConversationMember> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_copied_file(
+    List<CopiedFile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_copied_files(
+    List<CopiedFiles> self,
     SseSerializer serializer,
   );
 

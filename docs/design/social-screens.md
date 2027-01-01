@@ -580,6 +580,10 @@ itself:
   came. The question stays until it is answered. After "Not now", "Copy your messages to it" is
   still there under "Your devices". If a copy is damaged or gone, the new device says so and what
   to do. A lost connection needs nobody: loading begins again, and sending brings the question back.
+- **Their files** come along if the person wants that. If there are any, "Copy your files too?" says how many and
+  how large, with "Only messages" and "Messages and files". Then the old device counts them, as in "3 of 12 files", with
+  "Stop". It says so when the rest waits for the new device. A file that didn't come says in its message that the
+  server has it no longer.
 - **"A device that you don't know can read this conversation"** is about a device under the person's
   own name. It stands in place of the message box in each conversation it is in, and a note at the top
   of every page leads there with "Look". Nothing is sent before "Remove it", or before both

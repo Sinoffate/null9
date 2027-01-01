@@ -248,6 +248,71 @@ void main() {
       expect(find.text('248 messages came from “Phone”.'), findsOneWidget);
     });
 
+    testDesktop('bring their files if the person wants that', (tester) async {
+      final it = await openWith(tester, copy(DirectCopyState.offered));
+      it.direct!.files = (files: 12, size: 340 * 1000 * 1000);
+      await tapOn(tester, find.text('Copy them'));
+      expect(
+        find.textContaining('12 files on this device, 340 MB in all'),
+        findsOneWidget,
+      );
+      expect(it.direct!.log, isEmpty);
+      // Anywhere else means neither.
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(it.direct!.log, isEmpty);
+      await tapOn(tester, find.text('Copy them'));
+      await tapOn(tester, find.text('Only messages'));
+      expect(it.direct!.log, ['copy to phone']);
+      await tapOn(tester, find.text('Copy them'));
+      await tapOn(tester, find.text('Messages and files'));
+      expect(it.direct!.log.last, 'copy to phone with files');
+    });
+
+    testDesktop('say how far their files are', (tester) async {
+      DirectCopy files({bool isWaiting = false}) => DirectCopy(
+        sessionId: 'phone',
+        name: 'Phone',
+        state: DirectCopyState.sendingFiles,
+        part: 0.25,
+        files: 12,
+        filesDone: 3,
+        isWaiting: isWaiting,
+      );
+      final it = await openWith(tester, files());
+      expect(find.text('Copying your files to “Phone”'), findsOneWidget);
+      expect(find.text('3 of 12 files'), findsOneWidget);
+      it.direct!.change(() => it.direct!.copies = [files(isWaiting: true)]);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Open Null9 on “Phone”'), findsOneWidget);
+      await tapOn(tester, find.text('Stop'));
+      expect(it.direct!.log, ['close copy phone']);
+
+      Future<void> shows(DirectCopy copy, String text) async {
+        it.direct!.change(() => it.direct!.copies = [copy]);
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsOneWidget);
+      }
+
+      DirectCopy came(int messages, int files, {String problem = ''}) =>
+          DirectCopy(
+            sessionId: 'phone',
+            name: 'Phone',
+            state: problem.isEmpty
+                ? DirectCopyState.received
+                : DirectCopyState.filesFailed,
+            messages: messages,
+            files: files,
+            problem: problem,
+          );
+      await shows(came(248, 1), '248 messages and one file came from “Phone”.');
+      await shows(came(0, 12), '12 files came from “Phone”.');
+      await shows(
+        came(0, 0, problem: 'The disk is full.'),
+        'Some of your files could not be copied',
+      );
+    });
+
     testDesktop('say so when they did not come', (tester) async {
       final it = await openWith(tester, copy(DirectCopyState.failed));
       expect(
