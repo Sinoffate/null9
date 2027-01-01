@@ -7,22 +7,41 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Words in pictures](server-api.md#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
+| [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
-| Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
 | Public keys of certificates, for [two-factor sign-in](#certificates-on-smart-cards) | As they are. They can only check a signature | Yes |
+| What the sessions of someone who signs in with [the host's own login service](#the-hosts-own-login-service) are renewed with | Encrypted, with the same secret that is not in the database. Never sent to an app or logged | Yes, to ask that service once an hour |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Reactions to a stream, and who sends them | Encrypted in transit, never stored or logged | Yes. Other people only see how many there were |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
+| [Predictions](server-api.md#predictions): the question, who guessed what, and the points of an evening | Encrypted in transit, never stored or logged. Only people in the call or watching the stream get the question. Each person gets their own guess, and the sums without names once it closed. After the result, those who took part get the names of all who guessed in that channel that evening, with what they won or lost there | Yes, until the next morning at the latest |
+| What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
+| The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
+| Who asks, presses first and has which points in a [quiz with a buzzer](server-api.md#quiz-with-a-buzzer), its teams, and a question that whoever asks shows to everyone | Encrypted in transit, never stored or logged. Only people with an account in the call get them. The other questions, and all answers, stay on the device of whoever asks | Yes, while the quiz goes on |
+| The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
+| Who plays a game with [secret roles](server-api.md#secret-roles), their roles and what they pick at night | Encrypted in transit, never stored or logged. Each person gets their own role and what their group knows. Only whoever leads gets all of it, and at the end everyone who played gets the roles | Yes, during the game. The server deals the roles, and the app has to say so before someone joins |
+| [Bingo](server-api.md#bingo): the list, the cards and what is marked | Encrypted in transit, never stored or logged. Only people with an account in the call or watching the stream get anything. Each person gets their own card, and of the others only how many marked a thing. People who only watch are named once they call bingo | Yes, until 10 minutes after the last mark. The server shuffles the cards |
+| [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
+| Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
+| Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
+| [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
+| [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
@@ -50,6 +69,12 @@ server does:
   asks too often gets only the last resort one, and can't use up the others.
 - **A refusal never says why.** A block, a setting, no server in common, an account that is gone and one
   that never was all get the same answer.
+- **It helps two devices to connect directly,** only if both people accepted each other and turned that on. What it
+  passes on for that holds internet addresses, and is neither stored nor logged. The sender can't tell whether it was passed on. A message that then goes directly leaves only its
+  size and SHA-256 on the server.
+- **It deletes a sealed file once every device has it,** and after 30 days at the latest.
+- **A [locked backup](direct-messages.md#the-locked-backup) is only kept, never opened.** The server gets neither the backup code
+  nor anything made from it, so nobody can try codes there. Only the person's approved devices can load, replace or delete it.
 - **What it still knows:** who is in which conversation, on how many devices, who sends when and
   roughly how much, and who has blocked whom.
 - **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
@@ -77,9 +102,12 @@ Then a stolen password is not enough to sign in.
   right one with a chance of about 1 in 1,000 for each day of trying.
 - That person can use up those tries, and then the owner's codes are refused too. Recovery codes
   still work then, because they are too long to guess and are limited only for each address.
-- Turning it off, or making new recovery codes, takes the password and a code.
-- It does not protect a device that is already signed in. Turning it on offers to sign out the
-  others.
+- Turning it off, or making new recovery codes, takes the password and a code. So does
+  [giving a server away](server-api.md#giving-a-server-away) or
+  [deleting it](server-api.md#deleting-a-server), because neither can be undone. An answer from a
+  key or a card counts for that one server and step only.
+- For everything else, it does not protect a device that is already signed in. Turning it on offers
+  to sign out the others.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
   logged. After setup, nobody can see the key or the recovery codes again.
 - Someone who controls the server can turn it off for anyone.
@@ -122,6 +150,20 @@ sign-in. [Decision 0014](decisions/0014-certificates-at-sign-in.md) has the choi
 - The server keeps the public key, a name and two dates. It never gets the certificate, which often
   has the person's real name.
 
+## The host's own login service
+
+A host can let people sign in with the login service that they have for everything. The server has this already. The app gets its part
+[later](https://github.com/Sinoffate/null9/issues/760). [Signing in with your own login service](own-login.md) has the whole design.
+
+- **Whoever runs that service can sign in as anyone who is tied to it.** So can someone who breaks into it. A second step in Null9 is asked all the same.
+- **Only the host can set it up,** on the machine itself. It stays off until a test showed that the service keeps out someone who was disabled.
+- **A link can't open someone else's account.** The sign-in goes back through the person's own browser to the app that started it, and counts only
+  together with a secret that this app kept.
+- **Null9 never sees that password,** and keeps only a fixed id, no name and no email address.
+- **Someone who is removed there** is out within an hour, or at once if the service says so. With Authelia it can take a day. To be sure, remove them in Null9 too.
+- **If the service is down,** people stay in for a day. One account that can host always keeps a password.
+- **For serious steps,** such as deleting the account, the person has to prove at the service anew that it is them.
+
 ## Profile pictures
 
 People see each other's pictures without asking for them, so a harmful one would reach
@@ -136,6 +178,20 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Name effects, frames and banners
+
+- **Effects and frames are words from a fixed list,** and the app has the drawings. The server
+  refuses any other word, so nobody can send a color or a drawing of their own. None on the list
+  may look like a warning, a sign for encryption or a moderator.
+- **A banner is a picture from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who share a server with someone can load their banner. A moderator can turn it off on
+  their server, and that holds for the next one too.
+- Like a picture, none of this proves who someone is. The screens that compare codes have to leave
+  it out.
+- Deleting the account deletes all of it.
 
 ## Emoji of a server
 
@@ -155,6 +211,21 @@ pictures.
   shared.
 - They hold still for people who turned off moving pictures, or whose system asks for less
   motion.
+
+## GIFs of a server
+
+- The app takes notes, and anything else that is not part of the picture, out of a GIF before it
+  sends it to the server. The server checks what is left against a short list of parts, with
+  limits for its size and frames, and never decodes it.
+- Apps treat one in a message like any file from others: they check the format and the size before
+  decoding, and only show GIFs up to the limits for pictures.
+- Only members of a server can load its GIFs. Sending one makes a file in one channel, and only
+  people who can see that channel can load that.
+- The same permission as for emoji covers adding, renaming and removing them. The log says who did
+  it, without the name of the GIF.
+- Removing one erases it, also from messages. So does deleting the account that added it. Only a
+  report of a message with it keeps a copy, as with other files.
+- Null9 has no search for GIFs on the internet, because each search would go to another company.
 
 ## Join sounds
 
@@ -184,13 +255,99 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Reports
+
+A report holds something that hurt someone, and says who can't be trusted. So it must reach only
+those who should act on it.
+
+- Moderators never see who reported something or how many did. The answers, live messages and log
+  hold no id of theirs. What someone writes, or a private message that only two people have,
+  can still give it away. The app has to say that before sending.
+- One rule in the server decides who may know about a report, and the list, every action, the live
+  messages and the log all use it. Nobody reads a report about themselves or about someone who
+  doesn't rank below them, or from a channel they can't see. For anything else the answer is
+  the same as for a report that doesn't exist. Codes are random and don't count up.
+- Harm to a child, intimate images and reports about a server's owner reach only whoever runs
+  the machine, through a command on it. There is no request for them, so no stolen account can
+  read them. The server's output only says that one is waiting.
+- The server keeps its own copy of what was reported, so deleting it doesn't destroy the
+  evidence. Nobody can download that copy. Only the command on the machine opens it, and each
+  time is noted. The note is a memory aid: whoever runs the machine can change the database.
+- Files that only a report keeps don't count for the person who shared them, because that would
+  tell them of the report. So that nobody can fill the server by reporting and deleting, reports
+  can keep at most half of the space for files, and those for moderators half of that. Each
+  person has a limit too. Beyond it, a file goes with its message, and the report says so. Someone
+  with a helper could use up their own limit on purpose. The text, name and size stay even then.
+- What a report shows from private messages is a claim. Their encryption stays as it is, and
+  the server can't check the text.
+- When a moderator hides a message, the log says that they deleted it, as for any other. Only those who may
+  know of the report see that there was one.
+- When the host hides a message with the command, the log says nothing, because that entry could
+  only come from a report to the host. A moderator who notices the gap could guess it. We accept that,
+  because the message has to go at once.
+
+[Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
+
+## Sound packs
+
+A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
+from others, so a pack must not be able to run anything, hurt anyone's ears or hide what the app
+has to say.
+
+- A pack holds only bare samples under fixed names, at most 3 seconds each. There is no audio
+  format to decode. The server and the app both refuse a file with any part they do not know.
+- The sound that says someone records and those of whispers can't be in a pack.
+- The app makes a sound quieter if it is louder than speech in a call. It does that itself,
+  whatever the server or the app that made the pack did.
+- The app refuses a pack if its sound for muting, unmuting, deafening, undeafening or "Still
+  there?" is almost silent, or so low or high that hardly anyone would hear it. It can't tell
+  whether a sound suits its name, so people should listen to a pack before they use it.
+- Only members of a server can load its packs, and a browser would save one and not open it.
+
+## Shared saves
+
+Only the unpacking is built. Nothing in the app uses it yet. A save is a zip file that another member
+made, so the app treats it like any stranger's file:
+
+- **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
+  refused. Before each file, the app checks where its folder really is, and it never writes over
+  a file.
+- **All of it or nothing.** The app looks at every name and size first, then unpacks into a new folder,
+  and only then puts it in the place of the old one. What was there is put aside next to it. The
+  last 3 stay.
+- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them. A save over 64 MB may be
+  at most 100 times as large as its zip file. The app stops where a file says it ends, whatever is
+  packed in it.
+- **One way to read it.** The app takes only plain zip files, without gaps, comments, passwords or
+  extra fields. The list and the files have to say the same. Each file is checked against its checksum.
+- **Names** that Windows changes or takes for a device are refused on every system, and so are two names
+  that differ only in capital letters, and signs that turn text around.
+- **Shortcuts, and files that Windows or Linux acts on by itself,** such as `.lnk`, `.url`, `.desktop`
+  and `desktop.ini`, are refused with the whole save. The app has to say which file it was. Whatever sends
+  a save has to leave them out.
+- **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
+  each gets the mark for files from the internet.
+- **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such
+  as `.ssh`, or Null9's own. The app also checks where links lead, and
+  asks Windows where someone moved Documents and the like. The list can't know every such folder.
+- **If the power goes while a save takes its place,** the old one can be left next to where it was, with
+  nothing in its place. The app can find it there.
+- **Not promised:** that the game reads a save safely. A bad one could still harm the game, and the app
+  has to say so and name who made it.
+
+The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
 the disk. A test fails when a new column in the database is not accounted for. These remain:
 
 - What other people wrote, even about the person.
-- Backups that the owner of the server made before, until they delete them.
+- A report about them to whoever runs the machine, with its copies and their username, until its
+  end date. Otherwise someone could erase the evidence of a crime.
+- Backups that the owner of the server made before, until they delete them. If the
+  [nightly backups](self-hosting.md#back-up-every-night) are on, they hold deleted things for up to
+  4 weeks, or as long as the owner set. That goes for deleted messages and files too.
 - The server's own log files, with random ids and network addresses, until newer lines
   replace them.
 - What other people's devices saved or remember.
@@ -221,10 +378,92 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Trouble with the microphone
+
+The app tells someone when they are hard to hear or distorted, as
+[voice settings](voice-settings.md#trouble-with-the-microphone) describes. For that it listens to their
+own microphone, on their device.
+
+- It hears nothing of a closed or muted microphone. The microphone's own track starts and stops
+  it, so no part of the app can open one without the other knowing.
+- Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
+  else learns of the hint.
+- It never opens the microphone or changes how loud it is.
+- The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
+  does so also when the hint is switched off, because the person started the check.
+
+## Text files
+
+The app shows the start of every text file that people share, and all of it when someone presses it.
+What is in it can be anything.
+
+- **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
+  turns text around shows as a mark with its number, such as `[U+202E, turns text]`. That goes for
+  characters that a terminal acts on, too. The marks have a color that a file can't give to its own
+  words. After 5,000 of them the app shows only a plain sign, so that a file can't make it slow.
+- **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
+  themselves". A larger file shows its start. In a private conversation, a larger one shows only its
+  name, because all of a file has to be there before the app can tell that nobody changed it.
+- **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
+  pasting the text presses no keys. The same goes for copying one line. "Save" gives the file as it was sent.
+- **A link to a line** has the server's address and the ids of the message and the file, and for a
+  private conversation its id. It has no name and no text, and gives nobody access: the server answers only
+  people who can see the message, and a private one opens only on a device that has it. Only the app's own
+  messages open such a link. The app leaves it alone when another program or a page opens it.
+- **A long paste becomes a file on the device.** It is sent like any other file, and encrypted in a
+  private conversation. Nothing of it is written to the disk before.
+
+## Invites as links
+
+An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A
+picture code holds the same link.
+
+- **The code stands behind the `#`,** which browsers never send. So it is in no log of the server or
+  of a web proxy before it. A test opens the page in a real browser and reads all that was sent.
+- **The page loads nothing** and sends nothing. The browser allows only the one script and style that
+  belong to it. It shows a code only if it looks like one that a server made.
+- **The browser may remember the link** in its history, and share that between a person's devices. A code
+  that was used up or has ended lets nobody in.
+- **Whoever runs the server** can change the page, like everything else on it.
+- **The page opens the app** with a link of its own, `null9://voice.example.org/invite#code`. Any page or
+  program can open such a link, so the app ignores everything that is not exactly one. It then shows
+  the server's address, or in streamer mode that it is another one, and contacts nobody before the
+  person says yes.
+- **On a computer,** the system starts the app with the link, so for a moment other programs of
+  the same computer can see it in the list of running programs. A copy that runs already gets it
+  over the session's own bus on Linux. On Windows, it goes only to a window of the same program file.
+- **On Android,** another app can say that it opens these links too. Android then asks which one to use.
+- **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
+  used up or has ended, and streamer mode covers it.
+
+## Joining a call at the start
+
+A person can have Null9 join their usual voice channel when they start it. It is off at first.
+
+- **They are always muted,** also if their microphone is usually open. Only they can unmute. A test joins
+  with each kind of microphone and checks that it stays closed.
+- **Others see them in the channel at once.** The settings say so below the choice.
+- **Only a start by the person counts.** A notification, a link, a restart for an update and the start of
+  the phone join nothing. On Android, any other app can open Null9 the way the home screen does. That
+  leads at most to the chosen call, muted.
+- **It never takes a call away.** Null9 first waits until the server says who is in which call. If the
+  person is in one on another device, it only shows the channel.
+- **It tries once.** If that fails or takes more than 20 seconds, it joins nothing later, because the person may
+  have left by then.
+- **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
+  the account is deleted. Signing out keeps it.
+
+## The app's debug log
+
+The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
+of its own. The file is not encrypted, and says when this device was in a call. It takes no free text,
+so it can't hold messages, names, keys or addresses. The app never sends it. Turning the log off,
+signing out or deleting the account deletes it. [Debug logs](debug-logs.md) has the rules.
+
 ## What the app contacts
 
-The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions. It asks when someone presses "Check for updates", and at most
+The app talks to the servers a person joins. The one other place that it contacts for everyone is
+GitHub, for the list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
@@ -236,9 +475,18 @@ The server's machine contacts GitHub only if its host turned on
 [updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
+It contacts one more place, and only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
+asks it when someone signs in, and once an hour for each device of someone who signed in there. It follows no redirects to other places. In the app, only the
+person's browser opens a page there, and the service then sees their internet address and that they use Null9.
+
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
+places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
+gets their Plex token, but only after they agreed to its exact address, and then their searches and
+requests. Opening the page alone contacts neither.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -259,6 +507,9 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   who takes over the server can't choose a version or an address, or give a command.
 - The helper installs only a version that is newer and that our keys signed. It checks that
   before it opens the download. An update can't change the helper or its keys.
+- It first tries the version on a copy of the database, with no network and none of the server's keys. The copy
+  stays on the machine and is deleted afterwards. What goes wrong there is logged without the messages of
+  the database, which could hold something that people wrote.
 - The button asks for the password again, and for the second step of people with two-factor
   sign-in. So a stolen session is not enough to end everyone's calls.
 - After the press, the server's machine contacts GitHub, which sees its internet address.
@@ -283,19 +534,162 @@ the people in the call have. Nobody who runs a server can see it.
 
 ## Choosing what to share
 
-While the window for sharing a screen is open, and at no other time, the app tests how fast
+While the window for sharing a screen is open, and once in a
+[check for bad sound](#hearing-oneself-back), the app tests how fast
 it can send to the Null9 server. The person who runs the server can see that person's upload
-speed and that they opened the window. The test holds only random filler, which the server
+speed and that they opened the window or ran a check. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+On Android, the system asks before every share and shows its own sign while it runs. The
+pictures go through the same keys and the same gate as those of a computer. In a call, or while
+viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
+the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
+passwords being typed can show in the picture, and the window for sharing says so.
+
+## Watching a share
+
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
+AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device. The
+server passes it on to the app of the person who shares and to nobody else. It keeps it in
+memory only until that person's app has let the viewer in, and never writes it down. It passes
+on only names that it knows, and refuses a list of more than 8.
+
+## Hearing oneself back
+
+The server can open a private room in which someone hears their own voice come back from it, as
+[server API](server-api.md#hearing-oneself-back) describes. The app uses it to find
+out why a call sounds bad, once the person presses "Start".
+
+- **The server can't listen.** The app makes a key for each check, gives it only to its own two
+  connections, and never sends, saves or logs it. There is no call key in it.
+- **Nobody else gets in.** The two ways in go only to the device that asked, one only sends and the
+  other only receives, and the media server refuses a third connection. The app stops sending when it sees
+  anyone else, in case the server doesn't keep to this.
+- **The call can't hear it.** The server closes the person's microphone for the call before the
+  check starts, so a mistake in the app can't let the test into the call.
+- **It ends by itself.** The server closes the room after a minute at the latest, also if the
+  app crashed or the server started anew.
+- **If it breaks off, the person stays muted.** That is so after a crash, a lost connection or when
+  someone else got in. When it ends as it should, the microphone is as before, unless the person or
+  a moderator muted it meanwhile.
+- **No whisper goes out meanwhile.** The server closes only the microphone of the call and the one
+  for viewers, so the app keeps the connections for whispers silent.
+- **Nothing is kept.** The sentence stays in memory until the check ends. The result stays on the
+  device until the window closes. Copied, it has no names, addresses or names of devices.
+- **What the server can see:** who runs a check, when, and how the connection does.
+
+## Speech
+
+`app/packages/speech/` turns text into sound for [reading messages out
+loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messages in calls.
+
+- **On the device.** Windows does it with its own voices, inside the app's process. On Android,
+  the app only lists and uses voices that say that they need no network. We can't check what
+  Windows or the speech service of a phone does with the text beyond that.
+- **The voice on Linux is built in.** It is Flite, C code from Carnegie Mellon University that
+  has not changed since 2022, and it runs inside the app's process. The text can come from other
+  people, and tests showed that Flite reads outside its memory on some numbers. So it only gets
+  plain letters, spaces and the signs `. , ! ? ; : ' -`, in pieces of at most 300 letters. Our
+  Rust code turns numbers and other signs into words first. With such text, memory checks found
+  nothing wrong. Flite's code for the network and sound cards is not in the app.
+- **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
+  the sound. It lies in the app's private folder, without a name from the moment that the phone
+  has it open, and is gone when the phone is done.
+- **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
+
+`app/lib/read_aloud/` reads new messages to a person who turned that on, in the channels that they
+picked:
+
+- **Only they hear it.** The sound goes to their speaker, like the app's other sounds, and never to
+  a microphone track, share, stream or recording. `app/integration_test/read_aloud_test.dart`
+  checks that in a real call. With loudspeakers, their microphone can still pick it up, and the
+  settings say so.
+- **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
+  addresses.
+- **Private messages** are read only if the person turns that on too, and never in
+  [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
+  people and conversations without notifications are left out.
+
+## Buttons on headsets
+
+Pressing the button on a headset can mute, unmute or leave a call. It does nothing until the
+person chooses that, and only during a call.
+
+- **It can open the microphone in a pocket.** So a sound always says whether the microphone is
+  open or muted, also for someone who turned such sounds off. On Android, the notification of a
+  call says it on the locked phone too.
+- **It does only what the button on the screen does.** Someone muted by a moderator stays muted.
+- **The system can say "unmute" without a press.** Windows does so when a call begins. The app
+  drops that, and anything that asks for what is so already.
+- **The system learns that there is a call,** as with a phone call. It gets no names, neither of
+  people nor of a channel. On Android the call is not in the list of calls.
+- **While the phone rings or is in use,** the button belongs to the phone.
+- **During a call, a service on Android keeps the microphone** while other apps are in front or the
+  screen is off. Its notification shows all that time. It has no names, because everyone can read
+  it on a locked phone.
+- Trying the button in the settings changes nothing in a call.
+
+## Making way for a phone call
+
+When an Android phone rings during a call, Null9 closes the microphone and plays nothing of the call
+until the phone is free again. It is on at first, and can be turned off.
+
+- **The microphone stays closed afterwards,** until the person presses "Unmute". Somebody may still
+  be talking to people in the room.
+- **One switch is an exception, and it is off at first.** With it on, the app opens the microphone
+  again, after a sound that says so. It opens only one that this phone call closed. It stays closed
+  if the person or a moderator had closed it, or if anything about it changed meanwhile: another
+  microphone, a mute, a lost right to speak, a call that was joined while the phone rang. The text
+  beside the switch says it.
+- **The camera goes off, and a shared screen turns black.** Both stay so until the person turns them
+  on again. The phone says that it rings only once it does, so viewers can see the first moment, such
+  as who calls. The app says so where a share starts.
+- **The app learns only that the phone rings or is in use.** Android tells that to every app without a
+  permission, and not who calls. Nothing of it is kept, logged or sent. Others see the usual signs for
+  muted and deafened.
+- **A phone that rings silently** may count only once the person answers. Until then the call goes on
+  as before, and so does a shared screen.
+- **The notification on a locked phone** can't open the microphone after a phone call. It only opens
+  the app.
+- **Calls in other apps** don't count, because Android doesn't tell them apart from ours.
+
+## Words in pictures
+
+The app can read the words in a picture that someone is about to send, so that people find it
+later ([#909](https://github.com/Sinoffate/null9/issues/909)). A picture can come from a
+stranger, and what reads it is C and C++ code. So:
+
+- **On the device.** The server never reads a picture. On Android nothing does yet.
+- **The app opens the picture itself,** with the same checks as for every other one, and makes it
+  smaller if it has more than 16.7 million pixels. Only grey pixels go on, never the file. On
+  Windows, Flutter asks the system's own decoder about a picture that its decoder refuses, here and
+  everywhere else in the app. So a damaged picture can open there, and its words are read.
+- **A program of its own reads them,** [null9-words](../app/words_part/README.md). It is new for
+  each picture and locked in before it gets a pixel: no files, no network, no other programs, no
+  new machine code, and at most 384 MB of memory. On Linux it may only use nine calls to the
+  system. On Windows it is in an AppContainer without any permission. Where the lock fails, nothing
+  is read.
+- **After 3 seconds** it is ended from outside, whatever it does.
+- **All or nothing.** An error, a crash or too little time gives no words, never some of them.
+- **Its answer is text from a stranger.** It is checked for size and for characters that nobody
+  can see. It must only ever be shown as plain text, and go into no file, log or command.
+- **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
+  crash leaves no copy of the memory.
+
+What the lock does not stop: on Windows, a picture that takes over Tesseract can still try the
+kernel itself, and services that let such a container in. Wrong words can't be ruled out either,
+so a search result always shows the picture.
 
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages and no pokes. A person can also keep this
-on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes,
+no warnings about the [host's machine](#how-the-hosts-machine-does) and not that
+[someone went live](server-api.md#following-someones-streams). A person can also keep this on,
+for streaming with another program, or turn it off.
 
-- **Hidden:** the server's address and the host's contact, the person's own username in their
+- **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
@@ -304,17 +698,42 @@ on, for streaming with another program, or turn it off.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.
+- **People going live** can be turned on for streamer mode. It then says "Someone you follow is
+  live", never who, where or what. This also holds for someone who shows messages there.
 - **The sign-in screen** hides only passwords, because people have to see which server they
   type in.
 - It changes nothing for anyone else, and the server is not told.
 
+## How a stream went
+
+After a stream, the app shows the person [how it went](streams.md#how-a-stream-went). All of it is counted on
+their device, and neither the server nor anyone else is told.
+
+- **No viewer is kept.** Their ids are in memory while the stream runs, and only two numbers are left at the end.
+- The last ten are in the app's settings on the device, with the title and the id of the channel. They are
+  deleted when the sign-in ends, and another account never gets them.
+- Nothing about it is logged. The line about it waits while [streamer mode](#streamer-mode) is on.
+
+## How the host's machine does
+
+The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host
+before something runs full. Only accounts that can host see them, and they go nowhere else.
+
+- One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
+  it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
+  the server's parts.
+- The app keeps the ids of the warnings that it showed, so that none comes twice. They say nothing about the
+  machine.
+- The server reads only what any program on the machine can. It has no control over Docker.
+
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
-they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
-pick the games. Every game that the app finds starts turned off, also one installed later, and
-nobody sees anything of it until the person picks it. One switch picks all the games found so
-far, or none. A game that they add by hand counts as picked.
+they turn it on. While it is off, the app opens nothing, and looks at no programs unless the
+person turned on [settings for each game](#settings-for-each-game). Then they pick the games.
+Every game that the app finds starts turned off, also one installed later, and nobody sees
+anything of it until the person picks it. One switch picks all the games found so far, or none.
+A game that they add by hand counts as picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing
@@ -331,6 +750,57 @@ far, or none. A game that they add by hand counts as picked.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
+
+## Programs that control Null9
+
+People can let scripts and button boxes press a few buttons of the app. [The guide](control-from-programs.md)
+lists the commands. This part comes after 0.5.0.
+
+- **It is no protection from a bad program.** Whatever runs as the person can press keys, read the screen and use the
+  app as they do. The keys are there so that the person sees what each program did, gives each only what it needs, and
+  takes out one alone. The app says so above the list, always.
+- **Nothing listens** until the person turns it on and adds a program. Then it is a named pipe on Windows and a socket
+  in the person's own folder on Linux. Only the same user of the computer can open it. It is no network address, not
+  even one of this computer alone, so no web page can reach it.
+- **A key is 140 random bits.** The app shows it once and keeps only its SHA-256 hash. The `null9` command reads it
+  from a file or from its input, and never takes it as an argument, because every user of a Linux computer can read those.
+  On Linux it refuses a file that others can open. On Windows it doesn't check: there the person's own folder keeps
+  others out, and a file elsewhere needs its permissions set by hand. The command sends
+  the key only after the system has confirmed that the same user runs the other end.
+- **The list of commands is short.** None starts a share or a camera, reads or writes messages, changes settings, or does
+  anything to other people. Unmuting, joining with an open microphone and playing sounds are off for each program until the
+  person allows them. A mute by a moderator stays.
+- **A program learns only** whether the person is in a call and muted. Every refusal says the same. A refused channel
+  also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
+  still give away that there was a channel to ask for, which the person can join anyway.
+- **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **On Windows, scripts start the app in any folder.** So the app tells Windows first of all to look for no DLLs in
+  the folder that it was started in. Its own stand next to it, and Windows looks there first.
+- **The link of an invite is never a command,** because a web page chooses what stands in it.
+- **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
+  a channel it joined. Nothing of it goes to the server or into a log.
+
+## Settings for each game
+
+People can give a game a talk key, a way to open the microphone and volumes of its own. Null9 uses
+them while the game runs, and the normal ones again once it ends. This has no screens yet, so
+nobody can turn it on.
+
+- **It has its own switch,** which is off on each device until the person turns it on. It does not turn
+  on showing others which game someone plays, or the other way round.
+- While it is on and a game has settings, the app compares the paths of running programs with the
+  places of just those games. It asks for nothing else of a program. While it is off, or no game has
+  settings, it does not look.
+- It tells neither the server nor anyone else. These settings stay on the device. The volumes of
+  people in them are erased with the account.
+- **A switch never opens the microphone.** If the person had to hold a key before and their voice
+  would open it now, the app mutes them first and says so. If muting fails, it does not switch.
+  After a switch outside a call, the next call starts muted, until the person unmutes themselves.
+  A restart of the app forgets that, and calls then start as the settings say. A
+  talk key that is down already counts only from the next press.
+- The switch waits while the person holds a key to talk or whisper, is deafened, or joins a call.
+- A talk key that is also a hotkey is left out, so that one press never does two things.
+- **On Wayland,** only volumes switch, because the desktop would ask about the keys each time.
 
 ## A status
 
@@ -352,6 +822,14 @@ who share a server with them see it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
 
+## Forms
+
+- Everyone who can see a channel reads the answers, as with any message there. The window says so and asks for no
+  passwords in it.
+- What someone typed and has not sent yet is kept unencrypted in the app's settings file, so that closing the window
+  loses nothing. Whoever can read that person's files can read it. Sending the form or signing out erases it.
+- Files added to a form are not kept there. They stay in memory until the app closes.
+
 ## Notifications
 
 No other company passes notifications on, so none can see them, or that there are any.
@@ -363,22 +841,50 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message, without names or text. The person can
-  choose to show them.
+- A locked phone shows that there is a new message, that someone they follow is live, or news
+  about an event, without names or text. The person can choose to show them. The title of a
+  stream never shows there. The buttons of a notification about an event, such as "Not
+  coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
+  unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+- The sleep timer of a call runs on the device alone, and tells the server nothing but that the
+  person left. To know who has been quiet, it uses only what the call already tells the app about
+  the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
+  notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
+  the phone can press "Stay" or "Leave now" there.
+
+### Voice channels on the home screen
+
+On Android, a widget can show who is in up to 4 voice channels that the person chose. Others can
+read a home screen, so there is a choice to show numbers in place of names. Streamer mode always shows
+numbers.
+
+- The phone asks the server over the connection above, at most once a minute, and only while the phone
+  is unlocked with its screen on. The server learns which channels are on the home screen, and when the
+  phone was in use. It stores and logs neither.
+- The server checks each answer against what the person may see then. A hidden channel looks like an
+  empty one.
+- The app keeps the names in memory only, and the widget drops them after 30 minutes without news and after
+  signing out. The names of the chosen channels and their server are in a file that other apps can't read.
+- From Android 16 on, the widget stays off the lock screen. If a phone shows it there all the same, it has
+  numbers only.
+- Any app can open Null9's screen. A secret that only the widget has keeps them from making it join a call.
 
 ## Planned, not built
 
-These have a security design. Nothing of them is built yet:
+These have a security design. Nothing of them is built yet, except where it says so:
 
-- [Guests](guests.md), who join one call for one evening without an account
+- [Guests](guests.md), who join one call for one evening without an account. The server part is built, the app is not
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
-- [Signing in with your own login service](own-login.md), and losing the way in when removed there
+- [Signing in with your own login service](own-login.md), and losing the way in when removed there. The server part is built, the app is not
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
+- [Moving a server](move-server.md) to another machine, in a file that only that machine can open
+- [Looking around in a copy](look-around.md) before an update, which only the real server can reach
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back. The server part is built, the app is not
 
 ## What we do not promise
 

@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../screens/channel_list.dart' show channelSections;
 import '../screens/menu_parts.dart';
 import '../state/session.dart';
+import '../theme/reading.dart';
 import 'interface_host.dart';
 
 /// The name of [channel] with its number of unread messages.
@@ -72,7 +73,10 @@ class ChannelName extends StatelessWidget {
     final words = TextPainter(
       text: TextSpan(
         text: unreadName(channel),
-        style: DefaultTextStyle.of(context).style.merge(style),
+        style: ReadingScope.spaced(
+          context,
+          DefaultTextStyle.of(context).style.merge(style),
+        ),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),

@@ -12,7 +12,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart'
-    show RemoteTrack, RemoteTrackPublication, Room, TrackSource, TrackType;
+    show
+        RemoteTrack,
+        RemoteTrackPublication,
+        Room,
+        RoomReconnectedEvent,
+        RoomDebugMethods,
+        TrackSource,
+        TrackType;
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
@@ -539,6 +546,35 @@ void main() {
     await allMove(2);
   });
 
+  testWidgets('a share comes back after the connection was rebuilt', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+    for (final viewer in [inside, outside]) {
+      await viewer.watch(sharer, call.channel);
+    }
+    final alone = outside.watching.connectionTo(call.channel)!;
+    for (final (viewer, room) in [
+      (inside, inside.service.room!),
+      (outside, (alone as WatchConnection).room!),
+    ]) {
+      // More than once, because people move between networks all day.
+      for (var i = 0; i < 2; i++) {
+        final events = room.createListener();
+        final rebuilt = events.waitFor<RoomReconnectedEvent>(
+          duration: const Duration(seconds: 20),
+        );
+        await room.sendSimulateScenario(fullReconnect: true);
+        await rebuilt;
+        await events.dispose();
+        await viewer.sees(sharer);
+      }
+    }
+  });
+
   testWidgets('people see a share again of someone who comes back', (
     tester,
   ) async {
@@ -629,7 +665,9 @@ void main() {
     ) async {
       final viewer = await inCall();
       final sharer = await inCall(onCard: cardFor(15));
-      expect(await sharer.service.shareEncoders(), [ShareEncoder.nvenc]);
+      expect(await sharer.service.shareEncoders(), {
+        ShareEncoder.nvenc: {ShareFormat.av1},
+      });
       await sharer.share();
       expect(encoderOf(sharer), ShareEncoder.nvenc);
       await viewer.watch(sharer, call.channel);
@@ -645,6 +683,48 @@ void main() {
       expect(sharer.service.state.value.shareNotice, isNull);
       await sharer.service.stopShare();
       expect(sharer.service.state.value.shares, isEmpty);
+    }, skip: sharePart == null);
+
+    testWidgets('sends AV1 while everyone who watches can play it', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardFor(600));
+      Future<void> comesAs(WatchPerson one, String codec) async {
+        await one.watching
+            .detailsOf(one.watched)
+            .firstWhere((details) => details?.codec == codec)
+            .timeout(const Duration(seconds: 50));
+        await one.sees(sharer);
+      }
+
+      await sharer.share(format: ShareFormat.av1);
+      await viewer.watch(sharer, call.channel);
+      await comesAs(viewer, 'AV1');
+
+      // As an older app, or one on Android.
+      final older = await person();
+      older.watching.playableFormats = const {};
+      await older.watch(sharer, call.channel);
+      await comesAs(older, 'H264');
+      await comesAs(viewer, 'H264');
+      older.watching.close(older.watched);
+      await comesAs(viewer, 'AV1');
+    }, skip: sharePart == null);
+
+    testWidgets('goes to H.264 when someone can not play AV1 after all', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardFor(600));
+      await sharer.share(format: ShareFormat.av1);
+      await viewer.watch(sharer, call.channel);
+      viewer.watching.watches.single.cannotPlay(ShareFormat.av1);
+      await viewer.watching
+          .detailsOf(viewer.watched)
+          .firstWhere((details) => details?.codec == 'H264')
+          .timeout(const Duration(seconds: 20));
+      await viewer.sees(sharer);
     }, skip: sharePart == null);
 
     testWidgets('leaves the share to the kit if it can not capture', (

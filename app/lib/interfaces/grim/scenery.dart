@@ -173,11 +173,12 @@ class _TapePainter extends CustomPainter {
   final EngineClock clock;
 
   /// Laid out once, and again when the typeface is there.
-  static (bool, TextPainter)? _laidOut;
+  static ((bool, String), TextPainter)? _laidOut;
 
   static TextPainter get _words {
-    if (_laidOut case (final hadFonts, final words)
-        when hadFonts == SceneFont.grenzeGotisch.isHere) {
+    const font = SceneFont.grenzeGotisch;
+    final from = (font.isHere, font.family);
+    if (_laidOut case (final before, final words) when before == from) {
       return words;
     }
     final words = TextPainter(
@@ -188,7 +189,7 @@ class _TapePainter extends CustomPainter {
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
-    _laidOut = (SceneFont.grenzeGotisch.isHere, words);
+    _laidOut = (from, words);
     return words;
   }
 

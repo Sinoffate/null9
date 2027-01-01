@@ -91,6 +91,16 @@ async fn an_admin_can_ask_for_an_update_with_their_password(db: PgPool) {
     helper.says("working", "downloading");
     assert_eq!(ann.get("/version").await.ok(200)["update"]["detail"], "downloading");
     ann.post("/version/update", right()).await.ok(409);
+    let update = ann.get("/version").await.ok(200)["update"].take();
+    assert!(update.get("change_seconds").is_none());
+
+    // It tried the version on a copy of the database.
+    let tried = json!({
+        "channel": "test", "state": "working", "detail": "stopping", "version": "0.5.0",
+        "at": 1_798_000_000, "change_seconds": 40,
+    });
+    fs::write(helper.0.join("status/status.json"), tried.to_string()).unwrap();
+    assert_eq!(ann.get("/version").await.ok(200)["update"], tried);
 
     // It stopped a while ago, or says something that this server doesn't know.
     helper.says("idle", "");
