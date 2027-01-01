@@ -19,6 +19,7 @@ abstract interface class PermissionApi {
     int? maxViewers,
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
+    (String?,)? temporaryRoleId,
   });
 
   Future<void> createRole(
@@ -32,23 +33,49 @@ abstract interface class PermissionApi {
   /// [expected] is what the role allowed before [permissions] was worked out.
   /// Fails with a conflict if it allows something else by now. [color] is null to
   /// leave the colour as it is, and holds null to take it away. [limits] holds only those to
-  /// change, null to take one away, and [expectedLimits] what the same ones were.
+  /// change, null to take one away, and [expectedLimits] what the same ones were. [always] and
+  /// [never] are for a server where roles have them, with what they were before in
+  /// [expectedAlways] and [expectedNever].
   Future<void> updateRole(
     String serverId,
     String roleId, {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits,
     Map<String, int?> expectedLimits,
   });
+
+  /// What it would do if the role said this. Saves nothing.
+  Future<RoleEffect> tryRole(String serverId, String roleId, RoleRules rules);
   Future<void> deleteRole(String serverId, String roleId);
   Future<void> setMemberRole(
     String serverId, {
     required String userId,
     required String roleId,
+    required bool isGiven,
+  });
+
+  /// The roles held in one place only, in the places that the person can see. Only for a server
+  /// that knows them, like the two below.
+  Future<List<PlaceRole>> placeRoles(String serverId);
+
+  /// What giving or taking [role] would do. Saves nothing.
+  Future<RoleEffect> tryPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  });
+  Future<void> setPlaceRole(
+    String serverId,
+    PlaceRole role, {
     required bool isGiven,
   });
 
@@ -94,15 +121,17 @@ abstract interface class PermissionApi {
   });
   Future<void> deleteChannel(String channelId);
 
-  /// Answers with the new group's id.
-  Future<String> createGroup(String serverId, String name);
+  /// Answers with the new group's id. One in [parentId] has the permissions of that group.
+  Future<String> createGroup(String serverId, String name, {String? parentId});
   Future<void> renameGroup(String serverId, String groupId, String name);
 
-  /// Puts a group right after another one, or first when [after] is null.
-  Future<void> moveGroup(
+  /// The same two steps for where a group goes and whose permissions it has.
+  Future<Effect> tryGroup(String serverId, String groupId, GroupChange change);
+  Future<void> saveGroup(
     String serverId,
-    String groupId, {
-    required String? after,
+    String groupId,
+    GroupChange change, {
+    String? check,
   });
   Future<void> deleteGroup(String serverId, String groupId);
 
@@ -116,7 +145,9 @@ abstract interface class PermissionApi {
 
   /// Why one person can or cannot do each thing in a channel.
   Future<Reasons> reasons(String channelId, String userId);
-  Future<Preview> preview(String serverId, Subject subject);
+
+  /// [heldIn] is for a role: as if someone held it only there.
+  Future<Preview> preview(String serverId, Subject subject, {Place? heldIn});
 
   Future<List<Timeout>> timeouts(String serverId);
   Future<void> timeOut(

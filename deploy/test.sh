@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e settings.env ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e spare ] || [ -e settings.env ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -36,7 +36,7 @@ clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
-    rm -rf .env secrets files nightly settings.env "$work"
+    rm -rf .env secrets files nightly spare settings.env "$work"
 }
 # Two network interfaces with one address, which nothing else uses.
 twins() {
@@ -168,7 +168,7 @@ echo "ok: starts with HTTPS, also when two network interfaces have the same addr
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0, "login_service": None}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
@@ -224,11 +224,47 @@ if docker compose logs server | grep -q 'NULL9_TWO_FACTOR_KEY'; then
     exit 1
 fi
 echo "ok: the server gets a key for two-factor sign-in, and setup adds a missing one"
+if [ ! -e secrets/login-client-secret ] || [ -s secrets/login-client-secret ] || [ -s secrets/login-ca.pem ]; then
+    echo "FAIL: setup.sh should make empty files for a login service" >&2
+    exit 1
+fi
+# Whatever is in there stays, and the server gets it with its own address.
+echo made-up > secrets/login-client-secret
+./setup.sh localhost > /dev/null
+login=$(docker compose run --rm --no-deps -T -e NULL9_LOGIN_SERVICE=https://127.0.0.1:1/ -e NULL9_LOGIN_CLIENT_ID=null9 \
+    server test-own-login < /dev/null 2>&1) || true
+if [ "$(cat secrets/login-client-secret)" != made-up ] || ! echo "$login" | grep -q "login service"; then
+    echo "FAIL: the server did not get its settings for a login service: $login" >&2
+    exit 1
+fi
+: > secrets/login-client-secret
+echo "ok: the server gets the settings for a login service"
 if docker compose logs server | grep -q 'NULL9_DOMAIN'; then
     echo "FAIL: the server does not know its domain name, which security keys need" >&2
     exit 1
 fi
 echo "ok: the server can use security keys"
+
+# As on a server from before the folder was there, and then as on one that lost its settings.
+rm -r spare
+./setup.sh localhost >/dev/null
+echo not-for-the-log > spare/takeover/record
+chmod a+r spare/takeover/record
+docker compose up -d --force-recreate server 2>/dev/null
+tries=0
+until docker compose logs server | grep -q 'keeps a record of who is in charge'; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || { echo "FAIL: the server does not say why it stays shut" >&2; exit 1; }
+    sleep 1
+done
+expect "a server that can't read who is in charge stays shut" 502 "https://$site/api/v1/about"
+if docker compose logs server | grep -q not-for-the-log; then
+    echo "FAIL: the record of who is in charge is in the log" >&2
+    exit 1
+fi
+rm spare/takeover/record
+docker compose up -d --force-recreate --wait server 2>/dev/null
+expect "and opens without such a record" 200 "https://$site/api/v1/about"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 set_up() {
@@ -311,6 +347,17 @@ hello
 EOF
 api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$file\"]}" >/dev/null
 
+# A stand-in whose last day runs when the backup is made.
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO users (id, username, display_name, password_hash)
+    VALUES ('00000000-0000-4000-8000-000000000002', 'standin', 'standin', '');
+INSERT INTO members (server_id, user_id, joined_seq)
+    VALUES ('$server', '00000000-0000-4000-8000-000000000002', 0);
+INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days, hours)
+    SELECT id, owner_id, '00000000-0000-4000-8000-000000000002', 'stepping', 30, 336
+    FROM servers WHERE id = '$server';
+EOF
+
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc \
     --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > "$work/backup"
@@ -336,12 +383,33 @@ expect_name "a backup can be restored" Test
 restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")
 [ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
 echo "ok: shared files are restored too"
+stand_in=$(docker compose exec -T database psql -qAtU null9 -d null9 \
+    -c "SELECT phase, hours, ask_again FROM stand_ins" </dev/null)
+[ "$stand_in" = 'waiting|0|t' ] || { echo "FAIL: a stand-in did not start anew, got '$stand_in'" >&2; exit 1; }
+echo "ok: nobody gets a server because of the days in a backup"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
+kept_leftover=files/kept/00000000-0000-4000-8000-0000000000fe
+reported=files/kept/00000000-0000-4000-8000-0000000000fd
 stray=files/zz/$file
-mkdir -p files/ff files/zz files/partial
+mkdir -p files/ff files/zz files/partial files/kept
 echo stray > "$stray"
+gif=files/aa/00000000-0000-4000-8000-0000000000aa
+mkdir -p files/aa
+echo gif > "$gif"
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "INSERT INTO gifs
+    (id, server_id, name, added_by, size) SELECT '${gif##*/}', id, 'Dance', owner_id, 4 FROM servers LIMIT 1"
 echo left > "$leftover"
+echo left > "$kept_leftover"
+echo reported > "$reported"
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+    VALUES ('00000000-0000-4000-8000-000000000001', 'TEST', true, 'file', 'someone',
+        now() + interval '1 day', '', '{}');
+INSERT INTO report_files (report_id, file_id, position, name, size, kept)
+    VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000fd', 0,
+        'reported.txt', 9, true);
+EOF
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
     echo "FAIL: clear-files.sh went on without a yes" >&2
@@ -359,11 +427,17 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ -e "$kept_leftover" ] || [ ! -e "$reported" ] || [ ! -e "$stray" ] ||
+    [ ! -e "$gif" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi
 expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "DELETE FROM gifs"
+rm -f "$gif"
+copy=$(docker compose exec -T server /null9-server report TEST file 1)
+[ "$copy" = reported ] || { echo "FAIL: a reported file could not be read, got '$copy'" >&2; exit 1; }
+echo "ok: whoever runs the machine can read a reported file"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {

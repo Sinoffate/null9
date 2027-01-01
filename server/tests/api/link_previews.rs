@@ -5,7 +5,10 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, Reply, TestServer, text};
+use crate::{
+    common::{Client, Reply, TestServer, text},
+    free_times,
+};
 
 const LINK: &str = "https://maps.example/peaks";
 
@@ -142,6 +145,42 @@ async fn only_the_author_soon_and_for_links_in_the_text(db: PgPool) {
         "poll": { "answers": ["yes", "no"], "several": false, "minutes": 60 } });
     let poll = text(&bob.post_message(&channel, poll).await.ok(201)["id"]);
     add(&bob, &poll, preview(LINK)).await.ok(400);
+    // The same goes for a form and for a question about free times.
+    let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "Where" }] });
+    let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
+    let answer = json!({ "field_id": form["fields"][0]["id"], "value": LINK });
+    let form = json!({ "form": { "id": form["id"], "version": 1, "answers": [answer] } });
+    let form = text(&bob.post_message(&channel, form).await.ok(201)["id"]);
+    add(&bob, &form, preview(LINK)).await.ok(400);
+    let mut question = free_times::question(free_times::evenings());
+    question["body"] = json!(LINK);
+    let question = text(&bob.post_message(&channel, question).await.ok(201)["id"]);
+    add(&bob, &question, preview(LINK)).await.ok(400);
+}
+
+#[sqlx::test]
+async fn a_hidden_message_loses_its_previews(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let message = text(&bob.say(&channel, LINK).await["id"]);
+    let added = add(&bob, &message, preview(LINK)).await.ok(201);
+    let picture = text(&added["previews"][0]["id"]);
+    let report = json!({ "message_id": message, "reason": "spam" });
+    let report = cat.post(&format!("/servers/{id}/reports"), report).await.ok(201);
+    let hidden = format!("/servers/{id}/reports/{}/hidden", text(&report["code"]));
+    ann.put(&hidden, json!({})).await.ok(204);
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM link_previews").fetch_one(&db).await.unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(load(&cat, &picture).await.0, 404);
+
+    // Showing it again brings back the link alone.
+    ann.delete(&hidden).await.ok(204);
+    let shown = show(&cat, &message).await;
+    assert_eq!((&shown["body"], shown.get("previews")), (&json!(LINK), None));
 }
 
 /// The app looks at the page while its person may already take the message back.

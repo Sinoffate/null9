@@ -22,7 +22,7 @@ their internet address, and can be led to places that only they can reach.
 ## Decision
 
 **When.** The app looks right after it sent the message. It never looks for someone who reads or
-edits, for links in code or spoilers, or for the text of a poll. It doesn't look if the person or the host
+edits, for links in code or spoilers, or for the text of a poll, a form or a question about free times. It doesn't look if the person or the host
 turned previews off, or if the system's environment names a proxy, because going around the proxy could show an
 address that the person hides.
 

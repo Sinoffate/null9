@@ -36,6 +36,7 @@ class HttpPermissionApi implements PermissionApi {
     int? maxViewers,
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
+    (String?,)? temporaryRoleId,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -48,6 +49,7 @@ class HttpPermissionApi implements PermissionApi {
       'max_viewers': ?maxViewers,
       'camera_limits': ?cameraLimits?.toJson(),
       if (seerrAddress case (final address,)?) 'seerr_address': address,
+      if (temporaryRoleId case (final role,)?) 'temporary_role_id': role,
     },
   );
 
@@ -79,8 +81,13 @@ class HttpPermissionApi implements PermissionApi {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) => _ask(
@@ -91,18 +98,40 @@ class HttpPermissionApi implements PermissionApi {
       'permissions': ?permissions?.toList(),
       if (permissions != null) ..._knowsParts,
       'expected_permissions': ?expected?.toList(),
+      'always': ?always?.toList(),
+      'never': ?never?.toList(),
+      'expected_always': ?expectedAlways?.toList(),
+      'expected_never': ?expectedNever?.toList(),
       'position': ?position,
       if (color != null)
         'color': switch (color.to) {
           final to? => writeColour(to),
           null => null,
         },
+      'hidden_in_list': ?isHiddenInList,
       if (limits.isNotEmpty) ...{
         'limits': limits,
         'expected_limits': expectedLimits,
       },
     },
   );
+
+  @override
+  Future<RoleEffect> tryRole(String serverId, String roleId, RoleRules rules) =>
+      readAnswer(
+        _ask(
+          'PATCH',
+          '/servers/$serverId/roles/$roleId',
+          query: _trial,
+          body: {
+            'permissions': [...rules.permissions],
+            'always': [...rules.always],
+            'never': [...rules.never],
+            ..._knowsParts,
+          },
+        ),
+        RoleEffect.fromJson,
+      );
 
   @override
   Future<void> deleteRole(String serverId, String roleId) =>
@@ -118,6 +147,46 @@ class HttpPermissionApi implements PermissionApi {
     isGiven ? 'PUT' : 'DELETE',
     '/servers/$serverId/members/$userId/roles/$roleId',
   );
+
+  @override
+  Future<List<PlaceRole>> placeRoles(String serverId) => readAnswers(
+    _ask('GET', '/servers/$serverId/place-roles'),
+    PlaceRole.fromJson,
+  );
+
+  Future<Object?> _placeRole(
+    String serverId,
+    PlaceRole role,
+    bool isGiven, [
+    Map<String, String>? query,
+  ]) {
+    final PlaceRole(:place, :userId, :roleId) = role;
+    final where = place.isGroup
+        ? '/servers/$serverId/groups/${place.id}'
+        : '/channels/${place.id}';
+    return _ask(
+      isGiven ? 'PUT' : 'DELETE',
+      '$where/members/$userId/roles/$roleId',
+      query: query,
+    );
+  }
+
+  @override
+  Future<RoleEffect> tryPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  }) => readAnswer(
+    _placeRole(serverId, role, isGiven, _trial),
+    RoleEffect.fromJson,
+  );
+
+  @override
+  Future<void> setPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  }) => _placeRole(serverId, role, isGiven);
 
   static String _overrides(String serverId, Place place) => place.isGroup
       ? '/servers/$serverId/groups/${place.id}/overrides'
@@ -233,8 +302,16 @@ class HttpPermissionApi implements PermissionApi {
       _ask('DELETE', '/channels/$channelId');
 
   @override
-  Future<String> createGroup(String serverId, String name) => readAnswer(
-    _ask('POST', '/servers/$serverId/groups', body: {'name': name}),
+  Future<String> createGroup(
+    String serverId,
+    String name, {
+    String? parentId,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/groups',
+      body: {'name': name, 'parent_id': ?parentId},
+    ),
     (json) => json['id'] as String,
   );
 
@@ -243,14 +320,31 @@ class HttpPermissionApi implements PermissionApi {
       _ask('PATCH', '/servers/$serverId/groups/$groupId', body: {'name': name});
 
   @override
-  Future<void> moveGroup(
+  Future<Effect> tryGroup(
     String serverId,
-    String groupId, {
-    required String? after,
+    String groupId,
+    GroupChange change,
+  ) => readAnswer(
+    _ask(
+      'PATCH',
+      '/servers/$serverId/groups/$groupId',
+      query: _trial,
+      body: change.toJson(),
+    ),
+    Effect.fromJson,
+  );
+
+  @override
+  Future<void> saveGroup(
+    String serverId,
+    String groupId,
+    GroupChange change, {
+    String? check,
   }) => _ask(
     'PATCH',
     '/servers/$serverId/groups/$groupId',
-    body: {'after': after},
+    query: {'expect': ?check},
+    body: change.toJson(),
   );
 
   @override
@@ -283,14 +377,19 @@ class HttpPermissionApi implements PermissionApi {
   );
 
   @override
-  Future<Preview> preview(String serverId, Subject subject) => readAnswer(
-    _ask(
-      'GET',
-      '/servers/$serverId/preview',
-      query: {(subject.isPerson ? 'user_id' : 'role_id'): subject.id},
-    ),
-    Preview.fromJson,
-  );
+  Future<Preview> preview(String serverId, Subject subject, {Place? heldIn}) =>
+      readAnswer(
+        _ask(
+          'GET',
+          '/servers/$serverId/preview',
+          query: {
+            (subject.isPerson ? 'user_id' : 'role_id'): subject.id,
+            if (heldIn case final place?)
+              (place.isGroup ? 'group_id' : 'channel_id'): place.id,
+          },
+        ),
+        Preview.fromJson,
+      );
 
   @override
   Future<List<Timeout>> timeouts(String serverId) =>

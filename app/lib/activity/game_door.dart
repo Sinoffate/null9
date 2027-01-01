@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'game_activity.dart';
 import 'game_link.dart';
+import 'own_socket.dart';
 import 'windows_system.dart';
 
 /// Hears what a process says about its game. Null when it takes that back or goes away.
@@ -201,54 +201,24 @@ class LinuxGameDoor implements GameDoor {
   final _open = <Socket>{};
   final _lastWord = _LastWord();
 
-  String get _path => '$_folder/$_name';
-
   @override
   Future<void> open(OnDetails onDetails) async {
     if (_door != null || _isOpening) return;
     _isOpening = true;
     try {
-      if (!await _isFree()) return;
-      final door = await ServerSocket.bind(
-        InternetAddress(_path, type: InternetAddressType.unix),
-        0,
-      );
+      final door = await bindOwnSocket(_folder, _name);
+      if (door == null) return;
       // It may have been closed in the meantime.
-      if (!_isOpening) return await _remove(door);
+      if (!_isOpening) return await closeOwnSocket(door);
       _door = door;
       door.listen((socket) => _onGame(socket, onDetails));
-    } on IOException {
-      // Another program was quicker, or the folder is gone.
     } finally {
       _isOpening = false;
     }
   }
 
-  /// Takes away what a program left behind when it crashed, but nothing that is in use.
-  Future<bool> _isFree() async {
-    // Other users of the computer must not be able to reach a game or this.
-    const forOthers = 0x3F;
-    if ((await FileStat.stat(_folder)).mode & forOthers != 0) return false;
-    final kind = await FileSystemEntity.type(_path, followLinks: false);
-    if (kind == FileSystemEntityType.notFound) return true;
-    if (kind != FileSystemEntityType.unixDomainSock) return false;
-    try {
-      final other = await Socket.connect(
-        InternetAddress(_path, type: InternetAddressType.unix),
-        0,
-      );
-      other.destroy();
-      return false;
-    } on SocketException catch (error) {
-      const refused = 111;
-      if (error.osError?.errorCode != refused) return false;
-      await File(_path).delete();
-      return true;
-    }
-  }
-
   void _onGame(Socket socket, OnDetails onDetails) {
-    final process = _processOf(socket);
+    final process = peerOf(socket)?.process;
     if (process == null || _open.length >= _mostGames) return socket.destroy();
     _open.add(socket);
     final link = GameLink(
@@ -268,20 +238,6 @@ class LinuxGameDoor implements GameDoor {
     socket.listen(link.receive, onDone: end, onError: (_) => end());
   }
 
-  /// The process at the other end, as the system knows it.
-  static int? _processOf(Socket socket) {
-    const socketLevel = 1, peer = 17, bytes = 12;
-    try {
-      final answer = socket.getRawOption(
-        RawSocketOption(socketLevel, peer, Uint8List(bytes)),
-      );
-      final process = ByteData.sublistView(answer).getInt32(0, Endian.host);
-      return process > 0 ? process : null;
-    } on SocketException {
-      return null;
-    }
-  }
-
   @override
   Future<void> close() async {
     _isOpening = false;
@@ -290,16 +246,7 @@ class LinuxGameDoor implements GameDoor {
     for (final socket in _open.toList()) {
       socket.destroy();
     }
-    if (door != null) await _remove(door);
-  }
-
-  Future<void> _remove(ServerSocket door) async {
-    await door.close();
-    try {
-      await File(_path).delete();
-    } on FileSystemException {
-      // Closing it removed it.
-    }
+    if (door != null) await closeOwnSocket(door);
   }
 }
 

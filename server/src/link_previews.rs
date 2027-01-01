@@ -113,7 +113,9 @@ pub async fn add(
             .bind(message_id)
             .fetch_one(&mut *tx)
             .await?;
-    if message.has_poll || message.is_stream || !has_link(&body, &new.url) {
+    // Nobody can edit the first three, so no link of theirs could ever lose its preview.
+    let is_fixed = message.has_poll || message.has_free_times || message.form.is_some();
+    if is_fixed || message.is_stream || !has_link(&body, &new.url) {
         return invalid("That link is not in the message.");
     }
     if OffsetDateTime::now_utc() - message.created_at > TIME {

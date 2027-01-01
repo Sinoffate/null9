@@ -5,10 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_list.dart';
+import '../files/line_link.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
+import '../reports/report_window.dart';
+import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
 import '../screens/message_tile.dart';
 import '../screens/parts.dart';
@@ -16,6 +19,7 @@ import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../times/read_moments.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'direct_words.dart';
@@ -104,8 +108,8 @@ class ChatLine extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(48, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(
-                  fontFamily: Palette.textFont,
+                textStyle: TextStyle(
+                  fontFamily: context.palette.buttonFont,
                   fontSize: 14,
                 ),
               ),
@@ -301,9 +305,9 @@ class _ChatMessageState extends State<ChatMessage> {
     ),
   );
 
-  Future<void> _edit() => showDialog<void>(
-    context: context,
-    builder: (_) => EditDialog(
+  Future<void> _edit() => showCallWindow<void>(
+    context,
+    EditDialog(
       session: widget.session,
       channelId: null,
       text: _message.body,
@@ -371,6 +375,16 @@ class _ChatMessageState extends State<ChatMessage> {
           username: person.username,
         ),
       [
+        if (person != null && widget.session.mayReport(person.id))
+          reportRow(
+            () => unawaited(
+              showReportWindow(
+                context,
+                widget.session,
+                ReportedPrivate(_chat, person, message: _message),
+              ),
+            ),
+          ),
         if (isMine)
           MenuRow(
             icon: Icons.delete_outline,
@@ -431,7 +445,7 @@ class _ChatMessageState extends State<ChatMessage> {
               if (message.body.isNotEmpty)
                 ReadableWidth(
                   child: Text(
-                    message.body,
+                    readMoments(message.body, isLocal: session.triesLater),
                     style: const TextStyle(fontSize: 16, height: 1.5),
                   ),
                 ),
@@ -446,11 +460,23 @@ class _ChatMessageState extends State<ChatMessage> {
                   child: MessageBody(
                     text: message.body,
                     mentionName: (id) => session.nameInChat(_chat, id),
+                    hasMoments: session.triesLater,
                   ),
                 ),
               if (message.files.isNotEmpty)
                 if (session.direct case final direct?)
-                  FileList(api: direct, files: message.files),
+                  FileList(
+                    api: direct,
+                    files: message.files,
+                    linkTo: (file, line) => LineLink(
+                      server: session.address.authority,
+                      // The server gave it one before it had any message.
+                      chatId: _chat.id!,
+                      messageId: message.id,
+                      fileId: file.id,
+                      line: line,
+                    ),
+                  ),
             ],
             if (message.reactions.isNotEmpty)
               ReactionRow(
@@ -503,6 +529,7 @@ class ChatOutgoing extends StatelessWidget {
               child: MessageBody(
                 text: message.body,
                 mentionName: (id) => session.nameInChat(chat, id),
+                hasMoments: session.triesLater,
               ),
             ),
           for (final file in message.files)

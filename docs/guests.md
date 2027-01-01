@@ -31,6 +31,7 @@ So guests are something else from the start:
 - **Who may make one:** a new permission, `invite_guests`. Administrators have it, and nobody else at first. The person also needs `connect` in that channel.
 - **The code** has 128 random bits, like an invite. It stands behind `#` in the link, which browsers and web servers never log.
   A guest code is no good for making an account, and an invite is no good as a guest pass.
+- **The server keeps only a hash of the code.** So the link is shown once, when the pass is made, and nobody can look it up later.
 - **Uses:** once, unless the maker picks more, up to 10. All of them end at the same time.
 - **What it allows:** hearing the call and watching shares and cameras, and speaking if the maker leaves that on. It never allows more.
 - **Limits:** 10 guests in a call, 50 open passes for a server, and the limit for new accounts from one address.
@@ -44,8 +45,8 @@ kicked or banned, or loses `invite_guests` or `connect` there, their passes end,
 ## Joining
 
 1. The app shows the address from the link and asks before it contacts it.
-2. The server tells the name of the group and the channel, who made the pass, when it ends, who runs the server, and the youngest
-   age. The app shows all of it, says that people in the call can record it, and asks for a name. It never asks for an age.
+2. The server tells the name of the group and the channel, who made the pass, when it ends, who runs the server, the youngest
+   age, and whether someone records the call now, without a name. The app shows all of it, says that people in the call can record it, and asks for a name. It never asks for an age.
 3. The app makes a device key for this pass alone, and joins the group of the call like anyone else.
 4. Everyone in the call hears and sees that a guest came, and whose guest it is.
 
@@ -69,7 +70,8 @@ out. Otherwise a link that got around would give strangers free calls on someone
 | Leaving | The pass is used up |
 
 **Everything else is closed:** other channels and their names, the list of members, profiles, messages, files, search, statuses, games,
-friends, private messages, pokes, whispers in either direction, the soundboard, join sounds, starting a recording, themes, emoji, reports and settings.
+friends, private messages, pokes, whispers in either direction, the soundboard, join sounds, starting a recording, themes, emoji, [reactions to a stream](streams.md#reactions), reports and settings.
+[Ready checks, wheels, small games, pick and ban, and games with secret roles](server-api.md#rounds) go on without guests: they are not asked or told. The same is true of [predictions](server-api.md#predictions).
 
 - **The live connection is a separate one.** It sends only the kinds in the table, picked by name. It is not the members' connection
   with parts taken out, because a new kind of message would then reach guests until someone notices.

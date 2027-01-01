@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:markdown/markdown.dart' as md;
 
+import '../files/line_link.dart';
+import '../times/moment.dart';
 import 'web_link.dart';
 
 /// A message split into the parts that the app draws.
@@ -51,17 +53,21 @@ class TextRun {
     this.code = false,
     this.mention = false,
     this.emoji = false,
+    this.moment,
     this.link,
   });
 
   /// For a mention, the person's id. For an emoji of the server, its name between colons, as
-  /// typed.
+  /// typed. For a time, its words in UTC.
   final String text;
   final bool bold;
   final bool italic;
   final bool code;
   final bool mention;
   final bool emoji;
+
+  /// The time that this is, which each reader sees in their own time zone.
+  final DateTime? moment;
 
   /// Runs of one link share the same object.
   final MessageLink? link;
@@ -71,7 +77,7 @@ class MessageLink {
   MessageLink(this.uri, {required this.showsAddress});
   final Uri uri;
 
-  /// Whether the link's text is its address. If not, the app must show the address.
+  /// Whether the link's text is its address, or there is no address to show. If not, the app must show the address.
   final bool showsAddress;
 }
 
@@ -100,8 +106,15 @@ final _absurdNesting = RegExp(
 /// Headings, tables, HTML, images and link definitions are not formatting here and
 /// stay as typed.
 ///
-/// [emoji] has the names of the server's emoji that count, in small letters.
-List<MessageBlock> parseMessage(String text, {Set<String> emoji = const {}}) {
+/// [emoji] has the names of the server's emoji that count, in small letters. [hasLineLinks]
+/// says whether a [LineLink] can be pressed. Without [hasMoments], a time is only its words
+/// in UTC.
+List<MessageBlock> parseMessage(
+  String text, {
+  Set<String> emoji = const {},
+  bool hasLineLinks = false,
+  bool hasMoments = false,
+}) {
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -113,10 +126,12 @@ List<MessageBlock> parseMessage(String text, {Set<String> emoji = const {}}) {
       ],
       inlineSyntaxes: [
         _AsTypedSyntax(),
+        if (hasMoments) _MomentSyntax(),
         md.EscapeSyntax(),
         md.CodeSyntax(),
         _MentionSyntax(),
         if (emoji.isNotEmpty) _EmojiSyntax(emoji),
+        if (hasLineLinks) _LineLinkSyntax(),
         _BareLinkSyntax(),
         md.EmphasisSyntax.asterisk(),
         md.EmphasisSyntax.underscore(),
@@ -191,7 +206,7 @@ class _Reader {
 
   static CodeBlock _code(md.Element pre) {
     final code = pre.children!.single as md.Element;
-    final text = code.textContent;
+    final text = withoutMomentMarks(code.textContent);
     final language = (code.attributes['class'] ?? '').replaceFirst(
       'language-',
       '',
@@ -227,13 +242,27 @@ class _Reader {
         case 'em':
           _addRuns(runs, children, _styled(style, italic: true));
         case 'code':
-          final code = withVisibleControls(node.textContent);
+          final code = withVisibleControls(
+            withoutMomentMarks(node.textContent),
+          );
           runs.add(_styled(style, text: code, code: true));
         case 'mention':
           runs.add(_styled(style, text: node.textContent, mention: true));
-        // Within a link, a picture could not be pressed.
+        // Within a link, neither a time nor a picture could be pressed.
+        case 'moment' when style.link == null:
+          final words = node.textContent;
+          runs.add(_styled(style, text: words, moment: readMoment(words)));
         case 'emoji' when style.link == null:
           runs.add(_styled(style, text: node.textContent, emoji: true));
+        case 'line' when style.link == null:
+          final link = LineLink.parse(node.textContent)!;
+          runs.add(
+            _styled(
+              style,
+              text: '${lineText(link.line)} of a file',
+              link: MessageLink(Uri.parse('$link'), showsAddress: true),
+            ),
+          );
         case 'a' when style.link == null:
           final uri = Uri.parse(node.attributes['href']!);
           final shown = node.textContent;
@@ -261,6 +290,7 @@ class _Reader {
     bool code = false,
     bool mention = false,
     bool emoji = false,
+    DateTime? moment,
     MessageLink? link,
   }) => TextRun(
     text,
@@ -269,6 +299,7 @@ class _Reader {
     code: code,
     mention: mention,
     emoji: emoji,
+    moment: moment,
     link: link ?? style.link,
   );
 }
@@ -285,6 +316,22 @@ class _MentionSyntax extends md.InlineSyntax {
   @override
   bool onMatch(md.InlineParser parser, Match match) {
     parser.addNode(md.Element.text('mention', match[1]!.toLowerCase()));
+    return true;
+  }
+}
+
+/// A time between its marks. See [writeMoment].
+class _MomentSyntax extends md.InlineSyntax {
+  _MomentSyntax() : super(momentPattern.pattern, startCharacter: 0x2068);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    // One that does not exist stays the text that was sent.
+    parser.addNode(
+      readMoment(match[1]!) == null
+          ? md.Text(match[1]!)
+          : md.Element.text('moment', match[1]!),
+    );
     return true;
   }
 }
@@ -325,7 +372,9 @@ bool isOnlyEmoji(List<MessageBlock> blocks) {
         count++;
         continue;
       }
-      if (run.code || run.mention || run.link != null) return false;
+      if (run.code || run.mention || run.moment != null || run.link != null) {
+        return false;
+      }
       for (final one in run.text.characters) {
         if (one.trim().isEmpty) continue;
         if (!_isEmoji.hasMatch(one)) return false;
@@ -448,6 +497,27 @@ class _AsTypedSyntax extends md.InlineSyntax {
   @override
   bool onMatch(md.InlineParser parser, Match match) {
     parser.addNode(md.Text(match[0]!));
+    return true;
+  }
+}
+
+/// A [LineLink] on its own. It never leaves the app, so it shows as words.
+class _LineLinkSyntax extends md.InlineSyntax {
+  _LineLinkSyntax() : super(LineLink.pattern, startCharacter: 0x6E);
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final start = startMatchPos ?? parser.pos;
+    if (start > 0 &&
+        _BareLinkSyntax._wordCharacter.hasMatch(parser.source[start - 1])) {
+      return false;
+    }
+    return super.tryMatch(parser, startMatchPos);
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text('line', match[0]!));
     return true;
   }
 }

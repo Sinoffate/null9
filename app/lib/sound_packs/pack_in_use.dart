@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../sounds/tone_choice.dart';
 import '../sounds/tones.dart';
+import 'sound_pack.dart';
 
 /// What the app remembers about the sound pack that someone chose. The sounds themselves are
 /// ordinary choices, so people can change each one.
@@ -69,7 +70,7 @@ class PackInUse {
 
 /// Whether [choices] are the sounds with these [ids], and the original ones for the rest.
 bool isPack(Map<Tone, String> ids, Map<Tone, ToneChoice> choices) =>
-    Tone.values.every((tone) {
+    packTones.every((tone) {
       final choice = choices[tone] ?? const ToneChoice();
       return choice.file?.id == ids[tone] &&
           (choice.file != null || choice.style == ToneStyle.original);

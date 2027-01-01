@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/times/moment.dart';
 
 import 'direct_app.dart';
 
@@ -58,12 +59,94 @@ void main() {
     );
   });
 
+  testDesktop('a time shows as it is here, and can be added', (tester) async {
+    final moment = DateTime(2019, 3, 3, 20);
+    const shown = '3 March 2019, 8:00 PM';
+    final first = wrote(tess, 'At ${writeMoment(moment)}?');
+    final (it, chat) = await openChat(
+      tester,
+      entries: [
+        first,
+        wrote(null, 'Yes', number: 2, replyTo: first.id),
+      ],
+    );
+    expect(find.textContaining('UTC', findRichText: true), findsWidgets);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    expect(find.text(shown), findsOneWidget);
+    expect(find.text('Tess: At $shown?'), findsOneWidget);
+    expect(find.textContaining('UTC', findRichText: true), findsNothing);
+
+    await tester.enterText(find.byType(EditableText).last, '/time 18:00');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(chat.draft, '${writeMoment(nextAt('18:00', DateTime.now())!)} ');
+  });
+
   testDesktop('a group says so too', (tester) async {
     await openChat(tester, isGroup: true, others: [mako, tess]);
     expect(
       find.text('Only the people in this group can read this'),
       findsOneWidget,
     );
+  });
+
+  group('before the first direct connection', () {
+    Future<(OpenApp, FakeChat)> open(
+      WidgetTester tester, {
+      List<DirectEntry>? entries,
+      bool isGroup = false,
+    }) async {
+      final opened = await openChat(
+        tester,
+        isGroup: isGroup,
+        entries: entries ?? [wrote(tess, 'Hi')],
+      );
+      opened.$1.direct!.change(() => opened.$1.direct!.asksToConnect = true);
+      await tester.pumpAndSettle();
+      return opened;
+    }
+
+    final question = find.text('Connect directly to Tess?');
+
+    testDesktop('the app asks, and says what the other one sees', (
+      tester,
+    ) async {
+      final (it, _) = await open(tester);
+      expect(question, findsOneWidget);
+      expect(
+        find.textContaining('Tess will be able to see your internet address'),
+        findsOneWidget,
+      );
+      // Writing goes on beside it, and keeps what was started.
+      await tester.enterText(composer('Tess'), 'Half a');
+      await tapOn(tester, find.text('Connect directly'));
+      expect(it.direct!.connectDirectly, isTrue);
+      expect(question, findsNothing);
+      expect(find.text('Half a'), findsOneWidget);
+    });
+
+    testDesktop('no is an answer too', (tester) async {
+      final (it, _) = await open(tester);
+      await tapOn(tester, find.text('Always use the server'));
+      expect(it.direct!.connectDirectly, isFalse);
+      expect(question, findsNothing);
+    });
+
+    testDesktop('it does not ask before the other one answered', (
+      tester,
+    ) async {
+      await open(tester, entries: [wrote(null, 'Hello?')]);
+      expect(question, findsNothing);
+    });
+
+    testDesktop('it does not ask in a group', (tester) async {
+      await open(tester, isGroup: true);
+      expect(find.textContaining('Connect directly'), findsNothing);
+    });
   });
 
   testDesktop('Enter sends what was written', (tester) async {

@@ -7,17 +7,23 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
+import '../free_times/free_draft.dart';
+import '../forms/channel_form.dart';
 import '../polls/poll_draft.dart';
 import '../voice_messages/voice_draft.dart';
+import 'slow_wait.dart';
 
 /// A message on its way to the server.
 class PendingMessage {
-  PendingMessage(this.body, {this.files = const []})
+  PendingMessage(this.body, {this.files = const [], this.comesBack = false})
     : nonce = randomId(),
       createdAt = DateTime.now();
 
   final String body;
   final List<OutgoingFile> files;
+
+  /// Whether it goes back to where it was written if slow mode does not let it through.
+  final bool comesBack;
 
   /// Lets the server recognise a message that is sent again.
   final String nonce;
@@ -46,14 +52,21 @@ class _Discarded implements Exception {
 
 /// The messages of one text channel or one thread, oldest first.
 class Timeline extends ChangeNotifier {
-  Timeline.channel(this._api, this.channelId) : root = null;
-  Timeline.thread(this._api, Message this.root) : channelId = root.channelId;
+  Timeline.channel(this._api, this.channelId, {SlowWait? wait})
+    : root = null,
+      wait = wait ?? SlowWait(() => 0);
+  Timeline.thread(this._api, Message this.root, {SlowWait? wait})
+    : channelId = root.channelId,
+      wait = wait ?? SlowWait(() => 0);
 
   final Null9Api _api;
 
   /// Hears of each message that this device sent here.
   void Function(Message sent)? onSent;
   final String channelId;
+
+  /// The slow mode of the channel. Whoever made it puts it away.
+  final SlowWait wait;
 
   /// The message that started the thread, if this is one.
   Message? root;
@@ -64,12 +77,28 @@ class Timeline extends ChangeNotifier {
   final List<PendingMessage> _pending = [];
   List<PendingMessage> get pending => List.unmodifiable(_pending);
 
+  final List<PendingMessage> _slowed = [];
+
+  /// Messages that slow mode did not let through, to be written again. Each comes once.
+  List<PendingMessage> takeSlowed() {
+    if (_slowed.isEmpty) return const [];
+    final slowed = [..._slowed];
+    _slowed.clear();
+    return slowed;
+  }
+
   /// What someone started to write here, and the files they added.
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
 
   /// The poll that someone started to make here.
   PollDraft draftPoll = PollDraft();
+
+  /// The same for a question about when people are free.
+  FreeDraft draftFree = FreeDraft();
+
+  /// The files that someone added to a form here, by the id of their field.
+  final Map<String, OutgoingFile> formFiles = {};
 
   /// The voice message that someone records here, until it is sent or thrown away.
   final voiceDraft = ValueNotifier<VoiceDraft?>(null);
@@ -273,8 +302,15 @@ class Timeline extends ChangeNotifier {
     }
   }
 
-  Future<void> send(String body, {List<OutgoingFile> files = const []}) {
-    _pending.add(PendingMessage(body, files: files));
+  /// With [comesBack], [takeSlowed] has it if the server says to wait. Otherwise it stays
+  /// here as refused.
+  Future<void> send(
+    String body, {
+    List<OutgoingFile> files = const [],
+    bool comesBack = false,
+  }) {
+    _pending.add(PendingMessage(body, files: files, comesBack: comesBack));
+    wait.start();
     notifyListeners();
     return sendWaiting();
   }
@@ -296,6 +332,47 @@ class Timeline extends ChangeNotifier {
     if (root != null) noteReply(sent);
   }
 
+  /// Asks when people are free with [draftFree], as [sendPoll] does. [title] says what for.
+  Future<void> sendFreeTimes(String title) async {
+    final draft = draftFree;
+    final sent = await _api.send(
+      channelId,
+      body: title,
+      nonce: draft.nonce,
+      threadRootId: root?.id,
+      freeTimes: draft.asked,
+    );
+    if (draftFree == draft) draftFree = FreeDraft();
+    if (_isDisposed) return;
+    apply(sent);
+    if (root != null) noteReply(sent);
+  }
+
+  /// Sends a filled in [form], and first the [files] that belong in it, by the ids of their
+  /// fields. Throws an [ApiException] or a [FileSystemException] if that fails. The files that
+  /// arrived need not go again then.
+  Future<void> sendForm(
+    FilledIn form, {
+    required Map<String, OutgoingFile> files,
+    required String nonce,
+  }) async {
+    await _upload(PendingMessage('', files: [...files.values]));
+    final sent = await _api.send(
+      channelId,
+      body: '',
+      nonce: nonce,
+      form: (
+        id: form.id,
+        version: form.version,
+        answers: {
+          ...form.answers,
+          for (final MapEntry(:key, :value) in files.entries) key: value.id!,
+        },
+      ),
+    );
+    if (!_isDisposed) apply(sent);
+  }
+
   Future<void> retry(PendingMessage message) {
     message.problem = null;
     return sendWaiting();
@@ -304,6 +381,7 @@ class Timeline extends ChangeNotifier {
   /// Takes a message back, also while its files are on their way.
   void discard(PendingMessage message) {
     message._isDiscarded = true;
+    if (message.problem == null) wait.stop();
     _pending.remove(message);
     unawaited(_forget(message));
     notifyListeners();
@@ -332,6 +410,10 @@ class Timeline extends ChangeNotifier {
     final all = message.files.fold(0, (sum, file) => sum + file.size);
     var done = 0;
     for (final file in message.files) {
+      if (file.gifId case final gif? when !file.isUploaded) {
+        file.id = await _api.shareGif(channelId, gif);
+        file.isUploaded = true;
+      }
       if (!file.isUploaded) {
         // An upload that broke off starts over as a new file, because the server may
         // still be waiting for the rest of the old one.
@@ -396,6 +478,7 @@ class Timeline extends ChangeNotifier {
           fileIds: [for (final file in message.files) file.id!],
         );
         _pending.remove(message);
+        wait.start(seq: sent.seq);
         apply(sent);
         if (root != null) noteReply(sent);
         if (!_isDisposed) onSent?.call(sent);
@@ -411,10 +494,24 @@ class Timeline extends ChangeNotifier {
           notifyListeners();
           return;
         }
+        if (error.problem == ApiProblem.slowMode) {
+          wait.refused(error.waitSeconds ?? 0);
+          // Without a wait to show, it would come back for no reason that anyone can see.
+          if (message.comesBack && wait.isOn) {
+            _pending.remove(message);
+            await _forget(message);
+            _slowed.add(message);
+            notifyListeners();
+            continue;
+          }
+        } else {
+          wait.stop();
+        }
         await _refuse(message, error.message);
       } on _Discarded {
         await _forget(message);
       } on FileSystemException {
+        wait.stop();
         await _refuse(message, 'A file could not be read. Is it still there?');
       }
     }
