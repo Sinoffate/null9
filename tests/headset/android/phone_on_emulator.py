@@ -17,7 +17,7 @@ RINGS, IN_CALL = 1, 2
 
 # The app has half a second in all to go quiet, and two to come back after SETTLE.
 SOON = 0.5
-SETTLE = 0.7
+SETTLE = 0.4
 BACK = 2 - SETTLE
 
 
@@ -103,8 +103,19 @@ def main():
         for (begin, mode), (end, _) in zip(answered, answered[1:]):
             if not is_busy(mode) and end - begin > SETTLE:
                 wrong.append(f"between ringing and talking it looked free for {end - begin:.2f} s")
-        over = modes("Hung up", act("cancel", NUMBER), 5)
+        at = time.time()
+        shell("input keyevent ENDCALL")
+        over = modes("Hung up", at, 5)
         check("free after talking", first(over, lambda mode: not is_busy(mode)), BACK)
+
+    # Only to be read: the phone may say something to the person first, such as with a tone.
+    print("\n===== The other person hangs up =====")
+    act("call", NUMBER)
+    time.sleep(5)
+    shell("input keyevent CALL")
+    time.sleep(3)
+    adb("logcat", "-c")
+    modes("Hung up", act("cancel", NUMBER), 5)
 
     # Only to be read: Android may not say it before the person answers.
     print("\n===== Without a sound =====")
