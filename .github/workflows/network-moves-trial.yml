@@ -84,7 +84,7 @@ jobs:
       - name: Get ready
         run: |
           sudo apt-get update > /dev/null
-          sudo apt-get install -y pulseaudio pulseaudio-utils xvfb libgtk-3-0t64 libsecret-1-0 libgl1-mesa-dri > /dev/null
+          sudo apt-get install -y pulseaudio pulseaudio-utils xvfb libgtk-3-0t64 libsecret-1-0 libegl1 libegl-mesa0 libgles2 libgl1 libglx-mesa0 libgl1-mesa-dri libgbm1 > /dev/null
           sudo modprobe sch_netem || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe sch_netem; } || echo "NO_DELAY=--no-delay" >> "$GITHUB_ENV"
           (cd tests/media && python3 -m venv .venv && .venv/bin/pip install -q --require-hashes -r requirements.txt)
           docker run -d --name db -e POSTGRES_PASSWORD=trial -v /tmp/db:/var/run/postgresql postgres:17 > /dev/null
