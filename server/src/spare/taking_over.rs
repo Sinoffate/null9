@@ -15,7 +15,9 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use super::{
-    FromApp, HandOver, Machine, Phase, Record, Spare, Status, locked, of,
+    FromApp, HandOver, Machine, Phase, Record, Spare, Status, locked,
+    moving::OldSays,
+    of,
     shelf::{self, Takeover},
 };
 use crate::{
@@ -104,8 +106,17 @@ pub struct HandedOver {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Command {
-    main_is_off: bool,
+#[serde(rename_all = "snake_case")]
+pub(super) enum Command {
+    TakeOver {
+        main_is_off: bool,
+    },
+    /// After a move: the host wants the door of this machine open.
+    OpenDoor(OldSays),
+    /// After a move: the host wants the old machine back.
+    TakeBack {
+        new_was_opened: bool,
+    },
 }
 
 /// How the command on the machine ends.
@@ -121,9 +132,16 @@ const ANSWER: &str = "answer";
 /// `null9-server take-over`: asks the server that waits on this machine, and waits until the
 /// door is open. Whoever can run it controls the machine, so it needs no account.
 pub async fn command(dir: &Path, main_is_off: bool) -> Result<(), String> {
+    const WRONG_PART: &str = "The server on this machine does not wait as a spare. Its log says \
+                              what it does.";
+    give(dir, &Command::TakeOver { main_is_off }, WRONG_PART).await
+}
+
+/// Gives the server on this machine a command, and waits until it is done and the door is open.
+pub(super) async fn give(dir: &Path, command: &Command, wrong_part: &str) -> Result<(), String> {
     let failed = |e| format!("Cannot ask the server on this machine: {e}");
     shelf::remove(&dir.join(ANSWER)).map_err(failed)?;
-    let command = serde_json::to_vec(&Command { main_is_off }).expect("has only plain values");
+    let command = serde_json::to_vec(command).expect("has only plain values");
     shelf::write(dir, COMMAND, &command).map_err(failed)?;
     let started = Instant::now();
     let answer = loop {
@@ -133,9 +151,7 @@ pub async fn command(dir: &Path, main_is_off: bool) -> Result<(), String> {
         }
         if started.elapsed() > CATCH_UP * 2 {
             let _ = shelf::remove(&dir.join(COMMAND));
-            return Err("The server on this machine does not wait as a spare. Its log says what \
-                        it does."
-                .into());
+            return Err(wrong_part.into());
         }
     };
     if let Some(problem) = answer.problem {
@@ -232,6 +248,7 @@ impl Spare {
             ends_sign_ins: !planned && !copy.is_fresh(),
             user_id,
             used: locked(&self.used).clone(),
+            moved: false,
         };
         let token = self.sign(&takeover)?;
         self.shelf.begin(&takeover).map_err(|e| {
@@ -333,8 +350,20 @@ impl Spare {
             tracing::error!(%error, "could not take a command");
             return;
         }
-        let problem = match self.take_over(app, command.main_is_off, None).await {
-            Ok(_) => None,
+        let done = match command {
+            Command::TakeOver { main_is_off } if self.phase() == Phase::Waiting => {
+                self.take_over(app, main_is_off, None).await.map(|_| ())
+            }
+            Command::OpenDoor(said) if self.phase() == Phase::Opening => {
+                self.open_held_door(said).await
+            }
+            Command::TakeBack { new_was_opened } if self.phase() == Phase::Closed => {
+                self.return_here(app, new_was_opened).await
+            }
+            _ => Err(super::not_in_charge()),
+        };
+        let problem = match done {
+            Ok(()) => None,
             Err(Error::Refused(_, _, message)) => Some(message.to_owned()),
             Err(error) => {
                 tracing::error!(?error, "could not take over");
@@ -374,6 +403,8 @@ impl Spare {
     /// over after all.
     pub(super) async fn stay_closed(&self, app: &App, options: &PgConnectOptions) {
         let hands_over = || self.is_in_charge();
+        // One that stopped with a command unanswered. Whoever gave it has seen that.
+        let _ = self.shelf.forget_command();
         if hands_over() {
             match end_of_log(options).await {
                 Ok(place) => *locked(&self.place) = Some(place),
@@ -394,6 +425,11 @@ impl Spare {
                     }
                     Err(error) => tracing::error!(%error, "could not read whether to go on"),
                 }
+            } else {
+                self.answer_command(app).await;
+                if self.is_in_charge() {
+                    return;
+                }
             }
             if Instant::now() >= next_round {
                 next_round = Instant::now() + super::ASK_EVERY;
@@ -402,8 +438,12 @@ impl Spare {
                     && let Some(media) = &app.media
                     && let Err(error) = media.end_all().await
                 {
-                    // Also when it is off, which is as good.
-                    tracing::warn!(?error, "could not end the calls on this machine");
+                    // Also when it is off, which is as good, and how a move leaves it.
+                    if self.has_moved() {
+                        tracing::debug!(?error, "could not end the calls on this machine");
+                    } else {
+                        tracing::warn!(?error, "could not end the calls on this machine");
+                    }
                 }
             }
             sleep(Duration::from_secs(1)).await;

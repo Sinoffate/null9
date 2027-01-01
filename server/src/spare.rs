@@ -43,6 +43,7 @@ use crate::{
     update_tables,
 };
 
+mod moving;
 mod opening;
 mod record;
 pub mod removals;
@@ -50,7 +51,12 @@ mod shelf;
 mod shown;
 mod taking_over;
 
+pub use moving::{
+    OldSays, Verdict, arrive, keep_record, open_door, sign_move, standing_of, take_back,
+    who_answers,
+};
 use record::{HandOver, Key, Record};
+pub use shelf::OldMachine;
 use shelf::Shelf;
 pub use taking_over::HandedOver;
 
@@ -87,6 +93,8 @@ pub struct Settings {
     pub list: PathBuf,
     /// The database that `deploy/spare.sh` makes for the machines.
     pub database: String,
+    /// Certificates to trust besides the usual ones, when a server that moved asks the old one.
+    pub roots: Option<PathBuf>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -104,6 +112,10 @@ struct Machine {
     /// HTTP, because the tunnel encrypts it.
     #[serde(default)]
     ask: Option<String>,
+    /// The server moved away from it, or to it, with `deploy/move.sh`. Its records count, and
+    /// nothing else.
+    #[serde(default)]
+    moved: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -165,6 +177,7 @@ pub struct Spare {
     /// Is read again each time, and this one counts while the file can't be read.
     group: Mutex<Group>,
     database: String,
+    roots: Option<PathBuf>,
     machines_db: OnceLock<PgPool>,
     client: Client,
     phase: Mutex<Phase>,
@@ -256,6 +269,7 @@ impl Spare {
             list: settings.list,
             group: Mutex::new(group),
             database: settings.database,
+            roots: settings.roots,
             machines_db: OnceLock::new(),
             client: Client::builder()
                 .no_proxy()
@@ -288,7 +302,7 @@ impl Spare {
 
     fn others(&self) -> Vec<Machine> {
         let mut machines = self.group().machines;
-        machines.retain(|machine| machine.number != self.machine);
+        machines.retain(|machine| machine.number != self.machine && !machine.moved);
         machines
     }
 
@@ -420,6 +434,7 @@ impl Spare {
             }
             locked(&self.heard).insert(machine.number, (status.clone(), Instant::now()));
         }
+        self.ask_old_machine().await;
         let all = answers.len() == count;
         (answers, all)
     }
@@ -458,7 +473,10 @@ impl Spare {
             return Ok(Phase::Waiting);
         }
         let hands_over = self.shelf.still_handing_over().map_err(kept)?.is_some();
-        Ok(if hands_over || !self.is_in_charge() { Phase::Closed } else { Phase::Starting })
+        if hands_over || !self.is_in_charge() {
+            return Ok(Phase::Closed);
+        }
+        Ok(if self.is_held().map_err(kept)? { Phase::Opening } else { Phase::Starting })
     }
 
     /// Runs the server in whatever part this machine has, until `stop` completes.
@@ -488,6 +506,13 @@ impl Spare {
             let door = while_shut(&app, &listener, stopped.clone(), is_over);
             let work = async {
                 match phase {
+                    Phase::Opening if self.is_held().unwrap_or(false) => {
+                        // What takes long comes before the last question to the old machine.
+                        if self.finish_takeover(&app, &options).await {
+                            self.hold(&app).await;
+                        }
+                        false
+                    }
                     Phase::Opening => {
                         just_took_over = self.finish_takeover(&app, &options).await;
                         false
@@ -623,7 +648,7 @@ fn shut_router(app: App) -> Router {
         .route("/api/v1/takeover/record", post(show_record))
         .route("/api/v1/takeover/hand-over", post(hand_over))
         .route("/api/v1/takeover/start", post(taking_over::start))
-        .fallback(async || not_in_charge())
+        .fallback(async |app: FromApp| of(&app).map_or(NO_SPARE, |spare| spare.refusal()))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(axum::middleware::from_fn(crate::log_request))
         .with_state(app)

@@ -175,7 +175,8 @@ pub fn spare_settings() -> Result<Option<spare::Settings>> {
     let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
     let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
     let database = "spares".into();
-    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database }))
+    let roots = setting("NULL9_MOVE_ROOTS")?.map(PathBuf::from);
+    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database, roots }))
 }
 
 /// Where a machine keeps who is in charge.
