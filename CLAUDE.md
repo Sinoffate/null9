@@ -32,6 +32,7 @@ npx --yes markdownlint-cli2@0.25.0
 python3 -I scripts/test_review_comments.py
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
+python3 -I deploy/test_check.py
 python3 -I deploy/test_updates.py
 # The same, as root. They also need openssl, and the second curl.
 python3 -I deploy/test_spare.py
