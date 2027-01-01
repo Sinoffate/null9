@@ -561,6 +561,25 @@ picked:
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
 
+## Buttons on headsets
+
+Pressing the button on a headset can mute, unmute or leave a call. It does nothing until the
+person chooses that, and only during a call.
+
+- **It can open the microphone in a pocket.** So a sound always says whether the microphone is
+  open or muted, also for someone who turned such sounds off. On Android, the notification of a
+  call says it on the locked phone too.
+- **It does only what the button on the screen does.** Someone muted by a moderator stays muted.
+- **The system can say "unmute" without a press.** Windows does so when a call begins. The app
+  drops that, and anything that asks for what is so already.
+- **The system learns that there is a call,** as with a phone call. It gets no names, neither of
+  people nor of a channel. On Android the call is not in the list of calls.
+- **While the phone rings or is in use,** the button belongs to the phone.
+- **During a call, a service on Android keeps the microphone** while other apps are in front or the
+  screen is off. Its notification shows all that time. It has no names, because everyone can read
+  it on a locked phone.
+- Trying the button in the settings changes nothing in a call.
+
 ## Words in pictures
 
 The app can read the words in a picture that someone is about to send, so that people find it
@@ -689,6 +708,14 @@ who share a server with them see it.
   connected, and never stores or logs it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
+
+## Forms
+
+- Everyone who can see a channel reads the answers, as with any message there. The window says so and asks for no
+  passwords in it.
+- What someone typed and has not sent yet is kept unencrypted in the app's settings file, so that closing the window
+  loses nothing. Whoever can read that person's files can read it. Sending the form or signing out erases it.
+- Files added to a form are not kept there. They stay in memory until the app closes.
 
 ## Notifications
 

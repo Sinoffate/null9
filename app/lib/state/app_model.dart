@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
@@ -15,6 +16,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
+import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
@@ -45,6 +47,7 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.headset,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.voiceOutput,
@@ -84,6 +87,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// Null where Null9 can't ask for the buttons of headsets.
+  final HeadsetButtons? headset;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;
@@ -316,6 +322,7 @@ class AppModel extends ChangeNotifier {
         settings
           ..saveWhispers(session.account.id, const [])
           ..setStartPlace(session.signedInId, null);
+        _forgetForms(session);
       }
     }
     unawaited(
@@ -366,6 +373,8 @@ class AppModel extends ChangeNotifier {
     starter.use(null);
     notice = reason;
     notifyListeners();
+    // Before anything that can fail.
+    if (isByPerson) _forgetForms(closing);
     final directEnd = _closeDirect(closing, erases: isByPerson);
     try {
       closing.dispose();
@@ -381,6 +390,11 @@ class AppModel extends ChangeNotifier {
       await _forget(reason, directEnd, isByPerson: isByPerson);
     }
     return !_isSaved;
+  }
+
+  void _forgetForms(Session session) {
+    session.areFormsErased = true;
+    settings.forgetFormDrafts(session.signedInId);
   }
 
   /// Deletes what a session leaves on this device, and says what could not go.

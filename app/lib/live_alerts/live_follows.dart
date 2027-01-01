@@ -39,6 +39,9 @@ class LiveFollows extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the person gets reminders of what they said yes to.
+  bool get remindsOfEvents => _store.settings.value.eventReminders ?? true;
+
   Future<void> follow(String userId, {required bool isOn}) =>
       _store.followStreams(userId, isOn);
 

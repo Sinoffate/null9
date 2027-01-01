@@ -4,7 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../events/event_words.dart' show eventsIcon;
 import '../events/plan_window.dart';
+import '../events/stream_plans.dart';
+import '../live_alerts/live_follows.dart' show liveIcon;
 import '../screens/menu_parts.dart';
+import '../screens/page_tab.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'plan_window.dart';
@@ -13,9 +16,12 @@ import 'tournaments_tab.dart';
 
 /// Whether the person may plan anything on the server on screen.
 bool mayPlanAnything(Session session) =>
-    session.canPlanEvents || session.channelsForTournaments.isNotEmpty;
+    session.canPlanEvents ||
+    session.channelsForTournaments.isNotEmpty ||
+    channelsForStreamPlans(session).isNotEmpty;
 
-/// Plans an event or a tournament. Opens the window at once if only one of them is possible.
+/// Plans an event, a tournament or a stream. Opens the window at once if only one of them is
+/// possible.
 class PlanButton extends StatelessWidget {
   const PlanButton(this.session, {super.key});
 
@@ -23,25 +29,38 @@ class PlanButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void event() => unawaited(showPlanWindow(context, session));
-    void tournament() => unawaited(planTournament(context, session));
+    final all = [
+      if (session.canPlanEvents)
+        (eventsIcon, 'an event', () => showPlanWindow(context, session)),
+      if (session.channelsForTournaments.isNotEmpty)
+        (
+          tournamentIcon,
+          'a tournament',
+          () => planTournament(context, session),
+        ),
+      if (channelsForStreamPlans(session).isNotEmpty)
+        (
+          liveIcon,
+          'a stream',
+          () => showPlanWindow(context, session, isStream: true),
+        ),
+    ];
     Widget button(String text, VoidCallback onPressed) => FilledButton.icon(
       onPressed: onPressed,
       icon: const Icon(Icons.add, size: 20),
       label: Text(text),
     );
-    if (session.channelsForTournaments.isEmpty) {
-      return button('Plan an event', event);
+    if (all case [(_, final what, final plan)]) {
+      return button('Plan $what', () => unawaited(plan()));
     }
-    if (!session.canPlanEvents) return button('Plan a tournament', tournament);
     return MenuAnchor(
       menuChildren: [
-        MenuRow(icon: eventsIcon, text: 'An event…', onPressed: event),
-        MenuRow(
-          icon: tournamentIcon,
-          text: 'A tournament…',
-          onPressed: tournament,
-        ),
+        for (final (icon, what, plan) in all)
+          MenuRow(
+            icon: icon,
+            text: 'A${what.substring(1)}…',
+            onPressed: () => unawaited(plan()),
+          ),
       ],
       builder: (context, menu, _) =>
           button('Plan', () => menu.isOpen ? menu.close() : menu.open()),
@@ -84,12 +103,12 @@ class EventsTabs extends StatelessWidget {
               child: Row(
                 spacing: 4,
                 children: [
-                  _Tab(
+                  PageTab(
                     text: 'Events',
                     isOpen: !isOnTab,
                     onTap: () => tournaments.isOnTab = false,
                   ),
-                  _Tab(
+                  PageTab(
                     text: 'Tournaments',
                     isOpen: isOnTab,
                     onTap: () => tournaments.isOnTab = true,
@@ -110,51 +129,4 @@ class EventsTabs extends StatelessWidget {
       );
     },
   );
-}
-
-class _Tab extends StatelessWidget {
-  const _Tab({required this.text, required this.isOpen, required this.onTap});
-
-  final String text;
-  final bool isOpen;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      container: true,
-      button: true,
-      selected: isOpen,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  width: 3,
-                  color: isOpen ? palette.warning : Colors.transparent,
-                ),
-              ),
-            ),
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: isOpen ? FontWeight.bold : null,
-                  color: isOpen ? palette.text : palette.muted,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

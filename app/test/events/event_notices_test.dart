@@ -11,6 +11,7 @@ import 'package:null9/notifications/quiet_connection.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -32,8 +33,10 @@ void main() {
   late FakeCallService calls;
   late AppModel app;
   late AppNotifications notifications;
+  var isInFront = true;
 
   setUp(() {
+    isInFront = true;
     api = FakeNull9Api()
       ..notifications = const NotificationSettings(eventReminders: true);
     live = FakeLive();
@@ -64,7 +67,7 @@ void main() {
       system: system,
       phone: phone,
       connectQuiet: (_, _, {required withStreams}) => quiet.connect(),
-      isInFront: () => true,
+      isInFront: () => isInFront,
     );
     addTearDown(() {
       notifications.dispose();
@@ -85,7 +88,11 @@ void main() {
     String title = 'Raid',
     Duration left = const Duration(minutes: 15),
     DateTime? old,
+    String? streamer,
+    String? stream,
   }) => {
+    'streamer_name': ?streamer,
+    'stream_id': ?stream,
     'id': id,
     'server_id': 's1',
     'server_name': 'nullHybrid',
@@ -243,6 +250,135 @@ void main() {
     api.serverList = [api.serverList.first.withChannels(const [])];
     await pumpEventQueue();
     expect(system.visible, isEmpty);
+  });
+
+  group('a planned stream', () {
+    Message stream({DateTime? ended}) => Message(
+      id: 'live',
+      channelId: 'workshop',
+      seq: 105,
+      authorId: 'mako',
+      authorName: 'Mako',
+      body: 'Now for real',
+      nonce: 'n',
+      createdAt: DateTime.now(),
+      isStream: true,
+      streamEndedAt: ended,
+    );
+    Json started(String id) =>
+        notice(id, kind: 'started', streamer: 'Mako', stream: 'live');
+
+    test('has a reminder that says who and when', () async {
+      await start();
+      await hear(notice('n1', streamer: 'Mako'));
+      final shown = system.visible.values.single;
+      expect(shown.title, 'Mako streams in 15 minutes');
+      expect(shown.body, startsWith('Raid. At '));
+      expect(shown.body, endsWith(' in Workshop'));
+      expect(shown.lockedTitle, 'A stream starts in 15 minutes');
+      expect([for (final one in shown.actions) one.label], ['Open']);
+    });
+
+    test('says once that it is live, in place of the reminder', () async {
+      isInFront = false;
+      await start();
+      api.posted.add(stream());
+      await hear(notice('n1', streamer: 'Mako'));
+      await hear(started('n2'));
+      final shown = system.visible.values.single;
+      expect((shown.title, shown.body), ('Mako is live', 'Raid. In Workshop'));
+      expect(shown.lockedTitle, 'Someone is live');
+      expect(shown.lockedBody, 'In Workshop');
+      expect(notifications.liveNews.value, isEmpty);
+      // The person opened it on another device.
+      live.push({
+        'type': 'channel_read',
+        'server_id': 's1',
+        'channel_id': 'workshop',
+        'seq': 105,
+      });
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('has a card in Null9 instead, also in a muted channel', () async {
+      api.notifications = const NotificationSettings(
+        eventReminders: true,
+        channels: {'workshop': NotifyLevel.nothing},
+      );
+      await start();
+      api.posted.add(stream());
+      await hear(notice('n1', streamer: 'Mako'));
+      await hear(started('n2'));
+      expect(system.visible, isEmpty);
+      expect(notifications.liveNews.value.single.stream.message.id, 'live');
+      expect(notifications.liveNews.value.single.title, 'Mako is live');
+      await hear(started('n2'));
+      expect(notifications.liveNews.value, hasLength(1));
+    });
+
+    test('is no news once it is over, or with do not disturb', () async {
+      isInFront = false;
+      await start();
+      api.failure = const ApiException(ApiProblem.notFound, 'Not found.');
+      await hear(started('n1'));
+      api.failure = null;
+      api.posted.add(stream(ended: DateTime.now()));
+      await hear(started('n2'));
+      expect(system.visible, isEmpty);
+      api.posted
+        ..clear()
+        ..add(stream());
+      await notifications.store.setDoNotDisturb(true);
+      await hear(started('n3'));
+      expect(system.visible, isEmpty);
+      expect(notifications.liveNews.value, isEmpty);
+    });
+
+    test('follows the rules of streamer mode for live alerts', () async {
+      isInFront = false;
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await start();
+      api.posted.add(stream());
+      await hear(notice('n1', streamer: 'Mako'));
+      await hear(started('n2'));
+      expect(system.visible, isEmpty);
+      StreamerMode.setTellingLive(device, isOn: true);
+      await hear(notice('n3', event: 'e2', streamer: 'Mako'));
+      await hear(started('n4'));
+      expect(
+        titles(),
+        unorderedEquals(['A stream starts in 15 minutes', 'Someone is live']),
+      );
+      for (final shown in system.visible.values) {
+        for (final name in ['Mako', 'Raid', 'Workshop', 'nullHybrid']) {
+          expect(shown.body, isNot(contains(name)));
+        }
+      }
+      isInFront = true;
+      await hear(started('n5'));
+      expect(notifications.liveNews.value.single.title, 'Someone is live');
+      // A start that nobody was told of is no news hours later.
+      StreamerMode.setTellingLive(device, isOn: false);
+      isInFront = false;
+      await hear(started('n6'));
+      StreamerMode.setUse(device, StreamerModeUse.never);
+      await pumpEventQueue();
+      expect(titles(), isNot(contains('Mako is live')));
+    });
+
+    test('takes names off the screen once streamer mode is on', () async {
+      isInFront = false;
+      StreamerMode.setTellingLive(device, isOn: true);
+      StreamerMode.setHolding(device, isOn: false);
+      await start();
+      api.posted.add(stream());
+      await hear(started('n1'));
+      expect(titles(), ['Mako is live']);
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
   });
 
   group('a phone in the background', () {

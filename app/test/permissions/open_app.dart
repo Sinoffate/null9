@@ -5,6 +5,7 @@ import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/headset/headset_buttons.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
@@ -95,6 +96,8 @@ ServerDetails serverWith({
   bool hasParts = false,
   bool hasTournaments = false,
   bool hasEvents = false,
+  bool hasStreamPlans = false,
+  bool hasFreeTimes = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -106,6 +109,8 @@ ServerDetails serverWith({
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasEvents: hasEvents,
+  hasStreamPlans: hasStreamPlans,
+  hasFreeTimes: hasFreeTimes,
   knowsPlaceRoles: knowsPlaceRoles,
   temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
@@ -195,6 +200,7 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
+  HeadsetButtons? headset;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
@@ -268,6 +274,7 @@ class OpenApp {
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
+      headset: headset,
       idleTime: idleTime,
       askStillThere: askStillThere,
       now: now ?? DateTime.now,
