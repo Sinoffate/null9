@@ -138,6 +138,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasStreamReactions: true,
       channels: [
         Channel(
           id: 'workshop',

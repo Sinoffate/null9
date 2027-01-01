@@ -17,6 +17,7 @@ use crate::{
     presence::{Media, device},
     profiles::picture,
     server_log::Log,
+    stream_reactions::heard,
     watch::End,
 };
 
@@ -1055,6 +1056,40 @@ async fn a_guest_in_the_call_can_watch_a_share(db: PgPool) {
     // The pass ends, and with it the part in the share.
     gus.client.post("/guest/leave", Value::Null).await.ok(204);
     sharer.commit(true).await;
+}
+
+/// They see the picture, and nothing that floats over it.
+#[sqlx::test]
+async fn a_guest_who_watches_a_stream_neither_reacts_nor_hears_of_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let bob = s.server.join(&s.ann, &s.id, "bob").await;
+    let body = json!({ "title": "Late raid", "nonce": uuid::Uuid::new_v4() });
+    let path = format!("/channels/{}/streams", s.lounge);
+    let stream = s.ann.post(&path, body).await.ok(201)["id"].clone();
+    let (anns, _gus, phone) = in_call_together(&s, "Gus").await;
+    let mut sharer = End::new(&s.ann, anns.live).await;
+    sharer.start_with(&s.lounge, json!({ "stream_id": stream, "outside": true })).await;
+    sharer.hear_of("watch_started").await;
+    let mut guest = End::on(phone.identity.clone(), phone.live);
+    let mut member = End::new(&bob, bob.live(json!({})).await).await;
+    guest.ask(&sharer.group).await;
+    sharer.let_in().await;
+    sharer.commit(false).await;
+    guest.welcome(&sharer).await;
+    member.ask(&sharer.group).await;
+    sharer.let_in().await;
+    let follow = async {
+        guest.hear_of("watch_commit").await;
+        guest.say("watch_ready", json!({ "epoch": 2 })).await;
+    };
+    tokio::join!(sharer.commit(false), follow);
+    member.welcome(&sharer).await;
+    let press = json!({ "type": "stream_reaction", "stream_id": stream, "emoji": "🔥" });
+    guest.live.say(press.clone()).await;
+    assert_eq!(heard(&mut sharer.live).await, Value::Null);
+    member.live.say(press).await;
+    assert_eq!(heard(&mut sharer.live).await["reactions"][0]["count"], 1);
+    assert_eq!(heard(&mut guest.live).await, Value::Null);
 }
 
 #[sqlx::test]

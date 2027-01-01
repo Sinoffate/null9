@@ -644,8 +644,9 @@ see it, in the account, the profile and the list of members:
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
-[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), and `has_inner_groups`, for those with [groups in groups](#groups-in-groups). `has_dice` is
+[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+[reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
@@ -3362,6 +3363,7 @@ start from now. The server then sends:
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
+| `stream_reactions` | People reacted to a stream that this device watches or sends | See [Reactions to a stream](#reactions-to-a-stream) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -3551,6 +3553,36 @@ While someone writes, their app sends this over the same connection:
   for its chat. Anything else is ignored without an answer.
 - Stop showing someone after 8 seconds without news, or when their message arrives.
 
+### Reactions to a stream
+
+Someone who watches a [stream](streams.md#reactions) can send emoji that float over its picture for
+everyone. Their app sends each one over the same connection:
+
+```json
+{ "type": "stream_reaction", "stream_id": "<message id>", "emoji": "🔥" }
+```
+
+For an emoji of the server, send its id as `custom_id`. `emoji` is not read then. Everyone who watches gets this,
+and so does whoever streams:
+
+```json
+{ "type": "stream_reactions", "stream_id": "<message id>", "reactions": [
+  { "emoji": "🔥", "count": 12 },
+  { "emoji": ":party:", "custom_id": "<emoji id>", "count": 1 }
+] }
+```
+
+- The server counts for a quarter of a second, and then tells everyone at once. So an app gets at
+  most four of these a second for a stream, however many people press. One has at most 20 different
+  emoji, and the server drops the rest.
+- Nobody is told who sent one, not even whoever streams. The person who sent it gets it back like everyone else.
+- Only a device in the [watch group](watch-keys.md) of the stream can send one, and it needs
+  `add_reactions` in that channel. Anything else is ignored without an answer.
+- A [guest](#guests) can watch, but neither sends reactions nor gets them. A [lockdown](#lockdown)
+  that stops writing leaves them alone, like reactions to messages.
+- The server keeps and logs nothing.
+- An app shows its button only when `has_stream_reactions` is `true` in the details of the server.
+
 | Close code | Meaning |
 | --- | --- |
 | 1012 | The server is restarting. Connect again |
@@ -3668,6 +3700,7 @@ nobody else, not even the person themselves:
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
+| Reactions to streams from one person | 5, then 3 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | Reports by one person | 10, then 1 every 5 minutes |
 | Reports by one person with one of the two most serious reasons, counted apart | 10, then 1 every 5 minutes |
