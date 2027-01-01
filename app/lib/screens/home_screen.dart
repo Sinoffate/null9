@@ -415,7 +415,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _say(isSeen ? 'Your camera is on' : 'Your camera is off');
   }
 
-  /// For a screen reader.
   void _onReport(LiveUpdate update) {
     if (update is! LiveReportHandled || !mounted) return;
     ScaffoldMessenger.of(
@@ -423,6 +422,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ).showSnackBar(const SnackBar(content: Text('Your report was looked at.')));
   }
 
+  /// For a screen reader.
   void _say(String words) {
     if (!mounted) return;
     unawaited(

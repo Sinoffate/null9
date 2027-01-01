@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/files/file_list.dart';
 import 'package:null9/permissions/models.dart' show LogPerson;
 import 'package:null9/permissions/moderation_part.dart';
@@ -246,6 +250,78 @@ void main() {
         has('Tell the police or a hotline too');
       });
     }
+
+    testWidgets('leaves the buttons of a call in reach on a small phone', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(320, 568));
+      final channel = it.session.server!.channels.firstWhere(
+        (channel) => channel.kind == ChannelKind.voice,
+      );
+      await it.session.joinCall(channel);
+      it.calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [
+          CallPerson(
+            id: 'ann',
+            name: 'Ann',
+            isMe: true,
+            isMuted: false,
+            isEncrypted: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      showReportWindow(
+        tester.element(find.byType(ChannelList)),
+        it.session,
+        ReportedPerson('tess', call: channel),
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Spam or scam'));
+      const words = 'Shouted';
+      await tester.enterText(
+        field("Anything to add? You don't have to"),
+        words,
+      );
+      await tester.pumpAndSettle();
+      final window = find.byType(Dialog);
+      for (final what in [
+        Icons.mic_none,
+        Icons.headset_outlined,
+        Icons.logout,
+      ]) {
+        expect(
+          find
+              .descendant(of: window, matching: find.byIcon(what))
+              .hitTestable(),
+          findsOneWidget,
+          reason: '$what',
+        );
+      }
+      await tester.tap(
+        find.descendant(of: window, matching: find.byIcon(Icons.mic_none)),
+      );
+      await tester.pumpAndSettle();
+      expect(it.calls.state.value.isMuted, isTrue);
+      expect(find.text(words), findsOneWidget);
+    });
+
+    testDesktop('stays open until the report is sent', (tester) async {
+      await report(tester, ReportedMessage(message()));
+      await tapOn(tester, find.text('Spam or scam'));
+      final hold = it.api.reports.holdSending = Completer<void>();
+      await tapOn(tester, button('Send report'));
+      expect(isEnabled(tester, 'Cancel'), isFalse);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Report this message'), findsOneWidget);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Report sent'), findsOneWidget);
+      has('K7QM');
+    });
 
     testDesktop('warns about a report about the owner', (tester) async {
       it.api

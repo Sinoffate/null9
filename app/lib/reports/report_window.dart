@@ -9,6 +9,7 @@ import '../files/file_list.dart' show mayBePicture;
 import '../message_body/message_body.dart' show OpenLink, openInBrowser;
 import '../permissions/parts.dart';
 import '../permissions/timeouts.dart' show momentText;
+import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -72,11 +73,17 @@ Future<void> showReportWindow(
   ReportSubject subject, {
   OpenLink openLink = openInBrowser,
 }) async {
-  final sent = await showDialog<(SentReport, ReportReason)>(
-    context: context,
-    builder: (_) =>
-        _ReportWindow(session: session, subject: subject, openLink: openLink),
+  final window = _ReportWindow(
+    session: session,
+    subject: subject,
+    openLink: openLink,
   );
+  final sent = CallPlaces.maybeOf(context) == null
+      ? await showDialog<(SentReport, ReportReason)>(
+          context: context,
+          builder: (_) => window,
+        )
+      : await showCallWindow<(SentReport, ReportReason)>(context, window);
   if (sent == null || !context.mounted) return;
   await showDialog<void>(
     context: context,
@@ -386,92 +393,113 @@ class _ReportWindowState extends State<_ReportWindow> {
       onPressed: _send,
       child: const Text('Send report'),
     );
-    if (MediaQuery.sizeOf(context).width < 600) {
-      return Dialog.fullscreen(
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
-                child: Row(
-                  spacing: 4,
-                  children: [
-                    IconButton(
-                      tooltip: 'Back',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+    final size = MediaQuery.sizeOf(context);
+    // Asked for here, since a dialog hides it from what is in it.
+    final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final close = _isBusy ? null : () => Navigator.pop(context);
+    // Stays open while it sends, or the person would never see the code of the report.
+    return PopScope(
+      canPop: !_isBusy,
+      child: size.width < phoneWidth
+          ? _phone(
+              title,
+              send,
+              close,
+              hasCall: CallPlaces.maybeOf(context) != null,
+              isTyping: isTyping,
+              isLow: size.height < 480,
+            )
+          : _desktop(title, send, close),
+    );
+  }
+
+  Widget _phone(
+    String title,
+    Widget send,
+    VoidCallback? close, {
+    required bool hasCall,
+    required bool isTyping,
+    required bool isLow,
+  }) => Dialog.fullscreen(
+    child: SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
+            child: Row(
+              spacing: 4,
+              children: [
+                IconButton(
+                  tooltip: 'Back',
+                  onPressed: close,
+                  icon: const Icon(Icons.arrow_back),
                 ),
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) => SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: (box.maxHeight - 32).clamp(
-                          0,
-                          double.infinity,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 16,
-                        children: [_form(context), send],
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: (box.maxHeight - 32).clamp(0, double.infinity),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 16,
+                    children: [_form(context), send],
+                  ),
+                ),
               ),
-            ],
+            ),
+          ),
+          if (hasCall) CallBarBelow(isTyping: isTyping, isLow: isLow),
+        ],
+      ),
+    ),
+  );
+
+  Widget _desktop(String title, Widget send, VoidCallback? close) =>
+      AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 24,
+              children: [
+                _form(context),
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  spacing: 8,
+                  children: [
+                    TextButton(onPressed: close, child: const Text('Cancel')),
+                    send,
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       );
-    }
-    return AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 24,
-            children: [
-              _form(context),
-              OverflowBar(
-                alignment: MainAxisAlignment.end,
-                overflowAlignment: OverflowBarAlignment.end,
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
-                  send,
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// How to reach whoever runs the server, in one line.

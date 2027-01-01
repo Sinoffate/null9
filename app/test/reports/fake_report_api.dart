@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/reports/models.dart';
 import 'package:null9/reports/report_api.dart';
@@ -25,6 +27,9 @@ class FakeReportApi implements ReportApi {
     createdAt: DateTime(2026, 12, 30, 14, 43),
   );
 
+  /// Sending waits for this.
+  Completer<void>? holdSending;
+
   /// Thrown by the next change only.
   ApiException? refusal;
 
@@ -51,6 +56,7 @@ class FakeReportApi implements ReportApi {
     String words = '',
   }) async {
     _change('report ${report.toJson(reason, words)}');
+    await holdSending?.future;
     return answer;
   }
 
