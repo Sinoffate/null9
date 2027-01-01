@@ -18,13 +18,15 @@ import 'outgoing_file.dart';
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
 
-/// Adds files to a message that someone is writing, or makes a poll instead.
+/// Adds files to a message that someone is writing, or makes something else instead.
 class AttachButton extends StatefulWidget {
   const AttachButton({
     super.key,
     required this.files,
     required this.maxFileBytes,
     this.onMakePoll,
+    this.onFindTime,
+    this.onAddTask,
     this.picker = const SystemFilePicker(),
   });
 
@@ -35,6 +37,12 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Asks when people are free. Null when nobody can do that here.
+  final VoidCallback? onFindTime;
+
+  /// Null when no tasks can be made here.
+  final VoidCallback? onAddTask;
   final FilePicker picker;
 
   @override
@@ -47,71 +55,20 @@ class _AttachButtonState extends State<AttachButton> {
   Future<void> _pick(int maxFileBytes) async {
     final messenger = ScaffoldMessenger.of(context);
     final files = widget.files;
-    final problems = <String>[];
     setState(() => _isBusy = true);
-    try {
-      for (final file in await widget.picker.pick()) {
-        if (files.value.length >= filesPerMessage) {
-          problems.add('A message can hold $filesPerMessage files.');
-          break;
-        }
-        if (file.size == 0) {
-          problems.add('${file.name} is empty.');
-        } else if (file.size > maxFileBytes) {
-          problems.add(
-            '${file.name} is too large. This server takes files of up to '
-            '${sizeText(maxFileBytes)}.',
-          );
-        } else {
-          try {
-            final ready = await _prepare(file);
-            if (ready != null) files.value = [...files.value, ready];
-          } on FileSystemException {
-            problems.add('${file.name} could not be read.');
-          }
-        }
-      }
-    } on FileSystemException {
-      problems.add('The files could not be read.');
-    }
+    final problems = await pickFiles(
+      context,
+      widget.picker,
+      maxFileBytes: maxFileBytes,
+      noRoom: () => files.value.length < filesPerMessage
+          ? null
+          : 'A message can hold $filesPerMessage files.',
+      add: (file) => files.value = [...files.value, file],
+    );
     if (mounted) setState(() => _isBusy = false);
     if (problems.isNotEmpty) {
       messenger.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
     }
-  }
-
-  Future<OutgoingFile?> _prepare(PickedFile file) async {
-    if (!mounted) return null;
-    return prepareFile(
-      file,
-      cleansPhotos: FileSettings.cleansPhotos(context),
-      askAnyway: _askAnyway,
-    );
-  }
-
-  Future<bool> _askAnyway(String name) async {
-    if (!mounted) return false;
-    final isSure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Send this photo as it is?'),
-        content: Text(
-          'Null9 can\'t take the details out of $name. It may show where and '
-          'when it was taken, and with which camera.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Leave it out'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Add it anyway'),
-          ),
-        ],
-      ),
-    );
-    return isSure ?? false;
   }
 
   @override
@@ -121,27 +78,41 @@ class _AttachButtonState extends State<AttachButton> {
       final max? => () => unawaited(_pick(max)),
       null => null,
     };
-    final makePoll = widget.onMakePoll;
-    if (addFiles == null || makePoll == null) {
+    final groups = [
+      [
+        if (addFiles != null)
+          MenuAction(Icons.attach_file, 'Add files', addFiles),
+      ],
+      [
+        if (widget.onMakePoll case final make?)
+          MenuAction(Icons.notes, 'Make a poll', make),
+        if (widget.onFindTime case final find?)
+          MenuAction(Icons.event_available_outlined, 'Find a time', find),
+      ],
+      [
+        if (widget.onAddTask case final add?)
+          MenuAction(Icons.check_box_outlined, 'Add a task', add),
+      ],
+    ];
+    final actions = [for (final group in groups) ...group];
+    if (actions.isEmpty) return const SizedBox();
+    if (actions case [final only]) {
       return IconButton(
-        tooltip: makePoll == null ? 'Add files' : 'Make a poll',
+        tooltip: only.text,
         color: colour,
-        icon: Icon(makePoll == null ? Icons.attach_file : Icons.notes),
-        onPressed: _isBusy ? null : addFiles ?? makePoll,
+        icon: Icon(only.icon),
+        onPressed: _isBusy ? null : only.onPressed,
       );
     }
     return MenuAnchor(
-      menuChildren: [
-        MenuRow(
-          icon: Icons.insert_drive_file_outlined,
-          text: 'Add files',
-          onPressed: addFiles,
-        ),
-        const MenuLine(),
-        MenuRow(icon: Icons.notes, text: 'Make a poll', onPressed: makePoll),
-      ],
+      menuChildren: menuGroups([
+        for (final group in groups)
+          [for (final action in group) MenuRow.of(action)],
+      ]),
       builder: (context, menu, _) => IconButton(
-        tooltip: 'Add files or a poll',
+        tooltip: widget.onAddTask != null || widget.onFindTime != null
+            ? 'Add something'
+            : 'Add files or a poll',
         color: colour,
         icon: const Icon(Icons.add),
         onPressed: _isBusy
@@ -150,6 +121,74 @@ class _AttachButtonState extends State<AttachButton> {
       ),
     );
   }
+}
+
+/// Has the person pick files and gives each to [add], until [noRoom] says why no more fit.
+/// Answers why some could not be added.
+Future<List<String>> pickFiles(
+  BuildContext context,
+  FilePicker picker, {
+  required int maxFileBytes,
+  required String? Function() noRoom,
+  required void Function(OutgoingFile file) add,
+}) async {
+  final problems = <String>[];
+  try {
+    for (final file in await picker.pick()) {
+      if (noRoom() case final full?) {
+        problems.add(full);
+        break;
+      }
+      if (file.size == 0) {
+        problems.add('${file.name} is empty.');
+      } else if (file.size > maxFileBytes) {
+        problems.add(
+          '${file.name} is too large. This server takes files of up to '
+          '${sizeText(maxFileBytes)}.',
+        );
+      } else {
+        try {
+          if (!context.mounted) break;
+          final ready = await prepareFile(
+            file,
+            cleansPhotos: FileSettings.cleansPhotos(context),
+            askAnyway: (name) => _askAnyway(context, name),
+          );
+          if (ready != null) add(ready);
+        } on FileSystemException {
+          problems.add('${file.name} could not be read.');
+        }
+      }
+    }
+  } on FileSystemException {
+    problems.add('The files could not be read.');
+  }
+  return problems;
+}
+
+Future<bool> _askAnyway(BuildContext context, String name) async {
+  if (!context.mounted) return false;
+  final isSure = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Send this photo as it is?'),
+      content: Text(
+        'Null9 can\'t take the details out of $name. It may show where and '
+        'when it was taken, and with which camera.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Leave it out'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Add it anyway'),
+        ),
+      ],
+    ),
+  );
+  return isSure ?? false;
 }
 
 /// The files that go with the message someone is writing.
@@ -225,7 +264,9 @@ class _AttachedFilesState extends State<AttachedFiles> {
             runSpacing: 4,
             children: [
               for (final file in all.where((file) => file.pastedText == null))
+                // Nobody gives the server words for a GIF that it keeps.
                 if (place != null &&
+                    file.gifId == null &&
                     isNamedLikePicture(name: file.name, size: file.size))
                   Wrap(
                     key: ObjectKey(file),

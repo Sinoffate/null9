@@ -240,6 +240,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         calls: None,
         files: None,
         max_emoji_bytes: 0,
+        max_gif_bytes: 0,
         about: Default::default(),
         setup_code: None,
         two_factor_key: None,
@@ -249,6 +250,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         own_login: None,
         machine: null9_server::health::Machine::real(None, None, None, None),
         spare: None,
+        time_zone: "UTC".into(),
     };
     let app = null9_server::App::new(db.clone(), config);
     let server = tokio::spawn(null9_server::serve(app, listener, std::future::pending()));
@@ -428,4 +430,27 @@ async fn only_the_host_reads_the_most_serious_reports(db: PgPool) {
     assert!(kept.starts_with("It is kept until"), "{kept}");
     assert!(out(run(command(&["report", "AB23", "close"]), "").await).starts_with("Closed."));
     std::fs::remove_dir_all(files).unwrap();
+}
+
+#[tokio::test]
+async fn the_commands_for_moving_need_a_machine_with_a_number() {
+    let newest = run(program(&["newest-migration"], &[]), "").await;
+    let newest: i64 = String::from_utf8(newest.stdout).unwrap().trim().parse().unwrap();
+    assert!(newest >= 111);
+    let url = "https://voice.example";
+    for command in [
+        &["standing"][..],
+        &["sign-move", "2"],
+        &["keep-record"],
+        &["arrive", "1", url, "203.0.113.5:443"],
+        &["who-answers"],
+    ] {
+        fails_with(run(program(command, &[]), "a record").await, "has no number");
+    }
+    fails_with(run(program(&["take-back"], &[]), "").await, "Set NULL9_SPARE_DIR");
+    for wrong in
+        [&["sign-move", "two"][..], &["arrive", "1", url, "nowhere"], &["open-door", "now"]]
+    {
+        fails_with(run(program(wrong, &[]), "").await, "Usage:");
+    }
 }

@@ -20,13 +20,19 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'control/program_door.dart';
+import 'control/programs.dart';
 import 'direct/direct_storage.dart';
+import 'headset/headset_buttons.dart';
+import 'headset/headset_system.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
 import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
+import 'phone_call/making_way.dart';
+import 'phone_call/phone_system.dart';
 import 'picture_words/outgoing_words.dart';
 import 'picture_words/picture_words.dart';
 import 'plex/plex_account.dart';
@@ -37,6 +43,7 @@ import 'screens/title_bar.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/own_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
@@ -56,6 +63,8 @@ import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'ui/window_frame.dart';
+import 'voice_widgets/voice_widgets.dart';
+import 'voice_widgets/widget_system.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
@@ -124,6 +133,8 @@ Future<void> main(List<String> arguments) async {
   final sounds = CallSounds(
     voice: voice,
     player: tones,
+    headsetPlayer:
+        tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -177,6 +188,25 @@ Future<void> main(List<String> arguments) async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    makingWay: switch (PhoneSystem.forThisSystem()) {
+      null => null,
+      final system => MakingWay(
+        calls: calls,
+        system: system,
+        settings: settings,
+        signOpen: sounds.signOpen,
+      ),
+    },
+    headset: switch (HeadsetSystem.forThisSystem()) {
+      null => null,
+      final system => HeadsetButtons(
+        calls: calls,
+        system: system,
+        settings: settings,
+        withSign: sounds.withHeadsetSign,
+      ),
+    },
+    sayHandUp: sounds.sayHandUp,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
@@ -189,6 +219,9 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    programs: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : Programs(settings, door: ProgramDoor.forThisSystem()),
     plex: plex,
     seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
@@ -209,6 +242,15 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
+  final voiceWidgets = switch (notifications.phone) {
+    final phone? => VoiceWidgets(
+      app: app,
+      settings: settings,
+      phone: phone,
+      system: AndroidWidgets(),
+    ),
+    null => null,
+  };
   runApp(
     Null9(
       app: app,
@@ -217,6 +259,7 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {
         final program? => WordsReader(PictureWords(program: program).read),

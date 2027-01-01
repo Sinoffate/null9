@@ -35,10 +35,10 @@ use crate::{
     health, keys,
     messages::Message,
     own_login::ties::HOURS_WITHOUT,
-    planned, pokes,
+    planned, pokes, predictions,
     presence::Present,
     quality::{self, Qualities},
-    rounds, statuses, table,
+    rounds, statuses, stream_reactions, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -123,6 +123,11 @@ enum ToApp {
         #[serde(flatten)]
         news: typing::News,
     },
+    /// Emoji to show over a stream that this device watches, or that it sends.
+    StreamReactions {
+        #[serde(flatten)]
+        news: stream_reactions::News,
+    },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
     /// Who picks next in a channel changed. An app that shows it loads it again.
@@ -136,6 +141,8 @@ enum ToApp {
     },
     /// Something that the people in this device's call do together started, changed or ended.
     RoundChanged { channel_id: Uuid, round: Box<rounds::Shown> },
+    /// A prediction that this device takes part in started, changed or ended.
+    PredictionChanged { server_id: Uuid, channel_id: Uuid, prediction: predictions::Shown },
     /// Another device wants to connect directly.
     DirectSignal {
         #[serde(flatten)]
@@ -286,13 +293,16 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut talkers = app.talkers.subscribe();
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
+    let mut stream_reactions = app.stream_reactions.news.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut rings = app.rings.told.subscribe();
     let mut rounds = app.rounds.subscribe();
+    let mut predictions = app.predictions.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -390,6 +400,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !voice_state::receive(&app, device, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
+                            && !stream_reactions::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
                         }
@@ -402,6 +413,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(news) = stream_reactions.recv() => {
+                    if news.is_for(feed.wire.caller.session_id) {
+                        feed.wire.send(&ToApp::StreamReactions { news }).await?;
+                    }
+                }
                 Ok(signal) = signals.recv() => {
                     if signal.to == feed.wire.caller.session_id {
                         feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;
@@ -410,6 +426,14 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
+                Ok(told) = knocks.recv() => {
+                    let Caller { user_id, session_id, .. } = feed.wire.caller;
+                    let is_inside =
+                        || app.keys.is_in_call((user_id, session_id), told.channel_id);
+                    if told.to.contains(&user_id) && (!told.only_inside || is_inside()) {
+                        feed.wire.send(&*told.news).await?;
                     }
                 }
                 news = rounds.recv() => {
@@ -421,16 +445,21 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     };
                     for news in news {
-                        let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
-                        let device = (user_id, feed.wire.caller.session_id);
-                        if app.keys.is_in_call(device, channel_id)
-                            && let Some(round) = news.seen_by(user_id)
+                        let channel_id = news.channel_id;
+                        if news.is_for(&app, &feed.wire.caller)
+                            && let Some(round) = news.seen_by(feed.wire.caller.user_id)
                         {
                             let round = Box::new(round);
                             feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
                         }
                     }
                 }
+                news = predictions.recv() => match news {
+                    Ok(news) => feed.show_prediction(news).await?,
+                    // One of them may have been the end of it.
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
                 told = rings.recv() => match told {
                     Ok(told) => if told.to.contains(&feed.wire.caller.user_id) {
@@ -736,6 +765,12 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Typing { user_id, news }).await
+    }
+
+    async fn show_prediction(&mut self, news: predictions::News) -> Result<(), End> {
+        let Some(prediction) = news.seen_by(&self.app, &self.wire.caller) else { return Ok(()) };
+        let (server_id, channel_id) = (news.server_id(), news.channel_id());
+        self.wire.send(&ToApp::PredictionChanged { server_id, channel_id, prediction }).await
     }
 
     async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {

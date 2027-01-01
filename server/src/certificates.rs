@@ -91,6 +91,8 @@ fn message(
         Purpose::TakeOver => 6,
         Purpose::Delete(_) => 7,
         Purpose::Tie(_) => 8,
+        Purpose::GiveServer { .. } => 9,
+        Purpose::DeleteServer { .. } => 10,
     };
     let length = u16::try_from(host.len()).map_err(|_| NOT_SET_UP)?;
     Ok([

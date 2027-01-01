@@ -11,6 +11,7 @@ import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../voice_messages/record_voice.dart';
+import 'ask_to_connect.dart';
 import 'chat_details.dart';
 import 'chat_files.dart';
 import 'chat_holds.dart';
@@ -57,6 +58,7 @@ class _ChatViewState extends State<ChatView> {
   final _messages = GlobalKey<ChatMessagesState>();
   late final _text = TextEditingController(text: _chat.draft);
   final _writing = FocusNode();
+  final _box = GlobalKey();
 
   /// Whatever stands in place of the message box.
   final _held = FocusNode(skipTraversal: true, canRequestFocus: false);
@@ -175,6 +177,9 @@ class _ChatViewState extends State<ChatView> {
           voiceDraft: _chat.voiceDraft,
           maxFileBytes: _session.server?.maxFileBytes,
           onMakePoll: null,
+          onSendGif: null,
+          onFindTime: null,
+          onAddTask: null,
           onSend: _send,
           // Nobody sees who is typing in a private conversation.
           onTyped: (_) {},
@@ -195,7 +200,18 @@ class _ChatViewState extends State<ChatView> {
       _chat,
       onGone: widget.onGone,
     );
-    if (instead == null) return _composer(context);
+    if (instead == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          if (asksToConnectIn(_session, _chat))
+            AskToConnect(session: _session, chat: _chat),
+          // Keeps the box and its cursor when the question goes away.
+          KeyedSubtree(key: _box, child: _composer(context)),
+        ],
+      );
+    }
     _hasBeenHeld = true;
     return Focus(focusNode: _held, child: instead);
   }
@@ -254,7 +270,7 @@ class _ChatViewState extends State<ChatView> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_chat, _session]),
+    listenable: Listenable.merge([_chat, _session, _session.direct]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
         const detailsWidth = 320.0;
@@ -423,6 +439,8 @@ class WhatServerKnows extends StatelessWidget {
     'The size of a file, who loaded it, and when',
     'How far you have read. It tells nobody else',
     'Whom you blocked, and who may write to you',
+    'The internet address of your device. If you connect directly to someone, they '
+        'can see it too',
   ];
 
   @override

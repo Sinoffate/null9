@@ -37,6 +37,7 @@ before opening a server to the public.
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
+| GIFs they added to a server, which can show anything they chose | Someone with permission removes them, or their account is deleted. That also takes them out of messages, where their name then becomes "GIF". Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
@@ -56,6 +57,7 @@ before opening a server to the public.
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
+| That they started a lockdown | It ends, or the account is deleted |
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |

@@ -205,6 +205,8 @@ pub struct Guest {
     pub user_id: Uuid,
     pub max_people: Option<i32>,
     pub permissions: Permissions,
+    /// Someone inside let them in for this visit.
+    pub is_let_in: bool,
 }
 
 impl Seats {
@@ -258,6 +260,7 @@ impl Seats {
 fn fits(people: &HashSet<Uuid>, guest: &Guest) -> bool {
     people.contains(&guest.user_id)
         || guest.max_people.is_none_or(|most| people.len() < most as usize)
+        || guest.is_let_in
         || guest.permissions.contains(Permissions::JOIN_FULL_CHANNELS)
 }
 
@@ -280,8 +283,13 @@ pub async fn require_seat_for(
     channel_id: Uuid,
 ) -> Result<()> {
     let Some(temporary) = find(db, channel_id).await? else { return Ok(()) };
-    let max_people = temporary.max_people;
-    app.seats.require(&Guest { channel_id, user_id, max_people, permissions })
+    app.seats.require(&Guest {
+        channel_id,
+        user_id,
+        max_people: temporary.max_people,
+        permissions,
+        is_let_in: app.knocks.is_visitor(channel_id, user_id),
+    })
 }
 
 /// Keeps the channel while someone who was just let in connects.
@@ -334,7 +342,8 @@ mod tests {
 
     fn guest(channel_id: Uuid, user: u128, most: i32) -> Guest {
         let user_id = Uuid::from_u128(user);
-        Guest { channel_id, user_id, max_people: Some(most), permissions: Permissions::DEFAULT }
+        let permissions = Permissions::DEFAULT;
+        Guest { channel_id, user_id, max_people: Some(most), permissions, is_let_in: false }
     }
 
     #[test]
@@ -354,6 +363,12 @@ mod tests {
         moderator.permissions = Permissions::JOIN_FULL_CHANNELS;
         assert!(seats.require(&moderator).is_ok());
         assert!(seats.assign(&[guest(id, 1, 1), moderator]).is_empty());
+        // Someone who was let in makes room for nobody else.
+        let mut visitor = guest(id, 5, 1);
+        visitor.is_let_in = true;
+        assert!(seats.require(&visitor).is_ok());
+        let too_many = seats.assign(&[guest(id, 1, 1), visitor, guest(id, 6, 1)]);
+        assert_eq!(too_many, [(id, Uuid::from_u128(6))].into());
         // One that left a seat has to find a free one again.
         assert!(seats.assign(&[guest(id, 1, 1)]).is_empty());
         assert_eq!(seats.assign(&[guest(id, 1, 1), guest(id, 2, 1)]).len(), 1);
@@ -392,6 +407,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
@@ -401,6 +417,7 @@ mod tests {
             own_login: None,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

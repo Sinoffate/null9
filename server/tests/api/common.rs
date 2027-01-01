@@ -70,7 +70,9 @@ const EVENTS_ARE_NEEDED: &str = "
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
             ['place_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never,
+                own_only, givers, protect_remove, protect_time_out, protect_mute, protect_move,
+                protect_whisper, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -84,6 +86,13 @@ const EVENTS_ARE_NEEDED: &str = "
                 change[2], change[1]);
         END LOOP;
     END $$";
+
+/// For tests that build the tables themselves, with `migrations = false`. On GitHub a new
+/// database has all tables already, because building them for each test takes too long.
+pub async fn empty(db: &PgPool) {
+    let sql = "DROP SCHEMA public CASCADE; CREATE SCHEMA public";
+    sqlx::raw_sql(sql).execute(db).await.unwrap();
+}
 
 /// A machine with this much free space, in percent. It never changes by itself, so that the
 /// real one can be as full as it likes.
@@ -120,6 +129,7 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
             max_person_bytes: max_file_bytes * 2,
         }),
         max_emoji_bytes: 1_000_000,
+        max_gif_bytes: 300,
         about: About {
             host_name: Some("Ann".into()),
             host_contact: Some("ann@example.org".into()),
@@ -133,6 +143,7 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         own_login: None,
         machine,
         spare: None,
+        time_zone: "UTC".into(),
     }
 }
 
@@ -353,6 +364,17 @@ impl Client {
     pub async fn create_server(&self) -> (String, String) {
         let server = self.post("/servers", json!({ "name": "Test" })).await.ok(201);
         (text(&server["id"]), text(&server["channels"][0]["id"]))
+    }
+
+    /// For an account without a second step.
+    pub async fn give_server(&self, server: &str, to: &str) -> Reply {
+        let body = json!({ "user_id": to, "password": PASSWORD });
+        self.put(&format!("/servers/{server}/owner"), body).await
+    }
+
+    /// For an account without a second step.
+    pub async fn delete_server(&self, server: &str) -> Reply {
+        self.post(&format!("/servers/{server}/delete"), json!({ "password": PASSWORD })).await
     }
 
     /// The id of the voice channel that a new server starts with.

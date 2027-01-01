@@ -73,6 +73,7 @@ permissions! {
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
     INVITE_GUESTS = 56, "invite_guests";
+    LOCK_DOWN = 57, "lock_down";
 }
 
 impl Permissions {
@@ -155,8 +156,10 @@ impl Permissions {
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
             | Self::HANDLE_REPORTS.0
+            | Self::LOCK_DOWN.0
             | Self::VIEW_LOG.0
-            | Self::MAKE_EVENTS.0,
+            | Self::MAKE_EVENTS.0
+            | Self::MANAGE_EMOJI.0,
     );
 
     /// The ones that can be changed for a single channel.
@@ -198,6 +201,9 @@ impl Permissions {
             | Self::ARRANGE_CHANNELS.0
             | Self::CHANGE_CHANNEL_SOUND.0,
     );
+
+    /// What a lockdown can leave to moderators.
+    pub const WRITING: Self = Self(Self::SEND_MESSAGES.0 | Self::ATTACH_FILES.0);
 
     /// The ready-made roles for one channel or group. Each has what the one before it has.
     pub const VOICE: Self =
@@ -283,7 +289,8 @@ impl Rules {
             | Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
-            | Permissions::INVITE_GUESTS;
+            | Permissions::INVITE_GUESTS
+            | Permissions::LOCK_DOWN;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -359,7 +366,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 54);
+        assert_eq!(Permissions::ALL.each().count(), 55);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -368,8 +375,10 @@ mod tests {
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
         // Nobody but the owner and administrators has these until someone gives them.
-        let nobody =
-            Permissions::HANDLE_REPORTS | Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        let nobody = Permissions::HANDLE_REPORTS
+            | Permissions::GIVE_BADGES
+            | Permissions::INVITE_GUESTS
+            | Permissions::LOCK_DOWN;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {
@@ -380,6 +389,9 @@ mod tests {
         // Nobody would get less from a new server or role than before the split.
         for (broad, parts) in Permissions::PARTS {
             for set in [Permissions::DEFAULT, Permissions::MODERATOR] {
+                // Emoji are newer than the split, and moderators have them alone.
+                let parts =
+                    if set.contains(broad) { parts } else { parts & !Permissions::MANAGE_EMOJI };
                 assert_eq!(set.contains(broad), set.contains(parts));
                 assert_eq!(set.contains(broad), set.has_any(parts));
             }

@@ -72,6 +72,7 @@ pub struct Limits {
     tasks: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
@@ -101,6 +102,8 @@ pub struct Limits {
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
+    call_lines: Bucket<Uuid>,
+    knocks: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
     direct_commits: Bucket<Uuid>,
@@ -150,6 +153,7 @@ impl Default for Limits {
             tasks: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
@@ -181,6 +185,8 @@ impl Default for Limits {
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
+            call_lines: Bucket::new(5.0, 0.1),
+            knocks: Bucket::new(3.0, 1.0 / 60.0),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
             conversations: Bucket::new(20.0, 1.0 / 300.0),
@@ -331,6 +337,11 @@ impl Limits {
         self.typing.take(session)
     }
 
+    /// For the emoji that float over a stream.
+    pub fn stream_reaction(&self, user: Uuid) -> Result<()> {
+        self.stream_reactions.take(user)
+    }
+
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
     }
@@ -423,6 +434,11 @@ impl Limits {
         self.whisper_changes.take(session)
     }
 
+    /// Everyone in the call hears a sound.
+    pub fn knock(&self, user: Uuid) -> Result<()> {
+        self.knocks.take(user)
+    }
+
     /// For starting something in a call. Everyone there hears a sound.
     pub fn round(&self, user: Uuid) -> Result<()> {
         self.rounds.take(user)
@@ -445,6 +461,11 @@ impl Limits {
     /// For a change to the turns, or becoming the game master.
     pub fn table_change(&self, user: Uuid) -> Result<()> {
         self.table_changes.take(user)
+    }
+
+    /// For the line on a voice channel, which everyone who sees the channel gets.
+    pub fn call_line(&self, user: Uuid) -> Result<()> {
+        self.call_lines.take(user)
     }
 
     /// For raising a hand or taking a break. Others may hear a sound.

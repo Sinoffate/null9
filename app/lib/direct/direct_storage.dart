@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import '../api/server_address.dart';
 import '../call/call_key_library.dart';
 import '../call/call_key_link.dart';
+import '../direct_connection/direct_connection.dart';
 import '../state/device_keys.dart';
 import '../state/session.dart';
 import 'direct_messages.dart';
@@ -58,6 +59,9 @@ class DirectStorage {
       },
       news: session.directNews,
       reconnections: session.reconnections,
+      ways: DirectConnections(session.address.host),
+      isBlocked: (id) => session.whisperChoices?.blocked.contains(id) ?? false,
+      blocks: session,
       onProblem: session.say,
     ),
   };

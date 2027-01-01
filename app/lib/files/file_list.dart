@@ -7,9 +7,10 @@ import 'package:voice_messages/voice_messages.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../picture_words/sent_words.dart';
+import '../profiles/person_picture.dart';
 import '../screens/menu_gestures.dart';
 import '../screens/menu_parts.dart';
-import '../screens/parts.dart' show Problem;
+import '../screens/parts.dart' show Problem, dayInWords;
 import '../sound_packs/pack_card.dart';
 import '../sound_packs/sound_pack.dart';
 import '../sound_packs/sound_packs.dart';
@@ -27,6 +28,7 @@ import 'file_source.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
 import 'line_link.dart';
+import 'picture_motion.dart';
 import 'shared_picture.dart';
 import 'text_files.dart';
 import 'text_preview.dart';
@@ -92,7 +94,9 @@ class FileList extends StatelessWidget {
     spacing: 8,
     children: [
       for (final file in files)
-        if (mayBePicture(file))
+        if (file.isGone)
+          FileRow(file, note: 'No longer on the server')
+        else if (mayBePicture(file))
           _Picture(
             key: ValueKey(file.id),
             api: api,
@@ -143,23 +147,26 @@ class FileList extends StatelessWidget {
             save: SaveFileButton(api, file, saver: saver),
           )
         else
-          FileRow(file, save: SaveFileButton(api, file, saver: saver)),
+          FileRow(
+            file,
+            note: switch (file.loadBy) {
+              final day? when day.isAfter(DateTime.now()) =>
+                'Save it before ${dayInWords(day)}',
+              _? => 'No longer on the server. Another device may have it',
+              null => null,
+            },
+            save: SaveFileButton(api, file, saver: saver),
+          ),
     ],
   );
 }
 
 /// A file as its name and size.
 class FileRow extends StatelessWidget {
-  const FileRow(
-    this.file, {
-    super.key,
-    required this.save,
-    this.note,
-    this.action,
-  });
+  const FileRow(this.file, {super.key, this.save, this.note, this.action});
 
   final SharedFile file;
-  final Widget save;
+  final Widget? save;
   final String? note;
   final Widget? action;
 
@@ -192,7 +199,7 @@ class FileRow extends StatelessWidget {
             ),
           ),
           ?action,
-          save,
+          ?save,
         ],
       ),
     );
@@ -287,6 +294,10 @@ class _SaveFileButtonState extends State<SaveFileButton> {
           onPressed: () => unawaited(_save()),
         );
 }
+
+/// It comes with the next release.
+bool _controlsMotion(BuildContext context) =>
+    ProfileScope.of(context)?.notifier?.triesNext ?? false;
 
 class _Picture extends StatefulWidget {
   const _Picture({
@@ -414,7 +425,7 @@ class _PictureState extends State<_Picture> {
       file.id,
       maxSide: (_width * pixels).round(),
     );
-    return Image(
+    Widget show(Widget? button) => Image(
       // A new key makes it load again.
       key: ValueKey(_asked),
       image: picture,
@@ -444,8 +455,9 @@ class _PictureState extends State<_Picture> {
             ),
           );
         }
+        final isMoving = button != null && picture.isMoving;
         final showWords = _showWords;
-        return _withMenu(
+        final shown = _withMenu(
           Semantics(
             label: showWords == null
                 ? 'Picture ${file.name}. Open larger'
@@ -470,8 +482,9 @@ class _PictureState extends State<_Picture> {
                   padding: const EdgeInsets.all(3),
                   child: ConstrainedBox(
                     // Even a picture one pixel wide can be pressed.
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
+                    constraints: BoxConstraints(
+                      // With room beside the button.
+                      minWidth: isMoving ? 96 : 48,
                       minHeight: 48,
                       maxWidth: _width,
                       maxHeight: _height,
@@ -483,8 +496,18 @@ class _PictureState extends State<_Picture> {
             ),
           ),
         );
+        if (!isMoving) return shown;
+        return Stack(
+          children: [
+            shown,
+            Positioned(left: 3, bottom: 3, child: button),
+          ],
+        );
       },
     );
+    return _controlsMotion(context)
+        ? PictureMotionControl(builder: (_, button) => show(button))
+        : show(null);
   }
 }
 
@@ -625,6 +648,23 @@ class _LargePicture extends StatelessWidget {
   /// Null for a picture without words.
   final void Function(BuildContext context)? showWords;
 
+  Widget _show(Widget? button) {
+    final picture = SharedPicture(api, file.id, maxSide: 4096);
+    return Image(
+      image: picture,
+      semanticLabel: 'Picture ${file.name}',
+      errorBuilder: (_, _, _) => const Text('This picture can’t be shown.'),
+      frameBuilder: (_, image, _, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          InteractiveViewer(maxScale: 8, child: Center(child: image)),
+          if (button != null && picture.isMoving)
+            Positioned(left: 12, bottom: 12, child: button),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Dialog.fullscreen(
     backgroundColor: context.palette.main,
@@ -652,17 +692,9 @@ class _LargePicture extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: InteractiveViewer(
-            maxScale: 8,
-            child: Center(
-              child: Image(
-                image: SharedPicture(api, file.id, maxSide: 4096),
-                semanticLabel: 'Picture ${file.name}',
-                errorBuilder: (_, _, _) =>
-                    const Text('This picture can’t be shown.'),
-              ),
-            ),
-          ),
+          child: _controlsMotion(context)
+              ? PictureMotionControl(builder: (_, button) => _show(button))
+              : _show(null),
         ),
       ],
     ),

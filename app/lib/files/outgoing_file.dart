@@ -13,6 +13,7 @@ class OutgoingFile {
     required this.size,
     required this.open,
     this.isCleaned = false,
+    this.gifId,
     this.pastedText,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
@@ -31,6 +32,9 @@ class OutgoingFile {
 
   /// Whether place, time and camera were taken out of it.
   final bool isCleaned;
+
+  /// Set for a GIF that the server keeps. It has the content already.
+  final String? gifId;
 
   /// What it was made from, if someone pasted a long text. Null for any other file.
   final String? pastedText;

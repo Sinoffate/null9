@@ -291,6 +291,22 @@ void main() {
       expect(picture.words, isNull);
     });
 
+    testWidgets('are not read in a GIF that the server has already', (
+      tester,
+    ) async {
+      final gif = OutgoingFile(
+        name: 'wave.gif',
+        size: 1,
+        gifId: 'g1',
+        open: () => Stream.value([7]),
+      );
+      files.value = [gif];
+      await show(tester);
+      await settle(tester);
+      expect(gif.words, isNull);
+      expect(asked, isEmpty);
+    });
+
     testWidgets('have a setting where the app can read', (tester) async {
       Future<void> page({required bool canRead}) => tester.pumpWidget(
         MaterialApp(

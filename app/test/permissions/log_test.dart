@@ -58,6 +58,11 @@ void main() {
       ): 'timed out Tess for 90 minutes',
       entry('away_channel_set', channel: 'room', details: {'minutes': 20}):
           'made Staff room the away channel, after 20 minutes',
+      entry('moved_in', details: {'from': 'teamspeak'}):
+          'moved channels and roles in from TeamSpeak',
+      entry('moved_in', details: {'from': 'discord'}):
+          'moved channels and roles in from Discord',
+      entry('moved_in'): 'moved channels and roles in from an old server',
       entry('away_channel_unset', channel: 'room'):
           'stopped using Staff room as the away channel',
       entry('channel_created', details: {'name': 'Match 2', 'temporary': true}):
@@ -96,6 +101,20 @@ void main() {
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
           'took off a decision that Tess marked in netcode',
+      entry('task_deleted', user: 'tess', channel: 'netcode'):
+          'deleted a task that Tess made in netcode',
+      entry(
+        'report_closed',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'code': 'K7QM', 'outcome': 'acted'},
+      ): 'closed report K7QM about Tess',
+      entry(
+        'report_hidden',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'code': 'K7QM'},
+      ): 'hid the message in report K7QM, by Tess',
       entry(
         'role_given',
         user: 'tess',
@@ -145,6 +164,18 @@ void main() {
       entry(
         'channel_updated',
         channel: 'room',
+        details: change('form_only', false, true),
+      ): 'let only filled in forms start something new in Staff room',
+      entry('form_created', channel: 'room', details: {'name': 'Loot'}):
+          'made the form Loot in Staff room',
+      entry(
+        'form_updated',
+        channel: 'room',
+        details: change('name', 'Loot', 'Trade'),
+      ): 'renamed the form Loot in Staff room to Trade',
+      entry(
+        'channel_updated',
+        channel: 'room',
         details: change('follows_group', false, true),
       ): 'made Staff room follow its group',
       entry(
@@ -156,6 +187,16 @@ void main() {
         },
       ): 'set the sound of Staff room to music and set the bitrate of Staff '
           'room to 192 kbps',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 0, 30),
+      ): 'set slow mode in netcode to 30 seconds',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 30, 0),
+      ): 'turned slow mode off in netcode',
       entry(
         'channel_updated',
         channel: 'room',

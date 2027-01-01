@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
 import '../notifications/mutes.dart';
@@ -16,6 +17,7 @@ import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
+import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
@@ -98,6 +100,8 @@ class ChannelList extends StatefulWidget {
     required this.onStreams,
     this.onRequests,
     required this.onSettings,
+    required this.onTool,
+    this.openTool,
     this.onBeside,
     this.onPeople,
     this.above,
@@ -138,6 +142,12 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the settings of the server.
   final VoidCallback onSettings;
+
+  /// Opens a page of that part.
+  final void Function(ServerPlace place) onTool;
+
+  /// The one that is on screen.
+  final ServerPlace? openTool;
 
   /// Opens a channel beside the one on screen. Null where there is no room for two.
   final void Function(Channel channel)? onBeside;
@@ -723,6 +733,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isInThreads &&
         !widget.isInEvents &&
         !widget.isInStreams &&
+        widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
@@ -1148,6 +1159,13 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ?widget.above,
+        if (session.hasModeration)
+          ModerationPart(
+            session: session,
+            settings: widget.settings,
+            open: widget.openTool,
+            onOpen: widget.onTool,
+          ),
         ...section('Voice', ChannelKind.voice, null),
         ...section('Text', ChannelKind.text, null),
         for (final group in server.groupsIn(null))
@@ -1629,6 +1647,8 @@ class _CallerRow extends StatelessWidget {
           )
         : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
+    final hand = session.signs.handOf(channel.id, id);
+    final breakMinutes = session.signs.breakOf(channel.id, id);
     final about = Semantics(
       container: true,
       label: [
@@ -1643,6 +1663,8 @@ class _CallerRow extends StatelessWidget {
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
+        for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
+          words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
@@ -1782,6 +1804,13 @@ class _CallerRow extends StatelessWidget {
                       color: palette.listDanger,
                     ),
                   ),
+                ...handAndBreak(
+                  context,
+                  hand: hand,
+                  breakMinutes: breakMinutes,
+                  isOnBar: true,
+                  hasTime: !isTight && hand == null && !caller.isSharing,
+                ),
                 ...closedSigns(
                   closed,
                   isMutedByModerator: caller.isMuted,

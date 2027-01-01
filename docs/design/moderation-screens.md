@@ -35,10 +35,9 @@ channels.
 | --- | --- | --- |
 | Reports | People with "Handle reports" | How many are new |
 | Lockdown | People with the permission for it | "Until 15:20" while one is on |
-| People | People who may give roles or timeouts, remove or ban | |
+| Manage people | People who may give roles or timeouts, remove or ban | |
 | Invites | People who may make invites | |
 | Log | People who may see the log | |
-| Server settings | People who may open any other page of the settings | |
 
 - **Only what someone may open is there,** by the same rule as in the server's settings. When a
   permission is given or taken away, the entry comes or goes at once. If the open page is one of
@@ -47,9 +46,11 @@ channels.
   invites. They find it where it is now.
 - The page opens beside the channel list, which stays. The pages are the same as in the settings
   and can still be reached there.
-- A press on the heading closes the part, and the device remembers it for each server. The number
-  of new reports then stands beside the heading. It is closed at first, so that
-  the channels stay in sight ([where things go](where-things-go.md)).
+- The part is closed at first, so that the list stays short. A press on the heading opens it, and
+  the device remembers that for each server. While it is closed, the number of new reports stands
+  beside the heading, and "Lockdown until 15:20" while one is on, so that closing it hides
+  nothing urgent.
+- "Server settings" stays in its one place below the channels.
 - On Android, a page takes the whole screen, and Back leads to the list.
 - The part has no place in the order of channels, so [arranging them](main-screens.md) doesn't
   move it. It works like a group of channels that can be closed. A screen reader hears
@@ -137,6 +138,10 @@ on "Slow mode, 30 seconds" at the top of the channel opens the window too.
 - Enter during the wait sends nothing and keeps the text. Nothing is sent by itself when the time
   is over, because the talk may have moved on.
 - Threads of the channel share its wait. A file or a poll counts as a message.
+- A GIF goes at once otherwise. During the wait it goes beside the text instead, and then with the
+  next message.
+- In a channel with a form, the line stands beside "Fill in the form", in place of who is typing. On
+  a phone it stands above that.
 - Someone who is not slowed sees only the line at the top, with "You are not slowed" as its
   tooltip.
 - If the server refuses because of another device, the text stays in the box and the countdown
@@ -276,7 +281,8 @@ notified, so the window is honest about it. Before "Send report", it says:
   words come from their conversation. In a group, it says "will know that it was one of you". This
   stands above the button and can't be missed or turned off. For the two reasons
   above, only a description goes out, and no message can be ticked.
-- **"Reports you sent"** is in the person's own settings, and says whether someone has looked at each.
+- **"Reports you sent"** is on the page "Account" of the person's own settings, and says
+  whether someone has looked at each.
   It never says what was decided about someone else. One notification comes at the end, with
   "Your report was looked at".
 - **Without an account,** the page for joining shows how to reach whoever runs the server, as it
@@ -286,8 +292,8 @@ notified, so the window is honest about it. Before "Send report", it says:
 
 ![The list, with one report open](desktop-reports.png)
 
-"Reports" is a page of the server's settings. A number beside it counts the new ones. The sign for
-"Settings" at the top gets a dot, and one notification says "There is a new report in nullHybrid",
+"Reports" is a page of the server's settings. A number beside it counts the new ones, in the
+channel list too, and one notification says "There is a new report in nullHybrid",
 without a name or a reason.
 
 - **Who sees the page** depends on a permission of its own, "Handle reports", which the server's owner

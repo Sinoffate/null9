@@ -170,6 +170,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Android, a call goes on while the screen is off or another app is in front. A notification
+  says meanwhile whether your microphone is open.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
   says so and helps you allow it, without leaving the call.
 - When you can't join a call, see whether the server's calls are down, it refused you, or a
@@ -199,6 +201,12 @@ The first version of the app, for testing calls between a few people.
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
   on them on a phone.
+- Even out voices: quiet and loud people come closer to the same volume, only for you. It is off
+  until you turn it on in Null9 settings, under Voice and sound. The volume you set for a
+  person still counts.
+- Null9 tells you once in a call when you are hard to hear, or when your voice is distorted. It
+  checks that on your device, and never while you are muted. You can turn it off in the same
+  place. On Android it only notices when you are hard to hear.
 - Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
   quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
   get for you is in Null9 settings, under Voice and sound. This needs the newest server.
@@ -276,6 +284,8 @@ The first version of the app, for testing calls between a few people.
   server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
+- Handing a server over to someone else, or deleting it, asks for your password, and for your
+  second step if you have one.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or

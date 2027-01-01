@@ -17,6 +17,7 @@ use crate::{
     presence::{Media, device},
     profiles::picture,
     server_log::Log,
+    stream_reactions::heard,
     watch::End,
 };
 
@@ -32,13 +33,13 @@ struct Scene {
 }
 
 /// Someone who used a pass.
-struct Guest {
-    client: Client,
-    identity: String,
+pub struct Guest {
+    pub client: Client,
+    pub identity: String,
 }
 
 impl Guest {
-    fn new(server: &TestServer, joined: &Value) -> Self {
+    pub fn new(server: &TestServer, joined: &Value) -> Self {
         let mut client = server.person(&text(&joined["user_id"]));
         client.token = Some(text(&joined["token"]));
         let identity = format!("{}:{}", client.id, text(&joined["session_id"]));
@@ -50,7 +51,7 @@ impl Guest {
             "permission": may_send(sources) })
     }
 
-    async fn live(&self) -> Live {
+    pub async fn live(&self) -> Live {
         let mut live = self.client.open("/guest/live").await;
         assert_eq!(live.next_of_any().await["type"], "ready");
         live
@@ -141,7 +142,7 @@ impl Scene {
     }
 }
 
-async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
+pub async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
     let body = json!({ "code": code, "name": name });
     // Each from an address of its own, because there is a limit for one.
     let address = format!("198.51.{}.{}", rand::random::<u8>(), rand::random::<u8>());
@@ -295,6 +296,25 @@ async fn a_guest_code_and_an_invite_are_no_good_for_each_other(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn nobody_comes_as_a_guest_during_a_lockdown(db: PgPool) {
+    let s = Scene::start(db).await;
+    let pass = s.make(&s.ann, json!({ "max_uses": 2 })).await;
+    let code = text(&pass["code"]);
+    let inside = s.guest(&code, "Gus").await;
+    let path = format!("/servers/{}/lockdown", s.id);
+    s.ann.post(&path, json!({ "minutes": 5 })).await.ok(201);
+    let refused = join(&s.server, &code, "Max").await.ok(403);
+    assert_eq!(refused["error"]["code"], "joining_paused");
+    // A code that is no good says nothing about it.
+    let wrong = join(&s.server, "AAAAAAAAAAAAAAAAAAAAAA", "Max").await.ok(403);
+    assert_eq!(wrong["error"]["code"], "guest_pass_not_valid");
+    // Like members, whoever is in already stays, and the pass was not used up.
+    inside.client.post("/guest/call", Value::Null).await.ok(200);
+    s.ann.delete(&path).await.ok(204);
+    join(&s.server, &code, "Max").await.ok(201);
+}
+
+#[sqlx::test]
 async fn a_guest_sees_where_they_go_before_giving_a_name(db: PgPool) {
     let s = Scene::start(db).await;
     let body = json!({ "expires_in_minutes": 90, "max_uses": 2, "may_speak": false });
@@ -318,6 +338,7 @@ async fn a_guest_sees_where_they_go_before_giving_a_name(db: PgPool) {
     let call = gus.client.post("/guest/call", Value::Null).await.ok(200);
     assert_eq!((&call["room"], call.get("screen_limits")), (&json!(s.lounge), None));
     assert_eq!(call.get("has_signs"), None);
+    assert_eq!(call.get("has_line"), None);
     let claims = claims(&call);
     assert_eq!((&claims["sub"], &claims["name"]), (&json!(gus.identity), &json!("")));
     assert_eq!(
@@ -472,6 +493,33 @@ async fn everyone_sees_who_brought_a_guest_and_older_apps_still_see_someone(db: 
 
 /// Number 2.
 #[sqlx::test]
+async fn a_phone_that_asks_who_is_in_a_call_hears_who_is_a_guest(db: PgPool) {
+    let s = Scene::start(db).await;
+    let gus = s.guest(&s.code().await, "Gus").await;
+    let asks = async || {
+        let mut phone = s.ann.quiet().await;
+        phone.next().await;
+        phone.say(json!({ "calls": { "channels": [s.lounge], "names": true } })).await;
+        phone.next().await["calls"][&s.lounge].take()
+    };
+    let hears = async |wanted: Value| {
+        let wait = async {
+            while asks().await != wanted {
+                sleep(Duration::from_millis(200)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), wait).await.unwrap();
+    };
+    let ann = json!({ "user_id": s.ann.id, "name": "ann" });
+    let guest = json!({ "user_id": gus.client.id, "name": "Gus", "is_guest": true });
+    s.media.set(json!({ (s.lounge.as_str()): [s.anns, gus.device(json!([]))] }));
+    hears(json!({ "count": 2, "people": [ann, guest] })).await;
+    // For a minute, a guest may be there alone.
+    s.media.set(json!({ (s.lounge.as_str()): [gus.device(json!([]))] }));
+    hears(json!({ "count": 1, "people": [guest] })).await;
+}
+
+#[sqlx::test]
 async fn a_guest_hears_nothing_from_outside_the_call(db: PgPool) {
     let s = Scene::start(db).await;
     let bob = s.server.join(&s.ann, &s.id, "bob").await;
@@ -498,8 +546,8 @@ async fn a_guest_hears_nothing_from_outside_the_call(db: PgPool) {
     let ann = &seen["people"][&s.ann.id];
     let shown = json!({
         "display_name": "ann", "picture": ann["picture"], "is_guest": false, "muted": false,
-        "self_muted": false, "deafened": false, "sharing_screen": false, "has_camera_on": false,
-        "being_removed": false, "priority": false, "recording": false, "watch_groups": [],
+        "self_muted": false, "deafened": false, "voice_effect": false, "sharing_screen": false,
+        "has_camera_on": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": [],
     });
     assert_eq!(ann, &shown);
     // Whoever brought them is not in the call, so nothing says who that is.
@@ -594,10 +642,10 @@ async fn guests_see_who_talks_and_only_pictures_of_the_call(db: PgPool) {
     both.sort();
     assert_eq!(live.next_talking().await["people"], json!(both));
     // Their own mute sign reaches everyone.
-    let closed =
-        json!({ "type": "voice_state", "channel_id": s.lounge, "muted": true, "deafened": false });
+    let closed = json!({ "type": "voice_state", "channel_id": s.lounge, "muted": true, "deafened": false, "voice_effect": true });
     live.say(closed).await;
-    people(&mut tavs, |m| m["people"][&gus.client.id]["self_muted"] == true).await;
+    let has_both = |gus: &Value| gus["self_muted"] == true && gus["voice_effect"] == true;
+    people(&mut tavs, |m| has_both(&m["people"][&gus.client.id])).await;
 }
 
 /// Ann and a guest with keys for the same call.
@@ -833,6 +881,8 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     earlier(10).await;
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
+    // The log hears of it at the next look, which can be after the guest is out.
+    s.look_around().await;
     assert_eq!(s.reasons().await, ["nobody_there"]);
 }
 
@@ -956,6 +1006,12 @@ async fn a_ready_check_goes_on_without_guests(db: PgPool) {
     s.look_around().await;
     let ready = format!("/channels/{}/rounds/{}/ready", s.lounge, text(&round["id"]));
     gus.client.put(&ready, Value::Null).await.ok(401);
+    // Nor do they take part in a prediction.
+    let predictions = format!("/channels/{}/predictions", s.lounge);
+    let ask = json!({ "question": "Who wins?", "answers": ["Red", "Blue"] });
+    s.ann.post(&predictions, ask.clone()).await.ok(201);
+    gus.client.get(&predictions).await.ok(401);
+    gus.client.post(&predictions, ask).await.ok(401);
     bob.put(&ready, Value::Null).await.ok(204);
     let last = loop {
         let told = anns.wait_for("round_changed").await;
@@ -972,6 +1028,7 @@ async fn a_ready_check_goes_on_without_guests(db: PgPool) {
     loop {
         let message = phone.live.next_of_any().await;
         assert_ne!(message["type"], "round_changed");
+        assert_ne!(message["type"], "prediction_changed");
         if message["type"] == "call_refused" {
             break;
         }
@@ -1035,6 +1092,40 @@ async fn a_guest_in_the_call_can_watch_a_share(db: PgPool) {
     // The pass ends, and with it the part in the share.
     gus.client.post("/guest/leave", Value::Null).await.ok(204);
     sharer.commit(true).await;
+}
+
+/// They see the picture, and nothing that floats over it.
+#[sqlx::test]
+async fn a_guest_who_watches_a_stream_neither_reacts_nor_hears_of_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let bob = s.server.join(&s.ann, &s.id, "bob").await;
+    let body = json!({ "title": "Late raid", "nonce": uuid::Uuid::new_v4() });
+    let path = format!("/channels/{}/streams", s.lounge);
+    let stream = s.ann.post(&path, body).await.ok(201)["id"].clone();
+    let (anns, _gus, phone) = in_call_together(&s, "Gus").await;
+    let mut sharer = End::new(&s.ann, anns.live).await;
+    sharer.start_with(&s.lounge, json!({ "stream_id": stream, "outside": true })).await;
+    sharer.hear_of("watch_started").await;
+    let mut guest = End::on(phone.identity.clone(), phone.live);
+    let mut member = End::new(&bob, bob.live(json!({})).await).await;
+    guest.ask(&sharer.group).await;
+    sharer.let_in().await;
+    sharer.commit(false).await;
+    guest.welcome(&sharer).await;
+    member.ask(&sharer.group).await;
+    sharer.let_in().await;
+    let follow = async {
+        guest.hear_of("watch_commit").await;
+        guest.say("watch_ready", json!({ "epoch": 2 })).await;
+    };
+    tokio::join!(sharer.commit(false), follow);
+    member.welcome(&sharer).await;
+    let press = json!({ "type": "stream_reaction", "stream_id": stream, "emoji": "🔥" });
+    guest.live.say(press.clone()).await;
+    assert_eq!(heard(&mut sharer.live).await, Value::Null);
+    member.live.say(press).await;
+    assert_eq!(heard(&mut sharer.live).await["reactions"][0]["count"], 1);
+    assert_eq!(heard(&mut guest.live).await, Value::Null);
 }
 
 #[sqlx::test]

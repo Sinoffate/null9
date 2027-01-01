@@ -39,6 +39,19 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
     for (final person in [tess, mako, vee]) person.id: person,
   };
 
+  @override
+  bool? connectDirectly = false;
+  @override
+  bool asksToConnect = false;
+  @override
+  Future<void> setConnectDirectly(bool isOn) async {
+    await did('connect directly $isOn');
+    change(() {
+      connectDirectly = isOn;
+      asksToConnect = false;
+    });
+  }
+
   final arriving = StreamController<DirectArrival>.broadcast();
   final clearing = StreamController<String>.broadcast();
   ApiException? problem;
@@ -160,6 +173,46 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   }
 
   @override
+  DirectBackup backup = const DirectBackup(state: DirectBackupState.off);
+
+  /// The codes that were shown, in order. Each is used only once.
+  final shownCodes = <FakeBackupCode>[];
+
+  @override
+  FakeBackupCode makeBackupCode() {
+    final code = FakeBackupCode();
+    shownCodes.add(code);
+    return code;
+  }
+
+  @override
+  Future<void> turnOnBackup(NewBackupCode code) async {
+    await did('turn on backup');
+    change(() => backup = const DirectBackup(state: DirectBackupState.on));
+  }
+
+  DirectRestored restored = const DirectRestored(messages: 0);
+
+  /// Holds back the messages from the backup until it completes.
+  Completer<void>? holdRestore;
+
+  @override
+  Future<DirectRestored> restoreBackup({String? typed}) async {
+    await did('restore with $typed');
+    await holdRestore?.future;
+    return restored;
+  }
+
+  @override
+  Future<void> deleteBackup() async {
+    await did('delete backup');
+    change(() => backup = const DirectBackup(state: DirectBackupState.off));
+  }
+
+  @override
+  Future<void> putOffBackup() => did('put off backup');
+
+  @override
   Future<void> startOver({required String password, Proof? proof}) =>
       did('start over with $password');
 
@@ -264,6 +317,9 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   late List<DirectDevice> devices;
   final codes = <String, DirectCode>{};
 
+  /// How often the files were read.
+  int fileReads = 0;
+
   void change(void Function() how) {
     how();
     notifyListeners();
@@ -291,14 +347,17 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   Future<void> loadTo(String id) async => direct.log.add('load to $id');
 
   @override
-  Future<List<DirectMessage>> messagesWithFiles({int? before}) async => [
-    for (final entry in entries.reversed)
-      if (entry is DirectMessage &&
-          entry.files.isNotEmpty &&
-          entry.voiceLength == null &&
-          (before == null || entry.number < before))
-        entry,
-  ].take(50).toList();
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) async {
+    fileReads++;
+    return [
+      for (final entry in entries.reversed)
+        if (entry is DirectMessage &&
+            entry.files.isNotEmpty &&
+            entry.voiceLength == null &&
+            (before == null || entry.number < before))
+          entry,
+    ].take(50).toList();
+  }
 
   @override
   void send(
@@ -465,4 +524,18 @@ DirectMessage wrote(
 DateTime at(int hour, int minute) {
   final now = DateTime.now();
   return DateTime(now.year, now.month, now.day, hour, minute);
+}
+
+class FakeBackupCode implements NewBackupCode {
+  bool isDisposed = false;
+
+  @override
+  String get text => 'K7QM-2XPA-9TRD-HW4C-M3VE-6JYN-BF8S-T5GK';
+
+  @override
+  bool isGroup(int place, String typed) =>
+      text.split('-')[place] == typed.trim().toUpperCase();
+
+  @override
+  void dispose() => isDisposed = true;
 }

@@ -199,6 +199,30 @@ void main() {
       expect(find.byTooltip('Close'), findsNothing);
     });
 
+    testWidgets('says until when a file is there, and when it is gone', (
+      tester,
+    ) async {
+      SharedFile film(String name, {DateTime? loadBy, bool isGone = false}) =>
+          SharedFile(
+            id: name,
+            name: name,
+            size: 26000000,
+            loadBy: loadBy,
+            isGone: isGone,
+          );
+      final past = DateTime.now().subtract(const Duration(days: 1));
+      await show(tester, [
+        film('new', loadBy: DateTime(2999, 1, 29)),
+        film('old', loadBy: past),
+        film('gone.png', loadBy: past, isGone: true),
+      ]);
+      expect(find.textContaining('Save it before 29 January'), findsOneWidget);
+      expect(find.textContaining('Another device may have'), findsOneWidget);
+      expect(find.text('26 MB. No longer on the server'), findsOneWidget);
+      expect(find.byTooltip('Save old'), findsOneWidget);
+      expect(find.byTooltip('Save gone.png'), findsNothing);
+    });
+
     testWidgets('saves a file where the person wants it', (tester) async {
       api.contents['notes.pdf'] = [1, 2, 3];
       await show(tester, [file('notes.pdf')]);

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:null9/files/file_source.dart';
+import 'package:null9/forms/channel_form.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
@@ -11,6 +12,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/free_times/free_times.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
@@ -25,7 +27,9 @@ import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
+import 'reports/fake_report_api.dart';
 import 'tournaments/fake_tournament_api.dart';
+import 'tasks/fake_task_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
@@ -89,14 +93,23 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
       throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
+  SendBytes sendDirect = (method, path, bytes) async =>
+      throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
   @override
   late final DirectApi direct = DirectApi(
     (method, path, {body, query}) =>
         askDirect(method, path, body: body, query: query),
+    (method, path, bytes) => sendDirect(method, path, bytes),
   );
 
   @override
+  late final FakeReportApi reports = FakeReportApi(this);
+
+  @override
   late final FakeTournamentApi tournaments = FakeTournamentApi(this);
+
+  @override
+  late final FakeTaskApi tasks = FakeTaskApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -128,6 +141,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasStreamReactions: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -215,7 +229,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? root,
     List<SharedFile> files = const [],
     NewPoll? poll,
+    List<AskedDay>? freeTimes,
+    FilledForm? form,
   }) {
+    if (freeTimes != null) {
+      _asked['m${seq + 1}'] = (title: body, days: freeTimes);
+      body = 'When are you free? $body\n\nUpdate Null9 to answer.';
+    }
     if (poll != null) {
       _polls['m${seq + 1}'] = FakePoll(body, poll);
       body = '$body\n\nUpdate Null9 to vote.';
@@ -235,6 +255,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       threadRootId: root,
       files: files,
       poll: _pollOf('m$seq'),
+      freeTimes: freeTimesOf('m$seq'),
+      form: form,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -725,6 +747,80 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     ]);
   }
 
+  GifList? gifList = GifList(const [], maxBytes: 1000000);
+  final Map<String, Uint8List> gifFiles = {};
+
+  /// Adds one as if someone had done it.
+  ServerGif putGif(String name, Uint8List gif, {String by = 'ann'}) {
+    final added = ServerGif(
+      id: 'g${gifFiles.length + 1}',
+      name: name,
+      size: gif.length,
+      addedBy: by,
+      addedAt: DateTime(2026, 12, 3),
+    );
+    gifFiles[added.id] = gif;
+    _setGifs([added, ...gifList!.all]);
+    return added;
+  }
+
+  void _setGifs(List<ServerGif> all) =>
+      gifList = GifList(all, maxBytes: gifList!.maxBytes);
+
+  @override
+  Future<GifList?> serverGifs(String serverId) async {
+    _check('gifs of $serverId');
+    return gifList;
+  }
+
+  @override
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif) async {
+    _check('add gif $name to $serverId');
+    return putGif(name, gif, by: account.id);
+  }
+
+  @override
+  Future<void> renameGif(String serverId, String gifId, String name) async {
+    _check('rename gif $gifId $name');
+    _setGifs([
+      for (final one in gifList!.all)
+        one.id == gifId
+            ? ServerGif(
+                id: one.id,
+                name: name,
+                size: one.size,
+                addedBy: one.addedBy,
+                addedAt: one.addedAt,
+              )
+            : one,
+    ]);
+  }
+
+  @override
+  Future<void> removeGif(String serverId, String gifId) async {
+    _check('remove gif $gifId');
+    _setGifs([
+      for (final one in gifList!.all)
+        if (one.id != gifId) one,
+    ]);
+  }
+
+  @override
+  Future<Uint8List> readGif(String gifId) async {
+    _check('read gif $gifId');
+    return gifFiles[gifId]!;
+  }
+
+  @override
+  Future<String> shareGif(String channelId, String gifId) async {
+    _check('share gif $gifId in $channelId');
+    final id = 'f${++seq}';
+    final gif = gifList!.all.firstWhere((one) => one.id == gifId);
+    announced[id] = SharedFile(id: id, name: '${gif.name}.gif', size: gif.size);
+    contents[id] = gifFiles[gifId]!;
+    return id;
+  }
+
   @override
   Future<Uint8List> readEmoji(String emojiId) async {
     _check('emoji picture $emojiId');
@@ -844,8 +940,22 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<ServerSummary> createServer(String name) async {
+  Future<List<String>> moveIn(String serverId, Json moveIn) async {
+    _check('move in $serverId');
+    movedIn = moveIn;
+    return [
+      for (final (index, _) in (moveIn['roles'] as List).indexed)
+        'moved-$index',
+    ];
+  }
+
+  /// What was last moved in from an old server.
+  Json? movedIn;
+
+  @override
+  Future<ServerSummary> createServer(String name, {Json? moveIn}) async {
     _check('create server $name');
+    movedIn = moveIn;
     final server = ServerDetails(id: 's-$name', name: name, seq: seq);
     serverList = [...serverList, server];
     return server;
@@ -915,8 +1025,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> handOver(String serverId, String userId) async {
-    _check('hand $serverId to $userId');
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('hand $serverId to $userId with $password');
+    _checkProof(proof);
     serverList = [
       for (final server in serverList)
         server.id == serverId
@@ -932,8 +1048,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> deleteServer(String serverId) async {
-    _check('delete server $serverId');
+  Future<void> deleteServer(
+    String serverId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('delete server $serverId with $password');
+    _checkProof(proof);
     serverList = [
       for (final server in serverList)
         if (server.id != serverId) server,
@@ -1045,9 +1166,11 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     required String title,
     required String nonce,
     bool tellFollowers = false,
+    bool isPlanned = true,
   }) async {
     _check(
-      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}'
+      '${isPlanned ? '' : ', not the planned one'}',
     );
     final message = Message(
       id: 'stream-$nonce',
@@ -1194,11 +1317,15 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? threadRootId,
     List<String> fileIds = const [],
     NewPoll? poll,
+    List<AskedDay>? freeTimes,
+    FilledIn? form,
   }) async {
     _check('send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
+    final filled = form == null ? null : _checkForm(channelId, form);
+    fileIds = [...fileIds, ...?filled?.fileIds.cast<String>()];
     final sent = post(
       channelId,
       body,
@@ -1207,12 +1334,209 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
+      freeTimes: freeTimes,
+      form: filled,
     );
     if (losesNextAnswer) {
       losesNextAnswer = false;
       throw const ApiException(ApiProblem.offline, 'No answer.');
     }
     return sent;
+  }
+
+  final Map<String, ({String title, List<AskedDay> days})> _asked = {};
+
+  /// What people answered, by message and person.
+  final Map<String, Map<String, List<String>>> freeAnswers = {};
+
+  /// The events that were planned from a message.
+  final Map<String, ({String id, DateTime startsAt})> eventsFrom = {};
+
+  /// The messages whose answers were deleted.
+  final Set<String> deletedAnswers = {};
+
+  /// The next answer of this person, and how often it changed.
+  final Map<String, int> _freeVersions = {};
+
+  FreeTimes? freeTimesOf(String messageId, {bool withAnswers = false}) {
+    final asked = _asked[messageId];
+    if (asked == null) return null;
+    final answers = freeAnswers[messageId] ?? const {};
+    String name(String id) =>
+        memberList.firstWhere((member) => member.id == id).displayName;
+    return FreeTimes(
+      title: asked.title,
+      days: asked.days,
+      endsAt: asked.days.last.endsAt,
+      answered: answers.length,
+      people: [for (final id in answers.keys) (id: id, name: name(id))],
+      isMine: answers.containsKey(account.id),
+      event: eventsFrom[messageId],
+      areAnswersDeleted: deletedAnswers.contains(messageId),
+      version: withAnswers && answers.containsKey(account.id)
+          ? 'v${_freeVersions[messageId] ?? 0}'
+          : null,
+      answers: [
+        if (withAnswers)
+          for (final MapEntry(key: id, value: marks) in answers.entries)
+            FreeAnswer(
+              id: id,
+              name: name(id),
+              marks: readMarks(marks, asked.days),
+            ),
+      ],
+    );
+  }
+
+  /// As if [userId] answered this, or took it back.
+  Message answerFree(String messageId, String userId, List<String>? marks) {
+    final answers = freeAnswers[messageId] ??= {};
+    if (marks == null) {
+      answers.remove(userId);
+    } else {
+      answers[userId] = marks;
+    }
+    if (userId == account.id) {
+      _freeVersions[messageId] = (_freeVersions[messageId] ?? 0) + 1;
+    }
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<FreeTimes> freeTimes(String messageId) async {
+    _check('free times $messageId');
+    return freeTimesOf(messageId, withAnswers: true)!;
+  }
+
+  @override
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
+  }) async {
+    final days = marks == null ? null : writeMarks(marks);
+    _check('answer $messageId ${days?.join(' ')}');
+    final now = freeTimesOf(messageId, withAnswers: true)!;
+    if (now.version != insteadOf) {
+      throw const ApiException(ApiProblem.answerChanged, 'Look again.');
+    }
+    answerFree(messageId, account.id, days);
+    return freeTimesOf(messageId, withAnswers: true)!;
+  }
+
+  /// The forms of each channel.
+  final Map<String, List<ChannelForm>> formsIn = {};
+
+  /// What the next filled in form is refused with, by the id of the field.
+  Map<String, String> wrongFields = const {};
+
+  FilledForm _checkForm(String channelId, FilledIn sent) {
+    final form = formsIn[channelId]!
+        .where((one) => one.id == sent.id && one.version == sent.version)
+        .firstOrNull;
+    if (form == null) throw _formChanged;
+    if (wrongFields.isNotEmpty) {
+      final fields = wrongFields;
+      wrongFields = const {};
+      throw ApiException(ApiProblem.refused, 'Wrong.', fields: fields);
+    }
+    return FilledForm(form.name, [
+      for (final field in form.fields)
+        if (sent.answers[field.id] case final value?)
+          FormAnswer(field.name, field.kind, value),
+    ]);
+  }
+
+  static const _formChanged = ApiException(
+    ApiProblem.formChanged,
+    'This form was just changed or removed.',
+  );
+
+  /// Keeps [form] as the server would, and puts it into the list of channels.
+  ChannelForm putForm(String channelId, ChannelForm form) {
+    final kept = ChannelForm(
+      id: form.id.isEmpty ? 'form${++seq}' : form.id,
+      version: form.version + 1,
+      name: form.name,
+      fields: [
+        for (final field in form.fields)
+          AskedField(
+            id: field.id.isEmpty ? 'field${++seq}' : field.id,
+            kind: field.kind,
+            name: field.name,
+            hint: field.hint,
+            isRequired: field.isRequired,
+            choices: field.choices,
+          ),
+      ],
+    );
+    final all = formsIn[channelId] ??= [];
+    final at = all.indexWhere((one) => one.id == kept.id);
+    at < 0 ? all.add(kept) : all[at] = kept;
+    listForms(channelId);
+    return kept;
+  }
+
+  /// Makes the list of channels name the forms that [channelId] has now.
+  void listForms(String channelId, {bool? isFormOnly}) {
+    serverList = [
+      for (final server in serverList)
+        server.withChannels([
+          for (final one in server.channels)
+            one.id != channelId
+                ? one
+                : Channel(
+                    id: one.id,
+                    name: one.name,
+                    kind: one.kind,
+                    groupId: one.groupId,
+                    permissions: one.permissions,
+                    slowModeSeconds: one.slowModeSeconds,
+                    slowModeWait: one.slowModeWait,
+                    isFormOnly: isFormOnly ?? one.isFormOnly,
+                    forms: [
+                      for (final form in formsIn[channelId] ?? <ChannelForm>[])
+                        (id: form.id, version: form.version, name: form.name),
+                    ],
+                  ),
+        ]),
+    ];
+  }
+
+  @override
+  Future<List<ChannelForm>> forms(String channelId) async {
+    _check('forms $channelId');
+    return [...?formsIn[channelId]];
+  }
+
+  @override
+  Future<ChannelForm> createForm(String channelId, ChannelForm form) async {
+    _check('create form ${form.name}');
+    return putForm(channelId, form);
+  }
+
+  @override
+  Future<ChannelForm> changeForm(ChannelForm form) async {
+    _check('change form ${form.name}');
+    for (final MapEntry(key: channelId, value: all) in formsIn.entries) {
+      for (final one in all) {
+        if (one.id == form.id && one.version == form.version) {
+          return putForm(channelId, form);
+        }
+      }
+    }
+    throw _formChanged;
+  }
+
+  @override
+  Future<void> deleteForm(String formId) async {
+    _check('delete form $formId');
+    for (final MapEntry(key: channelId, value: all) in formsIn.entries) {
+      if (all.every((form) => form.id != formId)) continue;
+      all.removeWhere((form) => form.id == formId);
+      listForms(channelId);
+      return;
+    }
   }
 
   final Map<String, FakePoll> _polls = {};
@@ -1514,6 +1838,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
                 .firstOrNull
                 ?.mark,
       poll: isDeleted ? null : _pollOf(messageId),
+      freeTimes: isDeleted ? null : freeTimesOf(messageId),
+      form: isDeleted ? null : old.form,
     );
   }
 
@@ -1620,6 +1946,21 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  ) => uploadFile(partId, size, content);
+
+  @override
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) => downloadFile(partId, target, size: size, onProgress: onProgress);
+
+  @override
   Future<void> cancelFile(String fileId) async {
     _check('cancel $fileId');
     announced.remove(fileId);
@@ -1693,6 +2034,18 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       _check('priority $channelId $on');
 
   @override
+  Future<void> setHand(String channelId, {required bool isUp}) async =>
+      _check('hand $channelId $isUp');
+
+  @override
+  Future<void> lowerHand(String channelId, String userId) async =>
+      _check('lower $channelId $userId');
+
+  @override
+  Future<void> setBreak(String channelId, {required bool isOn}) async =>
+      _check('break $channelId $isOn');
+
+  @override
   Future<void> poke(
     String serverId,
     String userId, {
@@ -1731,6 +2084,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       endsAt: old.endsAt,
       madeBy: old.madeBy,
       mayChange: old.mayChange,
+      isStream: old.isStream,
       people: people ?? old.people,
       reminder: reminder,
       post: old.post,
@@ -1751,6 +2105,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       endsAt: plan.endsAt,
       madeBy: account.id,
       mayChange: true,
+      isStream: plan.isStream,
+      people:
+          planned.where((one) => one.id == id).firstOrNull?.people ?? const [],
     ),
   );
 
@@ -1771,7 +2128,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     EventPlan plan, {
     required String nonce,
   }) async {
-    _check('plan $serverId ${plan.title} in ${plan.channelId}${_told(plan)}');
+    _check(
+      'plan $serverId ${plan.title} in ${plan.channelId}'
+      '${plan.isStream ? ' as a stream' : ''}${_told(plan)}',
+    );
+    if (plan.fromMessage case final message?) {
+      eventsFrom[message] = (id: nonce, startsAt: plan.startsAt);
+      _change(message, null);
+    }
     return _planned(nonce, plan);
   }
 
@@ -1795,6 +2159,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
         reminder: old.reminder,
         isCalledOff: true,
         calledOffBy: account.id,
+        isStream: old.isStream,
       ),
     );
   }

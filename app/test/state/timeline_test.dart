@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/picture_words/outgoing_words.dart';
+import 'package:null9/state/slow_wait.dart';
 import 'package:null9/state/timeline.dart';
 
 import '../fake_null9_api.dart';
@@ -201,6 +202,62 @@ void main() {
       await timeline.retryNewer();
       expect(bodies().last, '11');
     });
+  });
+
+  group('sending with slow mode', () {
+    const tooEarly = ApiException(
+      ApiProblem.slowMode,
+      'You can write again in 12 seconds.',
+      waitSeconds: 12,
+    );
+    late SlowWait wait;
+    setUp(() {
+      wait = SlowWait(() => 30);
+      timeline = Timeline.channel(api, 'netcode', wait: wait);
+      addTearDown(wait.dispose);
+    });
+
+    test('starts the wait at once', () async {
+      final sending = timeline.send('Hi');
+      expect(wait.left, 30);
+      await sending;
+      expect(wait.left, 30);
+    });
+
+    test('gives the message back when the server says to wait', () async {
+      api.failure = tooEarly;
+      await timeline.send('Hi', comesBack: true);
+      expect(timeline.pending, isEmpty);
+      expect(wait.left, 12);
+      expect(timeline.takeSlowed().single.body, 'Hi');
+      expect(timeline.takeSlowed(), isEmpty);
+    });
+
+    test('says why when nothing can take the message back', () async {
+      api.failure = tooEarly;
+      await timeline.send('Hi');
+      expect(timeline.pending.single.problem, tooEarly.message);
+      expect(wait.left, 12);
+      expect(timeline.takeSlowed(), isEmpty);
+    });
+
+    test('drops the wait when a message is refused or taken back', () async {
+      api.failure = const ApiException(ApiProblem.forbidden, 'Not here.');
+      await timeline.send('Hi', comesBack: true);
+      expect(timeline.pending.single.problem, 'Not here.');
+      expect(wait.isOn, isFalse);
+      api.failure = ApiException.offline;
+      await timeline.send('Ho');
+      expect(wait.isOn, isTrue);
+      timeline.discard(timeline.pending.last);
+      expect(wait.isOn, isFalse);
+    });
+  });
+
+  test('shows a refusal for slow mode as any other without it', () async {
+    api.failure = const ApiException(ApiProblem.slowMode, 'Too early.');
+    await timeline.send('Hi', comesBack: true);
+    expect(timeline.pending.single.problem, 'Too early.');
   });
 
   group('sending', () {

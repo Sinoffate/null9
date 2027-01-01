@@ -55,15 +55,19 @@ jobs:
       group: server-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           # Exists only while the tests run, on a machine nobody else can reach.
           POSTGRES_HOST_AUTH_METHOD: trust
+          # The parts of the tests come close to the usual limit of 100 connections.
+          POSTGRES_INITDB_ARGS: -c max_connections=200 -c fsync=off
         ports: ["127.0.0.1:5432:5432"]
+        # In memory, because the tests make hundreds of databases.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
     env:
       DATABASE_URL: postgres://postgres@127.0.0.1/postgres
@@ -80,8 +84,16 @@ jobs:
         run: cargo fmt --check
       - name: Check for mistakes
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Build the tests
+        run: cargo test --locked --no-run
       - name: Test
-        run: cargo test --locked
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server/tests/in_parts.sh
+        # PostgreSQL copies template1 for every new database. With the tables in it, the tests
+        # don't each build them again, and sqlx only checks that they are the right ones.
+        run: |
+          DATABASE_URL=postgres://postgres@127.0.0.1/template1 target/debug/null9-server reports
+          cargo test --locked
 
   dependencies:
     needs: changes

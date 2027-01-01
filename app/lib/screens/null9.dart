@@ -25,6 +25,7 @@ import '../theme/reading.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
+import '../voice_widgets/voice_widgets.dart';
 import 'home_screen.dart';
 import 'parts.dart';
 import 'title_bar.dart';
@@ -40,6 +41,7 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
+    this.voiceWidgets,
     this.frame,
     this.words,
   });
@@ -54,6 +56,9 @@ class Null9 extends StatefulWidget {
 
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
+
+  /// The channels on the home screen of a phone. Null on a computer.
+  final VoiceWidgets? voiceWidgets;
 
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
@@ -162,6 +167,7 @@ class _Null9State extends State<Null9> {
               settings: settings,
               updates: updates,
               notifications: notifications,
+              voiceWidgets: widget.voiceWidgets,
             ),
           );
           return UpdateQuestion(

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/direct/synced_chat.dart';
@@ -311,7 +312,12 @@ void main() {
     () async {
       final a = signIn(ann), t = signIn(tess);
       final (chat, there) = await talk(a, t);
+      t.goOffline();
       chat.send('Look', files: [fileOf('Nobody else reads this')]);
+      await chat.shows(['Hello', 'Look']);
+      final sealed = server.files.values.single;
+      expect(latin1.decode(sealed), isNot(contains('Nobody')));
+      t.goOnline();
       await there.shows(['Hello', 'Look']);
       final file = there.message('Look').files.single;
       expect(file.name, 'notes.txt');
@@ -320,18 +326,11 @@ void main() {
         utf8.decode(await t.direct.readFile(file.id, limit: 1000)),
         'Nobody else reads this',
       );
-      expect(latin1.decode(server.files[file.id]!), isNot(contains('Nobody')));
       final target = File('${t.disk.folder.path}/out.txt');
       await t.direct.downloadFile(file.id, target, size: file.size);
       expect(target.readAsStringSync(), 'Nobody else reads this');
 
-      server.files[file.id]![30] ^= 1;
-      target.deleteSync();
-      await expectLater(
-        t.direct.downloadFile(file.id, target, size: file.size),
-        throwsA(anything),
-      );
-      expect(target.existsSync(), isFalse);
+      await until(() => server.files.isEmpty, 'the server deletes it');
     },
   );
 
@@ -364,6 +363,26 @@ void main() {
       expect(Directory('${a.disk.folder.path}/direct').listSync(), isEmpty);
     },
   );
+
+  test('a file that was changed on the way is not opened', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    t.goOffline();
+    chat.send('Look', files: [fileOf('Nobody else reads this')]);
+    await chat.shows(['Hello', 'Look']);
+    server.files.values.single[30] ^= 1;
+    t.goOnline();
+    await there.shows(['Hello', 'Look']);
+    final file = there.message('Look').files.single;
+    final target = File('${t.disk.folder.path}/out.txt');
+    await expectLater(
+      t.direct.downloadFile(file.id, target, size: file.size),
+      throwsA(isA<ApiException>()),
+    );
+    expect(target.existsSync(), isFalse);
+    // This device doesn't say that it has it.
+    expect(server.files, isNotEmpty);
+  });
 
   test('a file can be the first message', () async {
     final a = signIn(ann), t = signIn(tess);

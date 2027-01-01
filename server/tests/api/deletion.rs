@@ -13,7 +13,7 @@ use crate::{
     direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
-    free_times,
+    free_times, gifs,
     keys::Phone,
     looks::banner,
     picks,
@@ -74,6 +74,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("lockdowns.started_by", "emptied"),
     ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("login_ties.subject", "goes with the row"),
     ("login_ties.user_id", "goes with the row"),
@@ -99,6 +100,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("poll_answers.text", "goes with their poll"),
     ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
+    ("gifs.added_by", "goes with the row, and the picture with it"),
+    ("gifs.name", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -176,7 +179,7 @@ const OTHERS: &str = "
     channel_groups: id server_id name position parent_id follows_parent
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps slow_mode_seconds form_only
+        emoji color sound_mode sound_kbps slow_mode_seconds allows_visitors form_only
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for
     counters: id channel_id name number
@@ -198,7 +201,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
-        in_backup
+        gif_id in_backup
     hidden_messages: message_id report_id emoji free_times
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -213,6 +216,7 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    lockdowns: server_id until read_only
     locked_backups: version index updated_at
     login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
         server_errors ends_at
@@ -233,6 +237,7 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         posted_in posted_seq stream_id
     emoji: id server_id name image created_at
+    gifs: id server_id size created_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
     poll_answers: message_id position
@@ -248,6 +253,7 @@ const OTHERS: &str = "
     reports: id code server_id for_host kind username rank_role_id channel_id was_open
         message_id file_id sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
     roles: id server_id name position permissions always never color hidden_in_list
+        own_only givers protect_remove protect_time_out protect_mute protect_move protect_whisper
         limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
@@ -262,8 +268,8 @@ const OTHERS: &str = "
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
-    streams: message_id channel_id session_id ended_at
-    takeovers: term machine at planned copied_until place
+    streams: message_id channel_id session_id ended_at may_be_planned
+    takeovers: term machine at planned copied_until place moved
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -363,6 +369,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
     ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
+    let waves = gifs::add(zan, id, "Zanzibar waves").await;
+    let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
+    ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
@@ -542,6 +551,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
         maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
     }
+    // They keep order, or this would stop the rest of what they do here.
+    zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;
@@ -818,7 +829,7 @@ async fn an_owner_and_the_last_administrator_cannot_go(db: PgPool) {
     assert!(text(&refused["error"]["message"]).contains("you own"), "{refused}");
     ann.get(&format!("/servers/{id}")).await.ok(200);
 
-    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(204);
+    ann.give_server(&id, &bob.id).await.ok(204);
     delete(&ann).await;
     assert_eq!(bob.get(&format!("/servers/{id}")).await.ok(200)["owner_id"], json!(bob.id));
 }

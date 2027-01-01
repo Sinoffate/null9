@@ -8,6 +8,7 @@ import '../call/watching.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
+import '../stream_log/summary_parts.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
@@ -112,6 +113,12 @@ class _StreamPageState extends State<StreamPage> {
         title: '${isMine ? 'You' : name} stopped streaming',
         text: 'The chat stays open. You can find it later under Ended streams.',
         buttons: [
+          if (isMine)
+            HowItWentButton(
+              log: session.streamLog,
+              streamId: stream.id,
+              title: streamTitle(stream),
+            ),
           OutlinedButton(
             onPressed: widget.onList,
             child: const Text('Back to streams'),
