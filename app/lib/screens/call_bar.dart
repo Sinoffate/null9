@@ -49,10 +49,12 @@ import 'streaming_panel.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
-bool canShare(CallService calls) =>
-    calls.shareSupport.screens ||
-    calls.shareSupport.windows ||
-    calls.shareSupport.streams;
+/// Phones share only for those who try what comes in 0.5.0.
+bool canShare(CallService calls, Settings settings) =>
+    (calls.shareSupport.screens ||
+        calls.shareSupport.windows ||
+        calls.shareSupport.streams) &&
+    (!calls.shareSupport.isPhone || settings.triesNext);
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -215,6 +217,9 @@ class CallActions {
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
 
+  /// Whether this device can share at all, and may.
+  bool get canShareHere => canShare(_calls, _settings);
+
   bool get isSharing => _state.shares.any((share) => share.isMine);
 
   Future<void> Function()? get stopSharing =>
@@ -225,7 +230,7 @@ class CallActions {
       _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls)
+          canShare(_calls, _settings)
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -386,7 +391,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && canShare(calls))
+    if (hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (

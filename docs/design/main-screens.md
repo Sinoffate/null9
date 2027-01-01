@@ -488,6 +488,27 @@ other screens, and the full call screen has a large hold-to-talk button.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
 
+### Sharing the screen of a phone
+
+Only behind "Try what is coming in 0.5.0", until 0.4.0 is out.
+
+- "Share your screen" stands on the page of the call. The window after it warns that
+  notifications can show in the picture, and asks to keep passwords and the bank closed.
+  The person can choose the size of the picture there.
+- "Go on" opens Android's own question, every time. From Android 15 on, and on
+  some phones with Android 14, the person picks one app or the whole screen there. Refusing it
+  is not an error, so the app says nothing.
+- In a call, a notification says "Not sharing yet" during that question. Android shows it
+  because Null9 already holds the microphone, so that the person is still heard beside the
+  app that they choose.
+- While the share runs, a notification says so, with "Stop sharing". The page of the call has
+  the same button.
+- The picture turns with the phone. The size that the person chose counts for the short side,
+  so upright and sideways are equally sharp.
+- The share ends when the person or Android ends it, when the call ends, when the person
+  loses the permission, and when the screen turns off. The app says why, unless the person
+  ended it.
+
 ## Watching a shared screen
 
 ![Desktop window with a shared screen in the centre](desktop-screen-share.png)

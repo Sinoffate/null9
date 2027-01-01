@@ -479,6 +479,12 @@ speed and that they opened the window or ran a check. The test holds only random
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+On Android, the system asks before every share and shows its own sign while it runs. The
+pictures go through the same keys and the same gate as those of a computer. In a call, or while
+viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
+the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
+passwords being typed can show in the picture, and the window for sharing says so.
+
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as
