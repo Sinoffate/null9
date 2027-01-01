@@ -4,7 +4,9 @@ import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
+import '../free_times/free_times.dart';
 import '../files/file_source.dart';
+import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -13,6 +15,7 @@ import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
+import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -30,6 +33,8 @@ abstract interface class Null9Api implements FileSource {
 
   /// Telling moderators that something is wrong.
   ReportApi get reports;
+
+  TaskApi get tasks;
 
   /// Private messages.
   DirectApi get direct;
@@ -264,11 +269,13 @@ abstract interface class Null9Api implements FileSource {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   });
 
   /// Only for the person who streams.
@@ -280,7 +287,31 @@ abstract interface class Null9Api implements FileSource {
     String? threadRootId,
     List<String> fileIds,
     NewPoll? poll,
+    FilledIn? form,
+    List<AskedDay>? freeTimes,
   });
+
+  /// The question of a message with what everyone answered.
+  Future<FreeTimes> freeTimes(String messageId);
+
+  /// Replaces the person's whole answer, or takes it back if [marks] is null. [insteadOf] is
+  /// the version that they changed. If there is another one by now, this gives
+  /// [ApiProblem.answerChanged] and saves nothing.
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
+  });
+
+  /// The forms of a text channel, the oldest first.
+  Future<List<ChannelForm>> forms(String channelId);
+
+  /// Gives a channel a new form.
+  Future<ChannelForm> createForm(String channelId, ChannelForm form);
+
+  /// Changes all of a form, unless someone else changed it since its version.
+  Future<ChannelForm> changeForm(ChannelForm form);
+  Future<void> deleteForm(String formId);
 
   /// Chooses these answers of a poll, by their places, and nothing else.
   Future<Message> vote(String messageId, Set<int> answers);
@@ -312,6 +343,19 @@ abstract interface class Null9Api implements FileSource {
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
+
+  /// What was decided in a channel, the newest first, from those before a `seq`.
+  Future<DecisionPage> decisions(String channelId, {int? before});
+
+  /// Marks a message as decided, or changes what this person said about it before. The
+  /// [line] may be empty, and [replaces] is the id of an older decision. If someone else
+  /// marked it already, this gives [ApiProblem.conflict].
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  });
+  Future<void> removeDecision(String decisionId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -403,6 +447,9 @@ abstract interface class Null9Api implements FileSource {
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
 
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
+
   void close();
 }
 
@@ -421,6 +468,12 @@ enum ApiProblem {
 
   /// It clashes with how things are now.
   conflict,
+
+  /// The person changed the same answer on another device.
+  answerChanged,
+
+  /// The form was changed or removed since the person saw it.
+  formChanged,
 
   /// The password was right, but the account also asks for a second step.
   codeNeeded,
@@ -464,6 +517,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.fields = const {},
   });
 
   static const notNull9 = ApiException(
@@ -485,6 +539,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// What is wrong with a filled in form, in the server's codes, by the id of the field.
+  final Map<String, String> fields;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

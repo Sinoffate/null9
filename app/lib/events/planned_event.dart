@@ -94,6 +94,7 @@ class EventPlan {
     required this.channelId,
     this.words = '',
     this.endsAt,
+    this.fromMessage,
   });
 
   final String title;
@@ -102,12 +103,16 @@ class EventPlan {
   final DateTime? endsAt;
   final String channelId;
 
+  /// The message that asked when people are free. Whoever is free then comes to it.
+  final String? fromMessage;
+
   Json toJson() => {
     'title': title,
     'words': words,
     'starts_at': startsAt.toUtc().toIso8601String(),
     'ends_at': endsAt?.toUtc().toIso8601String(),
     'channel_id': channelId,
+    'from_message': ?fromMessage,
   };
 }
 

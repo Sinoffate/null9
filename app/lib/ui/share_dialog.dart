@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
 import '../share_check/share_picks.dart';
@@ -27,6 +28,7 @@ class ShareChoice {
     this.withSound,
     this.encoder,
     this.picks,
+    this.tellsFollowers = false,
   });
 
   final ShareSource source;
@@ -50,6 +52,9 @@ class ShareChoice {
 
   /// What to offer again next time. Null when the person was not asked.
   final SharePicks? picks;
+
+  /// Whether people who follow this person should hear of it.
+  final bool tellsFollowers;
 }
 
 /// What people can pick besides the listed sizes and frame rates.
@@ -86,6 +91,8 @@ class ShareDialog extends StatefulWidget {
     this.button,
     this.header,
     this.whoSeesIt,
+    this.tellsFollowers,
+    this.aboutFollowers = '',
   });
 
   final CallService calls;
@@ -128,6 +135,12 @@ class ShareDialog extends StatefulWidget {
   /// Takes the place of what is said with [channelName].
   final String? whoSeesIt;
 
+  /// Whether followers are told at first. Null where nobody can be told.
+  final bool? tellsFollowers;
+
+  /// What it means to tell them.
+  final String aboutFollowers;
+
   @override
   State<ShareDialog> createState() => _ShareDialogState();
 }
@@ -145,6 +158,7 @@ class _ShareDialogState extends State<ShareDialog> {
   /// A [_Pick] or a number.
   Object _rate = _Pick.recommended;
   late bool _withSound = widget.startsWithSound ?? false;
+  late bool _tellsFollowers = widget.tellsFollowers ?? false;
   String? _problem;
 
   /// Those of the graphics card that work here.
@@ -309,6 +323,7 @@ class _ShareDialogState extends State<ShareDialog> {
           _advice.frameRate,
           null,
           maxKbps: _upload == null ? null : _advice.kbps,
+          tellsFollowers: _tellsFollowers,
         ),
       );
     }
@@ -338,6 +353,7 @@ class _ShareDialogState extends State<ShareDialog> {
         width: width,
         maxKbps: isAdvice ? _advice.kbps : null,
         withSound: _offersSound ? _withSound : null,
+        tellsFollowers: _tellsFollowers,
         encoder: _encoders.isEmpty
             ? null
             : EncoderChoice(_chosenEncoder, _preset),
@@ -558,6 +574,12 @@ class _ShareDialogState extends State<ShareDialog> {
                 subtitle: Text(_aboutSound),
                 value: _withSound,
                 onChanged: (isOn) => setState(() => _withSound = isOn),
+              ),
+            if (widget.tellsFollowers != null)
+              TellFollowers(
+                isOn: _tellsFollowers,
+                about: widget.aboutFollowers,
+                onChanged: (tells) => setState(() => _tellsFollowers = tells),
               ),
             if (!isStream) ...[
               const SizedBox(height: 12),

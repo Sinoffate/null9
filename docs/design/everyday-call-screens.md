@@ -253,6 +253,8 @@ the bottom of the screen are not touched.
 - **"Watch"** opens the stream. It joins no call, and leaves none.
 - **While Null9 is in front,** it stands at the top right for 15 seconds. Otherwise the system shows it. If the
   person watches this stream already, nothing comes.
+- **When several go live at once,** the newest cards show, as many as fit in the upper half of the window. The next
+  one follows once a card closes. Beside a game, where only the edge bar shows, the system says it.
 - **On a locked phone** it says "Someone you follow is live". With names turned on, it has the name and the channel, without
   the title.
 - **In streamer mode** nothing comes, also not at the top right. With the switch on the page about streamer mode it says "Someone you

@@ -155,6 +155,8 @@ class _ChatViewState extends State<ChatView> {
         files: _chat.draftFiles,
         maxFileBytes: _session.server?.maxFileBytes,
         onMakePoll: null,
+        onFindTime: null,
+        onAddTask: null,
         onSend: _send,
         // Nobody sees who is typing in a private conversation.
         onTyped: (_) {},

@@ -407,6 +407,7 @@ class ChannelChange {
     this.followsGroup,
     this.after,
     this.sound,
+    this.isFormOnly,
   }) : isMove = false,
        groupId = null;
 
@@ -418,7 +419,8 @@ class ChannelChange {
       emoji = null,
       color = null,
       topic = null,
-      sound = null;
+      sound = null,
+      isFormOnly = null;
 
   final String? name;
   final String? topic;
@@ -430,6 +432,9 @@ class ChannelChange {
   final ({Color? value})? color;
   final bool? followsGroup;
   final VoiceSound? sound;
+
+  /// Whether new messages need a form of the channel.
+  final bool? isFormOnly;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -453,6 +458,7 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+    'form_only': ?isFormOnly,
   };
 }
 

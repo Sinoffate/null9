@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../events/event_words.dart' show eventsIcon;
 import '../events/plan_window.dart';
 import '../screens/menu_parts.dart';
+import '../screens/page_tab.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'plan_window.dart';
@@ -84,12 +85,12 @@ class EventsTabs extends StatelessWidget {
               child: Row(
                 spacing: 4,
                 children: [
-                  _Tab(
+                  PageTab(
                     text: 'Events',
                     isOpen: !isOnTab,
                     onTap: () => tournaments.isOnTab = false,
                   ),
-                  _Tab(
+                  PageTab(
                     text: 'Tournaments',
                     isOpen: isOnTab,
                     onTap: () => tournaments.isOnTab = true,
@@ -110,51 +111,4 @@ class EventsTabs extends StatelessWidget {
       );
     },
   );
-}
-
-class _Tab extends StatelessWidget {
-  const _Tab({required this.text, required this.isOpen, required this.onTap});
-
-  final String text;
-  final bool isOpen;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      container: true,
-      button: true,
-      selected: isOpen,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  width: 3,
-                  color: isOpen ? palette.warning : Colors.transparent,
-                ),
-              ),
-            ),
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: isOpen ? FontWeight.bold : null,
-                  color: isOpen ? palette.text : palette.muted,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -95,6 +95,7 @@ ServerDetails serverWith({
   bool hasParts = false,
   bool hasTournaments = false,
   bool hasEvents = false,
+  bool hasFreeTimes = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -104,6 +105,7 @@ ServerDetails serverWith({
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasEvents: hasEvents,
+  hasFreeTimes: hasFreeTimes,
   hasPermissionParts: hasParts,
   limits: limits,
   hasTournaments: hasTournaments,
@@ -282,7 +284,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
-      connectQuiet: (_, _) => FakeLive().connect(),
+      connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(

@@ -505,8 +505,9 @@ picked:
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes and
-no warnings about the [host's machine](#how-the-hosts-machine-does). A person can also keep this on,
+could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes,
+no warnings about the [host's machine](#how-the-hosts-machine-does) and not that
+[someone went live](server-api.md#following-someones-streams). A person can also keep this on,
 for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
@@ -518,6 +519,8 @@ for streaming with another program, or turn it off.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.
+- **People going live** can be turned on for streamer mode. It then says "Someone you follow is
+  live", never who, where or what. This also holds for someone who shows messages there.
 - **The sign-in screen** hides only passwords, because people have to see which server they
   type in.
 - It changes nothing for anyone else, and the server is not told.
@@ -601,6 +604,14 @@ who share a server with them see it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
 
+## Forms
+
+- Everyone who can see a channel reads the answers, as with any message there. The window says so and asks for no
+  passwords in it.
+- What someone typed and has not sent yet is kept unencrypted in the app's settings file, so that closing the window
+  loses nothing. Whoever can read that person's files can read it. Sending the form or signing out erases it.
+- Files added to a form are not kept there. They stay in memory until the app closes.
+
 ## Notifications
 
 No other company passes notifications on, so none can see them, or that there are any.
@@ -612,8 +623,9 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message or news about an event, without names or text.
-  The person can choose to show them. The buttons of a notification about an event, such as "Not
+- A locked phone shows that there is a new message, that someone they follow is live, or news
+  about an event, without names or text. The person can choose to show them. The title of a
+  stream never shows there. The buttons of a notification about an event, such as "Not
   coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
   unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a

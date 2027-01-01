@@ -26,6 +26,20 @@ without the switch "Try what comes after 0.5.0", which
   give the file another name.
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
   copy it. Press a line number to copy a link that leads others to that line.
+- **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
+  one line what was decided. The channel lists its decisions behind the pin at its top, and each one
+  leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+- **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
+  like. The open ones are under "Kept here" at the top of the channel.
+- Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
+  can be looked up.
+- When the message behind a task is deleted, its words go from the task too.
+- **Forms.** A text channel can have up to 3 forms, so that a bug report always says what is needed. "Fill in the
+  form" stands above the message box, and what you wrote shows as a list that people answer in its thread.
+- Close a form halfway and go on later: it stays on your device until you send it or sign out. Added files stay
+  only while Null9 runs. Everyone who can see the channel reads what you send, so put no passwords in it.
+- Make a form in the settings of a channel. A bug report and a request are ready to use, and "Only with the
+  form" lets nothing else start there. Threads stay free. Whoever runs the server has to update it first.
 
 ## Game nights
 
@@ -38,6 +52,11 @@ without the switch "Try what comes after 0.5.0", which
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
 - Only people who can see the voice channel of an event see the event.
+- **Find a time that suits everyone.** "Find a time", in the plus beside the message box, asks a
+  channel when people are free, on up to 14 days. Everyone marks their hours, in their own time
+  zone, and Null9 shows which times suit most. "Plan it" makes an event with whoever is free.
+- Everyone who can see the channel sees who is free when. The answers are deleted a week after
+  the last day, and you can delete yours at any time.
 - **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
   teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
@@ -52,6 +71,16 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Streams
+
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- This needs an update of the server.
 
 ## Make it yours
 
