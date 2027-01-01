@@ -538,7 +538,10 @@ class LiveKitCallService implements CallService {
         access: keys.channel.whisperAccess,
         mayPublish: () => _maySpeak,
         isHeld: (keyId) =>
-            keyId == _whisperKey && !_isWhisperKeyLost && _pause == null,
+            keyId == _whisperKey &&
+            !_isWhisperKeyLost &&
+            !_isPhoneBusy &&
+            _pause == null,
         onChanged: () {
           if (_room == room) _refresh();
         },
@@ -1196,6 +1199,7 @@ class LiveKitCallService implements CallService {
     // That ends the check.
     _pause = null;
     _isMuted = _isDeafened = true;
+    _sounds?.stop();
     _showPhone();
     _microphone?.muteByPerson().ignore();
     cameras.turnOff(CameraEnd.phoneRang).ignore();

@@ -933,6 +933,43 @@ void main() {
       expect(a.state.value.phone.microphone, PhoneMicrophone.asItWas);
     }, skip: _admin.isEmpty);
 
+    testWidgets('a shared screen stays black until they go on', (tester) async {
+      await bothJoin();
+      final sources = await a.shareSources();
+      await a.startShare(
+        sources.firstWhere((source) => source.kind == ShareKind.screen),
+        frameRate: 30,
+      );
+      // A track that isn't enabled sends black pictures.
+      bool isOpen() => a
+          .room!
+          .localParticipant!
+          .videoTrackPublications
+          .single
+          .track!
+          .mediaStreamTrack
+          .enabled;
+      await _until(
+        'b gets the encrypted share',
+        () =>
+            isOpen() && b.state.value.shares.any((share) => share.isEncrypted),
+      );
+      a.makeWay();
+      expect(isOpen(), isFalse);
+      a.goOnSharing();
+      expect(isOpen(), isFalse);
+      await a.endWay();
+      // Whatever looks at the call again must not open it.
+      await a.setMuted(false);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(a.state.value.phone.isShareHeld, isTrue);
+      expect(isOpen(), isFalse);
+      a.goOnSharing();
+      expect(a.state.value.phone.isShareHeld, isFalse);
+      expect(isOpen(), isTrue);
+      await a.stopShare();
+    });
+
     testWidgets('a call that is being joined begins closed', (tester) async {
       await b.join(_access(1));
       final joining = a.join(_access(0));

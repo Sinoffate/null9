@@ -39,6 +39,27 @@ def is_busy(mode):
     return mode in (RINGS, IN_CALL)
 
 
+def ring_begins(since):
+    """When the phone began to ring, in seconds after [since]. Its network takes a while."""
+    log = adb("logcat", "-d", "-v", "epoch", "-s", "Telecom")
+    found = [float(at) - since - ahead() for at in re.findall(r"([\d.]+) .*START_RINGER", log)]
+    return next((at for at in found if at > 0), None)
+
+
+def rings(wrong):
+    at = time.time()
+    act("call", NUMBER)
+    time.sleep(5)
+    began = ring_begins(at)
+    busy = first(modes("It rings", at, 0), is_busy)
+    if began is None or busy is None:
+        wrong.append("nothing says that it rings")
+        return
+    print(f"    it began to ring after {began * 1000:.0f} ms, so Android took {(busy - began) * 1000:.0f} ms")
+    if busy - began > SOON:
+        wrong.append(f"ringing: {busy - began:.2f} s, not {SOON} s")
+
+
 def first(found, wanted):
     return next((at for at, mode in found if wanted(mode)), None)
 
@@ -68,14 +89,12 @@ def main():
 
     for turn in range(3):
         print(f"\n===== {turn + 1}: rings, nobody answers =====")
-        rung = modes("It rings", act("call", NUMBER), 5)
-        check("ringing", first(rung, is_busy), SOON)
+        rings(wrong)
         over = modes("It stops", act("cancel", NUMBER), 5)
         check("free after ringing", first(over, lambda mode: not is_busy(mode)), BACK)
 
         print(f"\n===== {turn + 1}: answered =====")
-        rung = modes("It rings", act("call", NUMBER), 5)
-        check("ringing", first(rung, is_busy), SOON)
+        rings(wrong)
         at = time.time()
         shell("input keyevent CALL")
         answered = modes("Answered", at, 5)
