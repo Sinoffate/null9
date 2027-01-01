@@ -189,8 +189,12 @@ void main() {
         await until(() => server.files.isEmpty, 'the file is gone');
         final chat = laptop.chatWith(tess);
         await chat.open();
+        // The PC may let the laptop into the conversation only after the copy.
+        await until(
+          () => chat.news.contains(DirectNewsKind.noOlder),
+          'it says that nothing older is there',
+        );
         expect(chat.texts, isEmpty);
-        expect(chat.news, contains(DirectNewsKind.noOlder));
         await pc.direct.copyTo(pc.own(laptop));
         await chat.shows(['Hello', 'Hi Ann']);
       },
