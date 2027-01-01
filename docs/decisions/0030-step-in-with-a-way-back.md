@@ -26,7 +26,7 @@ If the owner of a server is gone for months, nobody can take their place. Giving
 
 ## What follows
 
-- Giving a server away has to ask for the password and the second step as well. Today a stolen sign-in is enough, and that would be the easier way.
+- Giving a server away has to ask for the password and the second step as well. Otherwise a stolen sign-in would be enough, and that would be the easier way. It does since [#1002](https://github.com/Sinoffate/null9/issues/1002).
 - On a machine that isn't always on, the wait takes longer than its number says.
 - Apps get a new message, "I'm here". An older app doesn't send it.
 - Every new way to remove a member, delete a server or change its owner has to respect the 30 days.

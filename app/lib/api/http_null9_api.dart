@@ -744,8 +744,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> handOver(String serverId, String userId) =>
-      _ask('PUT', '/servers/$serverId/owner', body: {'user_id': userId});
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/owner',
+    body: {'user_id': userId, ..._proven(password, proof)},
+  );
 
   @override
   Future<void> deleteServer(String serverId) =>

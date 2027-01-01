@@ -212,7 +212,12 @@ abstract interface class Null9Api implements FileSource {
   Future<List<String>> moveIn(String serverId, Json moveIn);
 
   /// Makes another member the owner.
-  Future<void> handOver(String serverId, String userId);
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  });
   Future<void> deleteServer(String serverId);
 
   /// Answers with the invite's code. Whoever joins with it gets the role.

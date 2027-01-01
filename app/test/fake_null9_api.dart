@@ -138,6 +138,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasStreamReactions: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -947,8 +948,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> handOver(String serverId, String userId) async {
-    _check('hand $serverId to $userId');
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('hand $serverId to $userId with $password');
+    _checkProof(proof);
     serverList = [
       for (final server in serverList)
         server.id == serverId

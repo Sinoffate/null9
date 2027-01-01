@@ -21,6 +21,8 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'control/program_door.dart';
+import 'control/programs.dart';
 import 'debug_log/call_log.dart';
 import 'debug_log/debug_log.dart';
 import 'debug_log/log_entry.dart';
@@ -61,6 +63,8 @@ import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'ui/window_frame.dart';
+import 'voice_widgets/voice_widgets.dart';
+import 'voice_widgets/widget_system.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
@@ -217,6 +221,9 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    programs: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : Programs(settings, door: ProgramDoor.forThisSystem()),
     plex: plex,
     seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
@@ -237,6 +244,15 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
+  final voiceWidgets = switch (notifications.phone) {
+    final phone? => VoiceWidgets(
+      app: app,
+      settings: settings,
+      phone: phone,
+      system: AndroidWidgets(),
+    ),
+    null => null,
+  };
   runApp(
     Null9(
       app: app,
@@ -245,6 +261,7 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      voiceWidgets: voiceWidgets,
       frame: frame,
     ),
   );

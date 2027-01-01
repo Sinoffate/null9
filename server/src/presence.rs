@@ -58,6 +58,9 @@ pub struct InCall {
     /// The same for hearing nothing of the call.
     #[serde(skip_serializing_if = "is_false")]
     pub deafened: bool,
+    /// One of their devices changes their voice, as its app says, but not how.
+    #[serde(skip_serializing_if = "is_false")]
+    pub voice_effect: bool,
     /// They may not be in the call any more, but may still hear it.
     pub being_removed: bool,
     /// They turned on "priority speaker", and may.
@@ -138,6 +141,10 @@ impl Present {
 
     pub fn channels_with_calls(&self) -> impl Iterator<Item = &Uuid> {
         self.calls.keys()
+    }
+
+    pub fn people_in_call(&self, channel: Uuid) -> impl Iterator<Item = Uuid> {
+        self.calls.get(&channel).into_iter().flat_map(|people| people.keys().copied())
     }
 
     /// How many are in calls, and how many screens and streams they send.
@@ -237,8 +244,8 @@ pub async fn watch(app: App) {
         let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
         tell_private_calls(&app, &calls);
         let online = app.connections.people();
-        if online.is_empty() && app.guests.connections.people().is_empty() {
-            // Nobody to tell, so leave the database alone.
+        if online.is_empty() && app.guests.connections.people().is_empty() && calls.is_empty() {
+            // Nothing to tell, so leave the database alone.
             app.presence.send_replace(Arc::default());
             continue;
         }
@@ -287,6 +294,7 @@ fn tell_private_calls(app: &App, calls: &Calls) {
             let closed = app.voice_states.of(session, id);
             person.self_muted &= closed.muted;
             person.deafened &= closed.deafened;
+            person.voice_effect |= closed.voice_effect;
         }
         for (_, user, group) in shares.iter().filter(|share| share.0 == id) {
             if let Some(person) = people.get_mut(user) {
@@ -354,6 +362,7 @@ fn list(
             person.has_camera_on |= device.has_camera_on;
             person.self_muted &= closed.muted;
             person.deafened &= closed.deafened;
+            person.voice_effect |= closed.voice_effect;
         }
     }
     for share in &rooms.sharing {

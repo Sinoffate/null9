@@ -33,7 +33,10 @@ import 'livekit_check_room.dart';
 import 'lost_tracks.dart';
 import 'media_keys.dart';
 import 'microphone_access.dart';
+import 'even_voices.dart';
 import 'microphone_level.dart';
+import 'microphone_trouble.dart';
+import 'microphone_use.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
@@ -237,6 +240,11 @@ class LiveKitCallService implements CallService {
   Set<String> _prioritySpeakers = const {};
   final _priority = PriorityVolume();
   Timer? _priorityMoves;
+  final _even = EvenVoices();
+  final _trouble = TroubleWatch(
+    wants: (wants) => MicrophoneUse.shared.wantsTrouble = wants,
+    heard: () => MicrophoneUse.trouble.heard,
+  );
 
   VoiceSound _sound = const VoiceSound();
 
@@ -341,6 +349,8 @@ class LiveKitCallService implements CallService {
     _lastRecording = null;
     _played.clear();
     _priority.reset();
+    _even.reset();
+    _trouble.start();
     _connection = CallPhase.joining;
     _overdue.clear();
     // Leaving can happen during any wait below. Then stop, and close whatever
@@ -626,6 +636,7 @@ class LiveKitCallService implements CallService {
     _looks?.cancel();
     _priorityMoves?.cancel();
     _priorityMoves = null;
+    _trouble.stop();
     _room = null;
     _callChannelId = null;
     _forgetConnection();
@@ -1041,7 +1052,7 @@ class LiveKitCallService implements CallService {
     if (sound == _sound) return;
     final isOther = sound.isForMusic != _sound.isForMusic;
     _sound = sound;
-    noiseRemoval.isForMusic = sound.isForMusic;
+    noiseRemoval.isForMusic = _trouble.isForMusic = sound.isForMusic;
     final room = _room;
     if (room == null) return;
     _refresh();
@@ -1116,7 +1127,7 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> setDeafened(bool deafened) async {
+  Future<void> setDeafened(bool deafened, {bool staysMuted = false}) async {
     if (deafened == _isDeafened) return;
     if (_room == null && _openingFor != _attempt) return;
     if (_pause case final pause?) {
@@ -1129,6 +1140,7 @@ class LiveKitCallService implements CallService {
     _isDeafened = deafened;
     await setMuted(
       deafened ||
+          staysMuted ||
           _wasMutedBeforeDeafened ||
           (_microphone?.isMutedByOthers ?? false),
     );
@@ -2138,6 +2150,7 @@ class LiveKitCallService implements CallService {
       track.deviceId = device.id;
     }
     _microphoneInUse = device;
+    _trouble.startOver();
   }
 
   @override
@@ -2175,6 +2188,26 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  @override
+  void setEvenVoices(bool isOn) {
+    if (isOn == _even.isOn) return;
+    _even.isOn = isOn;
+    unawaited(_applyVolumes());
+  }
+
+  @override
+  void setMicrophoneAlerts(bool isOn) {
+    if (isOn == _trouble.isOn) return;
+    _trouble.isOn = isOn;
+    _refresh();
+  }
+
+  @override
+  void closeMicrophoneTrouble() {
+    _trouble.close();
+    _refresh();
+  }
+
   bool _isPriority(String id) =>
       _prioritySpeakers.contains(id.split(':').first);
 
@@ -2208,7 +2241,7 @@ class LiveKitCallService implements CallService {
   }
 
   /// How loud a track has to be. [others] is what the priority speakers leave of the
-  /// others. Whispers have nothing to do with them.
+  /// others. Whispers have nothing to do with them, or with even voices.
   double _volumeOf(
     RemoteParticipant person,
     TrackPublication publication, {
@@ -2218,7 +2251,8 @@ class LiveKitCallService implements CallService {
     final chosen = _volumes[speaker] ?? 1;
     if (_isSoundboard(publication)) return chosen * others * _soundboardVolume;
     if (_isWhisper(publication)) return chosen * _whisperVolume;
-    return _isPriority(speaker) ? chosen : chosen * others;
+    final voice = _sound.isForMusic ? chosen : chosen * _even.of(speaker);
+    return _isPriority(speaker) ? voice : voice * others;
   }
 
   /// This never opens a closed track. The library keeps those silent whatever
@@ -2356,6 +2390,7 @@ class LiveKitCallService implements CallService {
     _isLooking = true;
     var isHeard = false;
     try {
+      final microphone = _openMicrophone;
       final reports = await reportsOf(room);
       if (_room != room) return;
       _measure(room, reports);
@@ -2376,7 +2411,16 @@ class LiveKitCallService implements CallService {
         closed: [if (!_mayTalk) _microphone?.mediaStreamTrack.id],
       );
       final isPlaying = _sounds?.position != null;
-      if (isChanged || isPlaying != _wasPlayingSound) _refresh();
+      _lookAtLoudness(room, reports, volumes);
+      final trouble = _trouble.found;
+      // It may have closed while the library measured.
+      final isStillOpen = microphone == _openMicrophone;
+      _trouble.look(reports, open: isStillOpen ? microphone : null);
+      if (isChanged ||
+          isPlaying != _wasPlayingSound ||
+          trouble != _trouble.found) {
+        _refresh();
+      }
       _wasPlayingSound = isPlaying;
       isHeard = _isPriorityHeard;
     } catch (_) {
@@ -2385,6 +2429,43 @@ class LiveKitCallService implements CallService {
       _isLooking = false;
     }
     if (_room == room) _followPriority(isHeard: isHeard);
+  }
+
+  /// Our microphone while the call hears it.
+  OpenMicrophone? get _openMicrophone => switch (_microphone) {
+    final track? when _mayTalk && _isSending(track) =>
+      switch (track.mediaStreamTrack) {
+        rtc.MediaStreamTrack(enabled: true, :final id?) => (
+          track: id,
+          closings: MicrophoneUse.shared.closings,
+        ),
+        _ => null,
+      },
+    _ => null,
+  };
+
+  /// [volumes] is how loud each track was played while the library measured it.
+  void _lookAtLoudness(
+    Room room,
+    List<rtc.StatsReport> reports,
+    Map<String?, double> volumes,
+  ) {
+    if (!_even.isOn || _sound.isForMusic || _isDeafened) return;
+    _even.look(reports, {
+      for (final person in room.remoteParticipants.values)
+        for (final publication in person.audioTrackPublications)
+          if (!_isShareSound(publication) &&
+              !_isSoundboard(publication) &&
+              !_isWhisper(publication) &&
+              _isOpen(publication))
+            ?publication.track?.mediaStreamTrack.id: (
+              person: _speakerOf(person, publication),
+              volume: volumes[publication.track?.mediaStreamTrack.id] ?? 1,
+              isTalking: _talking.isTalking(
+                publication.track?.mediaStreamTrack.id,
+              ),
+            ),
+    });
   }
 
   void _followPriority({required bool isHeard}) {
@@ -2632,6 +2713,7 @@ class LiveKitCallService implements CallService {
       isChecking: _pause != null,
       opensAfterCheck: _pause?.opens ?? false,
       microphoneProblem: _problem,
+      microphoneTrouble: _trouble.found,
       isMicrophoneOpen: _mayTalk && _isSending(_microphone),
       isForMusic: _sound.isForMusic,
       code: keys?.code,
