@@ -168,14 +168,61 @@ void main() {
     ]);
   });
 
+  test(
+    'sends always and never with what they were, and tries them first',
+    () async {
+      await api.updateRole(
+        's1',
+        'r1',
+        always: {'speak'},
+        never: {},
+        expectedAlways: {},
+        expectedNever: {'speak'},
+      );
+      expect(requests.single.$3, {
+        'always': ['speak'],
+        'never': <String>[],
+        'expected_always': <String>[],
+        'expected_never': ['speak'],
+      });
+      answer = {
+        'opened_channels': ['c1'],
+        'people': [
+          {
+            'user_id': 'u1',
+            'gained': ['view_channel'],
+            'lost': <String>[],
+          },
+        ],
+        'more_people': true,
+      };
+      final effect = await api.tryRole('s1', 'r1', (
+        permissions: {'speak'},
+        always: {'speak'},
+        never: {'poke'},
+      ));
+      expect(requests.last.$3, {
+        'permissions': ['speak'],
+        'always': ['speak'],
+        'never': ['poke'],
+        'knows_parts': true,
+      });
+      expect(effect.openedChannels, ['c1']);
+      expect(effect.people.single.gained, {'view_channel'});
+      expect(effect.hasMorePeople, isTrue);
+    },
+  );
+
   test('tells taking the color of a role away from keeping it', () async {
     await api.updateRole('s1', 'r1', name: 'new');
     await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));
     await api.updateRole('s1', 'r1', color: (to: null));
+    await api.updateRole('s1', 'r1', isHiddenInList: false);
     expect(requests.map((request) => request.$3), [
       {'name': 'new'},
       {'color': '#00ff7f'},
       {'color': null},
+      {'hidden_in_list': false},
     ]);
   });
 

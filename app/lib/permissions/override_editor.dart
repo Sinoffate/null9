@@ -9,6 +9,7 @@ import 'parts.dart';
 import 'permission_search.dart';
 import 'ranks.dart';
 import 'reason_text.dart';
+import 'role_says.dart';
 
 /// What one role or person is allowed and denied in one place.
 class OverrideEditor extends StatefulWidget {
@@ -151,6 +152,19 @@ class _OverrideEditorState extends State<OverrideEditor> {
       ? 'someone without a role'
       : 'someone with only this role';
 
+  /// Never or always, if someone with only this role has a role that says so.
+  RoleSays? _firm(String permission) {
+    final said = {
+      for (final role in _session.server!.roles)
+        if (role.isEveryone || role.id == _subject.id) role.says(permission),
+    };
+    return said.contains(RoleSays.never)
+        ? RoleSays.never
+        : said.contains(RoleSays.always)
+        ? RoleSays.always
+        : null;
+  }
+
   String _detail(String permission, (bool, String?)? result) {
     if (_isChanged(permission)) return 'Not saved yet';
     final setting = _saved[permission];
@@ -168,9 +182,15 @@ class _OverrideEditorState extends State<OverrideEditor> {
     if (setting != Setting.notSet && isAllowed == (setting == Setting.allow)) {
       return here;
     }
-    // A role is overruled only by not seeing the channel at all.
+    // Only these overrule what a channel says about a role.
+    final firm = _firm(permission);
     final reason =
-        why ?? (setting == Setting.allow ? 'they cannot see it' : null);
+        why ??
+        (firm != null && firm == (isAllowed ? RoleSays.always : RoleSays.never)
+            ? 'a role of theirs says ${firm.word.toLowerCase()}'
+            : setting == Setting.allow
+            ? 'they cannot see it'
+            : null);
     return [
       '$here, ${setting == Setting.notSet ? 'so' : 'but'} '
           '$_whom ${isAllowed ? 'can' : 'cannot'}',

@@ -56,6 +56,13 @@ extension Ranks on Session {
   Role? colourRoleOf(String userId) =>
       rolesOf(userId).where((role) => role.color != null).firstOrNull;
 
+  /// The role that they stand under in the people list. Null if they have none, or only hidden
+  /// ones.
+  Role? listRoleOf(String userId) =>
+      rolesOf(userId)
+          .where((role) => !(role.isHiddenInList ?? false))
+          .firstOrNull;
+
   String nameOfSubject(Subject subject) => !subject.isPerson
       ? roleName(subject.id)
       : memberOf(subject.id)?.displayName ?? 'Someone who left';
@@ -125,9 +132,14 @@ extension Ranks on Session {
   Iterable<PermissionGroup> get permissionRows {
     final server = this.server;
     final held = server?.permissions ?? const {};
-    final all = permissionGroups(
-      hasParts: server?.hasPermissionParts ?? false,
-    ).thatAre((permission) => permission.name != 'use_camera' || showsCameras);
+    final all = permissionGroups(hasParts: server?.hasPermissionParts ?? false)
+        .thatAre(
+          (permission) => switch (permission.name) {
+            'use_camera' => showsCameras,
+            makeEvents => triesLater,
+            _ => true,
+          },
+        );
     return held.contains('administrator')
         ? all.thatAre((permission) => held.contains(permission.name))
         : all;

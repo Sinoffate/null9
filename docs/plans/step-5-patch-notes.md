@@ -33,6 +33,11 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - "Block" in the menu of a person stops their private messages, whispers and pokes. They are
   not told.
 - Notifications about private messages say who wrote, and never what.
+- Only the devices of the people in a private message can read it. Whoever runs the server can
+  see who writes to whom and when, but not what. Your messages are kept sealed on your device,
+  and signing out deletes them there.
+- A new device of yours can read private messages once you compare a code on it and on one that
+  you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.

@@ -31,18 +31,28 @@ abstract interface class PermissionApi {
   /// [expected] is what the role allowed before [permissions] was worked out.
   /// Fails with a conflict if it allows something else by now. [color] is null to
   /// leave the colour as it is, and holds null to take it away. [limits] holds only those to
-  /// change, null to take one away, and [expectedLimits] what the same ones were.
+  /// change, null to take one away, and [expectedLimits] what the same ones were. [always] and
+  /// [never] are for a server where roles have them, with what they were before in
+  /// [expectedAlways] and [expectedNever].
   Future<void> updateRole(
     String serverId,
     String roleId, {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits,
     Map<String, int?> expectedLimits,
   });
+
+  /// What it would do if the role said this. Saves nothing.
+  Future<RoleEffect> tryRole(String serverId, String roleId, RoleRules rules);
   Future<void> deleteRole(String serverId, String roleId);
   Future<void> setMemberRole(
     String serverId, {

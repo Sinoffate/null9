@@ -2,7 +2,10 @@
 //! a security key (see `security_keys.rs`), a certificate on a smart card (see
 //! `certificates.rs`), or one of the recovery codes for when those are gone.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use axum::http::StatusCode;
 use chacha20poly1305::{
@@ -285,15 +288,128 @@ async fn use_app_code(
     .fetch_optional(&mut *db)
     .await?;
     let Some((sealed, last_step)) = found else { return Ok(false) };
-    let key = Seal::of(app)?.open(user_id, &sealed)?;
-    let step = authenticator(key)?.check(code, now()?).and_then(|step| i64::try_from(step).ok());
-    let Some(step) = step.filter(|step| *step > last_step) else { return Ok(false) };
+    let step = new_step(app, user_id, &sealed, last_step, code)?;
+    let Some(step) = step else { return Ok(false) };
     sqlx::query("UPDATE two_factor SET last_step = $2 WHERE user_id = $1")
         .bind(user_id)
         .bind(step)
         .execute(db)
         .await?;
     Ok(true)
+}
+
+/// A second step that a spare server accepted. Its database takes no changes while it waits,
+/// so this is noted once it does.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Used {
+    AppCode { user_id: Uuid, step: i64 },
+    Recovery { user_id: Uuid, code_hash: Vec<u8> },
+    SecurityKey { user_id: Uuid, credential: Vec<u8>, counter: i64 },
+}
+
+/// Like `check`, for a spare server. `before` is what it accepted already, and nothing of that
+/// counts twice.
+pub async fn check_on_copy(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    step: Step,
+    before: &Mutex<Vec<Used>>,
+) -> Result<()> {
+    let (used, wrong) = match step {
+        Step::Certificate(answer) => {
+            let is_right = certificates::check_on_copy(app, db, user_id, answer).await?;
+            return if is_right { Ok(()) } else { Err(Error::CertificateWrong) };
+        }
+        Step::Key(answer) => {
+            let used = security_keys::check_on_copy(app, db, user_id, *answer).await?;
+            let used = used.map(|(credential, counter)| Used::SecurityKey {
+                user_id,
+                credential,
+                counter,
+            });
+            (used, Error::SecurityKeyWrong)
+        }
+        Step::Typed(Typed::FromApp(code)) => {
+            app.limits.two_factor(user_id)?;
+            let found = find_app_step(app, db, user_id, &code).await?;
+            (found.map(|step| Used::AppCode { user_id, step }), Error::TwoFactorWrong)
+        }
+        Step::Typed(Typed::Recovery(code)) => {
+            let code_hash = hash(&code);
+            let query = "SELECT EXISTS (
+                SELECT FROM recovery_codes WHERE user_id = $1 AND code_hash = $2)";
+            let is_right: bool =
+                sqlx::query_scalar(query).bind(user_id).bind(&code_hash).fetch_one(db).await?;
+            (is_right.then_some(Used::Recovery { user_id, code_hash }), Error::TwoFactorWrong)
+        }
+    };
+    let Some(used) = used else { return Err(wrong) };
+    let mut before = before.lock().unwrap_or_else(|e| e.into_inner());
+    // Keys without a counter say 0 each time. There, that a challenge works once has to do.
+    let is_old = before.iter().any(|old| match (old, &used) {
+        (Used::AppCode { user_id: a, step: old }, Used::AppCode { user_id: b, step }) => {
+            a == b && step <= old
+        }
+        (
+            Used::SecurityKey { credential: a, counter: old, .. },
+            Used::SecurityKey { credential: b, counter, .. },
+        ) => a == b && *counter > 0 && counter <= old,
+        (old, new) => old == new,
+    });
+    if is_old {
+        return Err(wrong);
+    }
+    before.push(used);
+    Ok(())
+}
+
+async fn find_app_step(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    code: &str,
+) -> Result<Option<i64>> {
+    let query = "SELECT sealed_key, last_step FROM two_factor WHERE user_id = $1 AND is_on";
+    let found: Option<(Vec<u8>, i64)> =
+        sqlx::query_as(query).bind(user_id).fetch_optional(db).await?;
+    let Some((sealed, last_step)) = found else { return Ok(None) };
+    new_step(app, user_id, &sealed, last_step, code)
+}
+
+/// The step that a code belongs to, if it is right and none from then or later was used.
+fn new_step(
+    app: &App,
+    user_id: Uuid,
+    sealed: &[u8],
+    last_step: i64,
+    code: &str,
+) -> Result<Option<i64>> {
+    let key = Seal::of(app)?.open(user_id, sealed)?;
+    let step = authenticator(key)?.check(code, now()?).and_then(|step| i64::try_from(step).ok());
+    Ok(step.filter(|step| *step > last_step))
+}
+
+/// Notes what a spare server accepted while it could not.
+pub async fn note_used(db: &mut PgConnection, used: &[Used]) -> Result<()> {
+    for used in used {
+        match used {
+            Used::AppCode { user_id, step } => {
+                let query =
+                    "UPDATE two_factor SET last_step = greatest(last_step, $2) WHERE user_id = $1";
+                sqlx::query(query).bind(user_id).bind(step).execute(&mut *db).await?;
+            }
+            Used::Recovery { user_id, code_hash } => {
+                let query = "DELETE FROM recovery_codes WHERE user_id = $1 AND code_hash = $2";
+                sqlx::query(query).bind(user_id).bind(code_hash).execute(&mut *db).await?;
+            }
+            Used::SecurityKey { user_id, credential, counter } => {
+                security_keys::note_use(db, *user_id, credential, *counter).await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Makes other changes to this account, and sign-ins to it, wait until the transaction ends.

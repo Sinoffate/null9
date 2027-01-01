@@ -9,6 +9,7 @@ import '../../screens/parts.dart';
 import '../../screens/person_in_call.dart';
 import '../../state/call_volumes.dart';
 import '../../theme/palette.dart';
+import '../../theme/reading.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'overflowing.dart';
@@ -342,9 +343,7 @@ class _Niche extends StatelessWidget {
             child: ConstrainedBox(
               // The name and two lines, so that it seldom grows on a phone.
               constraints: BoxConstraints(
-                minHeight: isPhone
-                    ? MediaQuery.textScalerOf(context).scale(60)
-                    : 0,
+                minHeight: isPhone ? ReadingScope.room(context, 60) : 0,
               ),
               child: MergeSemantics(
                 child: Column(
