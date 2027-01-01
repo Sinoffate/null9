@@ -51,6 +51,9 @@ pub struct Status {
     version: String,
     /// In seconds since 1970.
     at: i64,
+    /// How long the change of the database took, when the version was tried on a copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    change_seconds: Option<u32>,
 }
 
 /// `None` where the helper is off, or went silent.

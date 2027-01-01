@@ -140,12 +140,16 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Sees every window that opens.
   late final NavigatorObserver observer = _Windows(this);
-  int _windows = 0;
-  bool get hasWindow => _windows > 0;
+  final _windows = <Route<dynamic>>[];
+  bool get hasWindow => _windows.isNotEmpty;
 
-  void _onWindows(int change, {bool isNew = false}) {
-    _windows += change;
-    if (isNew) appeared();
+  void _onWindow(Route<dynamic> route, {required bool isNew}) {
+    if (isNew) {
+      _windows.add(route);
+      appeared();
+    } else {
+      _windows.remove(route);
+    }
     tell();
   }
 
@@ -417,6 +421,14 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Selects the careful answer of the window or message in front, or the first thing.
   void selectFirst() {
+    // What opened a window can still have the focus, and be gone by now.
+    final window = switch (_windows.lastOrNull) {
+      final ModalRoute<dynamic> route => route.subtreeContext,
+      _ => null,
+    };
+    if (window != null && _selectFirstIn(_innermost(FocusScope.of(window)))) {
+      return;
+    }
     if (!_selectFirstIn(_innermost(page))) _selectFirstIn(beside);
   }
 
@@ -513,17 +525,17 @@ class _Windows extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previous) {
-    if (previous != null) _screen._onWindows(1, isNew: true);
+    if (previous != null) _screen._onWindow(route, isNew: true);
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previous) {
-    if (previous != null) _screen._onWindows(-1);
+    if (previous != null) _screen._onWindow(route, isNew: false);
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previous) {
-    if (previous != null) _screen._onWindows(-1);
+    if (previous != null) _screen._onWindow(route, isNew: false);
   }
 }
 

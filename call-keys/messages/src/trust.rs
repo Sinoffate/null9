@@ -33,6 +33,9 @@ pub enum Standing {
     Unvouched { only_codes: bool },
     /// This device, or another one that the person approved.
     Own,
+    /// This person left or was taken out, and was back when this device came into a new group. It
+    /// can't know whether a member added them, so nothing is sent. Also for a verified device.
+    Returned,
     /// Under this person's own name, and not approved. Nothing is sent.
     OwnUnknown,
 }
@@ -40,7 +43,7 @@ pub enum Standing {
 impl Standing {
     /// Whether nothing may be sent while such a device is there.
     pub fn holds_back(self) -> bool {
-        matches!(self, Self::Unvouched { .. } | Self::OwnUnknown)
+        matches!(self, Self::Unvouched { .. } | Self::Returned | Self::OwnUnknown)
     }
 }
 
@@ -49,7 +52,7 @@ impl Change<'_> {
         Ok(self.db.prepare_cached(question)?.exists(values)?)
     }
 
-    fn is_me(&self, user: Uuid) -> bool {
+    pub fn is_me(&self, user: Uuid) -> bool {
         user == self.me.identity.user
     }
 
@@ -122,6 +125,10 @@ impl Change<'_> {
         if self.is_me(user) {
             return Ok(if self.is_own(key)? { Standing::Own } else { Standing::OwnUnknown });
         }
+        // It is about the person, so knowing the device doesn't help.
+        if self.is_back(conversation, user)? {
+            return Ok(Standing::Returned);
+        }
         if self.is_verified(user, key)? {
             return Ok(Standing::Verified);
         }
@@ -190,7 +197,50 @@ impl Change<'_> {
                 params![conversation, user, key, session, state],
             )?;
         }
+        // Whoever is out again is decided about.
+        self.db.execute(
+            "DELETE FROM returned WHERE conversation = ?1 AND user NOT IN
+                (SELECT user FROM device WHERE conversation = ?1 AND here = 1)",
+            [conversation],
+        )?;
         Ok(())
+    }
+
+    /// Notes everyone in a new group who had left before. Call it before
+    /// [`Change::note_members`], which forgets who was there.
+    pub fn note_returned(&self, conversation: Uuid, group: &MlsGroup) -> Result<()> {
+        for person in people(group)? {
+            let user = person.identity.user;
+            if !self.is_me(user) && self.has_left(conversation, user)? {
+                self.set_returned(conversation, user)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_returned(&self, conversation: Uuid, user: Uuid) -> Result<()> {
+        self.db.execute(
+            "INSERT OR IGNORE INTO returned (conversation, user) VALUES (?1, ?2)",
+            params![conversation, user],
+        )?;
+        Ok(())
+    }
+
+    pub fn forget_returned(&self, conversation: Uuid, user: Uuid) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM returned WHERE conversation = ?1 AND user = ?2",
+            params![conversation, user],
+        )?;
+        Ok(())
+    }
+
+    /// Whether this person had left, and the person has not decided yet about their being
+    /// there again.
+    pub fn is_back(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
+        self.has(
+            "SELECT 1 FROM returned WHERE conversation = ?1 AND user = ?2",
+            params![conversation, user],
+        )
     }
 
     /// Whether this device was in none of the groups of the conversation.
@@ -297,9 +347,14 @@ impl Change<'_> {
         self.settle(user)
     }
 
-    /// The person chose to send anyway, which only helps where nobody was verified.
+    /// The person chose to send anyway, which only helps where nobody was verified, or to let
+    /// someone stay who is back.
     pub fn allow(&self, conversation: Uuid, person: &Person) -> Result<()> {
         match self.standing(conversation, person)? {
+            // Whether their devices are theirs is another question.
+            Standing::Returned => {
+                return self.forget_returned(conversation, person.identity.user);
+            }
             Standing::Unvouched { only_codes: false } => {}
             standing if standing.holds_back() => return Err(Error::OnlyCodes),
             _ => return Ok(()),

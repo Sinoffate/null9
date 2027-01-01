@@ -74,10 +74,18 @@ class _SignButtonState extends State<SignButton> {
 /// How far the app is with checking the encryption of the call. This says nothing about who
 /// the others are.
 class EncryptionSign extends StatefulWidget {
-  const EncryptionSign({super.key, required this.state, required this.onTap});
+  const EncryptionSign({
+    super.key,
+    required this.state,
+    required this.onTap,
+    this.isSmall = false,
+  });
 
   final CallState state;
   final VoidCallback onTap;
+
+  /// Whether there is only room for its icon, which can't be pressed.
+  final bool isSmall;
 
   @override
   State<EncryptionSign> createState() => _EncryptionSignState();
@@ -120,12 +128,21 @@ class _EncryptionSignState extends State<EncryptionSign> {
       EncryptionStep.ready => (Icons.lock_outline, palette.listMuted),
       EncryptionStep.encrypted => (Icons.lock_outline, palette.listText),
     };
+    Widget drawn(double size) => icon == null
+        ? CheckingRing(colour: colour, size: size)
+        : Icon(icon, size: size, color: colour);
+    if (widget.isSmall) {
+      return Semantics(
+        container: true,
+        liveRegion: !_wasSaid,
+        label: status.words,
+        child: drawn(18),
+      );
+    }
     return Semantics(
       liveRegion: !_wasSaid,
       child: SignButton(
-        icon: icon == null
-            ? CheckingRing(colour: colour, size: 16)
-            : Icon(icon, size: 16, color: colour),
+        icon: drawn(16),
         text: status.words,
         colour: colour,
         onTap: widget.onTap,

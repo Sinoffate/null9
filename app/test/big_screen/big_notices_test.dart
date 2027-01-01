@@ -10,6 +10,14 @@ import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/big_screen/big_notices.dart';
 import 'package:null9/big_screen/pads.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/big_screen/big_screen.dart';
+import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/live_alerts/live_card.dart';
+import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/tournaments/models.dart';
+import 'package:null9/start/start_choice.dart';
+
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
@@ -18,7 +26,9 @@ import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 import 'package:null9/whispers/saved_whisper.dart';
 
+import '../direct/fake_direct.dart';
 import '../permissions/open_app.dart';
+import '../tournaments/fake_tournament_api.dart';
 import 'couch.dart';
 
 const _whisper = WhisperTarget(keyId: 'raid', channelId: 'room');
@@ -116,6 +126,61 @@ final _messages =
           },
         }),
       ),
+      'their match can be played': (
+        words: 'You play Kit now',
+        first: 'Later',
+        show: (couch) {
+          couch.it.api.tournaments.put(
+            tournamentWith(const [
+              Entrant(name: 'Kit'),
+              Entrant(userIds: ['ann']),
+            ]),
+          );
+          couch.it.live.push({
+            'type': 'match_ready',
+            'channel_id': 'netcode',
+            'tournament_id': 't1',
+            'number': 0,
+          });
+        },
+      ),
+      'someone gave them a task': (
+        words: 'Tess gave you a task',
+        first: 'Later',
+        show: (couch) {
+          final task = couch.it.api.tasks.add(
+            'Try the fix',
+            channelId: 'netcode',
+            by: 'tess',
+            assignedTo: 'ann',
+            isNew: true,
+          );
+          couch.it.live.push({
+            'type': 'task_given',
+            'server_id': 's1',
+            'channel_id': 'netcode',
+            'task_id': task.id,
+          });
+        },
+      ),
+      'a device wants to read private conversations': (
+        words: 'Is this new device yours?',
+        first: 'Close',
+        show: (couch) => couch.it.direct!.change(
+          () => couch.it.direct!.ownDevices = const [
+            OwnDevice(
+              sessionId: 'laptop',
+              name: 'Laptop',
+              state: OwnDeviceState.waiting,
+            ),
+          ],
+        ),
+      ),
+      'someone they follow goes live': (
+        words: 'Mako is live',
+        first: 'Not now',
+        show: _goLive,
+      ),
       'the gamepad is gone': (
         words: 'The gamepad is gone.',
         first: 'Close',
@@ -123,10 +188,34 @@ final _messages =
       ),
     };
 
+void _goLive(Couch couch) {
+  final stream = Message(
+    id: 'live',
+    channelId: 'lounge',
+    seq: ++couch.it.api.seq,
+    authorId: 'mako',
+    authorName: 'Mako',
+    body: 'The last boss',
+    nonce: 'n',
+    createdAt: DateTime.now(),
+    isStream: true,
+  );
+  couch.it.api.posted.add(stream);
+  couch.it.live.push({
+    'type': 'stream_started',
+    'server_id': 's1',
+    'channel_id': 'lounge',
+    'message_id': stream.id,
+  });
+}
+
 void main() {
   late Couch couch;
   setUp(() {
     couch = Couch();
+    couch.it
+      ..direct = FakeDirect()
+      ..api.notifications = const NotificationSettings(streamFollows: {'mako'});
     couch.it.settings.saveWhispers('ann', const [
       SavedWhisper(
         id: 'raid',
@@ -137,7 +226,7 @@ void main() {
     ]);
   });
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {bool joins = true}) async {
     // Without them there are no whispers.
     final hotkeys = couch.it.hotkeys = Hotkeys(
       voice: couch.it.voice,
@@ -151,7 +240,7 @@ void main() {
     );
     addTearDown(hotkeys.dispose);
     await couch.open(tester);
-    await couch.join(tester, 'Workshop');
+    if (joins) await couch.join(tester, 'Workshop');
   }
 
   for (final MapEntry(key: name, value: message) in _messages.entries) {
@@ -198,6 +287,78 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testDesktop('someone watches who went live, without the normal view', (
+    tester,
+  ) async {
+    await start(tester);
+    _goLive(couch);
+    await Couch.settle(tester);
+    // Once, and not as a card at the top as well.
+    expect(find.byType(LiveCard), findsOne);
+    await couch.go(tester, PadButton.right, 'Watch');
+    await couch.press(tester, PadButton.select);
+    expect(find.byType(LiveCard), findsNothing);
+    expect(couch.it.settings.interface, BigScreen.id);
+    expect(couch.it.calls.watching.asked, ['watch lounge mako']);
+  });
+
+  testDesktop('someone is asked before a task opens in the normal view', (
+    tester,
+  ) async {
+    await start(tester);
+    _messages['someone gave them a task']!.show(couch);
+    await Couch.settle(tester);
+    await couch.go(tester, PadButton.right, 'Open');
+    await couch.press(tester, PadButton.select);
+    expect(Couch.selected, 'Not now');
+  });
+
+  testDesktop('someone can stay when the sleep timer ends', (tester) async {
+    final opened = tester.binding.clock.now();
+    couch.it.now = () =>
+        DateTime(2027).add(tester.binding.clock.now().difference(opened));
+    couch.it.settings.interface = null;
+    await start(tester, joins: false);
+    await couch.it.session.joinCall(couch.it.session.channelHere('workshop')!);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('More').last);
+    await tapOn(tester, find.text('Sleep timer…'));
+    await tapOn(tester, find.text('1 hour'));
+    await tapOn(tester, button('Set it'));
+    couch.it.settings.interface = BigScreen.id;
+    await Couch.settle(tester);
+    final question = find.textContaining('Leaving in ');
+    await tester.pump(const Duration(minutes: 59, seconds: 5));
+    await Couch.settle(tester);
+    expect(question.hitTestable(), findsOne);
+    expect(Couch.selected, 'Stay');
+    await couch.press(tester, PadButton.select);
+    expect(question, findsNothing);
+    expect(couch.it.session.callChannel?.id, 'workshop');
+    await couch.it.session.leaveCall();
+    await tester.pumpAndSettle();
+  });
+
+  testDesktop('someone hears why Null9 could not join at the start', (
+    tester,
+  ) async {
+    couch.it.settings.setStartPlace(
+      'ann',
+      const StartPlace(
+        joins: true,
+        serverId: 's1',
+        channelId: 'gone',
+        channelName: 'Old room',
+      ),
+    );
+    couch.it.beforeStart = (app) => app.starter.personStarted();
+    await start(tester, joins: false);
+    final words = find.textContaining('Old room', findRichText: true);
+    expect(words.hitTestable(), findsOne);
+    await couch.press(tester, PadButton.back);
+    expect(words, findsNothing);
+  });
 
   testDesktop('says how many more there are, one after the other', (
     tester,

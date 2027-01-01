@@ -56,8 +56,9 @@ class FakePermissionApi implements PermissionApi {
     CameraLimits? cameraLimits,
     (Away?,)? away,
     (String?,)? seerrAddress,
+    (String?,)? temporaryRoleId,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
   );
 
   @override
@@ -65,7 +66,11 @@ class FakePermissionApi implements PermissionApi {
     String serverId, {
     required String name,
     Set<String> permissions = const {},
-  }) async => _save('make role $name: ${_sorted(permissions)}');
+    Map<String, int> limits = const {},
+  }) async => _save(
+    'make role $name: ${_sorted(permissions)}'
+    '${limits.isEmpty ? '' : ' $limits'}',
+  );
 
   @override
   Future<List<ReadyMadeRole>> readyMadeRoles() async => offers;
@@ -77,22 +82,50 @@ class FakePermissionApi implements PermissionApi {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
+    Map<String, int?> limits = const {},
+    Map<String, int?> expectedLimits = const {},
   }) async => _save(
     [
       'change role $roleId',
       if (name != null) 'name $name',
       if (permissions != null) 'may ${_sorted(permissions)}',
       if (expected != null) 'was ${_sorted(expected)}',
+      if (always != null)
+        'always ${_sorted(always)}, was ${_sorted(expectedAlways!)}',
+      if (never != null)
+        'never ${_sorted(never)}, was ${_sorted(expectedNever!)}',
       if (position != null) 'to $position',
       if (color != null)
         'color ${switch (color.to) {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (isHiddenInList != null) 'hidden $isHiddenInList',
+      if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
+
+  RoleEffect roleEffect = const RoleEffect();
+
+  @override
+  Future<RoleEffect> tryRole(
+    String serverId,
+    String roleId,
+    RoleRules rules,
+  ) async {
+    _note(
+      'try role $roleId, may ${_sorted(rules.permissions)}, '
+      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}',
+    );
+    return roleEffect;
+  }
 
   @override
   Future<void> deleteRole(String serverId, String roleId) async =>
@@ -105,6 +138,44 @@ class FakePermissionApi implements PermissionApi {
     required String roleId,
     required bool isGiven,
   }) async => _save('${isGiven ? 'give' : 'take'} $roleId $userId');
+
+  List<PlaceRole> held = [];
+
+  /// Thrown by the next trial of a role in one place.
+  ApiException? trialRefusal;
+
+  @override
+  Future<List<PlaceRole>> placeRoles(String serverId) async {
+    _note('place roles');
+    return [...held];
+  }
+
+  String _ofRole(PlaceRole role) =>
+      '${role.roleId} ${role.userId} only in ${_of(role.place)}';
+
+  @override
+  Future<RoleEffect> tryPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  }) async {
+    _note('try ${isGiven ? 'give' : 'take'} ${_ofRole(role)}');
+    if (trialRefusal case final refusal?) {
+      trialRefusal = null;
+      throw refusal;
+    }
+    return roleEffect;
+  }
+
+  @override
+  Future<void> setPlaceRole(
+    String serverId,
+    PlaceRole role, {
+    required bool isGiven,
+  }) async {
+    _save('${isGiven ? 'give' : 'take'} ${_ofRole(role)}');
+    isGiven ? held.add(role) : held.remove(role);
+  }
 
   @override
   Future<List<PermissionOverride>> overrides(
@@ -184,8 +255,12 @@ class FakePermissionApi implements PermissionApi {
       _save('delete channel $channelId');
 
   @override
-  Future<String> createGroup(String serverId, String name) async {
-    _save('make group $name');
+  Future<String> createGroup(
+    String serverId,
+    String name, {
+    String? parentId,
+  }) async {
+    _save(['make group $name', if (parentId != null) 'in $parentId'].join(' '));
     return name;
   }
 
@@ -197,11 +272,22 @@ class FakePermissionApi implements PermissionApi {
   ) async => _save('rename group $groupId $name');
 
   @override
-  Future<void> moveGroup(
+  Future<Effect> tryGroup(
     String serverId,
-    String groupId, {
-    required String? after,
-  }) async => _save('put group $groupId after $after');
+    String groupId,
+    GroupChange change,
+  ) async {
+    _note('try group $groupId ${jsonEncode(change)}');
+    return effect;
+  }
+
+  @override
+  Future<void> saveGroup(
+    String serverId,
+    String groupId,
+    GroupChange change, {
+    String? check,
+  }) async => _save('save group $check $groupId ${jsonEncode(change)}');
 
   @override
   Future<void> deleteGroup(String serverId, String groupId) async =>
@@ -229,8 +315,15 @@ class FakePermissionApi implements PermissionApi {
   }
 
   @override
-  Future<Preview> preview(String serverId, Subject subject) async {
-    _note('preview ${subject.id}');
+  Future<Preview> preview(
+    String serverId,
+    Subject subject, {
+    Place? heldIn,
+  }) async {
+    _note(
+      'preview ${subject.id}'
+      '${heldIn == null ? '' : ' only in ${_of(heldIn)}'}',
+    );
     return seen;
   }
 
@@ -272,7 +365,9 @@ class FakePermissionApi implements PermissionApi {
     String serverId,
     String userId, {
     String reason = '',
-  }) async => _save('ban $userId: $reason');
+    int? minutes,
+  }) async =>
+      _save('ban $userId${minutes == null ? '' : ' for $minutes'}: $reason');
 
   @override
   Future<void> undoBan(String serverId, String userId) async {

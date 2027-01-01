@@ -200,6 +200,8 @@ The code is in `app/lib/big_screen/`. These points are not as drawn, or were ope
 - **Windows of the app** keep their words, so comparing a code has "Cancel" where the drawing has
   "Not now". The code stands above the explanation, so that all twelve groups show without scrolling.
   Where there is nothing more to select, up and down scroll the text.
+- **When someone goes live,** the card of the normal view is a message here, because a gamepad can't reach
+  a card at the edge. "Watch" opens the stream on the big screen. It goes by itself after 15 seconds.
 - **A message that can't be closed for good** in the normal view has "Close" here. It then waits
   as "1 message" above the channels, and comes back when it has something new to say.
 - **"Write…" is not there on a computer.** The app can't tell whether Steam's keyboard would open.

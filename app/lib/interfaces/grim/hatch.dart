@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
 import 'parts.dart';
@@ -136,7 +137,7 @@ class HatchState extends State<Hatch> {
                 style: GrimFonts.titleStyle(box.maxHeight < 500 ? 26 : 34),
               ),
             );
-            return MediaQuery.withClampedTextScaling(
+            final all = MediaQuery.withClampedTextScaling(
               // The game keeps some room next to the words about it.
               maxScaleFactor: box.maxHeight < 500 ? 1.15 : 1.6,
               child: Column(
@@ -167,7 +168,9 @@ class HatchState extends State<Hatch> {
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: MediaQuery.withNoTextScaling(
-                                  child: RepairGame(game, isOver: isOver),
+                                  child: ReadingScope.fixed(
+                                    child: RepairGame(game, isOver: isOver),
+                                  ),
                                 ),
                               ),
                             ),
@@ -228,6 +231,7 @@ class HatchState extends State<Hatch> {
                 ],
               ),
             );
+            return box.maxHeight < 640 ? ReadingScope.fixed(child: all) : all;
           },
         ),
       ),

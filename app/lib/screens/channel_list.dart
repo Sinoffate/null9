@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_signs/sign_parts.dart';
+import '../events/event_clock.dart';
+import '../events/event_words.dart';
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -13,6 +17,7 @@ import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
+import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
@@ -24,6 +29,8 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
+import '../tour/tour.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
@@ -76,7 +83,7 @@ List<ChannelSection> channelSections(ServerDetails server) {
 }
 
 /// The channels and spacers of the server on screen, voice first. Groups come last, each
-/// under its own name.
+/// under its own name, with the groups in it.
 class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
@@ -89,12 +96,18 @@ class ChannelList extends StatefulWidget {
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onEvents,
     required this.onStreams,
     this.onRequests,
     required this.onSettings,
+    required this.onTool,
+    this.openTool,
     this.onBeside,
     this.onPeople,
+    this.above,
+    this.isElsewhere = false,
     this.isInThreads = false,
+    this.isInEvents = false,
     this.isInStreams = false,
     this.isInRequests = false,
     this.showSelection = true,
@@ -119,6 +132,7 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
+  final VoidCallback onEvents;
 
   /// Opens the list of streams.
   final VoidCallback onStreams;
@@ -129,12 +143,25 @@ class ChannelList extends StatefulWidget {
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
+  /// Opens a page of that part.
+  final void Function(ServerPlace place) onTool;
+
+  /// The one that is on screen.
+  final ServerPlace? openTool;
+
   /// Opens a channel beside the one on screen. Null where there is no room for two.
   final void Function(Channel channel)? onBeside;
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
+
+  /// Stands above the channels.
+  final Widget? above;
+
+  /// Whether something from [above] is on screen.
+  final bool isElsewhere;
   final bool isInThreads;
+  final bool isInEvents;
   final bool isInStreams;
   final bool isInRequests;
   final bool showSelection;
@@ -203,6 +230,114 @@ class _ChannelListState extends State<ChannelList> {
   void initState() {
     super.initState();
     widget.settings.addListener(_onSettings);
+  }
+
+  /// The channel of this person's call when the list was last built.
+  String? _callId;
+
+  /// Whether the list keeps that channel in sight. Not after the person scrolled away from it.
+  bool _followsCall = false;
+
+  /// Whether the list scrolls by itself now.
+  bool _isFollowing = false;
+
+  /// Whether every row is made for one frame, because the channel is too far away to have one.
+  bool _makesAll = false;
+
+  /// The channels with everyone in their calls.
+  final _callKeys = <String, GlobalKey>{};
+  GlobalKey _callKey(String channelId) =>
+      _callKeys.putIfAbsent(channelId, GlobalKey.new);
+
+  /// How many people are kept in sight with the channel.
+  static const _peopleInSight = 3;
+
+  void _watchCall() {
+    final id = session.callChannel?.id;
+    if (id == _callId) return;
+    _callId = id;
+    _followsCall = id != null;
+    if (_followsCall) _followLater();
+  }
+
+  /// Whether a text field stands in place of that channel now.
+  bool get _isCallRenamed => switch (_callId) {
+    final id? => _renamed == Place.channel(id),
+    null => false,
+  };
+
+  void _followLater() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
+
+  /// Scrolls no further than it takes to see this person's channel and the first people in it.
+  void _follow() {
+    if (!mounted) return;
+    final wasMade = _makesAll;
+    if (!_followsCall || _isCallRenamed) {
+      if (wasMade) setState(() => _makesAll = false);
+      return;
+    }
+    if (_callPlace() case (final position, final least, final most)?) {
+      _isFollowing = true;
+      if (position.pixels < least || position.pixels > most) {
+        position.jumpTo(position.pixels < least ? least : most);
+      }
+      _isFollowing = false;
+    } else if (!wasMade &&
+        (session.server?.channels.any((one) => one.id == _callId) ?? false)) {
+      setState(() => _makesAll = true);
+      return _followLater();
+    } else if (wasMade) {
+      // The list has no row for it.
+      _followsCall = false;
+    }
+    if (wasMade) setState(() => _makesAll = false);
+  }
+
+  /// Between which places of the list all of that is in sight. Null while it has no row.
+  (ScrollPosition, double, double)? _callPlace() {
+    final context = _callKeys[_callId]?.currentContext;
+    final box = context?.findRenderObject();
+    if (context == null || box is! RenderFlex || !box.hasSize) return null;
+    final position = Scrollable.of(context).position;
+    final last = box.getChildrenAsList().take(1 + _peopleInSight).last;
+    final rows =
+        Offset.zero &
+        Size(
+          box.size.width,
+          (last.parentData! as FlexParentData).offset.dy + last.size.height,
+        );
+    final viewport = RenderAbstractViewport.of(box);
+    double at(double alignment) => viewport
+        .getOffsetToReveal(box, alignment, rect: rows)
+        .offset
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    final top = at(0);
+    // Where not all of it fits, the channel itself counts.
+    return (position, min(at(1), top), top);
+  }
+
+  bool _onScrolled(ScrollUpdateNotification scrolled) {
+    // A text field in the list scrolls too.
+    if (scrolled.depth > 0 ||
+        _isFollowing ||
+        _callId == null ||
+        _isCallRenamed) {
+      return false;
+    }
+    _followsCall = switch (_callPlace()) {
+      (final position, final least, final most)? =>
+        position.pixels >= least && position.pixels <= most,
+      null => false,
+    };
+    return false;
+  }
+
+  /// The call panel took some of the room, or rows came or went.
+  bool _onResized(ScrollMetricsNotification resized) {
+    // Until that frame, the row may still be missing.
+    if (resized.depth == 0 && !_makesAll) _follow();
+    return false;
   }
 
   /// The rows of channels without a call, each with everything that it was made from. The
@@ -296,6 +431,7 @@ class _ChannelListState extends State<ChannelList> {
 
   @override
   Widget build(BuildContext context) {
+    _watchCall();
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final server = session.server;
@@ -349,6 +485,12 @@ class _ChannelListState extends State<ChannelList> {
         ),
     ];
 
+    /// What is new in there would not be seen otherwise.
+    void open(ChannelKind kind, Group? group) {
+      final closedName = _closedName(server.id, kind, group);
+      if (_isClosed(closedName)) widget.settings.setChoice(closedName, null);
+    }
+
     MenuAction spacerMaker(
       String text,
       ChannelKind kind,
@@ -356,9 +498,7 @@ class _ChannelListState extends State<ChannelList> {
       String? after, {
       String? spoken,
     }) => MenuAction(Icons.horizontal_rule, text, spoken: spoken, () {
-      // It would not be seen otherwise.
-      final closedName = _closedName(server.id, kind, group);
-      if (_isClosed(closedName)) widget.settings.setChoice(closedName, null);
+      open(kind, group);
       unawaited(
         showNewSpacer(
           context,
@@ -415,13 +555,33 @@ class _ChannelListState extends State<ChannelList> {
       String? after,
     }) => [
       [
-        if (group != null && mayArrange(group))
+        if (group != null && mayArrange(group)) ...[
           ...arrangers(Place.group(group.id), group.name),
+          if (groupsFor(server, group).isNotEmpty)
+            MenuAction(
+              Icons.drive_file_move_outline,
+              'Move to a group',
+              spoken: 'Move ${group.name} to a group',
+              () => _arrange((it) => it.chooseParent(group)),
+            ),
+        ],
       ],
       [
         ...makers(group),
         if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
-        if (mayArrange(null))
+        if (group != null &&
+            group.parentId == null &&
+            server.hasInnerGroups &&
+            mayArrange(group))
+          MenuAction(
+            Icons.create_new_folder_outlined,
+            'Make a group in ${group.name}',
+            () {
+              open(kind, group);
+              unawaited(makeGroup(context, session, parent: group));
+            },
+          ),
+        if (group?.parentId == null && mayArrange(null))
           MenuAction(
             Icons.create_new_folder_outlined,
             'Make a group',
@@ -523,6 +683,7 @@ class _ChannelListState extends State<ChannelList> {
       required Widget child,
       bool isLast = false,
       bool hasName = true,
+      Group? group,
     }) => ArrangeItem(
       key: ValueKey(item),
       drag: _drag,
@@ -531,6 +692,7 @@ class _ChannelListState extends State<ChannelList> {
       name: name,
       place: _renamed == item ? null : place,
       isLast: isLast,
+      outerId: group?.parentId,
       child: place != null && _renamed == place
           ? _NameField(
               name: name,
@@ -551,6 +713,7 @@ class _ChannelListState extends State<ChannelList> {
       required VoidCallback? onTap,
     }) => SectionHeading(
       text,
+      spoken: group == null ? null : session.pathOf(group),
       isClosed: isClosed,
       inCalls: hidden.fold(
         0,
@@ -566,12 +729,35 @@ class _ChannelListState extends State<ChannelList> {
     );
     bool isSelected(Channel channel) =>
         widget.showSelection &&
+        !widget.isElsewhere &&
         !widget.isInThreads &&
+        !widget.isInEvents &&
         !widget.isInStreams &&
+        widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
-        widget.onBeside != null && channel.id != session.channel?.id;
+        widget.onBeside != null &&
+        (widget.isElsewhere || channel.id != session.channel?.id);
+    // What the tour points at: the first channel to talk in, and on a phone to write in.
+    final isOnTour = TourScope.maybeOf(context)?.notifier?.isOn ?? false;
+    final inOrder = [
+      for (final section in channelSections(server)) ...section.channels,
+    ];
+    final firstToTalk = inOrder.where(session.mayTalkIn).firstOrNull;
+    final firstToWrite = widget.showSelection
+        ? null
+        : inOrder
+              .where(
+                (one) =>
+                    one.kind == ChannelKind.text && one.may('send_messages'),
+              )
+              .firstOrNull;
+    TourStop? tourStopOf(Channel channel) => channel.id == firstToTalk?.id
+        ? TourStop.talk
+        : channel.id == firstToWrite?.id
+        ? TourStop.write
+        : null;
     Widget newChannelRow(
       Channel channel,
       Group? group, {
@@ -579,51 +765,56 @@ class _ChannelListState extends State<ChannelList> {
     }) => item(
       Place.channel(channel.id),
       groupId: channel.groupId,
+      group: group,
       name: channel.name,
       place: channel.may('arrange_channels') && channel.temporary == null
           ? Place.channel(channel.id)
           : null,
       isLast: isLast,
       child: Column(
+        key: _callKey(channel.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListenableBuilder(
-            // It is about this person's own call, and changes with everything in it.
-            listenable: Listenable.merge([
-              if (channel.id == session.callChannel?.id) widget.recordings,
-            ]),
-            builder: (_, _) => _ChannelRow(
-              focusNode: _focusOf(Place.channel(channel.id)),
-              channel: channel,
-              people: session.callers(channel.id).length,
-              isRecorded:
-                  session
-                      .callers(channel.id)
-                      .values
-                      .any((caller) => caller.isRecording) ||
-                  channel.id == session.callChannel?.id &&
-                      widget.recordings.isRecorded,
-              // Whoever is there sees the message itself.
-              hasVoiceDraft:
-                  !isSelected(channel) && session.hasVoiceDraft(channel.id),
-              isMuted: switch (muteOf(channel)) {
-                Mute.channel || Mute.server => true,
-                Mute.none || null => false,
-              },
-              isSelected: isSelected(channel),
-              isInCall: channel.id == session.callChannel?.id,
-              isJoining: session.isJoining(channel),
-              joins: session.canJoin(channel),
-              moves: session.callChannel != null,
-              onTap: () => widget.onSelected(channel),
-              onShown: () => widget.onShown(channel),
-              onBeside: opensBeside(channel)
-                  ? () => widget.onBeside?.call(channel)
-                  : null,
-              actions: channelActions(channel, group),
-              deleter: channel.may('delete_channels')
-                  ? deleter(Place.channel(channel.id), channel.name)
-                  : null,
+          TourTarget(
+            stop: tourStopOf(channel),
+            child: ListenableBuilder(
+              // It is about this person's own call, and changes with everything in it.
+              listenable: Listenable.merge([
+                if (channel.id == session.callChannel?.id) widget.recordings,
+              ]),
+              builder: (_, _) => _ChannelRow(
+                focusNode: _focusOf(Place.channel(channel.id)),
+                channel: channel,
+                people: session.callers(channel.id).length,
+                isRecorded:
+                    session
+                        .callers(channel.id)
+                        .values
+                        .any((caller) => caller.isRecording) ||
+                    channel.id == session.callChannel?.id &&
+                        widget.recordings.isRecorded,
+                // Whoever is there sees the message itself.
+                hasVoiceDraft:
+                    !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                isMuted: switch (muteOf(channel)) {
+                  Mute.channel || Mute.server => true,
+                  Mute.none || null => false,
+                },
+                isSelected: isSelected(channel),
+                isInCall: channel.id == session.callChannel?.id,
+                isJoining: session.isJoining(channel),
+                joins: session.canJoin(channel),
+                moves: session.callChannel != null,
+                onTap: () => widget.onSelected(channel),
+                onShown: () => widget.onShown(channel),
+                onBeside: opensBeside(channel)
+                    ? () => widget.onBeside?.call(channel)
+                    : null,
+                actions: channelActions(channel, group),
+                deleter: channel.may('delete_channels')
+                    ? deleter(Place.channel(channel.id), channel.name)
+                    : null,
+              ),
             ),
           ),
           for (final (id, name, caller) in _callersOf(channel))
@@ -672,6 +863,7 @@ class _ChannelListState extends State<ChannelList> {
         joins: session.canJoin(channel),
         moves: session.callChannel != null,
         opensBeside: opensBeside(channel),
+        tourStop: tourStopOf(channel),
         goesUp: stepAfter(server, place, isUp: true) != null,
         goesDown: stepAfter(server, place, isUp: false) != null,
       );
@@ -724,6 +916,7 @@ class _ChannelListState extends State<ChannelList> {
       return item(
         place,
         groupId: spacer.groupId,
+        group: group,
         name: isHeading
             ? spacer.text
             : spacer.style == SpacerStyle.line
@@ -745,14 +938,15 @@ class _ChannelListState extends State<ChannelList> {
       );
     }
 
-    List<Widget> section(ChannelSection section) {
-      final (:title, :kind, :group, channels: _) = section;
+    List<Widget> section(String title, ChannelKind kind, Group? group) {
+      final inner = [if (group != null) ...server.groupsIn(group.id)];
       final all = group == null
           ? server.rowsOf(kind, null)
           : rowsIn(server, group.id);
       final rows = mayArrange(group) ? all : withoutDoubles(all);
       final closedName = _closedName(server.id, kind, group);
-      final isClosed = rows.isNotEmpty && _isClosed(closedName);
+      final isEmpty = rows.isEmpty && inner.isEmpty;
+      final isClosed = !isEmpty && _isClosed(closedName);
       // What this person looks at or takes part in never goes away.
       bool stays(ListRow row) =>
           row is Channel &&
@@ -761,6 +955,9 @@ class _ChannelListState extends State<ChannelList> {
               widget.showSelection && row.id == session.channel?.id ||
               _renamed == Place.channel(row.id));
       final shown = isClosed ? rows.where(stays).toList() : rows;
+      final innerRows = [
+        for (final group in inner) (group, rowsIn(server, group.id)),
+      ];
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
       final channelWays = makers(group);
@@ -776,10 +973,10 @@ class _ChannelListState extends State<ChannelList> {
         isClosed: isClosed,
         hidden: [
           if (isClosed)
-            for (final row in rows)
+            for (final row in [...rows, ...innerRows.expand((it) => it.$2)])
               if (row is Channel && !stays(row)) row,
         ],
-        onTap: rows.isEmpty
+        onTap: isEmpty
             ? null
             : () =>
                   widget.settings.setChoice(closedName, isClosed ? null : true),
@@ -789,6 +986,7 @@ class _ChannelListState extends State<ChannelList> {
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
+            group: group,
             name: title,
             isLast: shown.isEmpty,
             place: group == null || !mayArrange(group)
@@ -826,10 +1024,11 @@ class _ChannelListState extends State<ChannelList> {
               ),
             ),
           )
-        else if (rows.isNotEmpty)
+        else if (!isEmpty)
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
+            group: group,
             name: title,
             isLast: shown.isEmpty,
             place: null,
@@ -840,34 +1039,47 @@ class _ChannelListState extends State<ChannelList> {
             channelRow(row, group, isLast: row == shown.last)
           else if (row is ChannelSpacer)
             spacerRow(row, group, isLast: row == shown.last),
+        for (final (group, rows) in innerRows)
+          if (!isClosed)
+            ...section(group.name, ChannelKind.voice, group)
+          else
+            for (final row in rows)
+              if (row is Channel && stays(row))
+                channelRow(row, group, isLast: true),
       ];
     }
 
     final list = ListView(
+      scrollCacheExtent: _makesAll || isOnTour
+          ? const ScrollCacheExtent.pixels(1e6)
+          : null,
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
         SizedBox(height: palette.headingTop / 2),
         // An older server has none.
         if (session.streams.of(server.id) case StreamList(:final running))
-          ListButton(
-            icon: Icons.podcasts,
-            text: 'Streams',
-            label: [
-              'Streams',
-              if (running.isNotEmpty) '${running.length} live',
-            ].join(', '),
-            isBold: widget.isInStreams || running.isNotEmpty,
-            isSelected: widget.isInStreams,
-            colour: widget.isInStreams || running.isNotEmpty
-                ? palette.listText
-                : palette.listMuted,
-            trailing: running.isEmpty
-                ? null
-                : Text(
-                    '${running.length} live',
-                    style: TextStyle(fontSize: 13, color: palette.listMuted),
-                  ),
-            onTap: widget.onStreams,
+          TourTarget(
+            stop: TourStop.share,
+            child: ListButton(
+              icon: Icons.podcasts,
+              text: 'Streams',
+              label: [
+                'Streams',
+                if (running.isNotEmpty) '${running.length} live',
+              ].join(', '),
+              isBold: widget.isInStreams || running.isNotEmpty,
+              isSelected: widget.isInStreams,
+              colour: widget.isInStreams || running.isNotEmpty
+                  ? palette.listText
+                  : palette.listMuted,
+              trailing: running.isEmpty
+                  ? null
+                  : Text(
+                      '${running.length} live',
+                      style: TextStyle(fontSize: 13, color: palette.listMuted),
+                    ),
+              onTap: widget.onStreams,
+            ),
           ),
         if (widget.onRequests case final onRequests?)
           ListButton(
@@ -894,10 +1106,40 @@ class _ChannelListState extends State<ChannelList> {
               ? palette.listText
               : palette.listMuted,
           trailing: server.mentionedThreads > 0
-              ? _Badge(server.mentionedThreads)
+              ? CountBadge(server.mentionedThreads)
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.hasEventsPage)
+          EventClock(
+            events: session.events,
+            builder: (context, now) {
+              final next = session.events.nextOn(server.id, now);
+              final when = next == null
+                  ? null
+                  : nextEventText(context, next, now);
+              return ListButton(
+                icon: eventsIcon,
+                text: 'Events',
+                label: when == null ? 'Events' : 'Events, your next one: $when',
+                isBold: widget.isInEvents,
+                isSelected: widget.isInEvents,
+                colour: widget.isInEvents
+                    ? palette.listText
+                    : palette.listMuted,
+                trailing: when == null
+                    ? null
+                    : Text(
+                        when,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onEvents,
+              );
+            },
+          ),
         if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,
@@ -916,8 +1158,19 @@ class _ChannelListState extends State<ChannelList> {
             },
             onTap: onPeople,
           ),
-        ...channelSections(server).expand(section),
-        SizedBox(height: palette.headingTop),
+        ?widget.above,
+        if (session.hasModeration)
+          ModerationPart(
+            session: session,
+            settings: widget.settings,
+            open: widget.openTool,
+            onOpen: widget.onTool,
+          ),
+        ...section('Voice', ChannelKind.voice, null),
+        ...section('Text', ChannelKind.text, null),
+        for (final group in server.groupsIn(null))
+          ...section(group.name, ChannelKind.voice, group),
+        ArrangeEnd(drag: _drag, height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
             icon: Icons.settings_outlined,
@@ -948,10 +1201,22 @@ class _ChannelListState extends State<ChannelList> {
         ChannelKind.text,
         after: server.lastingRowsOf(ChannelKind.text, null).lastOrNull?.id,
       ),
-      builder: (_) => list,
+      builder: (_) => NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onResized,
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: _onScrolled,
+          child: list,
+        ),
+      ),
     );
   }
 }
+
+/// The [pages] of settings below their [heading], which is not there without any.
+List<Widget> underHeading(String heading, List<Widget> pages) => [
+  if (pages.isNotEmpty) SectionHeading(heading, isClosed: false, onTap: null),
+  ...pages,
+];
 
 /// The heading of a part of the list. A press on it closes that part or opens it again.
 /// While it is closed, it says what is new in there.
@@ -959,15 +1224,20 @@ class SectionHeading extends StatelessWidget {
   const SectionHeading(
     this.text, {
     super.key,
+    this.spoken,
     required this.isClosed,
     required this.onTap,
     this.inCalls = 0,
     this.mentions = 0,
     this.unread = 0,
+    this.countsUnread = false,
     this.actions = const [],
   });
 
   final String text;
+
+  /// For screen readers, if [text] alone leaves something out.
+  final String? spoken;
   final bool isClosed;
 
   /// Null if there is nothing to close.
@@ -977,6 +1247,9 @@ class SectionHeading extends StatelessWidget {
   final int inCalls;
   final int mentions;
   final int unread;
+
+  /// Whether [unread] shows as a number. Every private message is for this person.
+  final bool countsUnread;
 
   /// What its menu offers, for screen readers.
   final List<MenuAction> actions;
@@ -1012,7 +1285,8 @@ class SectionHeading extends StatelessWidget {
               ],
             ),
           ),
-          if (mentions > 0) _Badge(mentions),
+          if (mentions > 0) CountBadge(mentions),
+          if (countsUnread && unread > 0) CountBadge(unread),
           if (onTap != null)
             Icon(
               isClosed ? Icons.expand_more : Icons.expand_less,
@@ -1030,7 +1304,7 @@ class SectionHeading extends StatelessWidget {
         button: onTap != null,
         expanded: onTap == null ? null : !isClosed,
         label: [
-          text,
+          spoken ?? text,
           if (inCalls > 0) '$inCalls in calls',
           if (mentions > 0) '$mentions mentions',
           if (unread > 0) '$unread unread',
@@ -1124,6 +1398,7 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
+      mayCut: true,
       sign: temporary != null
           ? TemporarySign(temporary, people: people)
           : isJoining || isInCall
@@ -1147,7 +1422,7 @@ class _ChannelRow extends StatelessWidget {
       isSelected: isSelected,
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
-          ? _Badge(channel.mentions)
+          ? CountBadge(channel.mentions)
           : isJoining && temporary != null
           ? status('Joining…')
           : isRecorded
@@ -1372,6 +1647,8 @@ class _CallerRow extends StatelessWidget {
           )
         : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
+    final hand = session.signs.handOf(channel.id, id);
+    final breakMinutes = session.signs.breakOf(channel.id, id);
     final about = Semantics(
       container: true,
       label: [
@@ -1386,6 +1663,8 @@ class _CallerRow extends StatelessWidget {
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
+        for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
+          words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
@@ -1525,6 +1804,13 @@ class _CallerRow extends StatelessWidget {
                       color: palette.listDanger,
                     ),
                   ),
+                ...handAndBreak(
+                  context,
+                  hand: hand,
+                  breakMinutes: breakMinutes,
+                  isOnBar: true,
+                  hasTime: !isTight && hand == null && !caller.isSharing,
+                ),
                 ...closedSigns(
                   closed,
                   isMutedByModerator: caller.isMuted,
@@ -1571,8 +1857,9 @@ class _CallerRow extends StatelessWidget {
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.count);
+/// A number of messages to look at.
+class CountBadge extends StatelessWidget {
+  const CountBadge(this.count, {super.key});
 
   final int count;
 
@@ -1756,6 +2043,7 @@ class ListButton extends StatelessWidget {
     this.isSelected = false,
     this.trailing,
     this.sign,
+    this.mayCut = false,
     this.tip,
     this.menu = const [],
     this.deleter,
@@ -1767,6 +2055,10 @@ class ListButton extends StatelessWidget {
   /// In place of [icon].
   final Widget? leading;
   final String text;
+
+  /// Whether [text] keeps to one line also where the whole app has more space in text, as
+  /// the name of a channel does.
+  final bool mayCut;
 
   /// At the end of the row, or below [text] where there is no room.
   final Widget? sign;
@@ -1800,9 +2092,10 @@ class ListButton extends StatelessWidget {
   Widget _row(BuildContext context) {
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    final wraps = !mayCut && ReadingScope.isRoomy(context);
     final name = Text(
       text,
-      overflow: TextOverflow.ellipsis,
+      overflow: wraps ? null : TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: 16,
         color: colour,

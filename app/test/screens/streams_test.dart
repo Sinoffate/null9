@@ -124,6 +124,7 @@ void main() {
     Size size = _desktop,
     double text = 1,
     StreamWindows? windows,
+    bool triesLater = false,
   }) async {
     tester.platformDispatcher
       ..accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
@@ -135,7 +136,10 @@ void main() {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final settings = Settings(FakeSettingsStore());
+    final settings = Settings(FakeSettingsStore())
+      ..isTestVersion = true
+      ..triesNext = triesLater
+      ..triesLater = triesLater;
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -318,6 +322,165 @@ void main() {
     expect(chatField, findsOneWidget);
   });
 
+  void hear(String emoji, int count) => live.push({
+    'type': 'stream_reactions',
+    'stream_id': 'hills',
+    'reactions': [
+      {'emoji': emoji, 'count': count},
+    ],
+  });
+
+  Future<void> watch(WidgetTester tester, {bool triesLater = true}) async {
+    api.posted.add(stream('hills', 102));
+    await open(tester, triesLater: triesLater);
+    await present(tester, ['hills']);
+    await openList(tester);
+    await tapOn(tester, button('Watch'));
+    await show(tester, [share()]);
+  }
+
+  final reactions = find.byIcon(Icons.add_reaction_outlined);
+
+  _testDesktop('viewers react, and see what others send', (tester) async {
+    await watch(tester);
+    await tapOn(tester, reactions);
+    await tapOn(tester, find.byTooltip('fire'));
+    expect(live.socket.sent.last, {
+      'type': 'stream_reaction',
+      'stream_id': 'hills',
+      'emoji': '🔥',
+    });
+    // One that is not among the first few can be pressed again after that.
+    await tapOn(tester, find.byTooltip('More emoji'));
+    await tapOn(tester, find.byTooltip('party popper'));
+    expect((live.socket.sent.last! as Map)['emoji'], '🎉');
+    if (find.byTooltip('party popper').evaluate().isEmpty) {
+      await tapOn(tester, reactions);
+    }
+    await tapOn(tester, find.byTooltip('party popper'));
+    expect((live.socket.sent.last! as Map)['emoji'], '🎉');
+
+    hear('👏', 7);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('7'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('7'), findsNothing);
+  });
+
+  _testDesktop('emoji are named after the server of the stream', (
+    tester,
+  ) async {
+    api
+      ..putEmoji('raid', Uint8List(1))
+      ..serverList = [
+        ...api.serverList,
+        const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
+      ]
+      ..posted.add(stream('hills', 102));
+    await open(
+      tester,
+      windows: StreamWindows(FakeWindows(tester)),
+      triesLater: true,
+    );
+    final name = api.serverList.first.name;
+    await present(tester, ['hills']);
+    await openList(tester);
+    await tapOn(tester, button('Watch'));
+    await show(tester, [share()]);
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    await tapOn(tester, find.text('Friday raids').first);
+    await tapOn(tester, reactions);
+    await tapOn(tester, find.byTooltip('More emoji'));
+    final dialog = find.byType(AlertDialog);
+    Finder inDialog(String text) =>
+        find.descendant(of: dialog, matching: find.text(text));
+    expect(inDialog(name), findsOneWidget);
+    expect(inDialog('Friday raids'), findsNothing);
+  });
+
+  _testDesktop('someone who turns reactions off sees none', (tester) async {
+    await watch(tester);
+    await tapOn(tester, reactions);
+    await tapOn(tester, find.text('Show reactions'));
+    expect(find.byTooltip('fire'), findsNothing);
+    hear('👏', 7);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('7'), findsNothing);
+  });
+
+  _testDesktop('someone who may not react can still turn them off', (
+    tester,
+  ) async {
+    final server = api.serverList.first;
+    api.serverList = [
+      ServerDetails(
+        id: server.id,
+        name: server.name,
+        seq: server.seq,
+        hasStreamReactions: true,
+        channels: const [
+          Channel(
+            id: 'workshop',
+            name: 'Workshop',
+            kind: ChannelKind.voice,
+            permissions: {'view_channel', 'connect'},
+          ),
+        ],
+      ),
+    ];
+    await watch(tester);
+    await tapOn(tester, reactions);
+    expect(find.byTooltip('fire'), findsNothing);
+    expect(find.text('Show reactions'), findsOneWidget);
+  });
+
+  _testDesktop('nobody notices reactions before their release', (tester) async {
+    await watch(tester, triesLater: false);
+    expect(reactions, findsNothing);
+    hear('👏', 7);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('7'), findsNothing);
+  });
+
+  _testDesktop('whoever streams sees reactions in the panel and preview', (
+    tester,
+  ) async {
+    await open(tester, triesLater: true);
+    await openList(tester);
+    await tapOn(tester, button('Start a stream'));
+    await tapOn(tester, find.text('Notes'));
+    calls.streaming.preview = const Text('what I stream');
+    await tapOn(tester, button('Start streaming'));
+    await tapOn(tester, button('Show preview').first);
+    final id = api.posted.last.id;
+    await show(
+      tester,
+      [],
+      own: OwnShareState(channelId: 'workshop', streamId: id),
+    );
+    expect(find.text('No reactions right now'), findsOneWidget);
+    live.push({
+      'type': 'stream_reactions',
+      'stream_id': id,
+      'reactions': [
+        {'emoji': '👏', 'count': 7},
+      ],
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // Over the preview, and below it.
+    expect(find.text('👏'), findsOneWidget);
+    expect(find.text('👏 7'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Hide reactions'));
+    expect(find.text('👏'), findsNothing);
+    expect(find.text('Reactions are hidden'), findsOneWidget);
+    await tapOn(tester, button('Stop streaming').first);
+    await tester.pump(const Duration(seconds: 11));
+  });
+
   _testDesktop('the chat stays when the stream ends', (tester) async {
     api.posted.add(stream('hills', 102));
     await open(tester);
@@ -394,7 +557,7 @@ void main() {
   ) async {
     final encoders = find.byType(DropdownButtonFormField<ShareEncoder>);
     await open(tester);
-    calls.encoders = [ShareEncoder.nvenc];
+    calls.encoders = {ShareEncoder.nvenc: {}};
     await openList(tester);
     await tapOn(tester, button('Start a stream'));
     await tester.ensureVisible(encoders);

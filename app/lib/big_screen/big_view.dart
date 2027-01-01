@@ -394,7 +394,10 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
           onChanged: () {
             setState(() {});
             _screen.tell();
-            if (!this.isAsking) _page.scope.requestFocus();
+            // A window that the answer opened keeps the selection.
+            if (!this.isAsking && !_screen.hasWindow) {
+              _page.scope.requestFocus();
+            }
           },
         ),
       ],

@@ -23,7 +23,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
-use crate::capture::{KeyFrames, Picture, Wanted};
+use crate::capture::{KeyFrames, Picture, Ruled, Wanted};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
@@ -82,8 +82,8 @@ struct State {
     encoder: Encoder,
     /// What the app wants a graphics card to make.
     format: Format,
-    /// Set once the media server did not take something newer than H.264.
-    is_only_h264: bool,
+    /// What the media server did not take.
+    ruled: Ruled,
     /// Nothing if we capture the pictures ourselves.
     stream: Option<Stream>,
     /// Nothing for a share without sound.
@@ -227,7 +227,7 @@ impl State {
     /// What we want from whoever captures from now on.
     fn wanted(&mut self, now: Instant) -> Wanted {
         let Limits { frame_rate, height, kbps } = self.limits;
-        let format = if self.is_only_h264 { Format::H264 } else { self.format };
+        let format = self.ruled.instead_of(self.format);
         let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false, format };
         let source = self.open().map(|outlet| outlet.source.clone());
         let (Some(source), Some(encoded)) = (source, &mut self.encoded) else { return wanted };
@@ -272,7 +272,7 @@ impl Share {
             gave_encoded: None,
             encoder: Encoder::Processor,
             format,
-            is_only_h264: false,
+            ruled: Ruled::default(),
             stream: None,
             sound: with_sound.then(Sound::default),
         };
@@ -687,12 +687,14 @@ impl Share {
         let (Some(encryptor), Some(sender)) = (encryptor, track.sender()) else {
             return Err(Ended::Wrong(Why::NotEncrypted));
         };
-        let is_newer = format.is_some_and(|format| format != Format::H264);
-        let patience = if is_newer { AGREEING_ON_NEWER } else { AGREEING };
+        let newer = format.filter(|format| *format != Format::H264);
+        let patience = if newer.is_some() { AGREEING_ON_NEWER } else { AGREEING };
         let codec = timeout(patience, agreed_codec(&sender)).await;
-        if is_newer && !codec.as_ref().is_ok_and(|codec| is_allowed(codec, format)) {
+        if let Some(newer) = newer
+            && !codec.as_ref().is_ok_and(|codec| is_allowed(codec, format))
+        {
             // An older media server, or one that leaves this out. H.264 works everywhere.
-            self.state().is_only_h264 = true;
+            self.state().ruled.out(newer);
             return Err(Ended::Lost);
         }
         if !is_allowed(&codec?, format) {

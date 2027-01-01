@@ -42,7 +42,8 @@ part, whose turn it is, and what each person may see.
   Nothing is stored, and a restart ends it.
 - Each person gets only what they may see. Hidden things are never sent to the others' apps.
 - One round at a time in a channel. Who started it, or someone with `move_members`, can end it.
-- An older app shows a line of text that a round is going on.
+- An app that knows rounds, but not this kind, shows a line of text that comes with it. Apps from before
+  0.5.1 show nothing, so a ready check counts those people as missing.
 
 The session timer and the team splitter of the first plan stay as they are, because they must
 survive a restart.
@@ -60,7 +61,7 @@ survive a restart.
 - **What it does:** someone in a voice channel presses "Ready check". Everyone there sees one
   button, and who has pressed it. When the last one is ready, a sound plays for all.
 - **It ends** by itself after 2 minutes and then says who was missing. People who come later are
-  asked too. Those who leave don't hold it up.
+  asked too. Those who leave don't hold it up. With fewer than two people left, it stops without a result.
 - **A hotkey** can answer it, so that nobody has to leave their game.
 - **Each person can turn the sound off.** It never plays into the call.
 - **Left out:** repeated asking, and marking people as away.
@@ -88,8 +89,10 @@ server's information. We read "group" as one Null9 server.
   roles.
 - **A closed section** shows neither its title nor that it exists. The server never sends it to
   the app of someone without the role. No number, gap, search or notification gives it away.
-- **Who may edit:** a new permission. Earlier versions are kept for 30 days, so that a mistake can be
-  taken back. Someone who may not see a section can't see its earlier versions.
+- **Who may edit:** a new permission. Whoever has it can read every section, so that none ends up with
+  nobody who can repair it. The app says so where the permission is given.
+- **Earlier versions are kept for 30 days,** so that a mistake can be taken back. So are sections and games
+  that were taken off. Someone who may not see a section can't see its earlier versions.
 - **The panel of game servers from the first plan** follows the shelf, because it would otherwise
   give away the address. For someone who may not see a linked section:
   - The Null9 server leaves that game server out. Their app gets no name, address, map or player count,
@@ -129,7 +132,8 @@ server's information. We read "group" as one Null9 server.
 
 - **First three:** four in a row for two, a quiz with questions that people write themselves, and
   draw and guess. The last one uses the whiteboard.
-- **Others in the channel can watch.** Someone who leaves loses their place after a minute.
+- **Others in the channel can watch.** Someone who leaves loses their place after a minute, and in four
+  in a row someone else can take it.
 - **Each game is a part of Null9.** Games from others would mean running strangers' code.
 - **Questions** come from the group, so we need no list with a licence.
 - **Left out:** scores over time, playing for anything, and playing against the computer.
@@ -145,9 +149,16 @@ server's information. We read "group" as one Null9 server.
   Each person sees that the game muted them.
 - **Everyone agrees first.** People press "Join the game" and are told that it can mute them. Leaving
   the game ends that at once. Those who did not join are never muted by it.
-- **When the night ends,** nobody's microphone opens by itself. Each person is as they were before,
-  and someone who had muted themselves stays muted. A mute by a moderator stays too.
+- **Anyone can unmute at any moment,** also during a night. The app asks "Unmute and leave the game?", and
+  one press does both. The server always accepts it, and only a moderator's mute stays.
+- **It cuts off all their sound,** also the soundboard, whispers and the sound of a shared screen.
+- **Whoever leads doesn't play,** isn't muted, and sees every role and what was picked, because Null9
+  doesn't know the rules of the games. People are told so before they join.
+- **When the night ends,** nobody's microphone opens by itself. Everyone who was muted stays muted until
+  they unmute themselves. A mute by a moderator stays too.
 - **If the leader's app is gone for 30 seconds,** or the night lasts longer than 5 minutes, it ends.
+- **By day, the game waits for the talk.** The 10 minutes of a [round](#one-shared-part-rounds) don't count
+  while whoever leads is in the call. The game ends when they end it, or a minute after they are gone.
 - **The night's choices** are made by pressing a name, so nobody has to speak.
 - **Left out:** the rules of particular games, and secret voice talks at night. Whispers can follow
   later.
@@ -255,6 +266,11 @@ A friend watches a stream, and their gamepad works in the game of the person who
 - **A small program without keys** makes the gamepad for the game. It takes only messages of one
   fixed size and form, checks every value in them, and limits how many it takes in a second. If
   nothing arrives for a moment, it lets go of all buttons.
+- **Only while the game is in front.** The person who streams chooses the game's window. The app passes
+  presses on only while it is sure that this window is in front, and pauses in every other case, also when it
+  can't tell. KDE and Steam can turn any gamepad into a mouse and keyboard while no game uses it, and
+  the app warns about that.
+- **It pauses by itself** when the screen locks or nobody presses anything for a while.
 - **If the two never compared codes,** the app says so clearly at the moment of handing over, and
   asks. It does not forbid it.
 
@@ -269,8 +285,17 @@ found on 30 December 2026:
 | [LizardByte's new driver](https://github.com/LizardByte/libvirtualhid) | Each person who streams needs a paid licence, and [the driver checks it online](https://app.lizardbyte.dev/2026-08-16-introducing-libvirtualhid-and-virtual-hid-driver/) |
 | [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) | Signs its driver on the computer, with a certificate that it makes the computer trust. It needs administrator rights |
 | A driver of our own | Has to be signed the way Microsoft asks, and maintained by us |
-| Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click, and a [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026. So only the small program may use it, and it needs libinput 1.31.2 or newer |
+| Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click. So the system opens it and hands it to the small program, which then locks itself in. A [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026. The hosting guide asks for a system with that fix. No single version number fits, because each system repairs its own |
 
+- **A [trial on Linux](https://github.com/Sinoffate/null9/pull/682) worked:** games see an ordinary gamepad, and
+  a press takes less than 1 ms on the computer.
+- **The app can know which window is in front,** as a [second trial](../../tests/front-window/README.md)
+  found: on KDE for every game, and on GNOME for games that go through X11, which most do. Under Wayland,
+  GNOME doesn't tell when one of its own menus, its command box or probably a password question is open over
+  the game. `security-engineer` accepts that while the friend's device is only a gamepad, the person
+  who streams can stop it by hand at any time, and the app tells them about it. Until someone has
+  [tried it with Steam](../../tests/front-window/README.md#the-gap-on-gnome), which can turn a gamepad into
+  keys, it stays paused on GNOME too. On other desktops it stays paused.
 - **Works today:** Steam's own
   [Remote Play Together](https://store.steampowered.com/remoteplay) does this for local multiplayer
   games from Steam, for free.
@@ -284,6 +309,6 @@ build of the media library and the playing of clips each need a full review when
 
 Not known yet:
 
-- **Nothing was tried.** What this page says about drivers and Steam comes from their own pages and
+- **Only the made-up gamepad was tried.** What this page says about drivers and Steam comes from their own pages and
   one news article, some of them read as stored copies.
 - **How much upload** the extra full pictures for clips cost.

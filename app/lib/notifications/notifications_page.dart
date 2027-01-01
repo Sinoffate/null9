@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../live_alerts/follow_list.dart';
+import '../state/settings.dart';
+import '../voice_widgets/voice_widgets.dart';
 import 'level_picker.dart';
 import 'notification_settings.dart';
 import 'phone_notifications.dart';
@@ -15,6 +18,10 @@ class NotificationsPage extends StatelessWidget {
     required this.working,
     required this.servers,
     this.phone,
+    this.findFollowed,
+    this.homeScreen,
+    this.showsEvents = false,
+    this.readAloud,
   });
 
   final NotificationSettingsStore store;
@@ -26,6 +33,18 @@ class NotificationsPage extends StatelessWidget {
   /// Null on a computer.
   final PhoneNotifications? phone;
 
+  /// Says who someone is that the person follows. Null where nobody can be followed.
+  final FollowedPerson? Function(String userId)? findFollowed;
+
+  /// Holds the choice for the widgets on the home screen. Null on a computer.
+  final Settings? homeScreen;
+
+  /// Whether the app shows events that people plan.
+  final bool showsEvents;
+
+  /// The choices about reading messages out loud. They belong to this device only.
+  final Widget? readAloud;
+
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
 
@@ -36,6 +55,7 @@ class NotificationsPage extends StatelessWidget {
       store.isLoaded,
       working,
       phone,
+      homeScreen,
     ]),
     builder: (context, _) {
       if (!store.isLoaded.value) {
@@ -80,6 +100,16 @@ class NotificationsPage extends StatelessWidget {
               onChanged: (on) =>
                   saveSetting(context, () => store.setHideText(on)),
             ),
+          if (homeScreen case final device? when device.triesLater)
+            SwitchListTile(
+              title: const Text('Show numbers on your home screen, not names'),
+              subtitle: const Text(
+                'For the Null9 widget with your voice channels. Others may see your '
+                'home screen',
+              ),
+              value: VoiceWidgets.showsNumbersIn(device),
+              onChanged: (on) => VoiceWidgets.setShowsNumbers(device, on),
+            ),
           if (settings.acceptsPokes case final acceptsPokes?)
             SwitchListTile(
               title: const Text('Let people poke you'),
@@ -90,6 +120,17 @@ class NotificationsPage extends StatelessWidget {
               value: acceptsPokes,
               onChanged: (on) =>
                   saveSetting(context, () => store.setAcceptsPokes(on)),
+            ),
+          if (settings.eventReminders case final reminders? when showsEvents)
+            SwitchListTile(
+              title: const Text('Remind me of events'),
+              subtitle: const Text(
+                '15 minutes before an event that you said you come to. You can also '
+                'turn it off for one event',
+              ),
+              value: reminders,
+              onChanged: (on) =>
+                  saveSetting(context, () => store.setEventReminders(on)),
             ),
           for (final MapEntry(key: id, value: name) in servers.entries) ...[
             ListTile(
@@ -108,6 +149,9 @@ class NotificationsPage extends StatelessWidget {
                     saveSetting(context, () => store.muteServer(id, on)),
               ),
           ],
+          if (findFollowed case final find? when settings.streamFollows != null)
+            FollowList(store: store, find: find),
+          ?readAloud,
         ],
       );
     },
