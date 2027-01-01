@@ -150,6 +150,13 @@ first.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
   the palette made for it, and a test reads every dot of every scene. A picture of someone's
   own (`theme_picture.dart`) lies under the background colour, for the same reason.
+- `lib/theme/reading.dart` has the space and the font that make text easier to read for one person.
+  They come from `Settings.reading` and never from a theme. `ReadingScope` gives them to
+  messages, or to all text with "the whole app". Anything that measures text itself has to
+  use `ReadingScope.spaced`, and a font is asked from `palette.font` or `SceneFont`, not written
+  down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
+  buttons that do not take the letters of the command line. A part whose size depends on its
+  text asks `ReadingScope.room`, not the text scale alone.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
@@ -197,7 +204,8 @@ first.
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
-  time and camera out of photos before they are sent, or has the person decide.
+  time and camera out of photos before they are sent, or has the person decide. Show the
+  content of a text file only through `shown_text.dart`, which marks signs that hide or turn text.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
 - `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
@@ -220,7 +228,11 @@ first.
 - `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
   sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
   stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
-  switch for 0.5.0 off, nothing about private messages shows.
+  switch for 0.5.0 off, nothing about private messages shows. The real one is
+  `synced_direct.dart`: it talks to the server through `direct_api.dart`, and leaves keys,
+  sealing and storing to `call-keys/messages/`. `direct_storage.dart` says where each account
+  has its sealed file, whose key is in the system's key store. Signing out deletes both, also
+  with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses

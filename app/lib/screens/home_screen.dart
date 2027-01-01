@@ -15,12 +15,18 @@ import '../call/watching.dart';
 import '../direct/chat_view.dart';
 import '../direct/direct_list.dart';
 import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
 import '../events/event_page.dart';
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
+import '../files/file_list.dart';
+import '../files/file_source.dart';
+import '../files/line_link.dart';
+import '../files/text_files.dart';
+import '../files/text_page.dart';
 import '../friends/friends_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
@@ -56,6 +62,7 @@ import '../stream_windows/stream_windows.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../tournaments/events_tabs.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
@@ -726,18 +733,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _watch(String channelId, String userId) {
+    _watchHere(channelId, userId);
+    _show(_Pane.watching);
+  }
+
+  /// Watches without going to the page for it.
+  void _watchHere(String channelId, String userId, {String? streamId}) {
     bool isIt(WatchedShare one) =>
         one.channelId == channelId &&
         one.userId == userId &&
+        (streamId == null || one.streamId == streamId) &&
         one.phase != WatchPhase.ended;
     // Another one comes beside those that are open.
     if (_watching.state.value.watched.where(isIt).firstOrNull
         case final share?) {
       _enlarge(share);
     } else {
-      _watching.watch(channelId, userId);
+      _watching.watch(channelId, userId, streamId: streamId);
     }
-    _show(_Pane.watching);
   }
 
   void _openWatched() {
@@ -941,8 +954,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Whether a button fits beside the title of a page, also in large text.
   bool get _hasWideHeader =>
-      MediaQuery.sizeOf(context).width >=
-      MediaQuery.textScalerOf(context).scale(1000);
+      MediaQuery.sizeOf(context).width >= ReadingScope.room(context, 1000);
 
   Widget _startButton() => canShare(_session.calls)
       ? ValueListenableBuilder(
@@ -1041,6 +1053,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isCallOpen = true,
     bool isStreamOpen = false,
     bool hasButtons = true,
+    bool hasShares = true,
   }) => CallBar(
     session: _session,
     settings: widget.settings,
@@ -1057,6 +1070,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     isCallOpen: isCallOpen,
     isStreamOpen: isStreamOpen,
     hasButtons: hasButtons,
+    hasShares: hasShares,
   );
 
   Future<void> _openMessage(Message message, {bool keepsPins = false}) async {
@@ -1075,6 +1089,74 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } on ApiException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(error.message)));
     }
+  }
+
+  /// Shows the message with a text file, and then a line of the file.
+  Future<void> _openLine(LineLink link) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String words) =>
+        messenger.showSnackBar(SnackBar(content: Text(words)));
+    if (link.server != _session.address.authority) {
+      return say('That file is on another server.');
+    }
+    if (link.chatId case final chatId?) return _openPrivateLine(link, chatId);
+    try {
+      final message = await _session.api.message(link.messageId);
+      if (!mounted) return;
+      await _openMessage(message);
+      if (!mounted) return;
+      _showLine(link, _session.api, message.files);
+    } on ApiException catch (error) {
+      say(error.message);
+    }
+  }
+
+  Future<void> _openPrivateLine(LineLink link, String chatId) async {
+    final chat = !_hasDirect
+        ? null
+        : _session.direct?.chats.where((chat) => chat.id == chatId).firstOrNull;
+    if (chat == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('That private conversation is not on this device.'),
+        ),
+      );
+      return;
+    }
+    _openChat(chat, target: link.messageId);
+    // Files of someone new stay closed until the person accepts.
+    if (chat.state == DirectState.request) return;
+    await chat.open();
+    await chat.loadTo(link.messageId);
+    if (!mounted) return;
+    final message = chat.entries
+        .whereType<DirectMessage>()
+        .where((message) => message.id == link.messageId)
+        .firstOrNull;
+    // The conversation says so.
+    if (message == null) return;
+    if (chat.isGroup && _session.hasBlocked(message.authorId)) return;
+    _showLine(link, _session.direct!, message.files);
+  }
+
+  void _showLine(LineLink link, FileSource source, List<SharedFile> files) {
+    final file = files.where((file) => file.id == link.fileId).firstOrNull;
+    if (file == null || !mayBeText(source, file)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That file is not there any more.')),
+      );
+      return;
+    }
+    unawaited(
+      showTextPage(
+        _inside.currentContext!,
+        api: source,
+        file: file,
+        linkTo: (_, line) => link.at(line),
+        save: SaveFileButton(source, file),
+        line: link.line,
+      ),
+    );
   }
 
   Future<void> _openThread(Message root) async {
@@ -1671,7 +1753,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// With [interface] in place of the list of channels, and in its colours. Null for the
   /// normal view.
-  Widget _phone(Palette palette, [AppInterface? interface]) {
+  Widget _phone(Palette palette, [AppInterface? chosen]) {
+    // A phone has no room for a scene with words of such a size.
+    final isTooLarge = _roominess > 1.5;
+    final interface = isTooLarge ? null : chosen;
     final strip = interface?.phone?.isStrip ?? false ? interface : null;
     // With a strip, every page is as in the normal view.
     final phone = strip == null ? interface?.phone : null;
@@ -1805,12 +1890,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             SizedBox(height: MediaQuery.paddingOf(context).top),
           if (isList && phone == null && strip == null)
             if (chosenInterface(widget.settings) case final chosen?
-                when chosen == _broken)
-              NormalForNow(
-                interface: chosen,
-                problem: _whyBroken,
-                fits: true,
-                onBack: _backToInterface,
+                when chosen == _broken || isTooLarge && !_isKeyboardOpen)
+              // Words of such a size leave the screen to the call.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: isTooLarge
+                      ? MediaQuery.sizeOf(context).height * 0.15
+                      : double.infinity,
+                ),
+                child: SingleChildScrollView(
+                  child: NormalForNow(
+                    interface: chosen,
+                    problem: chosen == _broken
+                        ? _whyBroken
+                        : 'Text this large has no room in ${chosen.name}.',
+                    fits: true,
+                    onBack: _backToInterface,
+                  ),
+                ),
               ),
           Expanded(
             child: Row(
@@ -1907,10 +2004,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return (isNormalNow ? null : chosen, chosen);
   }
 
-  static bool _fits(AppInterface interface, Size size) =>
-      interface.isEdgeBar ||
-      size.width >= interface.leastSize.width &&
-          size.height >= interface.leastSize.height;
+  bool _fits(AppInterface interface, Size size) {
+    if (interface.isEdgeBar) return true;
+    final least = interface.leastSize * max(1, _roominess / 1.25);
+    return size.width >= least.width && size.height >= least.height;
+  }
+
+  /// How many times the usual room text needs, where the whole app has more space in text.
+  double get _roominess =>
+      !ReadingScope.isRoomy(context) ? 1 : ReadingScope.room(context);
 
   void _giveUp(AppInterface interface, String why) => setState(() {
     _broken = interface;
@@ -2000,6 +2102,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       toggleSoundboard: _board == null ? null : _toggleBoard,
       pick: _pick,
+      watch: _watchHere,
       isChannelOpen: !isPhone || _isChannelOpen,
       middle: ({writer}) =>
           _paneView(isPhone: isPhone) ??
@@ -2024,6 +2127,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         hasTopic: hasTopic,
       ),
       callBar: _callBar,
+      callShares: () => CallShares(
+        session: _session,
+        settings: widget.settings,
+        priority: _priority,
+        onWatch: _openWatched,
+      ),
       notifications: widget.notifications.store,
       bar: InterfaceBar(
         session: _session,
@@ -2269,7 +2378,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LineLinks(
+    open: widget.settings.triesLater ? _openLine : null,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final palette = context.palette;
     _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(

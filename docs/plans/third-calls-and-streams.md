@@ -159,9 +159,9 @@ On the list, "Apps that cover your screen" was called "Never show these apps". T
 - What changes `app/lib/call/` merges one at a time, as before.
 
 **Open issues:** the drawings ([#821](https://github.com/Sinoffate/null9/issues/821)), why it sounds bad ([#822](https://github.com/Sinoffate/null9/issues/822)), tuning a voice ([#823](https://github.com/Sinoffate/null9/issues/823)), headset
-buttons ([#824](https://github.com/Sinoffate/null9/issues/824)), the trial for apps that cover the screen ([#825](https://github.com/Sinoffate/null9/issues/825)), the
-calendar ([#826](https://github.com/Sinoffate/null9/issues/826)) and car mode ([#827](https://github.com/Sinoffate/null9/issues/827)). Building
-the check for apps gets its own when `security-engineer` has agreed to the trial, and sharing two things at once when its turn comes.
+buttons ([#824](https://github.com/Sinoffate/null9/issues/824)), apps that cover the screen ([#886](https://github.com/Sinoffate/null9/issues/886)), the
+calendar ([#826](https://github.com/Sinoffate/null9/issues/826)) and car mode ([#827](https://github.com/Sinoffate/null9/issues/827)). Sharing
+two things at once gets its own when its turn comes.
 
 ## What was answered
 
