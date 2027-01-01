@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../files/file_source.dart';
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
@@ -837,11 +838,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/streams',
-      body: {'title': title, 'nonce': nonce},
+      body: {
+        'title': title,
+        'nonce': nonce,
+        if (tellFollowers) 'tell_followers': true,
+      },
     ),
     StartedStream.fromJson,
   );
@@ -1271,6 +1277,28 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<CheckPlace?> startSoundCheck() async {
+    try {
+      return await readAnswer(
+        _ask('POST', '/me/sound-check'),
+        CheckPlace.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (const {
+        ApiProblem.offline,
+        ApiProblem.notNull9,
+        ApiProblem.signedOut,
+      }.contains(error.problem)) {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
+  @override
+  Future<void> endSoundCheck() => _ask('DELETE', '/me/sound-check');
+
+  @override
   Future<NotificationSettings> notificationSettings() => readAnswer(
     _ask('GET', '/me/notifications'),
     NotificationSettings.fromJson,
@@ -1303,6 +1331,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> muteChannel(String channelId, bool on) =>
       _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> followStreams(String userId, bool on) =>
+      _ask(on ? 'PUT' : 'DELETE', '/me/stream-follows/$userId');
 
   @override
   void close() => _client.close(force: true);

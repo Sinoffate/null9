@@ -1,12 +1,14 @@
 //! Tests the commands that people run on the machine itself.
 
 use std::{
+    fs,
     io::Write,
     process::{Command, Output, Stdio},
 };
 
 use sqlx::{ConnectOptions, PgPool};
 use tokio::net::TcpListener;
+use uuid::Uuid;
 
 const PASSWORD: &str = "a long test password";
 
@@ -311,6 +313,47 @@ async fn a_restored_backup_is_checked_when_asked(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(ask_about_backup(&db).await, "failed");
+}
+
+/// Another machine may be in charge. Until the server can read who it is, it opens no door.
+#[tokio::test]
+async fn a_record_that_cannot_be_read_keeps_the_server_shut() {
+    let dir = std::env::temp_dir().join(format!("null9-record-{}", Uuid::new_v4()));
+    fs::create_dir(&dir).unwrap();
+    let list = dir.join("machines.json");
+    let group = r#"{"group": "0190a000-0000-7000-8000-000000000000", "machines": []}"#;
+    fs::write(&list, group).unwrap();
+    let secret = "ab".repeat(32);
+    let all = [
+        ("NULL9_SPARE_DIR", dir.to_str().unwrap()),
+        ("NULL9_MACHINE_NUMBER", "1"),
+        ("NULL9_SPARE_KEY", secret.as_str()),
+        ("NULL9_MACHINES", list.to_str().unwrap()),
+    ];
+    let start = |missing: &'static str| {
+        let settings: Vec<_> = all.into_iter().filter(|(name, _)| *name != missing).collect();
+        run(program(&[], &settings), "")
+    };
+
+    // Without a record it goes on, so the next problem is the missing database. A folder that
+    // isn't there holds none either.
+    fails_with(run(program(&[], &all[..1]), "").await, "Set DATABASE_URL");
+    let nowhere = [("NULL9_SPARE_DIR", "/nowhere")];
+    fails_with(run(program(&[], &nowhere), "").await, "Set DATABASE_URL");
+
+    fs::write(dir.join("record"), "not-for-the-log").unwrap();
+    for (missing, reason) in [
+        ("NULL9_MACHINE_NUMBER", "keeps a record of who is in charge"),
+        ("NULL9_SPARE_KEY", "Set NULL9_SPARE_KEY"),
+        ("NULL9_MACHINES", "Set NULL9_MACHINES"),
+        ("", "is not from this group of machines"),
+    ] {
+        let output = start(missing).await;
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("not-for-the-log"));
+        fails_with(output, reason);
+    }
+    fails_with(run(program(&[], &all[..1]), "").await, "Set NULL9_MACHINE_NUMBER");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]

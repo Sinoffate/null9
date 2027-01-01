@@ -35,6 +35,7 @@ const _labels = {
   'hidden_in_list': 'Hidden in the people list',
   'position': 'Rank',
   'people': 'People who had it',
+  'held_in_places': 'Held in one place only',
   'permissions': 'Allows',
   'always': 'Always allows',
   'never': 'Never',
@@ -56,6 +57,7 @@ const _labels = {
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
   'seerr_address': 'Address of Seerr, for films and series',
+  'temporary_role_id': 'Role for whoever makes a temporary channel',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',
   'max_uses': 'Most uses',
@@ -191,6 +193,7 @@ String _value(
       null => text,
       final time => _exactly(context, time.toLocal()),
     },
+    final String id when name == 'temporary_role_id' => session.roleName(id),
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),
@@ -217,6 +220,7 @@ const _parts = {
 String _permission(Session session, String name, {required bool isHere}) {
   final rows = permissionGroups(
     hasParts: session.server?.hasPermissionParts ?? false,
+    hasPlaceRoles: session.server?.knowsPlaceRoles ?? false,
   );
   return switch (rows.each.where((p) => p.name == name).firstOrNull) {
     null => name,

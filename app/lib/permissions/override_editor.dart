@@ -74,7 +74,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
     if (_hasLeft) {
       return 'They left. What they were denied still counts if they come back.';
     }
-    if (_session.outranks(_subject)) return null;
+    if (_session.outranksIn(_place, _subject)) return null;
     if (!_subject.isPerson) {
       return 'You can only change this for roles below your highest one.';
     }
@@ -131,6 +131,11 @@ class _OverrideEditorState extends State<OverrideEditor> {
                 reason,
                 name: _name,
                 groupId: reasons.groupId,
+                isHeldInGroup: _session.isHeldInGroup(
+                  reason,
+                  _subject.id,
+                  channelId,
+                ),
               ),
             ),
         };

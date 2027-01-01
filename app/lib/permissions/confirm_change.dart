@@ -259,13 +259,8 @@ class AffectedPeople extends StatelessWidget {
   static const _most = 20;
 
   String _what(AffectedPerson person) {
-    String words(Set<String> names) => listed([
-      for (final words in session.wordsFor(names, isHere: true))
-        words.toLowerCase(),
-      if (!knownPermissions.containsAll(names))
-        'something that this version of the app cannot name',
-    ]);
-    final gained = words(person.gained), lost = words(person.lost);
+    final gained = session.changeWords(person.gained);
+    final lost = session.changeWords(person.lost);
     return [
       if (gained.isNotEmpty) 'Can now: $gained',
       if (lost.isNotEmpty) 'Can no longer: $lost',

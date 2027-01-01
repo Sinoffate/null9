@@ -158,6 +158,8 @@ with Ed25519, `typ` `null9-takeover+jwt`, signed with `spare-key`.
 - **Every machine and every app keeps the highest record.** On a machine it lies in a file next to the database, so that no backup or copy sets it back.
 - **The main asks all other machines** every 10 seconds, and before it opens the door after a start. If one has a higher record, it stops at once: no answers, no calls.
 - **The check is in the Null9 server itself,** before it opens the door. Docker starts the containers again after a power cut without asking any script. In the trial the old main came back that way, and both took messages.
+- **A record that it can't read keeps the door shut.** Every server gets the folder for the record, also one that never had a spare. If a record lies there and the number, the key or the list of the machine is missing, the Null9 server doesn't start and says which one. So a lost
+  setting never opens a door. That is also why `spare.sh remove` leaves the settings in place, and the tunnel with nobody in it, if there ever was a takeover.
 - **Apps carry it too.** An app that comes back to the old main shows it the record. The old main checks the signature and stops. A bare claim "there is a higher record" does nothing, or anyone could switch a server off with it.
 - An app that has a higher record never talks to a server with a lower one.
 - When a main starts and reaches no spare within 30 seconds, it serves. Otherwise a broken spare would keep the group out. So for a short time, two can serve people who can't reach the same machines. It ends with the first app or machine that

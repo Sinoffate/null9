@@ -57,6 +57,7 @@ mod reactions;
 mod recording;
 mod reports;
 mod rounds;
+mod secret_roles;
 mod security_keys;
 mod seerr;
 mod server_log;

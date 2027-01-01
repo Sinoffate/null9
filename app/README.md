@@ -273,6 +273,9 @@ first.
   its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
+- `lib/picture_words/` reads the words in a picture, with the locked program in
+  [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
+  [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -521,6 +524,26 @@ extension for that, which Ubuntu has. Where there is no tray, minimizing and clo
 what they always did. Starting the app while it is hidden brings that window back, instead of a
 second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
 camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+
+`integration_test/sound_check_test.dart` lets someone hear themselves back, with real sound. It
+needs a Null9 server with its own media server, PulseAudio, and an account named `ann` that may make
+servers:
+
+```sh
+export NULL9_SERVER=127.0.0.1:8080
+export NULL9_PASSWORD="the password of ann"
+flutter test integration_test/sound_check_test.dart -d linux
+```
+
+One of its tests needs a connection that loses packets. This throws away 5 of 100 on the way to the
+media server on this machine, as root, and goes on until the last line:
+
+```sh
+rule="INPUT -i lo -p udp --dport 7882 -m statistic --mode random --probability 0.05 -j DROP"
+iptables -I $rule
+NULL9_TEST_LOSS=1 flutter test integration_test/sound_check_test.dart -d linux
+iptables -D $rule
+```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

@@ -46,7 +46,7 @@ async fn look(app: &App) -> Result<()> {
     if !over.is_empty() {
         ties::end_these(&app.db, &over).await?;
     }
-    let Some(service) = super::on(app).await? else { return Ok(()) };
+    let Some(service) = super::on(app, &app.db).await? else { return Ok(()) };
     loop {
         let due = due(app, service).await?;
         let is_all = (due.len() as i64) < AT_ONCE;
