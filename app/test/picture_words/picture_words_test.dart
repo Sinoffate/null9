@@ -27,6 +27,7 @@ class _FakeProgram implements Process {
   final _output = StreamController<List<int>>();
   final _heard = BytesBuilder();
   bool wasKilled = false;
+  int starts = 0;
 
   Uint8List get heard => _heard.toBytes();
 
@@ -97,7 +98,10 @@ void main() {
     Duration patience = const Duration(seconds: 3),
   }) => PictureWords(
     program: 'words',
-    start: (_) async => program,
+    start: (_) async {
+      program.starts++;
+      return program;
+    },
     patience: patience,
   ).read(file, language: const ui.Locale('de', 'AT'));
 
@@ -157,21 +161,35 @@ void main() {
     ByteData.sublistView(huge)
       ..setUint32(16, 60000)
       ..setUint32(20, 60000);
+    for (final file in [Uint8List(0), utf8.encode('hello'), huge]) {
+      final program = _FakeProgram(answer: _answer('words'));
+      expect(await read(program, Uint8List.fromList(file)), '');
+      expect(program.starts, 0);
+    }
+  });
+
+  test('hands over whole pixels at most for a damaged picture', () async {
     // It says that it is a little larger than it is.
     final liar = Uint8List.fromList(small);
     ByteData.sublistView(liar).setUint32(20, 3);
     final half = Uint8List.sublistView(small, 0, 40);
-    for (final file in [Uint8List(0), utf8.encode('hello'), huge, liar, half]) {
-      var starts = 0;
-      final words = PictureWords(
-        program: 'words',
-        start: (_) async {
-          starts++;
-          return _FakeProgram(answer: _answer('words'));
-        },
-      );
-      expect(await words.read(Uint8List.fromList(file)), '');
-      expect(starts, 0);
+    for (final file in [liar, Uint8List.fromList(half)]) {
+      final program = _FakeProgram(answer: _answer('words'));
+      final words = await read(program, file);
+      // Flutter refuses both. On Windows it then asks the system's own decoder, which can
+      // open a damaged picture. Then the size must still be the one of the pixels.
+      if (!Platform.isWindows || program.starts == 0) {
+        expect(words, '');
+        expect(program.starts, 0);
+        continue;
+      }
+      final heard = program.heard;
+      final sizes = ByteData.sublistView(heard, 1 + heard[0]);
+      final width = sizes.getUint32(0, Endian.little);
+      final height = sizes.getUint32(4, Endian.little);
+      expect(width, 2);
+      expect(height, inInclusiveRange(1, 3));
+      expect(sizes.lengthInBytes, 8 + width * height);
     }
   });
 
