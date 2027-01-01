@@ -72,8 +72,8 @@ Muting, talking and typing are left out: they say what a person did, and rarely 
 ## Where the app keeps it
 
 In two files of at most 512 KB in the app's own folder. When one is full, the older is replaced.
-Entries older than 7 days are deleted when the app starts. Without a file, the log of a crash
-would be lost with the app.
+Entries older than 7 days are deleted when the app starts, and once an hour while it is open.
+Without a file, the log of a crash would be lost with the app.
 
 It is on from the start, because a fault rarely waits until someone turns a log on. A switch turns
 it off and deletes both files. The log says when this device was in a call, so removing an

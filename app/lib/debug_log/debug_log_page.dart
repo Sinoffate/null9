@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_saver.dart';
+import '../screens/call_places.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'debug_log.dart';
@@ -18,18 +19,10 @@ class DebugLogLink extends StatelessWidget {
   final Settings? settings;
 
   void _open(BuildContext context) {
-    final navigator = Navigator.of(context);
-    final themes = InheritedTheme.capture(from: context, to: navigator.context);
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => themes.wrap(
-          Scaffold(
-            appBar: AppBar(title: const Text('Debug log')),
-            body: SafeArea(child: DebugLogPage(settings: settings)),
-          ),
-        ),
-      ),
-    );
+    final window = _DebugLogWindow(settings: settings);
+    CallPlaces.maybeOf(context) == null
+        ? showDialog<void>(context: context, builder: (_) => window)
+        : showCallWindow<void>(context, window);
   }
 
   @override
@@ -54,6 +47,43 @@ class DebugLogLink extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Fills the window with the log, above the call's buttons if someone is signed in.
+class _DebugLogWindow extends StatelessWidget {
+  const _DebugLogWindow({required this.settings});
+
+  final Settings? settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final palette = context.palette;
+    return Dialog.fullscreen(
+      backgroundColor: palette.main,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              // So that messages from below show in front of it, and not over the call.
+              child: ScaffoldMessenger(
+                child: Scaffold(
+                  backgroundColor: palette.main,
+                  appBar: AppBar(
+                    leading: const BackButton(),
+                    title: const Text('Debug log'),
+                  ),
+                  body: DebugLogPage(settings: settings),
+                ),
+              ),
+            ),
+            if (CallPlaces.maybeOf(context) != null)
+              CallBarBelow(isLow: size.height < 480),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Shows all of the debug log, and lets the person copy, save or delete it.

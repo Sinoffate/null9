@@ -21,6 +21,7 @@ class DebugLog {
     this._folder = _ownFolder,
     this.mostBytes = 512 * 1024,
     this.keptFor = const Duration(days: 7),
+    this.cleansEvery = const Duration(hours: 1),
     this._now = DateTime.now,
   });
 
@@ -46,6 +47,9 @@ class DebugLog {
   final int mostBytes;
   final Duration keptFor;
 
+  /// How often it drops what is older than [keptFor], because the app can stay open for weeks.
+  final Duration cleansEvery;
+
   /// Hears of every entry, whether or not the log is on.
   @visibleForTesting
   void Function(LogEntry entry)? onAdd;
@@ -53,6 +57,7 @@ class DebugLog {
   final _waiting = StringBuffer();
   final Map<String, int> _faults = {};
   Timer? _timer;
+  Timer? _cleaning;
 
   /// Whether [follow] was called.
   bool _isOpen = false;
@@ -73,6 +78,7 @@ class DebugLog {
     _isOpen = true;
     _isOn = isOnIn(settings);
     settings.addListener(look);
+    _cleaning ??= Timer.periodic(cleansEvery, (_) => unawaited(_do(_dropOld)));
     await _do(_isOn ? _dropOld : _delete);
   }
 
@@ -124,6 +130,8 @@ class DebugLog {
     await flush();
     var text = '';
     await _do(() async {
+      // A device that slept may not have cleaned yet.
+      await _dropOld();
       final (newer, older) = await _files();
       text = await _textOf(older) + await _textOf(newer);
     });

@@ -38,7 +38,12 @@ void main() {
   late Settings settings;
   var now = DateTime.utc(2027, 1, 10, 12);
 
-  DebugLog make({int mostBytes = 512 * 1024, Directory? at}) => DebugLog(
+  DebugLog make({
+    int mostBytes = 512 * 1024,
+    Directory? at,
+    Duration cleansEvery = const Duration(hours: 1),
+  }) => DebugLog(
+    cleansEvery: cleansEvery,
     folder: () async => Directory('${(at ?? folder).path}/log'),
     now: () => now,
     mostBytes: mostBytes,
@@ -154,6 +159,32 @@ void main() {
     final second = make();
     await second.follow(settings);
     expect(await second.read(), '2027-01-14T12:00:00.000Z numbered number=2\n');
+  });
+
+  test('drops what is older than a week while the app stays open', () async {
+    final log = make(cleansEvery: const Duration(milliseconds: 5));
+    await log.follow(settings);
+    log.add(const Numbered(1));
+    await log.flush();
+    final file = File('${folder.path}/log/newer.txt');
+    expect(await file.exists(), isTrue);
+
+    // Nothing is written or read here, so only its own clock can do it.
+    now = now.add(const Duration(days: 8));
+    for (var n = 0; n < 200 && await file.exists(); n++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(await file.exists(), isFalse);
+  });
+
+  test('never shows what is older than a week', () async {
+    final log = make();
+    await log.follow(settings);
+    log.add(const Numbered(1));
+    await log.flush();
+    now = now.add(const Duration(days: 8));
+    log.add(const Numbered(2));
+    expect(await log.read(), '2027-01-18T12:00:00.000Z numbered number=2\n');
   });
 
   test('turning it off deletes it, and nothing is added', () async {
