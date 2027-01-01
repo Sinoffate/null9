@@ -295,6 +295,25 @@ async fn a_guest_code_and_an_invite_are_no_good_for_each_other(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn nobody_comes_as_a_guest_during_a_lockdown(db: PgPool) {
+    let s = Scene::start(db).await;
+    let pass = s.make(&s.ann, json!({ "max_uses": 2 })).await;
+    let code = text(&pass["code"]);
+    let inside = s.guest(&code, "Gus").await;
+    let path = format!("/servers/{}/lockdown", s.id);
+    s.ann.post(&path, json!({ "minutes": 5 })).await.ok(201);
+    let refused = join(&s.server, &code, "Max").await.ok(403);
+    assert_eq!(refused["error"]["code"], "joining_paused");
+    // A code that is no good says nothing about it.
+    let wrong = join(&s.server, "AAAAAAAAAAAAAAAAAAAAAA", "Max").await.ok(403);
+    assert_eq!(wrong["error"]["code"], "guest_pass_not_valid");
+    // Like members, whoever is in already stays, and the pass was not used up.
+    inside.client.post("/guest/call", Value::Null).await.ok(200);
+    s.ann.delete(&path).await.ok(204);
+    join(&s.server, &code, "Max").await.ok(201);
+}
+
+#[sqlx::test]
 async fn a_guest_sees_where_they_go_before_giving_a_name(db: PgPool) {
     let s = Scene::start(db).await;
     let body = json!({ "expires_in_minutes": 90, "max_uses": 2, "may_speak": false });

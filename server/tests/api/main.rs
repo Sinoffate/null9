@@ -27,6 +27,7 @@ mod join_sounds;
 mod keys;
 mod limits;
 mod live;
+mod lockdown;
 mod log;
 mod login_service;
 mod looks;

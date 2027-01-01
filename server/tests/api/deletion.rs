@@ -74,6 +74,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("lockdowns.started_by", "emptied"),
     ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("login_ties.subject", "goes with the row"),
     ("login_ties.user_id", "goes with the row"),
@@ -213,6 +214,7 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    lockdowns: server_id until read_only
     locked_backups: version index updated_at
     login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
         server_errors ends_at
@@ -542,6 +544,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
         maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
     }
+    // They keep order, or this would stop the rest of what they do here.
+    zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;

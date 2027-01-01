@@ -68,6 +68,7 @@ mod keys;
 mod layers;
 mod limits;
 mod live;
+mod lockdown;
 mod log;
 mod looks;
 mod media;
@@ -462,6 +463,11 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
+        .route(
+            "/servers/{server}/lockdown",
+            post(lockdown::start).patch(lockdown::change).delete(lockdown::end),
+        )
+        .route("/servers/{server}/joined-lately", get(lockdown::joined_lately))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))

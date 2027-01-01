@@ -34,7 +34,7 @@ use crate::{
     error::{Error, Result, invalid},
     events,
     extract::Json,
-    invites, setup, text,
+    invites, lockdown, setup, text,
     two_factor::{self, Change, Proof, Step},
 };
 
@@ -277,7 +277,8 @@ async fn check_newcomer(app: &App, service: &Service, newcomer: &Newcomer) -> Re
     let mut db = app.db.acquire().await?;
     match &newcomer.invite {
         Some(invite) => {
-            invites::check(&mut db, invite).await?;
+            let server_id = invites::check(&mut db, invite).await?;
+            lockdown::require_open(&mut db, server_id).await?;
         }
         None if service.settings.is_open => {}
         None => return Err(NEEDS_INVITE),
