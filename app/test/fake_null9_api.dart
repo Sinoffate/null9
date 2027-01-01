@@ -958,7 +958,23 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<ServerSummary> createServer(String name, {Json? moveIn}) async {
     _check('create server $name');
     movedIn = moveIn;
-    final server = ServerDetails(id: 's-$name', name: name, seq: seq);
+    final roles = (moveIn?['roles'] as List? ?? const []).cast<Json>();
+    final server = ServerDetails(
+      id: 's-$name',
+      name: name,
+      seq: seq,
+      ownerId: account.id,
+      permissions: {...everything, 'create_invites', 'give_roles'},
+      roles: [
+        for (final (index, role) in roles.indexed)
+          Role(
+            id: 'made-$index',
+            name: '${role['name']}',
+            position: roles.length - index,
+          ),
+        const Role(id: 'made-everyone', name: 'everyone', position: 0),
+      ],
+    );
     serverList = [...serverList, server];
     return server;
   }

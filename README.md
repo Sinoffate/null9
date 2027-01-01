@@ -41,6 +41,7 @@ it on beyond what GitHub's terms allow.
 | How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | What moves in from Discord or TeamSpeak | [Moving in](docs/moving-in.md) |
+| What a ready-made server starts with | [Ready-made servers](docs/ready-made-servers.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
