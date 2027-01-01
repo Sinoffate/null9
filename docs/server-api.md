@@ -529,7 +529,7 @@ see it, in the account, the profile and the list of members:
 | `POST /servers` | `name`, `move_in`? | `is_admin`. `move_in` is what [moves in](#moving-in) |
 | `POST /servers/{server}/move-in` | [See below](#moving-in) | A permission for each kind of thing in it |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`? | `manage_server` for the name and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`?, `temporary_role_id`? | `manage_server` for the name, Seerr's address and the [role for temporary channels](#temporary-channels), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -554,7 +554,9 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), and `has_picks`, for those that know [who picks next](#who-picks-next). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
-`seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
+`seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
+`temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
+or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `forms` and `form_only` for [forms](#forms). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -707,7 +709,7 @@ or name of a person.
 | `action` | `details` |
 | --- | --- |
 | `member_joined` | `invite_id`. `user_id` is who made the invite |
-| `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
+| `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`, and `held_in_places` if they held roles in one place (how many). Deleting an account adds no entry |
 | `owner_changed`, `server_created` | |
 | `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
@@ -742,9 +744,9 @@ or name of a person.
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
-| `role_deleted` | The same, and `position` and `people` (how many had it) |
+| `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `hidden_in_list`, `limits` |
-| `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
+| `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite. For a role in one place, the entry names the channel or group. `by_server` is true for the role that comes with a temporary channel |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
@@ -756,7 +758,7 @@ or name of a person.
 | `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
-| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address` |
+| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address`, `temporary_role_id` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
@@ -842,11 +844,15 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 | `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
+| `GET /servers/{server}/place-roles` | |
+| `PUT` or `DELETE /channels/{channel}/members/{user}/roles/{role}` | |
+| `PUT` or `DELETE /servers/{server}/groups/{group}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
 
 `GET /ready-made-roles` lists roles to offer as a starting point, each with `name` and
-`permissions`. For now that is "Moderator". Adding one is an ordinary `POST`, after which
-it can be changed like any other role.
+`permissions`. "Moderator" is for the whole server. "Channel Admin", "Operator" and "Voice" are
+meant to be held [in one channel or group](#roles-in-one-channel-or-group). Adding one is an
+ordinary `POST`, after which it can be changed like any other role.
 
 `permissions` replaces the whole list. So that two people do not undo each other's
 changes, apps always send `expected_permissions` with it: the list as it was when they
@@ -862,12 +868,13 @@ Apps put the people who are online under their highest role in the list of peopl
 looks: every member can still read the role and who has it. The role that everyone has cannot
 be hidden, because it is never a group.
 
-Giving and taking a role needs `give_roles`, and everything else here `manage_roles`.
+Giving and taking a role needs `give_roles`, for a role in one place only there, and everything
+else here `manage_roles`. Listing takes nothing.
 Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -875,9 +882,12 @@ A few reach further than their name says:
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
   someone who doesn't rank below, or from a channel that the person can't see.
+  [Roles held in one channel or group](#roles-in-one-channel-or-group) count neither for who has it
+  nor for the rank.
 - `make_events` lets someone plan [events](#events), and also change and call off those of others.
   Planning a [stream](#planned-streams) of one's own needs what streaming needs instead.
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
+- `give_roles` in a channel or group is for [roles held only there](#roles-in-one-channel-or-group).
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
 - `invite_guests` lets someone bring people without an account into a call, together with `connect`.
@@ -913,13 +923,46 @@ permission can also be in one of these lists, which every role has:
   `view_channel` in it opens every private channel to the role, but gives no `connect` or
   `speak` with it.
 - **Never takes the same as taking a permission away**: `manage_roles`, a higher role than the
-  one that changes, and the permission itself. So nobody can free themselves of it. On the role
+  one that changes, and the permission itself. So nobody can take it off themselves, but someone
+  who leaves the server and comes back has none of their roles. On the role
   that everyone has, it counts for people with higher roles too.
 - A list that is sent replaces the old one, and one that is missing stays. But `permissions`
   goes first: what it now holds leaves `never`, and what it no longer holds leaves `always`. So
   an app that doesn't know the two lists still does what it shows.
 - `expected_always` and `expected_never` work like `expected_permissions`.
 - A server where roles have no `always` and `never` doesn't know them, and would ignore them.
+
+### Roles in one channel or group
+
+Someone can hold any role in one channel or group only. There is one list of roles, so such a
+role has its place in the same order as the others.
+
+- **What it gives.** Only what can be set for a channel, and only there. It counts after the
+  overrides for roles, so it beats what the channel denies to everyone, and before the override
+  for the person. `always` and `never` count there too. The role's limits and its color do not.
+- **Overrides for the role** are for people who have it in the whole server. They change nothing
+  for someone who holds it only in one place.
+- **Rank.** For anything done in that place, a person ranks by the highest role that they hold
+  there or in the server, and so does whoever they act on. Everywhere else it changes nothing.
+  Moving someone takes the rank in both channels. A change in a group takes it in every channel
+  that follows the group too.
+- **Giving and taking** needs `give_roles` there, a higher rank there, and everything there that
+  the role allows or says never to. For one that says `always`, it takes having the same always
+  there. Someone with [limits](#limits-for-roles) can't lift a person above them this way.
+- **Changing or deleting the role** also takes having what changes in every place where someone
+  holds it, because it changes what they can do there.
+- **Groups.** A channel that follows its group uses the roles held in the group as well as its own.
+  When it stops following, it gets a copy of them. When it follows again, its own are dropped, and
+  whoever does that must be allowed to give or take each one that this changes.
+- **It ends** when the person leaves the server, and with the role, the channel or the group.
+- `place-roles` lists each with `user_id`, `role_id`, and `channel_id` or `group_id`. It leaves out
+  channels that the person asking cannot see. A group is in it if they can see the group or a channel
+  that follows it.
+- `?dry_run=true` on a `PUT` or `DELETE` saves nothing and answers like a
+  [trial run of a role](#limits-for-roles).
+- Up to 100 roles can be held in one channel or group.
+
+An older server has no `temporary_role_id` in its answers, and knows nothing of this.
 
 ### Parts of broad permissions
 
@@ -1081,7 +1124,10 @@ the 5 minutes start again.
   `manage_channels` does not include it.
 - The channel always follows its group, and is listed last in it. Giving it overrides,
   `after` or another group answers `409`. If its group is deleted, it keeps the permissions it had.
-- Making one gives no permission in it. The maker can only use the second request above.
+- Making one gives no permission in it unless the server has a `temporary_role_id`. Then the maker
+  holds that role in the new channel. Choosing it takes `manage_server` and being allowed to give
+  the role. It is `null` at first, and again once the role is deleted. Channels from before a
+  change stay as they are.
 - A channel has `temporary` with `made_by` and `max_people`, or `null` for one that stays.
   `made_by` is `null` once that person has deleted their account.
 - `max_people` is from 1 to 100, and `null` means no limit. A person counts once, however
@@ -1116,9 +1162,10 @@ The server works through these in order, and a later step beats an earlier one:
 1. everything the person's roles allow
 2. the override for everyone
 3. the overrides for the person's other roles, where an allow beats a deny
-4. the override for the person
-5. what a role of theirs [always](#always-and-never) allows
-6. what a role of theirs never allows
+4. what the roles that they [hold only here](#roles-in-one-channel-or-group) allow
+5. the override for the person
+6. what a role of theirs [always](#always-and-never) allows
+7. what a role of theirs never allows
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
 timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
@@ -1141,7 +1188,7 @@ timeout, a mute, a stopped camera and being taken out of a call can only take pe
   `people`, those for people stay. It needs `change_channel_permissions` in both places. The
   two are not linked afterwards.
 - **Rank.** People cannot change an override for themselves, or for a role or person that
-  is not below their own highest role. When following a group would change such an
+  is not below their own highest role. Roles held only in that place count for both. When following a group would change such an
   override, all of it is refused.
 - **Leaving.** Someone who leaves loses what they were allowed. What they were denied
   still counts if they come back. Until then they rank like a member without roles.
@@ -1175,7 +1222,7 @@ and nothing is saved.
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/access/{user}` | `explain_access` in the channel |
-| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below |
+| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below. With a role also `channel_id=` or `group_id=`, as if it were held only there |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
 overrides are the group's. Each entry in `permissions` has `permission`, `allowed`,
@@ -1195,6 +1242,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |
+| `role_held_here` | The roles in `role_ids`, which they hold only here or in the group, allow it |
 | `roles` | The roles in `role_ids` allow it. An empty list means that none does |
 
 `access` also has `limits`, one entry for each [limit](#limits-for-roles): its name in `limit`, the `most`
@@ -2293,7 +2341,7 @@ when there is none.
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `take_out_members` |
 | `POST /channels/{channel}/call/members/{user}/move` | `channel_id` | `move_members` in both channels |
 
-All of these work only on someone ranked below the caller, never on oneself or the owner.
+All of these work only on someone ranked below the caller [in that channel](#roles-in-one-channel-or-group), never on oneself or the owner.
 They hold for every device of that person, and for the one voice channel.
 
 - **Mute.** Takes away `speak`, so also the sound of a shared screen. It also takes away

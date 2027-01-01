@@ -76,6 +76,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
     ("member_roles.user_id", "goes with the row"),
+    ("place_roles.user_id", "goes with the row"),
     ("members.user_id", "goes with the row"),
     ("mentions.user_id", "goes with the row"),
     ("messages.author_id", "emptied"),
@@ -214,6 +215,7 @@ const OTHERS: &str = "
         stream_id
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    place_roles: server_id channel_id group_id role_id
     poll_answers: message_id position
     poll_votes: message_id position created_at
     polls: message_id several ends_at
@@ -233,7 +235,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address
+        max_cameras camera_max_height seerr_address temporary_role_id
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
@@ -337,7 +339,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     sound_packs::share(zan, id, sound_packs::pack("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
-    ann.give_role(id, zan, everything).await;
+    let role = ann.give_role(id, zan, everything).await;
+    let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
+    ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);

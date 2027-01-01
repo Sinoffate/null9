@@ -79,6 +79,7 @@ mod permissions;
 mod phones;
 mod picks;
 mod pins;
+mod place_roles;
 mod planned;
 mod png;
 mod pokes;
@@ -455,6 +456,15 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route("/servers/{server}/place-roles", get(place_roles::list))
+        .route(
+            "/channels/{channel}/members/{user}/roles/{role}",
+            put(place_roles::give_in_channel).delete(place_roles::take_in_channel),
+        )
+        .route(
+            "/servers/{server}/groups/{group}/members/{user}/roles/{role}",
+            put(place_roles::give_in_group).delete(place_roles::take_in_group),
+        )
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))

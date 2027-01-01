@@ -45,6 +45,9 @@ pub struct Server {
     camera_limits: CameraLimits,
     /// Where members ask for films and series, or null.
     seerr_address: Option<String>,
+    /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
+    /// no roles that are held in one place.
+    temporary_role_id: Option<Uuid>,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -164,6 +167,9 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     seerr_address: Option<Option<String>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    temporary_role_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -175,7 +181,8 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
+             s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -245,7 +252,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
+             s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -335,11 +343,18 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_temporary_role: Option<Uuid> =
+        sqlx::query_scalar("SELECT temporary_role_id FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let new_temporary_role = body.temporary_role_id.filter(|role| *role != old_temporary_role);
     let recording = body.recording_allowed.unwrap_or(old_recording);
 
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        || new_temporary_role.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
     }
@@ -361,6 +376,10 @@ pub async fn update(
         | Permissions::SWITCH_RECORDING
         | Permissions::SET_AWAY_CHANNEL;
     require_changes(access.server, needed, any)?;
+    // From then on it is given to people, so choosing it takes the same as giving it.
+    if let Some(Some(role_id)) = new_temporary_role {
+        roles::require_giving(&mut tx, &access, role_id).await?;
+    }
 
     let mut entry = Entry::new("server_updated")
         .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
@@ -408,6 +427,14 @@ pub async fn update(
         sqlx::query("UPDATE servers SET seerr_address = $2 WHERE id = $1")
             .bind(id)
             .bind(address)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(role_id) = new_temporary_role {
+        entry = entry.change("temporary_role_id", old_temporary_role, role_id);
+        sqlx::query("UPDATE servers SET temporary_role_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(role_id)
             .execute(&mut *tx)
             .await?;
     }

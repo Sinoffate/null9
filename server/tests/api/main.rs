@@ -38,6 +38,7 @@ mod permissions;
 mod phones;
 mod picks;
 mod pins;
+mod place_roles;
 mod planned;
 mod pokes;
 mod polls;
