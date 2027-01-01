@@ -5,6 +5,7 @@ import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'board_sound.dart';
 import 'soundboard.dart';
 
@@ -122,7 +123,7 @@ class SoundboardCard extends StatelessWidget {
   Widget _sounds() => LayoutBuilder(
     builder: (context, box) {
       const gap = 10.0;
-      final width = MediaQuery.textScalerOf(context).scale(1) * 240;
+      final width = ReadingScope.room(context) * 240;
       final columns = box.maxWidth >= 2 * width + gap ? 2 : 1;
       return Wrap(
         spacing: gap,

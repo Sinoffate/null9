@@ -7,6 +7,9 @@ use unicode_properties::{UnicodeEmoji, emoji::is_regional_indicator};
 use crate::error::{Error, Result, invalid};
 
 pub const MESSAGE_CHARS: usize = 8_000;
+/// More than twice the fullest real screenshot in the trial.
+const PICTURE_CHARS: usize = 8_000;
+pub const PAGE_CHARS: usize = 10_000;
 
 /// A one-line name: trimmed, not empty, and free of invisible control characters
 /// that could make it look like another name.
@@ -28,17 +31,21 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     Ok(value.to_owned())
 }
 
-/// What someone says about themselves: a few lines, or nothing.
+/// What someone says about themselves.
 pub fn about(value: &str) -> Result<String> {
-    const FIELD: &str = "The text about you";
+    lines("The text about you", value, 300, 10)
+}
+
+/// A few lines, or nothing.
+pub fn lines(field: &str, value: &str, max: usize, most_lines: usize) -> Result<String> {
     let lines: Vec<&str> = value.trim().lines().map(str::trim_end).collect();
     if lines.iter().any(|line| hides_something(line)) {
-        return invalid(format!("{FIELD} contains characters that are not allowed."));
+        return invalid(format!("{field} contains characters that are not allowed."));
     }
     let value = lines.join("\n");
-    at_most(FIELD, value.chars().count(), 300)?;
-    if lines.len() > 10 {
-        return invalid(format!("{FIELD} has more than 10 lines."));
+    at_most(field, value.chars().count(), max)?;
+    if lines.len() > most_lines {
+        return invalid(format!("{field} has more than {most_lines} lines."));
     }
     Ok(value)
 }
@@ -52,6 +59,28 @@ pub fn message(value: &str, has_files: bool) -> Result<&str> {
         return invalid("The message contains characters that are not allowed.");
     }
     at_most("The message", value.chars().count(), MESSAGE_CHARS)?;
+    Ok(value)
+}
+
+/// What a program read in a picture. Signs that nobody can see are left out instead of refused,
+/// because a misread one is no reason to lose the rest.
+pub fn words_in_picture(value: &str) -> Result<String> {
+    let value: String = value
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .filter(|&c| c == '\n' || !c.is_control() && !is_invisible(c))
+        .collect();
+    let value = value.trim();
+    at_most("The text in the picture", value.chars().count(), PICTURE_CHARS)?;
+    Ok(value.to_owned())
+}
+
+/// A longer text that people write together. May be empty.
+pub fn page(value: &str) -> Result<&str> {
+    if value.contains('\0') {
+        return invalid("The text contains characters that are not allowed.");
+    }
+    at_most("The text", value.chars().count(), PAGE_CHARS)?;
     Ok(value)
 }
 

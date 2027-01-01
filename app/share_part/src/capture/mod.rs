@@ -6,7 +6,7 @@ use livekit::webrtc::prelude::I420Buffer;
 
 use crate::obs::h264::Frame;
 use crate::previews::Previews;
-use crate::protocol::{Encoder, Settings, Why};
+use crate::protocol::{Encoder, Format, Limits, Settings, Why};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -24,6 +24,7 @@ pub enum Picture {
     /// The graphics card did both already.
     Encoded {
         encoder: Encoder,
+        format: Format,
         /// From a `Rebuilder`, because nothing else in it would be encrypted.
         frame: Frame,
         size: (u32, u32),
@@ -45,6 +46,40 @@ pub struct Wanted {
     pub kbps: u32,
     /// The next picture must be a key frame.
     pub key_frame: bool,
+    /// What to encode as, if there is a card that can.
+    pub format: Format,
+}
+
+/// The formats that turned out not to work in this share. H.264 takes their place.
+#[derive(Default)]
+pub struct Ruled(Vec<Format>);
+
+impl Ruled {
+    pub fn out(&mut self, format: Format) {
+        self.0.push(format);
+    }
+
+    /// This format, or H.264 if it did not work.
+    pub fn instead_of(&self, format: Format) -> Format {
+        if self.0.contains(&format) { Format::H264 } else { format }
+    }
+}
+
+impl Wanted {
+    /// What to begin with.
+    fn first(settings: &Settings) -> Self {
+        let Limits { frame_rate, height, kbps } = settings.limits;
+        Self { frame_rate, height, kbps, key_frame: false, format: settings.format }
+    }
+}
+
+/// How each format is called in card.h and card.cc.
+fn number_of(format: Format) -> i32 {
+    match format {
+        Format::H264 => 0,
+        Format::H265 => 1,
+        Format::Av1 => 2,
+    }
 }
 
 /// Decides when to ask an encoder for a key frame. It takes a moment to make one, and must
@@ -91,17 +126,41 @@ pub trait Source: Send + 'static {
 /// Linux under Wayland: the desktop asks the person what to share. On Windows, the app does.
 pub struct Desktop;
 
-/// The encoders of graphics cards that work on this computer, best first.
-pub fn encoders() -> Vec<Encoder> {
+/// The encoders of graphics cards that work on this computer, best first, each with every format
+/// that it can make. Those that can't make H.264 are left out.
+pub fn encoders() -> Vec<(Encoder, Format)> {
     #[cfg(target_os = "windows")]
     return windows::encoders();
     #[cfg(target_os = "linux")]
     return linux::encoders();
 }
 
+/// Every encoder of a graphics card with every format that `works` says it can make.
+fn encoders_that(works: impl Fn(Encoder, Format) -> bool) -> Vec<(Encoder, Format)> {
+    let mut all = vec![];
+    for encoder in [Encoder::Nvenc, Encoder::Card] {
+        if works(encoder, Format::H264) {
+            all.push((encoder, Format::H264));
+            let newer = [Format::H265, Format::Av1].into_iter();
+            all.extend(newer.filter(|one| works(encoder, *one)).map(|one| (encoder, one)));
+        }
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_encoders_that_make_h264_with_all_their_formats() {
+        use Encoder::{Card, Nvenc};
+        use Format::{Av1, H264, H265};
+        assert_eq!(encoders_that(|_, _| false), []);
+        assert_eq!(encoders_that(|_, format| format != H264), []);
+        let works = |encoder, format| encoder == Nvenc && format != H265 || format == H264;
+        assert_eq!(encoders_that(works), [(Nvenc, H264), (Nvenc, Av1), (Card, H264)]);
+    }
 
     #[test]
     fn asks_for_a_key_frame_until_one_comes() {

@@ -675,6 +675,29 @@ void main() {
     );
   });
 
+  testWidgets('nobody hears a whisper while a check has the microphone', (
+    tester,
+  ) async {
+    final [a, b, _] = await three();
+    await a.aimAt({b.id});
+    await _until('it is ready', () => a.isReady);
+    await a.app.startWhisper('k');
+    expect(a.whispers.isHeard, isTrue);
+    final before = await _Person.during(() => b.from(a, whispers: true));
+    expect(before.energy, greaterThan(0));
+    final pause = a.app.check.pause(onUnmute: () {})!;
+    expect(a.whispers.isHeard, isFalse);
+    // What was said just before is still on its way.
+    await _wait(1000);
+    final got = await _Person.during(() => b.from(a, whispers: true));
+    expect(got.energy, lessThan(1e-6));
+    await a.app.stopWhisper();
+    await a.app.startWhisper('k');
+    expect(a.whispers.isHeard, isFalse);
+    await pause.end(opensAgain: true);
+    await _until('it goes on', () => a.whispers.isHeard);
+  });
+
   final measure = Platform.environment['NULL9_MEASURE_WHISPERS'] != null;
 
   testWidgets('measures the delay of the first sound (9)', (tester) async {
