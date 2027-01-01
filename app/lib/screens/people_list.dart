@@ -17,8 +17,8 @@ import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'menu_gestures.dart';
 
-/// Who is on the server on screen, or who of them can see [channel]: first who is online,
-/// then who is not.
+/// Who is on the server on screen, or who of them can see [channel]: first who is online, under
+/// their highest role that is not hidden, then who is not.
 class PeopleList extends StatefulWidget {
   const PeopleList({
     super.key,
@@ -51,12 +51,25 @@ class _PeopleListState extends State<PeopleList> {
   /// Whatever a row shows must be in there, or come from something that the row listens to.
   final Map<String, (Object, _Person)> _rows = {};
 
-  _Person _row(Member member, {required bool isDim}) {
+  /// [heading] is the role that the row stands under.
+  _Person _row(Member member, {required bool isDim, Role? heading}) {
     final session = widget.session;
     final role = session.colourRoleOf(member.id);
     final activity = session.activityOf(member.id);
     final status = session.statusOf(member.id);
-    final from = (member, role, activity, status, widget.isOnList, isDim);
+    final namesRole =
+        role != null &&
+        role.id != heading?.id &&
+        !(role.isHiddenInList ?? false);
+    final from = (
+      member,
+      role,
+      namesRole,
+      activity,
+      status,
+      widget.isOnList,
+      isDim,
+    );
     if (_rows[member.id] case (final old, final row) when old == from) {
       return row;
     }
@@ -65,6 +78,7 @@ class _PeopleListState extends State<PeopleList> {
       member: member,
       isMe: member.id == session.account.id,
       role: role,
+      namesRole: namesRole,
       activity: activity,
       status: status,
       isOnList: widget.isOnList,
@@ -140,18 +154,25 @@ class _PeopleListState extends State<PeopleList> {
               : 'Loading…',
         );
       }
-      final online = <Member>[];
+      final byRole = <String, List<Member>>{};
+      final others = <Member>[];
       final offline = <Member>[];
       for (final member in session.members) {
         if (viewers != null && !viewers.contains(member.id)) continue;
-        (session.isOnline(member.id) ? online : offline).add(member);
+        if (!session.isOnline(member.id)) {
+          offline.add(member);
+        } else if (session.listRoleOf(member.id) case final role?) {
+          (byRole[role.id] ??= []).add(member);
+        } else {
+          others.add(member);
+        }
       }
       // Nobody is offline before the server said who is online.
       final isKnown = session.onlineCount != null;
       final isFolded = isKnown && (settings.choice<bool>(_folded) ?? false);
       // Some of them left.
       if (_rows.length > session.memberCount) _rows.clear();
-      Widget people(List<Member> members, {bool isDim = false}) {
+      Widget people(List<Member> members, {bool isDim = false, Role? heading}) {
         // So that a row moves when someone above it comes or goes, and is not made again.
         late final places = {
           for (final (at, member) in members.indexed) member.id: at,
@@ -160,9 +181,22 @@ class _PeopleListState extends State<PeopleList> {
           itemCount: members.length,
           findChildIndexCallback: (key) =>
               places[(key as ValueKey<String>).value],
-          itemBuilder: (_, index) => _row(members[index], isDim: isDim),
+          itemBuilder: (_, index) =>
+              _row(members[index], isDim: isDim, heading: heading),
         );
       }
+
+      // With a key, so that its rows stay when a group above it comes or goes.
+      Widget group(String title, List<Member> members, {Role? heading}) =>
+          SliverMainAxisGroup(
+            key: ValueKey((heading?.id,)),
+            slivers: [
+              SliverToBoxAdapter(
+                child: _Title('$title, ${members.length}', isOnList: isOnList),
+              ),
+              people(members, heading: heading),
+            ],
+          );
 
       final list = CustomScrollView(
         slivers: [
@@ -187,15 +221,11 @@ class _PeopleListState extends State<PeopleList> {
                       ),
                     ),
                   ),
-                if (online.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: _Title(
-                      'Online, ${online.length}',
-                      isOnList: isOnList,
-                    ),
-                  ),
-                  people(online),
-                ],
+                for (final role in session.server?.roles ?? const <Role>[])
+                  if (byRole[role.id] case final members?)
+                    group(role.name, members, heading: role),
+                if (others.isNotEmpty)
+                  group(byRole.isEmpty ? 'Online' : 'Others online', others),
                 if (offline.isNotEmpty) ...[
                   if (isKnown)
                     SliverToBoxAdapter(
@@ -301,6 +331,7 @@ class _Person extends StatelessWidget {
     required this.member,
     required this.isMe,
     required this.role,
+    required this.namesRole,
     required this.activity,
     required this.status,
     required this.isOnList,
@@ -313,6 +344,10 @@ class _Person extends StatelessWidget {
 
   /// The role whose colour the name has.
   final Role? role;
+
+  /// Whether the row says the name of [role]. Not when the heading above does, or when the role
+  /// is hidden.
+  final bool namesRole;
 
   /// What they play, if they want others to know.
   final GameActivity? activity;
@@ -333,9 +368,10 @@ class _Person extends StatelessWidget {
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final name = isMe ? '${member.displayName} (you)' : member.displayName;
     final username = '@${member.username}';
+    final roleName = namesRole ? role?.name : null;
     // Says the role in words too, for whoever cannot tell the colours apart.
     final hidesUsername = isMe && StreamerScope.hidesDetails(context);
-    final about = [if (!hidesUsername) username, ?role?.name].join(', ');
+    final about = [if (!hidesUsername) username, ?roleName].join(', ');
     final big = TextStyle(fontSize: 16, color: colour);
     final small = TextStyle(
       fontSize: 13,
@@ -415,12 +451,12 @@ class _Person extends StatelessWidget {
                                       ],
                                     ),
                                   ),
-                                  if (role case final role?)
+                                  if (roleName case final roleName?)
                                     ConstrainedBox(
                                       constraints: const BoxConstraints(
                                         maxWidth: 88,
                                       ),
-                                      child: line(role.name, small),
+                                      child: line(roleName, small),
                                     ),
                                 ],
                               ),

@@ -29,6 +29,7 @@ use crate::{
     media::{Device, Media},
     overrides::Place,
     permissions::Permissions,
+    protection::{self, Act},
     temporary, text,
     voice::{MOVE_WITHIN, require_voice},
 };
@@ -82,7 +83,7 @@ enum Outcome {
     There,
     /// They are in none of these calls.
     Elsewhere,
-    /// They may not join that channel, or could not be disconnected.
+    /// They may not join that channel, are a guest, or could not be disconnected.
     Refused,
 }
 
@@ -114,12 +115,17 @@ async fn teams_of(db: &mut PgConnection, channel_id: Uuid) -> Result<Vec<Uuid>> 
     Ok(teams)
 }
 
-/// The channel's teams and everyone in their calls, for someone who may move people there. Asked
+/// The channel's teams and everyone in their calls, for someone with `needed` there. Asked
 /// before the server is locked, so that nobody waits for a slow media server.
-async fn look_around(app: &App, channel_id: Uuid, mover: Uuid) -> Result<(Vec<Uuid>, Everyone)> {
+async fn look_around(
+    app: &App,
+    channel_id: Uuid,
+    user_id: Uuid,
+    needed: Permissions,
+) -> Result<(Vec<Uuid>, Everyone)> {
     let mut db = app.db.acquire().await?;
-    let access = access::for_channel(&mut db, channel_id, mover).await?;
-    access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
+    let access = access::for_channel(&mut db, channel_id, user_id).await?;
+    access.require_in(channel_id, needed)?;
     let teams = teams_of(&mut db, channel_id).await?;
     drop(db);
     let places: Vec<Uuid> = [channel_id].into_iter().chain(teams.iter().copied()).collect();
@@ -137,7 +143,8 @@ pub async fn split(
 ) -> Result<Json<Done>> {
     app.limits.teams(caller.user_id)?;
     check_people(&body.teams)?;
-    let (known, everyone) = look_around(&app, channel_id, caller.user_id).await?;
+    let (known, everyone) =
+        look_around(&app, channel_id, caller.user_id, Permissions::MOVE_MEMBERS).await?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
@@ -215,7 +222,8 @@ pub async fn end(
     Path(channel_id): Path<Uuid>,
 ) -> Result<Json<Vec<Person>>> {
     app.limits.teams(caller.user_id)?;
-    let (known, everyone) = look_around(&app, channel_id, caller.user_id).await?;
+    let (known, everyone) =
+        look_around(&app, channel_id, caller.user_id, Permissions::MOVE_MEMBERS).await?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
@@ -276,6 +284,12 @@ pub async fn answer(
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Answer>,
 ) -> Result<StatusCode> {
+    app.limits.teams_shown(caller.user_id)?;
+    let seen = if body.go {
+        Some(look_around(&app, channel_id, caller.user_id, Permissions::CONNECT).await?)
+    } else {
+        None
+    };
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     let question: Option<(Uuid, bool, Uuid)> = sqlx::query_as(
@@ -292,14 +306,14 @@ pub async fn answer(
         return Err(Error::Conflict("Nobody is asking you to move any more."));
     };
     forget(&mut tx, channel_id, &[caller.user_id]).await?;
-    if body.go {
+    if let Some((known, everyone)) = seen {
+        if teams_of(&mut tx, channel_id).await? != known {
+            return Err(CHANGED);
+        }
         let to = if is_ending { channel_id } else { team };
         access.require_in(to, Permissions::CONNECT)?;
         temporary::require_seat(&app, &mut tx, &access, to).await?;
         let media = media_of(&app)?;
-        let mut places = vec![channel_id];
-        places.extend(teams_of(&mut tx, channel_id).await?);
-        let everyone = Everyone::find(media, &places).await?;
         let from = everyone.places_of(caller.user_id, to);
         if from.is_empty() {
             return Err(Error::Conflict("You are not in that call."));
@@ -334,7 +348,8 @@ async fn require_not_a_team(db: &mut PgConnection, channel_id: Uuid) -> Result<(
 }
 
 /// Makes the channel of a team. It follows the same group, or has a copy of the same
-/// overrides. With `copy_limits`, it opens nothing for anyone.
+/// overrides and roles that are held only there. With `copy_limits`, it opens nothing for anyone.
+/// Nobody can knock there, also if they can in the first one.
 async fn make(
     db: &mut PgConnection,
     access: &Access,
@@ -348,6 +363,9 @@ async fn make(
     for query in [
         "INSERT INTO overrides (server_id, channel_id, role_id, user_id, allow, deny)
          SELECT server_id, $1, role_id, user_id, allow, deny FROM overrides WHERE channel_id = $2",
+        // Of a channel that has its own. Otherwise those of the group count in both.
+        "INSERT INTO place_roles (server_id, channel_id, user_id, role_id)
+         SELECT server_id, $1, user_id, role_id FROM place_roles WHERE channel_id = $2",
         "INSERT INTO teams (channel_id, split_from) VALUES ($1, $2)",
     ] {
         sqlx::query(query).bind(id).bind(split_from).execute(&mut *db).await?;
@@ -463,22 +481,38 @@ async fn send(
     let users: Vec<Uuid> = targets.iter().map(|target| target.0).collect();
     let known = Access::find_all(db, mover.server_id, &users).await?;
     let sharing = everyone.sharing(app);
+    let from: Vec<Vec<Uuid>> =
+        targets.iter().map(|(user, to)| everyone.places_of(*user, *to)).collect();
+    let places: BTreeSet<Uuid> =
+        targets.iter().map(|target| target.1).chain(from.iter().flatten().copied()).collect();
+    // By channel, whom the mover may not move there on their own either.
+    let mut protected = HashSet::new();
+    for place in places {
+        let out = protection::out_of_reach(db, mover, &users, Act::Move, place).await?;
+        protected.extend(out.into_iter().map(|user_id| (place, user_id)));
+    }
+    // As for moving one person: in the channel that they leave, and in the other.
+    let may_move = |person: &Access, from: &[Uuid], to: Uuid| {
+        from.iter().chain([&to]).all(|place| {
+            mover.is_above_in(*place, person) && !protected.contains(&(*place, person.user_id))
+        })
+    };
     let mut moves = HashMap::new();
     let mut people = Vec::new();
-    for &(user_id, to) in targets {
-        let from = everyone.places_of(user_id, to);
+    for (&(user_id, to), from) in targets.iter().zip(from) {
         let is_there = everyone.in_calls().any(|place| place == (user_id, to));
         let result = match known.get(&user_id) {
-            _ if from.is_empty() && is_there => Outcome::There,
-            _ if from.is_empty() => Outcome::Elsewhere,
-            None => Outcome::Elsewhere,
+            _ if from.is_empty() && !is_there => Outcome::Elsewhere,
+            // A guest's pass is for one channel.
+            None => Outcome::Refused,
+            _ if from.is_empty() => Outcome::There,
             Some(person) if !person.channel(to).contains(Permissions::CONNECT) => Outcome::Refused,
             Some(person) if temporary::require_seat(app, db, person, to).await.is_err() => {
                 Outcome::Refused
             }
             Some(person)
                 if from.iter().any(|id| sharing.contains(&(*id, user_id)))
-                    || user_id != mover.user_id && !mover.is_above(person) =>
+                    || user_id != mover.user_id && !may_move(person, &from, to) =>
             {
                 Outcome::Asked
             }
@@ -642,6 +676,8 @@ pub async fn show(
     }
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    // The names are words that others read.
+    access.require_open(channel_id)?;
     drop(db);
     if !app.keys.is_in_call((caller.user_id, caller.session_id), channel_id) {
         return Err(Error::Conflict("This device is not in that channel's call."));

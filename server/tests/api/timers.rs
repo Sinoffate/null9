@@ -16,6 +16,7 @@ use crate::{
 struct Scene {
     server: TestServer,
     media: Media,
+    id: String,
     lounge: String,
     ann: Client,
     max: Client,
@@ -40,7 +41,7 @@ impl Scene {
         phone.create_group().await;
         let inside = [device(&bob, json!([])).await, device(&cat, json!([])).await];
         media.set(json!({ (lounge.as_str()): inside }));
-        Self { server, media, lounge, ann, max, bob, cat, _phone: phone }
+        Self { server, media, id, lounge, ann, max, bob, cat, _phone: phone }
     }
 
     fn path(&self) -> String {
@@ -125,6 +126,18 @@ async fn one_that_is_over_makes_room_and_goes(db: PgPool) {
     wait(&mut live, |now| !now["timers"].is_null()).await;
     end(61.0).await;
     wait(&mut live, |now| now["timers"].is_null()).await;
+}
+
+#[sqlx::test]
+async fn a_lockdown_can_leave_starting_one_to_moderators(db: PgPool) {
+    let s = Scene::start(db).await;
+    let minute = json!({ "round_seconds": 60, "name": "Round" });
+    s.bob.put(&s.path(), minute.clone()).await.ok(204);
+    let lockdown = json!({ "minutes": 5, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    s.bob.delete(&s.path()).await.ok(204);
+    let refused = s.bob.put(&s.path(), minute).await.ok(403);
+    assert_eq!(refused["error"]["code"], "read_only");
 }
 
 #[sqlx::test]

@@ -58,6 +58,17 @@ bool FlutterWindow::OnCreate() {
           tray_.Set(std::get<bool>(about.at(EncodableValue("minimizes"))),
                     std::get<bool>(about.at(EncodableValue("closes"))));
           result->Success();
+        } else if (call.method_name() == "setTrayCamera") {
+          if (std::get<bool>(*call.arguments())) {
+            tray_.SetCamera([this] {
+              if (window_channel_) {
+                window_channel_->InvokeMethod("stopCamera", nullptr);
+              }
+            });
+          } else {
+            tray_.SetCamera(nullptr);
+          }
+          result->Success();
         } else if (call.method_name() == "traySupport") {
           result->Success(EncodableValue(EncodableMap{
               {EncodableValue("canClose"), EncodableValue(true)},
@@ -84,9 +95,14 @@ bool FlutterWindow::OnCreate() {
           result->NotImplemented();
         }
       });
+  links_.Start(flutter_controller_->engine()->messenger());
   stream_windows_ = std::make_unique<StreamWindows>(
       flutter_controller_->engine(), GetHandle());
+  headset_buttons_ = std::make_unique<HeadsetButtons>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  frame_.Start(GetHandle(), flutter_controller_->view()->GetNativeWindow(),
+               flutter_controller_->engine()->messenger());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show(edge_.is_on() ? SW_SHOWNOACTIVATE : memory_.show_command());
@@ -101,7 +117,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  frame_.Stop();
   tray_.Stop();
+  headset_buttons_ = nullptr;
+  links_.Stop();
   stream_windows_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
@@ -119,8 +138,22 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (std::optional<LRESULT> result = edge_.OnMessage(hwnd, message, wparam)) {
     return *result;
   }
+  if (std::optional<LRESULT> result = links_.OnMessage(message, lparam)) {
+    tray_.Open();
+    return *result;
+  }
   if (std::optional<LRESULT> result = tray_.OnMessage(message, wparam, lparam)) {
     return *result;
+  }
+  if (std::optional<LRESULT> result =
+          frame_.OnMessage(message, wparam, lparam)) {
+    return *result;
+  }
+
+  if (headset_buttons_) {
+    if (std::optional<LRESULT> result = headset_buttons_->OnMessage(message)) {
+      return *result;
+    }
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

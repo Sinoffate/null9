@@ -63,6 +63,7 @@ void main() {
         ]) {
           expect(contrast(look.text, behind), greaterThanOrEqualTo(4.5));
         }
+        await findOnLook(tester, find.text('Background'));
         await tapOn(tester, find.text('Background'));
         expect(on(tester, Dialog), look);
         await expectLater(tester, meetsGuideline(textContrastGuideline));

@@ -12,6 +12,8 @@ services:
       NULL9_DIR: ${NULL9_DIR:?run app-updates.sh}
       NULL9_CHANNEL: ${NULL9_CHANNEL:?run app-updates.sh}
       COMPOSE_PROJECT_NAME: ${NULL9_PROJECT:-null9}
+      # Space on the database's disk that a try must leave free.
+      NULL9_TRY_SPARE_MB: ${NULL9_TRY_SPARE_MB:-2048}
       # Only test_updates.py sets these.
       NULL9_HTTP_PORT: ${NULL9_HTTP_PORT:-80}
       NULL9_HTTPS_PORT: ${NULL9_HTTPS_PORT:-443}

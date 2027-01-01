@@ -9,6 +9,7 @@ import 'models.dart';
 import 'names.dart';
 import 'parts.dart';
 import 'person_menu.dart';
+import 'place_roles.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -104,6 +105,7 @@ class _PeoplePageState extends State<PeoplePage> {
         member.username,
         if (isOwner) 'Owner',
         if (roles.isNotEmpty) listed(roles),
+        ..._session.placeRoleTexts(member.id),
         if (until[member.id] case final end?)
           'Timed out until ${momentText(context, end)}',
       ].join('. '),
@@ -134,6 +136,8 @@ class _PeoplePageState extends State<PeoplePage> {
               detail: [
                 momentText(context, ban.createdAt),
                 if (ban.bannedBy case final by?) 'By ${_session.nameOf(by)}',
+                if (ban.until case final until?)
+                  'Ends ${momentText(context, until)}',
                 if (ban.reason.isNotEmpty) ban.reason,
               ].join('. '),
               trailing: !mayUndo

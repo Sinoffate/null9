@@ -114,7 +114,9 @@ pub async fn start(
     body.check()?;
     // Locked, so that the call can't be split at the same moment.
     let mut tx = app.db.begin().await?;
-    access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+    let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+    // The name is words that others read.
+    access.require_open(channel_id)?;
     if !app.keys.is_in_call((caller.user_id, caller.session_id), channel_id) {
         return Err(Error::Conflict("This device is not in that channel's call."));
     }
@@ -317,11 +319,17 @@ mod tests {
             calls: None,
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            guests: true,
+            own_login: None,
+            machine: crate::health::Machine::real(None, None, None, None),
+            spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

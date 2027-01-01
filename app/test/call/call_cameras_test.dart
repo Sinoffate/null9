@@ -83,7 +83,19 @@ class _Theirs extends Fake implements RemoteTrackPublication<RemoteVideoTrack> {
     this.name = 'camera',
     this.source = TrackSource.camera,
     this.encryptionType = EncryptionType.kGcm,
+    this.sid = '',
   });
+
+  /// Two with the same one are equal, as in the kit. Without one, none are.
+  @override
+  final String sid;
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      sid.isNotEmpty && other is _Theirs && sid == other.sid;
+  @override
+  int get hashCode => sid.hashCode;
+
   @override
   final String name;
   @override
@@ -305,6 +317,19 @@ void main() {
       expect(opened.single.isStopped, isTrue);
       expect(room.me.published, isEmpty);
       expect(encryption.cameras, isEmpty);
+      expect(cameras.ended, isNull);
+    });
+
+    testCameras('says why it went off, if it was on', (tester) async {
+      await cameras.turnOff(CameraEnd.phoneRang);
+      expect(cameras.ended, isNull);
+      await turnOn(tester);
+      final off = cameras.turnOff(CameraEnd.phoneRang);
+      expect(opened.single.enabled, isFalse);
+      await off;
+      expect(room.me.published, isEmpty);
+      expect(cameras.ended, CameraEnd.phoneRang);
+      await turnOn(tester);
       expect(cameras.ended, isNull);
     });
 
@@ -585,6 +610,28 @@ void main() {
       expect(camera.subscribed, isFalse);
       cameras.askAgain();
       expect(camera.subscribed, isTrue);
+    });
+
+    testCameras('are asked for again when the kit has them anew', (
+      tester,
+    ) async {
+      final before = _Theirs(sid: 'TR_1');
+      room.add('ann', before);
+      await show(tester, ['ann']);
+      encryption.working.add(before);
+      cameras.refresh();
+      expect(signOf('ann'), CameraSign.shown);
+
+      // Nobody looked in between.
+      encryption.working.clear();
+      final after = _Theirs(sid: 'TR_1');
+      room.add('ann', after);
+      cameras.refresh();
+      expect(after.subscribed, isTrue);
+      expect(signOf('ann'), CameraSign.checking);
+      encryption.working.add(after);
+      cameras.refresh();
+      expect(signOf('ann'), CameraSign.shown);
     });
   });
 
