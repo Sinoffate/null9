@@ -4,6 +4,7 @@ import '../big_screen/big_screen.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../theme/palette.dart';
+import '../theme/sign_shapes.dart';
 
 /// A short line in the call panel that opens something.
 class SignButton extends StatefulWidget {
@@ -113,19 +114,26 @@ class _EncryptionSignState extends State<EncryptionSign> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final status = EncryptionStatus.of(widget.state);
+    final hasShapes = SignShapes.hasSecondIn(context);
     final (icon, colour) = switch (status.step) {
       EncryptionStep.joining ||
       EncryptionStep.checking => (null, palette.listText),
-      EncryptionStep.reconnecting || EncryptionStep.testKey => (
-        Icons.warning_amber_rounded,
+      EncryptionStep.reconnecting => (
+        hasShapes ? Icons.sync_problem_outlined : Icons.warning_amber_rounded,
+        palette.listAccent,
+      ),
+      EncryptionStep.testKey => (
+        hasShapes ? Icons.key_off_outlined : Icons.warning_amber_rounded,
         palette.listAccent,
       ),
       EncryptionStep.failing => (
         Icons.warning_amber_rounded,
         palette.listDanger,
       ),
-      EncryptionStep.waiting ||
-      EncryptionStep.ready => (Icons.lock_outline, palette.listMuted),
+      EncryptionStep.waiting || EncryptionStep.ready => (
+        hasShapes ? Icons.lock_clock_outlined : Icons.lock_outline,
+        palette.listMuted,
+      ),
       EncryptionStep.encrypted => (Icons.lock_outline, palette.listText),
     };
     Widget drawn(double size) => icon == null

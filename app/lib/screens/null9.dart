@@ -23,6 +23,7 @@ import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -132,22 +133,25 @@ class _Null9State extends State<Null9> {
           follows: notifications.follows,
           child: ReadingScope(
             reading: reading,
-            child: StreamerScope(
-              mode: app.streamerMode,
-              child: ListenableBuilder(
-                listenable: app,
-                child: _windows(switch (widget.frame) {
-                  final frame? => FramedWindow(
-                    frame: frame,
-                    interface: interface,
-                    child: BigShell(screen: _bigScreen, child: child!),
+            child: SignShapes(
+              hasSecond: settings.triesLater,
+              child: StreamerScope(
+                mode: app.streamerMode,
+                child: ListenableBuilder(
+                  listenable: app,
+                  child: _windows(switch (widget.frame) {
+                    final frame? => FramedWindow(
+                      frame: frame,
+                      interface: interface,
+                      child: BigShell(screen: _bigScreen, child: child!),
+                    ),
+                    null => BigShell(screen: _bigScreen, child: child!),
+                  }),
+                  builder: (_, child) => ProfileScope(
+                    session: app.session,
+                    motion: settings.pictureMotion,
+                    child: child!,
                   ),
-                  null => BigShell(screen: _bigScreen, child: child!),
-                }),
-                builder: (_, child) => ProfileScope(
-                  session: app.session,
-                  motion: settings.pictureMotion,
-                  child: child!,
                 ),
               ),
             ),

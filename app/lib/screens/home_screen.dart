@@ -2271,6 +2271,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasDirect: _hasDirect,
                           hasStatuses: _session.showsStatuses,
                           hasControl: _hasControl,
+                          hasShortCommands: _session.shortCommands != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -2769,6 +2770,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasDirect: _hasDirect,
                       hasStatuses: _session.showsStatuses,
                       hasControl: _hasControl,
+                      hasShortCommands: _session.shortCommands != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -2967,6 +2969,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           builder: (context, _) => ServerNavigation(
             open: _openServer,
             openMessage: _openMessage,
+            openShortCommands: () => _showSettings(shortCommandsPage),
             child: TasksScope(
               show: _showTasks,
               child: PinsScope(
