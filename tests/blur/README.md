@@ -141,7 +141,8 @@ a checkered wall, so that a clear picture is easy to tell:
 | The guard is taken away during the call | 76 | 76 |
 
 The last three show that the test finds clear pictures, and what the app must never do. The preview shows the same pictures as the other end.
-@LIBWIN@
+The table is from Linux. On GitHub's Windows machine, the results were the same: no clear picture in the first three rows, and about as many in
+the others.
 
 ## Where it goes in the app
 
@@ -192,6 +193,8 @@ Clear pictures, with the unpacked library from our [releases](https://github.com
 library/build.sh <folder of the unpacked library>
 target/through works
 ```
+
+On Windows, `library\build.cmd` takes the folder around the unpacked library.
 
 How often something shows. `rooms` takes 3 minutes on 4 cores, and the others less:
 
