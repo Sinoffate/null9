@@ -546,3 +546,48 @@ fn a_message_keeps_the_id_that_the_app_chose() {
         assert!(app.messages.message(id, message).unwrap().is_some());
     }
 }
+
+#[test]
+fn a_message_whose_place_ended_comes_once() {
+    let mut server = Server::new();
+    let (_, mut ann) = person(&mut server, ANN, 1);
+    let (_, mut tess) = person(&mut server, TESS, 2);
+    let ann = &mut ann[0];
+    let id = talk(&mut server, PAIR, ann, &[&tess[0], &tess[1]]);
+    ann.say(&mut server, id, "Hello");
+    for app in &mut tess {
+        app.run(&mut server, id);
+    }
+
+    // It takes a place, and the contents reach only one of the two devices.
+    ann.messages.write(id, &Content::text("Once"), NOW).unwrap();
+    ann.read(&server, id).unwrap();
+    let Next::Post(first) = ann.messages.next(id, NOW, false).unwrap() else { panic!() };
+    let number = server.post(id, ann.identity, &first).unwrap();
+    ann.messages.accepted(id, first.nonce, number, NOW).unwrap();
+    let What::Message { message: sealed, .. } = &first.what else { panic!() };
+    assert_eq!(ann.messages.sealed(id, first.nonce).unwrap().as_ref(), Some(sealed));
+    tess[0].read(&server, id).unwrap();
+    assert_eq!(tess[0].heard(), ["Hello", "Once"]);
+
+    let place = server.lines.get_mut(&id).unwrap().entries.last_mut().unwrap();
+    (place.kind, place.data) = (EntryKind::Ended, vec![]);
+    ann.read(&server, id).unwrap();
+    assert_eq!(ann.messages.sealed(id, first.nonce).unwrap(), None);
+    // The server forgets the nonce of a place that ended.
+    server.lines.get_mut(&id).unwrap().entries.last_mut().unwrap().nonce = None;
+    let Next::Post(second) = ann.messages.next(id, NOW, false).unwrap() else { panic!() };
+    assert_eq!(second.nonce, first.nonce);
+    assert_ne!(second.what, first.what);
+
+    ann.run(&mut server, id);
+    ann.say(&mut server, id, "Twice");
+    for app in &mut tess {
+        app.run(&mut server, id);
+        assert_eq!(app.heard(), ["Hello", "Once", "Twice"]);
+        let is_missing =
+            |event: &Event| matches!(event, Event::Message { missing, .. } if *missing > 0);
+        assert!(!app.events.iter().any(is_missing));
+    }
+    assert!(ann.messages.outgoing(id).unwrap().is_empty());
+}

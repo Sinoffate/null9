@@ -683,6 +683,7 @@ async fn nobody_is_lifted_above_the_limits_of_who_gives_it(db: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn who_was_denied_a_channels_settings_gives_no_roles_there(db: PgPool) {
+    crate::common::empty(&db).await;
     let run = async |from: i64, to: i64| {
         for m in null9_server::MIGRATOR.iter().filter(|m| (from..=to).contains(&m.version)) {
             sqlx::raw_sql(m.sql.clone()).execute(&db).await.unwrap();

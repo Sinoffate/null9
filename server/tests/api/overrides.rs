@@ -328,6 +328,7 @@ async fn someone_can_run_one_group_and_nothing_else(db: PgPool) {
 /// Servers made before groups had permissions must keep exactly the access they had.
 #[sqlx::test(migrations = false)]
 async fn the_update_changes_nobodys_access(db: PgPool) {
+    crate::common::empty(&db).await;
     let (before, after): (Vec<_>, Vec<_>) =
         null9_server::MIGRATOR.iter().filter(|m| m.version <= 6).partition(|m| m.version < 6);
     for migration in before {

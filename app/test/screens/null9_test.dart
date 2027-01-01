@@ -38,9 +38,11 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/updates/updates_view.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -211,7 +213,17 @@ void main() {
       await tester.ensureVisible(find.text('Null9 9.0.0 is out'));
       await tapOn(tester, find.text('Null9 9.0.0 is out'));
       expect(find.text('Check for updates'), findsOneWidget);
-      expect(find.text('Patch notes'), findsOneWidget);
+      // What helps when signing in fails.
+      final list = find
+          .descendant(
+            of: find.byType(UpdatesView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      for (final text in ['Open the debug log', 'Patch notes']) {
+        await tester.scrollUntilVisible(find.text(text), 100, scrollable: list);
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('leads to the channels', (tester) async {
@@ -1281,6 +1293,71 @@ void main() {
       await tapOn(tester, button('Unmute'));
       expect(calls.state.value.isMuted, isFalse);
     });
+
+    _testDesktop('say that this person is hard to hear, and help', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('You are hard to hear'), findsNothing);
+      calls.findTrouble(MicrophoneTrouble.tooQuiet);
+      await tester.pumpAndSettle();
+      expect(find.text('You are hard to hear'), findsOneWidget);
+      expect(find.text('Your microphone is very quiet.'), findsOneWidget);
+      await tapOn(tester, button('Close'));
+      expect(find.text('You are hard to hear'), findsNothing);
+      expect(calls.microphoneTrouble, isNull);
+
+      calls.findTrouble(MicrophoneTrouble.distorted);
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+      await tapOn(tester, button('Look at it'));
+      expect(calls.microphoneTrouble, isNull);
+      expect(find.text('Even out voices'), findsOneWidget);
+    });
+
+    _testDesktop('put a problem with encryption before the microphone', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls
+        ..findTrouble(MicrophoneTrouble.distorted)
+        ..findOverdue({'me'});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsNothing);
+      calls.findOverdue({});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+    });
+
+    for (final (scale, space) in [
+      (1.0, TextSpace.normal),
+      (2.0, TextSpace.normal),
+      (1.0, TextSpace.widest),
+      (2.0, TextSpace.widest),
+    ]) {
+      testWidgets('say on a phone what is wrong, $scale, ${space.name}', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        settings.reading = Reading(space: space, isWholeApp: true);
+        await open(tester, size: _phone);
+        await join(tester);
+        calls.findTrouble(MicrophoneTrouble.tooQuiet);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('You are hard to hear'), findsOneWidget);
+        // The buttons of the call stay in view.
+        expect(button('Mute').hitTestable(), findsOneWidget);
+        expect(button('Leave').hitTestable(), findsOneWidget);
+        await tester.ensureVisible(button('Look at it'));
+        await tapOn(tester, button('Look at it'));
+        expect(find.text('Voice and sound'), findsOneWidget);
+        expect(find.text('You are hard to hear'), findsNothing);
+      });
+    }
 
     _testDesktop('say that there is no microphone', (tester) async {
       calls.microphoneProblem = MicrophoneProblem.missing;
@@ -2954,6 +3031,35 @@ void main() {
       api.post('netcode', 'needle');
       await tapOn(tester, button('Try again'));
       expect(find.text('1 message for needle'), findsOneWidget);
+    });
+
+    _testDesktop('says which picture a search found by its words', (
+      tester,
+    ) async {
+      const shot = SharedFile(
+        id: 'f1',
+        name: 'shot.png',
+        size: 1200,
+        hasWords: true,
+      );
+      final sent = api.post('netcode', 'Look', files: [shot]);
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      api.words['f1'] = 'Error 1204';
+      await open(tester);
+      await search(tester, '1204');
+      expect(message('Look'), findsOneWidget);
+      expect(find.text('Found in a picture'), findsOneWidget);
+      // The same picture, found by what the message says.
+      await search(tester, 'Look');
+      expect(sent.body, 'Look');
+      expect(find.text('Found in a picture'), findsNothing);
+      await search(tester, '1205');
+      expect(
+        find.text('Pictures are found only by words that a device could read.'),
+        findsOneWidget,
+      );
     });
 
     _testDesktop('shows files in search and in followed threads', (

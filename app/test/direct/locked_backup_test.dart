@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/direct/locked_backup.dart';
+import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/own_login/models.dart';
 
 import 'fake_direct_server.dart';
@@ -108,6 +109,41 @@ void main() {
       expect(t.problems + next.problems, isEmpty);
     },
   );
+
+  test('files that the server still has come back by themselves', () async {
+    final (pc, t) = await setting();
+    // The server keeps the file, because one device is away.
+    final away = signIn(tess);
+    await approve(t, away);
+    final chat = pc.chatWith(tess);
+    await until(() => chat.devices.length == 3, 'the other one is in');
+    away.goOffline();
+    t
+        .chatWith(ann)
+        .send(
+          'Notes',
+          files: [
+            OutgoingFile(
+              name: 'notes.txt',
+              size: 5,
+              open: () => Stream.value(utf8.encode('Notes')),
+            ),
+          ],
+        );
+    await chat.shows(['Hello', 'Hi Ann', 'Notes']);
+    final id = chat.message('Notes').files.single.id;
+    final code = await turnOn(pc);
+    final next = await startOver(pc);
+    await isNow(next, DirectBackupState.locked);
+    expect(server.files.keys, contains(id));
+    await next.direct.restoreBackup(typed: code);
+    await until(
+      () => next.disk.folder
+          .listSync(recursive: true)
+          .any((one) => one.path.endsWith(id)),
+      'the file is there without asking for it',
+    );
+  });
 
   test('after that, nothing is added until there is a new code', () async {
     final (pc, _) = await setting();

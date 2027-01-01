@@ -48,6 +48,7 @@ it on beyond what GitHub's terms allow.
 | How to go from nothing to a server with friends on it | [Set up your first server](docs/first-server.md) |
 | Everything about running a server | [Self-hosting](docs/self-hosting.md) |
 | Everything about installing, updating and removing the app | [Installing](docs/installing.md) |
+| How scripts and button boxes can control the app | [Controlling Null9 from other programs](docs/control-from-programs.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Where each feature has its place in the app, and how much fits there | [Where things go](docs/design/where-things-go.md) |
@@ -57,6 +58,7 @@ it on beyond what GitHub's terms allow.
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How guest passes look, for members and guests | [Screens for guests](docs/design/guest-screens.md) |
 | How a spare server and taking over look | [Screens for a spare server](docs/design/spare-server-screens.md) |
+| How a stand-in for an absent owner looks | [Screens for a stand-in](docs/design/stand-in-screens.md) |
 | How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |

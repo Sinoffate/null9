@@ -34,6 +34,7 @@ class Account {
     this.status = const PersonStatus(),
     this.hasStatuses = true,
     this.knowsMovingIn = true,
+    this.movesInTogether = true,
   });
 
   Account.fromJson(Json json)
@@ -47,7 +48,8 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
-      knowsMovingIn = json['moves_in'] == true;
+      knowsMovingIn = json['moves_in'] == true,
+      movesInTogether = json['moves_in_inner_groups'] == true;
 
   final String id;
   final String username;
@@ -77,6 +79,9 @@ class Account {
   /// Whether the server takes what comes from an old one. False for one that is too old.
   final bool knowsMovingIn;
 
+  /// Whether that can have groups in groups.
+  final bool movesInTogether;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -89,6 +94,7 @@ class Account {
     status: status,
     hasStatuses: hasStatuses,
     knowsMovingIn: knowsMovingIn,
+    movesInTogether: movesInTogether,
   );
 }
 
@@ -203,6 +209,7 @@ class ServerDetails extends ServerSummary {
     this.seerrAddress,
     this.knowsSeerr = false,
     this.hasStreamReactions = false,
+    this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -249,6 +256,7 @@ class ServerDetails extends ServerSummary {
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
+      hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -380,6 +388,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
+  /// Whether people can guess who wins, in calls and on streams.
+  final bool hasPredictions;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -443,6 +454,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasStreamReactions: hasStreamReactions,
+    hasPredictions: hasPredictions,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
@@ -651,6 +663,8 @@ class Channel implements ListRow {
     this.unreadEvents = 0,
     this.mentions = 0,
     this.sound = const VoiceSound(),
+    this.slowModeSeconds,
+    this.slowModeWait = 0,
     this.forms = const [],
     this.isFormOnly = false,
     this.permissions = const {},
@@ -685,6 +699,8 @@ class Channel implements ListRow {
         final Json sound => VoiceSound.fromJson(sound),
         _ => const VoiceSound(),
       },
+      slowModeSeconds = json['slow_mode_seconds'] as int?,
+      slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
       permissions = permissionsIn(json['permissions']);
@@ -730,6 +746,13 @@ class Channel implements ListRow {
   /// Only voice channels use it.
   final VoiceSound sound;
 
+  /// How long each person waits between two messages, and 0 for not at all. Null if the
+  /// server is too old for it.
+  final int? slowModeSeconds;
+
+  /// How many seconds this person still had to wait when the server said this.
+  final int slowModeWait;
+
   /// The oldest first.
   final List<FormTitle> forms;
 
@@ -769,6 +792,8 @@ class Channel implements ListRow {
     unreadEvents: unreadEvents ?? this.unreadEvents,
     mentions: mentions ?? this.mentions,
     sound: sound,
+    slowModeSeconds: slowModeSeconds,
+    slowModeWait: slowModeWait,
     forms: forms,
     isFormOnly: isFormOnly,
     permissions: permissions ?? this.permissions,
@@ -789,6 +814,8 @@ class Caller {
     this.hasCameraOn = false,
     this.isCameraStopped = false,
     this.watchGroups = const [],
+    this.raisedHand,
+    this.breakMinutes,
   });
 
   Caller.fromJson(Json json)
@@ -805,7 +832,9 @@ class Caller {
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
-      ];
+      ],
+      raisedHand = json['raised_hand'] as int?,
+      breakMinutes = json['break_minutes'] as int?;
 
   /// By a moderator.
   final bool isMuted;
@@ -837,6 +866,12 @@ class Caller {
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
+  /// The place of their hand among the raised ones, from 1. Null while it is down.
+  final int? raisedHand;
+
+  /// For how many full minutes they have been on a break. Null without one.
+  final int? breakMinutes;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -849,6 +884,8 @@ class Caller {
       other.isRecording == isRecording &&
       other.hasCameraOn == hasCameraOn &&
       other.isCameraStopped == isCameraStopped &&
+      other.raisedHand == raisedHand &&
+      other.breakMinutes == breakMinutes &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -863,12 +900,15 @@ class Caller {
     hasCameraOn,
     isCameraStopped,
     Object.hashAll(watchGroups),
+    raisedHand,
+    breakMinutes,
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups)';
+      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
+      '$raisedHand, $breakMinutes)';
 }
 
 @immutable
@@ -953,12 +993,22 @@ class Reaction {
 /// A file that came with a message.
 @immutable
 class SharedFile {
-  const SharedFile({required this.id, required this.name, required this.size});
+  const SharedFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    this.hasWords = false,
+    this.loadBy,
+    this.isGone = false,
+  });
 
   SharedFile.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
-      size = json['size'] as int;
+      size = json['size'] as int,
+      hasWords = json['has_words'] as bool? ?? false,
+      loadBy = null,
+      isGone = false;
 
   final String id;
 
@@ -967,6 +1017,15 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+
+  /// Whether the device of whoever shared it read words in it.
+  final bool hasWords;
+
+  /// When the server deletes it, if this device has to have it before then.
+  final DateTime? loadBy;
+
+  /// Whether nobody can give it to this device any more.
+  final bool isGone;
 }
 
 /// A picture of a server's own, for messages and reactions there.
@@ -1022,6 +1081,54 @@ class EmojiList {
   late final Map<String, ServerEmoji> byName = {
     for (final one in all) one.name: one,
   };
+  late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
+}
+
+/// A moving picture that a server keeps for everyone there to send.
+@immutable
+class ServerGif {
+  const ServerGif({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+  });
+
+  ServerGif.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  /// Its content never changes.
+  final String id;
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+}
+
+/// All GIFs of a server.
+@immutable
+class GifList {
+  GifList(this.all, {required this.maxBytes});
+
+  GifList.fromJson(Json json)
+    : all = listOf(json['gifs'], ServerGif.fromJson),
+      maxBytes = json['max_bytes'] as int;
+
+  /// The newest first.
+  final List<ServerGif> all;
+
+  /// How much room they can take together.
+  final int maxBytes;
+
   late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
 }
 
@@ -1431,15 +1538,25 @@ class DecisionPage {
 }
 
 class MessagePage {
-  const MessagePage(this.messages, {this.hasMore = false});
+  const MessagePage(
+    this.messages, {
+    this.hasMore = false,
+    this.foundInPictures = const {},
+  });
 
   MessagePage.fromJson(Json json)
     : messages = listOf(json['messages'], Message.fromJson),
-      hasMore = json['has_more'] as bool;
+      hasMore = json['has_more'] as bool,
+      foundInPictures = {
+        ...(json['found_in_pictures'] as List? ?? const []).cast<String>(),
+      };
 
   /// Oldest first.
   final List<Message> messages;
   final bool hasMore;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
 }
 
 /// A thread that the person follows.
@@ -1572,16 +1689,21 @@ class CallGrant {
     required this.url,
     required this.token,
     this.screenLimits = const ScreenLimits(),
+    this.hasSigns = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
-      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json);
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      hasSigns = json['has_signs'] as bool? ?? false;
 
   final String url;
   final String token;
   final ScreenLimits screenLimits;
+
+  /// Whether the server knows raised hands and breaks. Older ones don't.
+  final bool hasSigns;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

@@ -150,6 +150,10 @@ class CallSounds {
     }
   }
 
+  /// Plays the sound for an open microphone before one opens by itself. It comes in any
+  /// case, because nobody pressed anything.
+  Future<void> signOpen() => _play(const [Tone.unmute], player: headsetPlayer);
+
   Future<void> _play(List<Tone> tones, {TonePlayer? player}) async {
     player ??= this.player;
     if (player == null) return;
@@ -162,6 +166,9 @@ class CallSounds {
       );
     }
   }
+
+  /// Says that someone else raised a hand.
+  void sayHandUp() => _announce(Tone.hand);
 
   /// Asks whether the person is still there.
   void askStillThere() {

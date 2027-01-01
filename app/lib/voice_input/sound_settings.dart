@@ -25,6 +25,7 @@ class SoundSettings extends StatefulWidget {
     this.sounds,
     this.appSounds,
     this.usesButton = false,
+    this.hasSigns = false,
   });
 
   final VoiceSettings settings;
@@ -51,6 +52,9 @@ class SoundSettings extends StatefulWidget {
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
   final bool usesButton;
+
+  /// Whether the person sees anything about raised hands.
+  final bool hasSigns;
 
   @override
   State<SoundSettings> createState() => _SoundSettingsState();
@@ -343,6 +347,31 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         ],
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Tell me about trouble with my microphone'),
+          subtitle: Text(
+            // A phone hands over the sound only after its own changes to it.
+            'Once in a call, if you are too quiet'
+            '${widget.usesButton ? '' : ' or distorted'}. It is checked on this '
+            'device, and never while you are muted.',
+          ),
+          value: settings.microphoneAlerts,
+          onChanged: (alerts) => _change(settings.withMicrophoneAlerts(alerts)),
+        ),
+        Text('What you hear', style: text.titleSmall),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Even out voices'),
+          subtitle: const Text(
+            'Brings quiet and loud people closer to the same volume, while they '
+            'talk. Only you hear the difference, and nobody is told. The volume '
+            'you set for a person still counts. Whispers, soundboards and music '
+            'channels stay as they are.',
+          ),
+          value: settings.evenVoices,
+          onChanged: (even) => _change(settings.withEvenVoices(even)),
+        ),
         if (widget.appSounds case final sounds?)
           sounds
         else if (widget.sounds case final player?) ...[
@@ -378,6 +407,21 @@ class _SoundSettingsState extends State<SoundSettings> {
             player: player,
             speakerId: settings.speakerId,
           ),
+          if (widget.hasSigns) ...[
+            Text('Sounds for raised hands', style: text.titleSmall),
+            Text(
+              'Only you hear it, when someone else in your call raises a hand. '
+              'Move the volume all the way down to turn it off.',
+              style: text.bodySmall,
+            ),
+            ToneSettings(
+              groups: ToneSettings.signs,
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.speakerId,
+            ),
+          ],
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(

@@ -14,7 +14,9 @@ use null9_server::{
     },
     pool,
     reports::host::{self, Action},
-    serve, spare, text, two_factor, update_tables, version,
+    serve,
+    spare::{self, OldMachine, OldSays, Verdict},
+    stand_ins, text, two_factor, update_tables, version,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
@@ -37,6 +39,9 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
+  give-server <server> <username>
+                              Give a server to another member. The server is its name, or its id
+                              if several have that name
   reports                     List the reports that only you can read
   report <code>               Show one of them
   report <code> file <number> Write a copy of a file in it to standard output
@@ -52,12 +57,28 @@ Usage: null9-server [command]
   untie-all                   Before another login service: take all accounts off the one until
                               now, and get a code for each person
   take-over [--main-is-off]   On a spare, take the place of the machine in charge
+  standing                    What the server on this machine says about its part: the state, its
+                              number, the group, the word for the host, and the record
+  newest-migration            The newest change to the database that this version knows
+  sign-move <number>          Sign that this machine is in charge from now on. It counts once
+                              keep-record has it
+  keep-record                 Keep a record of a move, while the server is stopped
+  arrive <number> <url> <address>
+                              Get ready for a server that moves here from that machine, with its
+                              record. The address is - if nobody knows it
+  who-answers                 What the other machine of a move says: on, off or nobody
+  open-door [--word <word> | --old-is-gone]
+                              After a move, serve everyone from this machine
+  take-back [--new-was-opened]
+                              After a move, go back to this machine
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
-delete-account reads the username from it once more, to confirm.
+delete-account reads the username from it once more, to confirm, and give-server the name of
+the server.
 reseal-two-factor and sign-record-again read the new key from it. deploy/spare.sh uses them.
+keep-record and arrive read the record from it. deploy/move.sh uses these and the ones around them.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -79,6 +100,7 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["give-server", server, username] => give_server(server, username).await,
         ["reports"] => reports().await,
         ["report", code] => read_report(code).await,
         ["report", code, "file", number] => copy_reported_file(code, number).await,
@@ -95,6 +117,17 @@ async fn main() -> ExitCode {
         ["sign-record-again"] => sign_record_again(),
         ["take-over"] => take_over(false).await,
         ["take-over", "--main-is-off"] => take_over(true).await,
+        ["standing"] => standing().await,
+        ["newest-migration"] => newest_migration(),
+        ["sign-move", number] => sign_move(number),
+        ["keep-record"] => keep_record(),
+        ["arrive", number, url, address] => arrive(number, url, address),
+        ["who-answers"] => who_answers().await,
+        ["open-door"] => open_door(OldSays::Nothing).await,
+        ["open-door", "--word", word] => open_door(OldSays::Word(word.into())).await,
+        ["open-door", "--old-is-gone"] => open_door(OldSays::Gone).await,
+        ["take-back"] => take_back(false).await,
+        ["take-back", "--new-was-opened"] => take_back(true).await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
         _ => Err(USAGE.into()),
@@ -371,6 +404,12 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
             Some(heir.id)
         }
     };
+    if !account.returns.is_empty() {
+        println!(
+            "These servers go back to whoever owned them before: {}.",
+            account.returns.join(", ")
+        );
+    }
     println!(
         "This deletes {username}'s account for everyone, with {} messages, {} files and {} \
          reactions. It cannot be undone.\nType the username again to go on:",
@@ -401,6 +440,39 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
     println!(
         "Deleted {username}. A running server removes the files from the disk within minutes."
     );
+    Ok(())
+}
+
+async fn give_server(server: &str, username: &str) -> Result<(), String> {
+    let username = text::username(username).map_err(explain)?;
+    let db = database().await?;
+    let mut looking = db.acquire().await.map_err(|e| e.to_string())?;
+    let gift = stand_ins::look_up_gift(&mut looking, server, &username).await.map_err(explain)?;
+    drop(looking);
+    let name = &gift.server_name;
+    println!("{username} gets the server {name}. Until now, {} owns it.", gift.owner);
+    if let Some(stand_in) = &gift.stand_in {
+        println!("{stand_in} is no longer the stand-in there, or asked to be.");
+    }
+    if let Some(old) = &gift.way_back {
+        println!("{old} can then no longer take the server back.");
+    }
+    println!(
+        "{} stays a member, and everyone there reads that you did this.\n\
+         Type the name of the server to go on:",
+        gift.owner
+    );
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .take(1000)
+        .read_line(&mut typed)
+        .map_err(|e| format!("Cannot read the name: {e}"))?;
+    if typed.trim() != name {
+        return Err("That is not the name of the server. Nothing was changed.".into());
+    }
+    stand_ins::give(&db, &gift).await.map_err(explain)?;
+    println!("{username} owns {name} now.");
     Ok(())
 }
 
@@ -473,13 +545,83 @@ async fn take_over(main_is_off: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Lets a container check itself without needing curl in the image.
-async fn healthcheck() -> Result<(), String> {
+fn machines() -> Result<spare::Settings, String> {
+    config::spare_settings()?.ok_or_else(|| "This machine has no number.".into())
+}
+
+fn read_record() -> Result<String, String> {
+    let mut record = String::new();
+    std::io::stdin()
+        .take(4096)
+        .read_to_string(&mut record)
+        .map_err(|e| format!("Cannot read the record: {e}"))?;
+    Ok(record.trim().to_owned())
+}
+
+/// The address at which the server on this machine reaches itself.
+fn own_address() -> Result<SocketAddr, String> {
     let mut address = config::listen_address()?;
     if address.ip().is_unspecified() {
         address.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
     }
-    ask_health(address).await
+    Ok(address)
+}
+
+async fn standing() -> Result<(), String> {
+    println!("{}", spare::standing_of(machines()?, own_address()?).await?);
+    Ok(())
+}
+
+fn newest_migration() -> Result<(), String> {
+    let newest = MIGRATOR.iter().map(|migration| migration.version).max();
+    println!("{}", newest.ok_or("There is none.")?);
+    Ok(())
+}
+
+fn sign_move(number: &str) -> Result<(), String> {
+    let number = number.parse().map_err(|_| USAGE)?;
+    println!("{}", spare::sign_move(machines()?, number)?);
+    Ok(())
+}
+
+fn arrive(number: &str, url: &str, address: &str) -> Result<(), String> {
+    let number = number.parse().map_err(|_| USAGE)?;
+    let at = match address {
+        "-" => None,
+        address => Some(address.parse().map_err(|_| USAGE)?),
+    };
+    let old = OldMachine { number, url: url.into(), at, until: None };
+    spare::arrive(machines()?, &read_record()?, old)
+}
+
+async fn who_answers() -> Result<(), String> {
+    let verdict = spare::who_answers(machines()?).await?;
+    println!(
+        "{}",
+        match verdict {
+            Verdict::Nobody => "nobody",
+            Verdict::Off => "off",
+            Verdict::On => "on",
+        }
+    );
+    Ok(())
+}
+
+fn keep_record() -> Result<(), String> {
+    spare::keep_record(machines()?, &read_record()?)
+}
+
+async fn take_back(new_was_opened: bool) -> Result<(), String> {
+    spare::take_back(&config::spare_dir()?, new_was_opened).await
+}
+
+async fn open_door(said: OldSays) -> Result<(), String> {
+    spare::open_door(&config::spare_dir()?, said).await
+}
+
+/// Lets a container check itself without needing curl in the image.
+async fn healthcheck() -> Result<(), String> {
+    ask_health(own_address()?).await
 }
 
 async fn ask_health(address: SocketAddr) -> Result<(), String> {

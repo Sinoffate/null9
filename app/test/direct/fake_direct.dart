@@ -42,6 +42,19 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
     for (final person in [tess, mako, vee]) person.id: person,
   };
 
+  @override
+  bool? connectDirectly = false;
+  @override
+  bool asksToConnect = false;
+  @override
+  Future<void> setConnectDirectly(bool isOn) async {
+    await did('connect directly $isOn');
+    change(() {
+      connectDirectly = isOn;
+      asksToConnect = false;
+    });
+  }
+
   final arriving = StreamController<DirectArrival>.broadcast();
   final clearing = StreamController<String>.broadcast();
   ApiException? problem;

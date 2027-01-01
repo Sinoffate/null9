@@ -138,6 +138,9 @@ abstract class MessageStore implements RustOpaqueInterface {
     required int most,
   });
 
+  /// The files of every message that is here and was not deleted, and of those that wait.
+  Future<List<KnownFile>> files();
+
   Future<void> forget({required String conversation});
 
   Future<void> forgetOldPackages({required PlatformInt64 now});
@@ -253,6 +256,11 @@ abstract class MessageStore implements RustOpaqueInterface {
     required String own,
     required BackupDraft draft,
     required List<String> ids,
+  });
+
+  Future<Uint8List?> sealed({
+    required String conversation,
+    required String nonce,
   });
 
   Future<List<FoundMessage>> search({required String words, required int most});
@@ -550,6 +558,39 @@ class HistoryCopy {
           file == other.file;
 }
 
+/// A file of a message that is here, or that waits to be sent.
+class KnownFile {
+  final String conversationId;
+
+  /// `<user id>:<session id>`, or nothing while the message waits on this device.
+  final String? from;
+
+  /// By the server's clock, or 0 while the message waits.
+  final PlatformInt64 sentAt;
+  final SealedFile file;
+
+  const KnownFile({
+    required this.conversationId,
+    this.from,
+    required this.sentAt,
+    required this.file,
+  });
+
+  @override
+  int get hashCode =>
+      conversationId.hashCode ^ from.hashCode ^ sentAt.hashCode ^ file.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KnownFile &&
+          runtimeType == other.runtimeType &&
+          conversationId == other.conversationId &&
+          from == other.from &&
+          sentAt == other.sentAt &&
+          file == other.file;
+}
+
 /// One entry of the line, as the server gives it. Times are milliseconds since 1970.
 class LineEntry {
   final PlatformInt64 number;
@@ -661,7 +702,7 @@ enum LineEventKind {
   out,
 }
 
-enum LineKind { proposal, commit, message, erased }
+enum LineKind { proposal, commit, message, erased, ended }
 
 /// A part of the locked backup that was loaded into a file.
 class LoadedPart {

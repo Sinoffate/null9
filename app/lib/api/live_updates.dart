@@ -7,8 +7,11 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../debug_log/debug_log.dart';
+import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
+import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -47,6 +50,9 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
     socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);
   } on WebSocketException catch (error) {
+    debugLog.add(
+      LiveRefused(RequestProblem.notNull9, status: error.httpStatusCode),
+    );
     if (error.httpStatusCode == HttpStatus.unauthorized) {
       throw const ApiException(
         ApiProblem.signedOut,
@@ -54,9 +60,21 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
       );
     }
     throw ApiException.offline;
-  } on IOException {
+  } on HandshakeException catch (error) {
+    debugLog.add(
+      LiveRefused(RequestProblem.notSecure, systemError: systemErrorOf(error)),
+    );
+    throw ApiException.offline;
+  } on IOException catch (error) {
+    debugLog.add(
+      LiveRefused(
+        RequestProblem.noConnection,
+        systemError: systemErrorOf(error),
+      ),
+    );
     throw ApiException.offline;
   } on TimeoutException {
+    debugLog.add(const LiveRefused(RequestProblem.tookTooLong));
     throw ApiException.offline;
   }
 }
@@ -173,6 +191,14 @@ sealed class LiveUpdate {
           count: one['count'] as int,
         ),
     ]),
+    'prediction_changed' => LivePrediction(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      prediction: Prediction.fromJson(
+        json['prediction'] as Json,
+        heardAt: DateTime.now(),
+      ),
+    ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_camera_stopped' => _moderated(json, CallModeration.cameraStopped),
@@ -211,6 +237,10 @@ sealed class LiveUpdate {
     ),
     'sign_in_rests' => LiveSignInRests(DateTime.parse(json['at'] as String)),
     'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
+    'hand_lowered' => LiveHandLowered(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
@@ -440,6 +470,21 @@ class LiveStreamReactions extends LiveUpdate {
   final List<StreamReaction> reactions;
 }
 
+/// A prediction that this device takes part in started, changed or ended.
+class LivePrediction extends LiveUpdate {
+  const LivePrediction({
+    required this.serverId,
+    required this.channelId,
+    required this.prediction,
+  });
+
+  final String serverId;
+  final String channelId;
+
+  /// Null if this version of the app can't show it.
+  final Prediction? prediction;
+}
+
 /// The reports on a server that this person can read are no longer as they were.
 class LiveReportsChanged extends LiveUpdate {
   const LiveReportsChanged(this.serverId, {this.isNew = false});
@@ -517,6 +562,14 @@ class LiveEventNotice extends LiveUpdate {
 class LiveEventReminderChanged extends LiveUpdate {
   const LiveEventReminderChanged(this.eventId);
   final String eventId;
+}
+
+/// Someone else lowered the hand that this person had raised in a call.
+class LiveHandLowered extends LiveUpdate {
+  const LiveHandLowered(this.channelId, {required this.by});
+
+  final String channelId;
+  final String by;
 }
 
 /// Another device changed a notification setting.
@@ -628,12 +681,23 @@ class LiveUpdates {
   }
 
   Future<void> _run(int attempt) async {
+    final since = Stopwatch()..start();
+    var isOpen = false;
+    var isBroken = false;
+    int? code;
+    void lost([Duration? retryIn]) => debugLog.add(
+      LiveLost(
+        wasOpen: isOpen,
+        code: code,
+        isUnreadable: isBroken,
+        retryIn: retryIn,
+      ),
+    );
     try {
       final socket = await connect();
       if (attempt != _attempt) return socket.close();
       _socket = socket;
       socket.send(jsonEncode({'type': 'resume', 'cursors': cursors()}));
-      var isBroken = false;
       await for (final text in socket.messages) {
         if (attempt != _attempt) return;
         if (isBroken) continue;
@@ -650,13 +714,20 @@ class LiveUpdates {
         if (update == null) continue;
         if (update is LiveReady) {
           _failures = 0;
+          isOpen = true;
+          debugLog.add(LiveOpened(since.elapsed));
           status.value = const LiveStatus(isConnected: true);
         }
         onUpdate(update);
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode case sessionEnded || sessionRests) return _end();
-      if (socket.closeCode == accountDeleted) {
+      code = socket.closeCode;
+      if (code case sessionEnded || sessionRests) {
+        lost();
+        return _end();
+      }
+      if (code == accountDeleted) {
+        lost();
         stop();
         return onAccountDeleted();
       }
@@ -667,7 +738,7 @@ class LiveUpdates {
       if (attempt != _attempt) return;
     }
     _socket = null;
-    tryLater();
+    lost(tryLater());
   }
 
   void _end() {
@@ -675,8 +746,8 @@ class LiveUpdates {
     onSignedOut();
   }
 
-  /// Connects again after a while, which grows with each failure.
-  void tryLater() {
+  /// Connects again after a while, which grows with each failure. Answers how long it waits.
+  Duration tryLater() {
     final seconds = min(_longestWait, 1 << min(_failures++, 5));
     // Spread out, so that a restarted server is not asked by everyone at once.
     final wait = Duration(
@@ -685,5 +756,6 @@ class LiveUpdates {
     status.value = LiveStatus(retryAt: DateTime.now().add(wait));
     _retry?.cancel();
     _retry = Timer(wait, start);
+    return wait;
   }
 }

@@ -57,22 +57,61 @@ async fn start(
     what: &str,
     make: impl FnOnce(HashMap<Uuid, bool>, Instant) -> Result<Kind>,
 ) -> Result<(StatusCode, Json<Shown>)> {
+    start_beside(app, caller, channel_id, None, what, make).await
+}
+
+/// The same, also for the people who watch a stream of this device. With one, nobody has to be
+/// in the call.
+async fn start_beside(
+    app: &App,
+    caller: &Caller,
+    channel_id: Uuid,
+    stream_id: Option<Uuid>,
+    what: &str,
+    make: impl FnOnce(HashMap<Uuid, bool>, Instant) -> Result<Kind>,
+) -> Result<(StatusCode, Json<Shown>)> {
     let mut db = app.db.acquire().await?;
-    let access = enter_to_play(app, &mut db, caller, channel_id).await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if stream_id.is_none() {
+        require_in_call(app, caller, channel_id)?;
+    }
+    // So that nobody holds two connections to the database.
+    drop(db);
+    access.require_in(channel_id, NEEDED)?;
     app.limits.round(caller.user_id)?;
+    let device = (caller.user_id, caller.session_id);
+    if let Some(stream_id) = stream_id
+        && !streams::is_running(&app.db, stream_id, device, channel_id).await?
+    {
+        return Err(Error::Conflict("This device does not stream that here."));
+    }
+    let mut db = app.db.acquire().await?;
     let name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
         .bind(caller.user_id)
         .fetch_one(&mut *db)
         .await?;
-    let people = people_in(app, &mut db, access.server_id, channel_id).await?;
-    // Again, because they may have left meanwhile.
-    require_in_call(app, caller, channel_id)?;
-    if people.len() < 2 {
-        return Err(Error::Conflict("You are the only one here."));
+    let mut people = people_in(app, &mut db, access.server_id, channel_id).await?;
+    let beside = stream_id.map(|_| places::Place {
+        server_id: access.server_id,
+        channel_id,
+        in_call: app.keys.is_in_call(device, channel_id),
+        stream_id,
+    });
+    match beside {
+        None => {
+            // Again, because they may have left meanwhile.
+            require_in_call(app, caller, channel_id)?;
+            if people.len() < 2 {
+                return Err(Error::Conflict("You are the only one here."));
+            }
+        }
+        // Those in the call have nothing to do with it.
+        Some(places::Place { in_call: false, .. }) => people.clear(),
+        Some(_) => {}
     }
     let now = Instant::now();
     let text = format!("{name} started {what}. Update Null9 to play.");
-    let round = Round::game(caller.user_id, text, make(people, now)?, now);
+    let round = Round { beside, ..Round::game(caller.user_id, text, make(people, now)?, now) };
     let shown = round.seen_by(caller.user_id, now);
     app.rounds.start(channel_id, round)?;
     Ok((StatusCode::CREATED, Json(shown)))
@@ -183,13 +222,21 @@ pub struct Verdict {
     counts: bool,
 }
 
+#[derive(Deserialize)]
+pub struct NewBingo {
+    #[serde(flatten)]
+    written: bingo::Written,
+    /// The person's own stream, if those who watch it can play too.
+    stream_id: Option<Uuid>,
+}
+
 pub async fn start_bingo(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
-    Json(written): Json<bingo::Written>,
+    Json(NewBingo { written, stream_id }): Json<NewBingo>,
 ) -> Result<(StatusCode, Json<Shown>)> {
-    start(&app, &caller, channel_id, "bingo", |people, _| {
+    start_beside(&app, &caller, channel_id, stream_id, "bingo", |people, _| {
         let people = people.into_keys().collect();
         Ok(Kind::Bingo(Bingo::deal(caller.user_id, written, people)?))
     })
@@ -236,7 +283,14 @@ async fn bingo(
     Path(place): Place,
     change: impl FnOnce(&mut Bingo, Instant) -> Result<bool>,
 ) -> Result<StatusCode> {
-    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    let access =
+        access::for_channel(&mut *app.db.acquire().await?, place.0, caller.user_id).await?;
+    match app.rounds.find(place)?.1 {
+        Some(beside) if beside.has(app, caller) => {}
+        Some(_) => return Err(Error::Conflict("This device does not watch that stream.")),
+        None => require_in_call(app, caller, place.0)?,
+    }
+    access.require_in(place.0, NEEDED)?;
     app.limits.round_answer(caller.user_id)?;
     let now = Instant::now();
     app.rounds.play(place, now, |kind| match kind {

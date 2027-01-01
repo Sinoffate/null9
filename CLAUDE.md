@@ -33,8 +33,9 @@ python3 -I scripts/test_review_comments.py
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
 python3 -I deploy/test_updates.py
-# The same, as root. It also needs openssl.
+# The same, as root. They also need openssl, and the second curl.
 python3 -I deploy/test_spare.py
+python3 -I deploy/test_move.py
 # After a change in deploy/invite.html or deploy/Caddyfile. Also needs Chrome or Chromium.
 python3 -I deploy/test_invite.py
 # After a change in tests/media/. Set up first, as its README says.
@@ -59,6 +60,8 @@ tests/front-window/desktop.sh gnome
 (cd tests/jam && PYTHONPATH=../media ../media/.venv/bin/python -m unittest)
 # After a change in tests/jam/homes/. Build it first, as its README says.
 (cd tests/jam/homes && build/jam-homes-test && python3 try.py build/jam-homes)
+# After a change in tests/networks/. The whole test is in its README.
+(cd tests/networks && python3 -m unittest)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 # After a change in tests/blur/. Set up score/ first, as its README says.

@@ -116,8 +116,9 @@ The spare does these in this order. If one fails, the door stays shut and the ne
    that way. Every other number that apps use to ask "what is new?" gets the same, such as `last_number` of private conversations.
 5. It deletes what [a restored backup](direct-messages.md#deleting-an-account-and-backups) leaves out for private messages, and asks each app to announce its device again, because the sign-ins may go on.
 6. It ends sign-ins if the copy is old.
+7. It starts every count of days for a [stand-in](stepping-in.md#counting-days) anew.
 
-In a planned change nothing is lost, so only steps 1 to 3 are needed.
+In a planned change nothing is lost, so only steps 1 to 3 and 7 are needed.
 
 **An app also remembers under which record it got its numbers.** If the record is another one now, it loads everything again, whatever the numbers say. That covers two spares that both gave out the same new numbers.
 
@@ -131,6 +132,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
+- ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
 
@@ -159,7 +161,7 @@ with Ed25519, `typ` `null9-takeover+jwt`, signed with `spare-key`.
 - **The main asks all other machines** every 10 seconds, and before it opens the door after a start. If one has a higher record, it stops at once: no answers, no calls.
 - **The check is in the Null9 server itself,** before it opens the door. Docker starts the containers again after a power cut without asking any script. In the trial the old main came back that way, and both took messages.
 - **A record that it can't read keeps the door shut.** Every server gets the folder for the record, also one that never had a spare. If a record lies there and the number, the key or the list of the machine is missing, the Null9 server doesn't start and says which one. So a lost
-  setting never opens a door. That is also why `spare.sh remove` leaves the settings in place, and the tunnel with nobody in it, if there ever was a takeover.
+  setting never opens a door. That is also why `spare.sh remove` leaves the number, the key and the list in place if there ever was a takeover or [a move](move-server.md). Only the tunnel goes.
 - **Apps carry it too.** An app that comes back to the old main shows it the record. The old main checks the signature and stops. A bare claim "there is a higher record" does nothing, or anyone could switch a server off with it.
 - An app that has a higher record never talks to a server with a lower one.
 - When a main starts and reaches no spare within 30 seconds, it serves. Otherwise a broken spare would keep the group out. So for a short time, two can serve people who can't reach the same machines. It ends with the first app or machine that

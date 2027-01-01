@@ -28,6 +28,7 @@ import 'look_preview.dart';
 import 'segments.dart';
 import 'parts.dart';
 import 'theme_files.dart';
+import 'thumb_choice.dart';
 
 /// Where people make the app their own. Every change shows at once.
 class LookPage extends StatefulWidget {
@@ -423,6 +424,9 @@ class _LookPageState extends State<LookPage> {
         Text(
           MediaQuery.disableAnimationsOf(context)
               ? 'Your system asks apps to move less, so they stay still.'
+              : _settings.triesNext
+              ? 'They also move in an open profile, unless you choose Never. That also '
+                    'holds emoji and GIFs still until you play one.'
               : 'They also move in an open profile, unless you choose Never.',
           style: TextStyle(fontSize: 14, color: context.palette.muted),
         ),
@@ -507,6 +511,11 @@ class _LookPageState extends State<LookPage> {
         padding: const EdgeInsets.only(top: 16),
         child: Problem('$problem Nothing was changed.'),
       ),
+    if (_settings.triesLater &&
+        Theme.of(context).platform == TargetPlatform.android) ...[
+      _heading('Arrange the app'),
+      ThumbChoice(settings: _settings),
+    ],
     if (_settings.hasFailed)
       const Padding(
         padding: EdgeInsets.only(top: 16),

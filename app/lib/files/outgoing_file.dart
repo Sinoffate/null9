@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../picture_words/outgoing_words.dart';
 import 'image_check.dart';
 import 'photo_details.dart';
 
@@ -12,6 +13,7 @@ class OutgoingFile {
     required this.size,
     required this.open,
     this.isCleaned = false,
+    this.gifId,
     this.pastedText,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
@@ -31,6 +33,9 @@ class OutgoingFile {
   /// Whether place, time and camera were taken out of it.
   final bool isCleaned;
 
+  /// Set for a GIF that the server keeps. It has the content already.
+  final String? gifId;
+
   /// What it was made from, if someone pasted a long text. Null for any other file.
   final String? pastedText;
 
@@ -39,6 +44,9 @@ class OutgoingFile {
 
   /// Whether the server has all of it.
   bool isUploaded = false;
+
+  /// The words in it, for the search. Null if nobody reads them.
+  OutgoingWords? words;
 }
 
 /// A file that someone picked, wherever it comes from.

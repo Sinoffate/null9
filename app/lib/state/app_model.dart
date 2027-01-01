@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../debug_log/debug_log.dart';
 import '../activity/game_sharing.dart';
+import '../control/programs.dart';
 import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
+import '../stream_log/stream_log.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -17,6 +20,7 @@ import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
 import '../headset/headset_buttons.dart';
+import '../phone_call/making_way.dart';
 import '../hotkeys/hotkeys.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
@@ -50,6 +54,7 @@ class AppModel extends ChangeNotifier {
     required this.settings,
     this.hotkeys,
     this.headset,
+    this.makingWay,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.voiceOutput,
@@ -58,22 +63,27 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.now = DateTime.now,
+    this.sayHandUp,
     this.games,
     this.plex,
     this.gameSwitcher,
+    this.programs,
     this.seerr,
     this.makeDirect,
     this.eraseDirect,
     this.loginBrowser,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
-  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
+    DebugLog? log,
+  }) : _log = log ?? debugLog,
+       _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
         _eraseLeftBehind(ServerAddress.parse(server), accountId);
   }
 
   final SessionStore store;
+  final DebugLog _log;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -93,6 +103,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't ask for the buttons of headsets.
   final HeadsetButtons? headset;
+
+  /// Null on a computer.
+  final MakingWay? makingWay;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;
@@ -119,6 +132,9 @@ class AppModel extends ChangeNotifier {
   /// The time of the day, for the sleep timer.
   final DateTime Function() now;
 
+  /// Plays the sound for someone else who raised a hand in the call.
+  final void Function()? sayHandUp;
+
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
 
@@ -127,6 +143,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone too.
   final GameSwitcher? gameSwitcher;
+
+  /// The programs that may control Null9. Null on a phone.
+  final Programs? programs;
 
   /// Their sign-ins to the Seerr of each server.
   final SeerrAccounts? seerr;
@@ -157,6 +176,14 @@ class AppModel extends ChangeNotifier {
 
   /// The person's own run timer.
   late final openRun = OpenRun(settings, presses: hotkeys?.presses);
+
+  /// How this device's last streams went.
+  late final streamLog = StreamLog(
+    settings,
+    voice.calls,
+    now: now,
+    streamerMode: streamerMode,
+  );
 
   /// Goes where the person wants to be when they start Null9.
   late final starter = Starter(settings, now: now);
@@ -358,6 +385,7 @@ class AppModel extends ChangeNotifier {
       settings: settings,
       games: games,
       makeDirect: makeDirect,
+      streamLog: streamLog,
       idleness: switch (idleTime) {
         final read? => (
           changes: settings,
@@ -368,6 +396,13 @@ class AppModel extends ChangeNotifier {
       },
     );
     opened.start();
+    streamLog.open(
+      '$address ${account.id}',
+      titleOf: (id) => switch (opened.streams.find(id)?.body) {
+        '' => null,
+        final title => title,
+      },
+    );
     unawaited(plex?.open('$address ${account.id}'));
     gameSwitcher?.open();
     if (seerr case final seerr?) {
@@ -458,6 +493,8 @@ class AppModel extends ChangeNotifier {
     starter.use(null);
     notice = reason;
     notifyListeners();
+    // Before the end of the session ends a stream, which would be counted.
+    streamLog.close();
     // Before anything that can fail.
     if (isByPerson) _forgetForms(closing);
     final directEnd = _closeDirect(closing, erases: isByPerson);
@@ -488,6 +525,8 @@ class AppModel extends ChangeNotifier {
     Future<bool> directEnd, {
     required bool isByPerson,
   }) async {
+    // It says when this device was in a call.
+    if (isByPerson) unawaited(_log.clear());
     final isDirectGone = await directEnd;
     final left = [
       if (!isDirectGone)
@@ -558,7 +597,9 @@ class AppModel extends ChangeNotifier {
     starter.dispose();
     session?.dispose();
     gameSwitcher?.dispose();
+    programs?.dispose();
     openRun.dispose();
+    streamLog.dispose();
     streamerMode.dispose();
     super.dispose();
   }

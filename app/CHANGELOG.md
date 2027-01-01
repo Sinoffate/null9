@@ -36,6 +36,10 @@ The first version of the app, for testing calls between a few people.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
+- When something goes wrong, open the debug log under Updates, also before you sign in. The app
+  writes down errors and how it is doing, but never messages, names, keys or sound. You can read
+  all of it, and save it to a file to give to someone. Null9 never sends it anywhere, and you can
+  turn it off in the settings.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
@@ -201,6 +205,12 @@ The first version of the app, for testing calls between a few people.
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
   on them on a phone.
+- Even out voices: quiet and loud people come closer to the same volume, only for you. It is off
+  until you turn it on in Null9 settings, under Voice and sound. The volume you set for a
+  person still counts.
+- Null9 tells you once in a call when you are hard to hear, or when your voice is distorted. It
+  checks that on your device, and never while you are muted. You can turn it off in the same
+  place. On Android it only notices when you are hard to hear.
 - Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
   quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
   get for you is in Null9 settings, under Voice and sound. This needs the newest server.
