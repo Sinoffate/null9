@@ -102,12 +102,19 @@ class Predictions extends ChangeNotifier {
     if (!_loading.add(channelId)) return;
     try {
       int before;
-      List<Prediction> found;
+      List<Prediction>? found;
       do {
         before = _news[channelId]!;
-        found = await _api.predictions(channelId);
+        try {
+          found = await _api.predictions(channelId);
+        } on ApiException {
+          // It comes again with the next connection, and news come by themselves.
+          found = null;
+        }
         if (_isDisposed) return;
+        // Whoever asked meanwhile waits for this too, also if it failed.
       } while (_news[channelId] != before);
+      if (found == null) return;
       _all.removeWhere(
         (_, one) => one.channelId == channelId && one.prediction.result == null,
       );
@@ -115,8 +122,6 @@ class Predictions extends ChangeNotifier {
         _take(channelId, prediction);
       }
       notifyListeners();
-    } on ApiException {
-      // It comes again with the next connection, and news come by themselves.
     } finally {
       _loading.remove(channelId);
     }
@@ -124,12 +129,25 @@ class Predictions extends ChangeNotifier {
 
   void onNews(String channelId, Prediction prediction) {
     _news.update(channelId, (count) => count + 1, ifAbsent: () => 1);
+    final before = _all[prediction.id]?.prediction.own;
     _take(channelId, prediction);
     notifyListeners();
+    final own = prediction.own;
+    final hasMovedPoints =
+        own != null &&
+        (prediction.result != null || own.points != before?.points);
+    // The points are for the whole server, but the server tells only of the one that changed.
+    final hasOthers = _all.values.any(
+      (one) =>
+          one.prediction.id != prediction.id && one.prediction.result == null,
+    );
+    if (hasMovedPoints && hasOthers) reload();
   }
 
   void _take(String channelId, Prediction prediction) {
     final found = (channelId: channelId, prediction: prediction);
+    // It can be on its way while this device leaves.
+    if (!_isHere(found)) return;
     // A new one takes the place of those that ended before.
     _all.removeWhere(
       (id, old) =>
@@ -157,11 +175,15 @@ class Predictions extends ChangeNotifier {
       _try(() => _api.askPrediction(channelId, asked));
 
   Future<String?> guess(Prediction on, {required int answer, int points = 0}) =>
-      _send(
-        on,
-        (channelId) =>
-            _api.guess(channelId, on.id, answer: answer, points: points),
-      );
+      _send(on, (channelId) async {
+        try {
+          await _api.guess(channelId, on.id, answer: answer, points: points);
+        } on ApiException catch (error) {
+          // It is closed, or the points are somewhere else by now.
+          if (error.problem == ApiProblem.conflict) reload();
+          rethrow;
+        }
+      });
 
   Future<String?> close(Prediction one) =>
       _send(one, (channelId) => _api.closePrediction(channelId, one.id));

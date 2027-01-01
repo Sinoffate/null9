@@ -130,11 +130,19 @@ class _AskWindowState extends State<AskWindow> {
       ),
     );
     if (!mounted) return;
-    if (problem == null) return Navigator.pop(context, true);
+    if (problem == null) return _leave();
     setState(() {
       _isSending = false;
       _problem = problem;
     });
+  }
+
+  /// Closes this window, and nothing else if the person closed it in the same moment.
+  void _leave() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) return Navigator.pop(context, true);
+    Navigator.of(context).removeRoute(route, true);
   }
 
   Widget _answer(int at) {

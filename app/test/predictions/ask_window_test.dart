@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/predictions/ask_window.dart';
@@ -114,6 +116,51 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final isClosedFirst in [false, true]) {
+    testWidgets(
+      isClosedFirst
+          ? 'closed while it asks, it closes nothing else'
+          : 'closes once it is asked',
+      (tester) async {
+        final answer = Completer<String?>();
+        bool? wasAsked;
+        await show(
+          tester,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => wasAsked = await showDialog<bool>(
+                context: context,
+                builder: (_) => AskWindow(
+                  isInCall: true,
+                  streamId: null,
+                  ask: (_) => answer.future,
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+          size: const Size(1280, 1100),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        await type(tester, ['Who wins?', 'Red', 'Blue']);
+        await tester.tap(button('Ask'));
+        await tester.pump();
+        if (isClosedFirst) {
+          tester.state<NavigatorState>(find.byType(Navigator)).pop();
+          // It is still on the screen, on its way out.
+          await tester.pump();
+          expect(find.byType(AskWindow), findsOneWidget);
+        }
+        answer.complete(null);
+        await tester.pumpAndSettle();
+        expect(find.byType(AskWindow), findsNothing);
+        expect(find.text('Open'), findsOneWidget);
+        expect(wasAsked, isClosedFirst ? isNull : isTrue);
+      },
+    );
+  }
 
   testWidgets('takes up to six answers', (tester) async {
     await window(tester);

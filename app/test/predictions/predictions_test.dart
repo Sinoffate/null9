@@ -104,6 +104,106 @@ void main() {
     expect(all.inCall('c1'), isNotNull);
   });
 
+  group('with one in the call and one beside a stream', () {
+    /// As the server would answer, with what Ann has on the first one.
+    void points(int left, {int on = 0}) => api.predictionsIn['c1'] = [
+      read(
+        predictionJson({
+          'points': left,
+          if (on > 0) 'own': {'answer': 0, 'points': on},
+        }),
+      ),
+      read(
+        predictionJson({
+          'id': 'p2',
+          'in_call': false,
+          'stream_id': 's1',
+          'points': left,
+        }),
+      ),
+    ];
+
+    Future<void> start(WidgetTester tester) async {
+      points(100);
+      all.follow({call: true, stream: true});
+      await tester.pump();
+      expect(all.onStream('s1')!.points, 100);
+      api.log.clear();
+    }
+
+    testWidgets('a guess on one takes the points from the other too', (
+      tester,
+    ) async {
+      await start(tester);
+      points(0, on: 100);
+      all.onNews('c1', api.predictionsIn['c1']!.first);
+      await tester.pump();
+      expect(all.onStream('s1')!.points, 0);
+      // Nothing moved, so nothing is asked.
+      api.log.clear();
+      all.onNews('c1', api.predictionsIn['c1']!.first);
+      await tester.pump();
+      expect(api.log, isEmpty);
+    });
+
+    testWidgets('the end of one gives them to the other too', (tester) async {
+      await start(tester);
+      points(0, on: 100);
+      all.onNews('c1', api.predictionsIn['c1']!.first);
+      await tester.pump();
+      points(200);
+      api.predictionsIn['c1']!.removeAt(0);
+      all.onNews(
+        'c1',
+        read(
+          closedJson({
+            'points': 200,
+            'own': {'answer': 0, 'points': 100, 'gets': 200},
+            'ended': {'why': 'settled', 'right': 0, 'returned': false},
+          }),
+        ),
+      );
+      await tester.pump();
+      expect(all.onStream('s1')!.points, 200);
+      expect(all.inCall('c1')!.result, isNotNull);
+    });
+
+    testWidgets('a guess that the server refuses asks for the points', (
+      tester,
+    ) async {
+      await start(tester);
+      points(0, on: 100);
+      const refusal = "You don't have that many points.";
+      api.failure = const ApiException(ApiProblem.conflict, refusal);
+      final sent = all.guess(all.onStream('s1')!, answer: 0, points: 50);
+      api.failure = null;
+      expect(await sent, refusal);
+      await tester.pump();
+      expect(all.onStream('s1')!.points, 0);
+    });
+  });
+
+  testWidgets('asks again if the first answer fails meanwhile', (tester) async {
+    final first = api.holdPredictions = Completer();
+    await join(tester, running: read(predictionJson()));
+    // The connection is lost, and there is a new one.
+    all.reload();
+    api.holdPredictions = null;
+    first.completeError(ApiException.offline);
+    await tester.pump();
+    expect(api.log, ['predictions c1', 'predictions c1']);
+    expect(all.inCall('c1'), isNotNull);
+  });
+
+  testWidgets('what comes after leaving is not kept', (tester) async {
+    await join(tester);
+    all
+      ..follow({})
+      ..onNews('c1', read(predictionJson()))
+      ..follow({call: false});
+    expect(all.inCall('c1'), isNull);
+  });
+
   testWidgets('a result is sent only after the time to undo it', (
     tester,
   ) async {

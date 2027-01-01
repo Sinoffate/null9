@@ -335,10 +335,17 @@ class _PredictionCardState extends State<PredictionCard> {
             ),
             Semantics(
               label: 'Points on it',
-              child: Choices<int?>(
-                all: {for (final step in _steps) step: '$step', null: 'All'},
-                chosen: _steps.contains(_stake) ? _stake : null,
-                onChosen: (points) => setState(() => _wanted = points),
+              child: Choices<int>(
+                all: {
+                  // What someone put on it before can be none of the usual steps.
+                  for (final step in {..._steps, _stake}.toList()..sort())
+                    if (step < available) step: '$step',
+                  available: 'All',
+                },
+                chosen: _stake,
+                onChosen: (points) => setState(
+                  () => _wanted = points == available ? null : points,
+                ),
               ),
             ),
           ],

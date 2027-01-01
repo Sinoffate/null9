@@ -135,6 +135,23 @@ void main() {
     expect(api.log, ['guess c1 p1 0 100']);
   });
 
+  testWidgets('a guess with other points does not become everything', (
+    tester,
+  ) async {
+    await card(
+      tester,
+      predictionJson({
+        'points': 170,
+        'own': {'answer': 1, 'points': 30},
+      }),
+    );
+    await press(tester, 'Change');
+    expect(find.text('30'), findsOneWidget);
+    await press(tester, 'Under 5 minutes');
+    await press(tester, 'Guess');
+    expect(api.log, ['guess c1 p1 0 30']);
+  });
+
   testWidgets('offers no more points than there are', (tester) async {
     await card(tester, predictionJson({'points': 20}));
     expect(find.text('10'), findsOneWidget);
