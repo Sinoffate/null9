@@ -20,6 +20,7 @@ use crate::{
     files::{self, File},
     forms,
     free_times::{self, FreeTimes},
+    later,
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -641,6 +642,9 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
         let event = Event::DecisionsChanged { channel: message.channel_id };
         events::emit(db, server_id, event).await?;
     }
+    for person in later::forget_messages(db, &[message.id]).await? {
+        events::tell_person(db, person, Personal::LaterChanged).await?;
+    }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
     events::emit(db, server_id, event).await?;
     Ok(true)
@@ -671,6 +675,51 @@ pub async fn mark_read(
     .await?;
     if let Some(seq) = read {
         let change = Personal::ChannelRead { channel_id, seq };
+        events::tell_person(&mut tx, caller.user_id, change).await?;
+        tx.commit().await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sets how far the person has read back to just before this message: in its thread if it is a
+/// reply, and in its channel otherwise. Never moves forwards, because then something in between
+/// would count as read that they never saw.
+pub async fn mark_unread(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let (message, access) = find_visible(&mut tx, message_id, caller.user_id).await?;
+    if message.deleted {
+        return Err(Error::NotFound);
+    }
+    let before = message.seq - 1;
+    if let Some(root_id) = message.thread_root_id {
+        threads::mark_unread(&mut tx, &access, root_id, before).await?;
+        tx.commit().await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if message.is_stream {
+        return Err(Error::Conflict("A stream is never unread, only what people write about it."));
+    }
+    // Without a marker, they read nothing since they joined.
+    let read: Option<i64> = sqlx::query_scalar(
+        "UPDATE read_markers r SET seq = greatest($3, m.joined_seq),
+             seen_seq = greatest(r.seq, r.seen_seq)
+         FROM members m
+         WHERE r.user_id = $1 AND r.channel_id = $2 AND m.user_id = $1 AND m.server_id = $4
+             AND r.seq > greatest($3, m.joined_seq)
+         RETURNING r.seq",
+    )
+    .bind(caller.user_id)
+    .bind(message.channel_id)
+    .bind(before)
+    .bind(access.server_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(seq) = read {
+        let change = Personal::ChannelRead { channel_id: message.channel_id, seq };
         events::tell_person(&mut tx, caller.user_id, change).await?;
         tx.commit().await?;
     }

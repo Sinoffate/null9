@@ -147,6 +147,8 @@ pub enum Personal {
         channel_id: Uuid,
         message_id: Uuid,
     },
+    /// The list of messages that the person keeps for later changed.
+    LaterChanged,
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
         server_id: Uuid,

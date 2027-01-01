@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members,
+    friends, later, members,
     own_login::ties,
     reports,
     servers::{self, Handover},
@@ -317,6 +317,8 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     }
     tasks::forget_messages(&mut tx, &messages).await?;
     decisions::forget_messages(&mut tx, &messages).await?;
+    // Apps load everything again after this, so nobody has to be told.
+    later::forget_messages(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         for query in [

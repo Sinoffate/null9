@@ -70,6 +70,7 @@ mod invites;
 mod join_sounds;
 mod keys;
 mod knocks;
+mod later;
 mod layers;
 mod limits;
 mod live;
@@ -683,6 +684,10 @@ fn router(app: App) -> Router {
         .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
+        .route("/messages/{message}/unread", put(messages::mark_unread))
+        .route("/messages/{message}/later", put(later::keep).delete(later::done))
+        .route("/me/later", get(later::list))
+        .route("/me/later/gone", delete(later::saw_gone))
         .route("/servers/{server}/threads", get(threads::list))
         .route("/servers/{server}/streams", get(streams::list))
         .route("/servers/{server}/events", get(planned::list).post(planned::create))

@@ -83,6 +83,8 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 
 **Done when:** someone reads a question on the phone at the bus stop, and answers it in the evening without searching.
 
+**The server's part is built.** [For later](../server-api.md#for-later) and "Marking as unread" under [Messages](../server-api.md#messages) say how it works.
+
 - **"Mark as unread"** in the menu of a message: the channel shows as unread from there on, on all your devices.
 - **"Keep for later"** in the same menu, in the group "Keep": the message goes on a list that only you see, a tab "For later" in "Catch up". A press leads back to it, and "Done" takes it off.
 - **This is "Save for me"** from step 6 of the [roadmap](../roadmap.md), which comes earlier this way. Reminders at a time stay there.

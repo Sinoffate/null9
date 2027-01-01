@@ -654,7 +654,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_later`, for those that know [for later](#for-later), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -1703,6 +1703,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
+| `PUT /messages/{message}/unread` | | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
 | `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`?, `is_planned`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
@@ -1783,7 +1784,15 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
-- **Reading** never moves backwards, and is shared by all of a person's devices.
+- **Reading** is shared by all of a person's devices. `read` never moves backwards, so that a slow
+  device can't undo what a faster one has read.
+- **Marking as unread** sets how far the person has read back to just before a message. For a reply,
+  that is in its thread, which they then follow if they did not. Otherwise it is in the channel. It never
+  moves forwards: if the message is unread already, nothing changes. Messages of their own and those from before they
+  joined still don't count. Their devices get `channel_read` or `thread_read` with a lower `seq`, or `thread_followed`. An
+  app that has the channel open must not send `read` again because of that, only once the person
+  has left it and comes back. Phones don't tell of the same messages again.
+  A deleted message answers `404`, and the message of a stream `409`.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
   It also looks at the [words in pictures](#words-in-pictures). The text and each picture are searched
@@ -2025,6 +2034,35 @@ Each text channel keeps a list of what was decided. Every decision is a message 
 - **Live.** Each change arrives as `decisions_changed`, and as `message_updated` for every message whose
   `decision` is different now. That leaves `edited_at` alone, makes nothing unread and notifies
   nobody.
+
+### For later
+
+Messages that someone wants to answer or read again later. The list is theirs alone: nobody else
+can ask for it or is told, also not whoever wrote the message. It works in all
+servers that the person is in, and not for [private messages](#private-messages), which apps
+keep on the device.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/later?before=&limit=` | | |
+| `PUT /messages/{message}/later` | | `view_channel` |
+| `DELETE /messages/{message}/later` | | |
+| `DELETE /me/later/gone` | | |
+
+- **The list** has the `entries`, the last one kept first, and `has_more`. Each has its `number`, `server_id` and the
+  `message` as it is now. Page with the `number` of the last one as `before`. `message_ids` has the ids of
+  all entries, also of those on other pages, so that an app knows which messages are kept.
+- **Keeping** a message again changes nothing, also not its place. Replies can be kept too.
+- **Full.** The list holds 200 messages, and another one answers `409`. Nothing is thrown away to make room.
+- **Done** is `DELETE`. It answers `204`, also for a message that is not on the list.
+- **What leaves by itself:** a message that is deleted, or hidden because of a [report](#reports), and everything in a
+  server that the person leaves. What is in a channel that they can't see any more goes the next time that the list is
+  loaded or full. None of it comes back. `gone` in the list says how many left it this way, never which ones. Once the
+  person has seen the number, send `DELETE /me/later/gone`, and it starts at 0 again.
+- **Live.** Their own devices get `later_changed` when they keep a message or take one off, when one is deleted, when they
+  leave a server, and when `gone` starts again. Load the list again then, and also after `resync`, `channels_changed` and `access_changed`.
+- The server stores only the ids of the messages and their order, no words and no times. Of those that are `gone`, it keeps only
+  that there was one.
 
 ### Counters
 
@@ -3707,7 +3745,7 @@ start from now. The server then sends:
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `stream_reactions` | People reacted to a stream that this device watches or sends | See [Reactions to a stream](#reactions-to-a-stream) |
-| `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
+| `channel_read` | Another device read `channel_id` up to `seq`, or [marked something as unread](#messages) there. Then `seq` is lower than before | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
 | `call_camera_stopped`, `call_camera_allowed` | The same for their camera | Say who did it. Keep the camera off |
@@ -3723,6 +3761,7 @@ start from now. The server then sends:
 | `report_handled` | Something that the person reported in `server_id` was closed | Say so once, without an outcome |
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
+| `later_changed` | The messages that the person keeps [for later](#for-later) changed, on any device | Load `GET /me/later` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
