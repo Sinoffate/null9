@@ -84,14 +84,17 @@ struct Video {
 pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> Result<Json<Call>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::CONNECT)?;
-    let (kind, name): (Kind, String) = sqlx::query_as(
-        "SELECT c.kind, u.display_name FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
+    let (kind, name, allows_visitors): (Kind, String, bool) = sqlx::query_as(
+        "SELECT c.kind, u.display_name, c.allows_visitors FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
     )
     .bind(channel_id)
     .bind(caller.user_id)
     .fetch_one(&mut *db)
     .await?;
+    let is_let_in = allows_visitors && app.knocks.is_visitor(channel_id, caller.user_id);
+    if !access.may_be_in_call(channel_id, is_let_in) {
+        access.require_in(channel_id, Permissions::CONNECT)?;
+    }
     if kind != Kind::Voice {
         return Err(Error::Forbidden("Text channels do not hold calls."));
     }
@@ -525,8 +528,8 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .into_iter()
     .collect();
     let channel_ids: Vec<Uuid> = devices.iter().map(|d| d.channel_id).collect();
-    let channels: HashMap<Uuid, (Uuid, i32, Option<i32>)> = sqlx::query_as(
-        "SELECT c.id, c.server_id, s.max_cameras, t.max_people FROM channels c
+    let channels: HashMap<Uuid, (Uuid, i32, Option<i32>, bool)> = sqlx::query_as(
+        "SELECT c.id, c.server_id, s.max_cameras, t.max_people, c.allows_visitors FROM channels c
          JOIN servers s ON s.id = c.server_id
          LEFT JOIN temporary_channels t ON t.channel_id = c.id
          WHERE c.id = ANY($1) AND c.kind = 'voice'",
@@ -535,8 +538,8 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .fetch_all(&mut *db)
     .await?
     .into_iter()
-    .map(|(id, server, max_cameras, max_people): (Uuid, Uuid, i32, Option<i32>)| {
-        (id, (server, max_cameras, max_people))
+    .map(|(id, server, max_cameras, max_people, allows_visitors)| {
+        (id, (server, max_cameras, max_people, allows_visitors))
     })
     .collect();
 
@@ -589,6 +592,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
                 guests.push(Guest {
                     channel_id: device.channel_id,
                     user_id: owner.0,
+                    is_let_in: false,
                     max_people: None,
                     permissions: direct::CALL_RIGHTS,
                 });
@@ -599,18 +603,28 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             .owner()
             .filter(|owner| sessions.contains(owner) || without_account.contains_key(owner));
         let channel = channels.get(&device.channel_id);
-        let (Some((user, session)), Some(&(server, max_cameras, max_people))) = (owner, channel)
+        let (Some((user, session)), Some(&(server, max_cameras, max_people, allows_visitors))) =
+            (owner, channel)
         else {
             // Signed out, the channel is gone, or this server never let them in.
             fixes.push((device, Fix::Remove));
             continue;
         };
         let access = known.get(&server).and_then(|people| people.get(&user));
-        let permissions = match without_account.get(&(user, session)) {
+        let guest = without_account.get(&(user, session));
+        let permissions = match guest {
             Some(guest) => guest.in_channel(device.channel_id),
             None => access.map_or(Permissions::NONE, |access| access.channel(device.channel_id)),
         };
-        if !permissions.contains(Permissions::CONNECT) {
+        // A guest has only their pass, and can't be let in to anything else.
+        let is_let_in = guest.is_none() && app.knocks.is_visitor(device.channel_id, user);
+        // A visit is only for the call itself.
+        let visits = allows_visitors && is_let_in && !device.is_of_share();
+        let may_be_in = match guest {
+            Some(_) => permissions.contains(Permissions::CONNECT),
+            None => access.is_some_and(|access| access.may_be_in_call(device.channel_id, visits)),
+        };
+        if !may_be_in {
             fixes.push((device, Fix::Remove));
             continue;
         }
@@ -631,6 +645,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             user_id: user,
             max_people,
             permissions,
+            is_let_in,
         });
     }
     let too_many = app.seats.assign(&guests);

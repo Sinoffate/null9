@@ -293,6 +293,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -410,6 +411,14 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
+                Ok(told) = knocks.recv() => {
+                    let Caller { user_id, session_id, .. } = feed.wire.caller;
+                    let is_inside =
+                        || app.keys.is_in_call((user_id, session_id), told.channel_id);
+                    if told.to.contains(&user_id) && (!told.only_inside || is_inside()) {
+                        feed.wire.send(&*told.news).await?;
                     }
                 }
                 news = rounds.recv() => {

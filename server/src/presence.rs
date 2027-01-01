@@ -66,6 +66,9 @@ pub struct InCall {
     /// Their place among the raised hands, from 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     raised_hand: Option<usize>,
+    /// Who let them in, for this visit only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    let_in_by: Option<Uuid>,
     /// For how many full minutes they have been on a break. Only while they are muted.
     #[serde(skip_serializing_if = "Option::is_none")]
     break_minutes: Option<u64>,
@@ -425,6 +428,7 @@ async fn find(
                 in_call.muted_by_game = app.rounds.mutes(channel, *user, Instant::now());
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
+                in_call.let_in_by = app.knocks.let_in_by(channel, *user);
                 in_call.recording = recording.contains(&(channel, *user));
                 if let Some((guest, muted)) = without_account.get(user) {
                     in_call.muted |= *muted;

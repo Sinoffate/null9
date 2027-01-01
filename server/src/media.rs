@@ -161,7 +161,8 @@ pub fn sources(permissions: Permissions) -> Vec<&'static str> {
     if permissions.contains(Permissions::USE_CAMERA) {
         sources.push("camera");
     }
-    if permissions.contains(Permissions::SHARE_SCREEN) {
+    // A visitor lacks `connect`, and a visit is not for sharing.
+    if permissions.contains(Permissions::SHARE_IN_CALL) {
         sources.push("screen_share");
         if permissions.contains(Permissions::SEND_SHARE_SOUND) {
             sources.push("screen_share_audio");

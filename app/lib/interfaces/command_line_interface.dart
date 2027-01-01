@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call_check/check_window.dart';
 import '../api/models.dart';
+import '../forms/channel_form.dart';
+import '../forms/form_window.dart';
 import '../screens/call_places.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
@@ -141,8 +143,20 @@ class _CommandLineViewState extends State<CommandLineView> {
             : null,
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
+        fillIn: switch (_host.session.channel) {
+          final channel? when _host.isChannelOpen => (form) => unawaited(
+            _fillIn(channel, form),
+          ),
+          _ => null,
+        },
       ),
     );
+  }
+
+  Future<void> _fillIn(Channel channel, FormTitle form) async {
+    if (await fillInForm(context, _host.session, channel, form) && mounted) {
+      _onSent();
+    }
   }
 
   void _askVolume(String name) {
