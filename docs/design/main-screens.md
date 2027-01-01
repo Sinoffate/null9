@@ -1231,6 +1231,41 @@ little height is left, the monitors are only names at the top, and the street sc
 
 ![Power lines on a phone, during a call](android-power-lines.png)
 
+### Starship bridge
+
+![The bridge of a starship with four made-up creatures at their desks, and a shared screen on the main screen](desktop-starship-bridge.png)
+
+- Voice channels are the decks of a ship. "Join" on a deck is the only way to join a call, and the
+  deck says first who records. "Look" stands there where a person may not join. The number of a
+  deck is only its place in the list, so a screen reader leaves it out.
+- Everyone in this person's call sits at a desk on the bridge. This person has the red chair. The
+  look of a creature comes only from the account's id. Whoever talks has the sign of sound waves and
+  lights on the desk that move. Mutes, recordings and warnings have the usual signs.
+- They stay there while another server is open, as in every interface with people. Their menu then
+  has only the volume, because the rest of it would act on the server on screen.
+- The desks are as large as the window lets them be. In a full call the places go as on the old
+  radio. A long name is cut on a desk, and is whole when pointed at, for a screen reader and in
+  the menu of the person.
+- What this person watches is on the main screen, with the same picture, checks, questions and
+  buttons as the [usual page](#watching-a-shared-screen). "Watch" is the only way to start, and
+  several screens are in a menu, which also leads to all of them side by side. Without anything to
+  watch, there are stars.
+- Text channels are the log. Amber means something new. The log can be closed for a larger bridge.
+- Mute, deafen and leave stay where they are when someone shares or a warning appears. What is
+  shared has a card between them and the panel about the call, or above both in a narrow window.
+- Stars and lights move only while someone in the call talks, as the fish of the dive.
+
+On a phone the log, the bridge and the decks are below each other. Held sideways during a call, the
+bridge comes first, and the log is one row that slides sideways.
+
+![The starship bridge on a phone, during a call](android-starship-bridge.png)
+
+![The starship bridge on a phone held sideways](android-starship-bridge-sideways.png)
+
+The main screen is `app/lib/interfaces/scene_screen.dart`, and any interface can have one. It asks
+for a stream only through `InterfaceHost.watch`. `CallDock.holdsButtonsStill` keeps the buttons in
+their place.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

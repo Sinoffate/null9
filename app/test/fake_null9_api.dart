@@ -140,6 +140,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),
   ];
+
+  /// Of a server that has others than [memberList].
+  final membersOn = <String, List<Member>>{};
   final List<Message> posted = [];
   final List<String> log = [];
 
@@ -796,7 +799,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<List<Member>> members(String serverId) async {
     _check('members $serverId');
     await holdMembers?.future;
-    return memberList;
+    return membersOn[serverId] ?? memberList;
   }
 
   /// Who can see a channel. Everyone, if a channel is not in it.

@@ -18,7 +18,8 @@ enum SceneFont {
   oldStandard('Old Standard TT', 'OldStandardTT'),
   oswald('Oswald', 'Oswald'),
   dotGothic16('DotGothic16', 'DotGothic16', '-Regular'),
-  zenOldMincho('Zen Old Mincho', 'ZenOldMincho', '-Medium');
+  zenOldMincho('Zen Old Mincho', 'ZenOldMincho', '-Medium'),
+  chakraPetch('Chakra Petch', 'ChakraPetch');
 
   const SceneFont(this._family, this._file, [this._weight = '']);
 
