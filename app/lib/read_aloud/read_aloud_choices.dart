@@ -7,6 +7,7 @@ extension type ReadAloudChoices(Settings settings) {
   static const _voice = 'read_aloud.voice';
   static const _volume = 'read_aloud.volume';
   static const _speed = 'read_aloud.speed';
+  static const _private = 'read_aloud.private';
   static const _channel = 'read_aloud.channel.';
 
   /// Only for who tries what comes after 0.5.0.
@@ -28,6 +29,10 @@ extension type ReadAloudChoices(Settings settings) {
   double get speed =>
       (settings.choice<num>(_speed) ?? 1).toDouble().clamp(0.5, 2);
   set speed(double speed) => settings.setChoice(_speed, speed);
+
+  /// Private messages too. The switch for reading doesn't turn this on.
+  bool get readsPrivate => settings.choice<bool>(_private) ?? false;
+  set readsPrivate(bool on) => settings.setChoice(_private, on ? true : null);
 
   bool reads(String channelId) =>
       settings.choice<bool>('$_channel$channelId') ?? false;

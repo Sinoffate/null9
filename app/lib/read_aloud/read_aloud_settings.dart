@@ -74,10 +74,15 @@ class _ReadAloudSettingsState extends State<ReadAloudSettings> {
           ),
           if (choices.isOn && voices != null && !hasNone) ...[
             if (_readAloud.problem != null)
-              const ListTile(
-                leading: Icon(Icons.warning_amber),
-                title: Text('The voice could not read the last message'),
-                subtitle: Text('Try another voice.'),
+              ListTile(
+                leading: const Icon(Icons.warning_amber),
+                title: const Text('The voice could not read the last message'),
+                subtitle: Text(
+                  _readAloud.problem == SpeechProblem.tooSlow
+                      ? 'It took too long. That can happen the first time after '
+                            'this device started.'
+                      : 'Try another voice.',
+                ),
               ),
             _voice(voices),
             _slider(
@@ -96,6 +101,16 @@ class _ReadAloudSettingsState extends State<ReadAloudSettings> {
               label: '${choices.speed.toStringAsFixed(1)}×',
               onChanged: (speed) => choices.speed = speed,
             ),
+            if (widget.session.direct != null)
+              SwitchListTile(
+                title: const Text('Read private messages too'),
+                subtitle: const Text(
+                  'Never in streamer mode, and not from people whose request you '
+                  "haven't accepted.",
+                ),
+                value: choices.readsPrivate,
+                onChanged: (on) => choices.readsPrivate = on,
+              ),
             const ListTile(
               title: Text('Channels to read'),
               subtitle: Text(

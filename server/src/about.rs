@@ -10,7 +10,7 @@ use crate::{
     auth::ClientAddress,
     error::{Error, Result, invalid},
     extract::Json,
-    setup, text,
+    own_login, setup, text,
 };
 
 const YOUNGEST_AGE: u8 = 16;
@@ -93,6 +93,10 @@ pub struct Shown {
     #[serde(flatten)]
     about: About,
     needs_setup: bool,
+    /// How many other machines hold a copy of everything that this server can read.
+    spares: usize,
+    /// Another way to sign in, if there is one.
+    login_service: Option<own_login::Shown>,
 }
 
 pub async fn show(
@@ -101,7 +105,9 @@ pub async fn show(
 ) -> Result<Json<Shown>> {
     app.limits.stranger(address)?;
     let needs_setup = setup::is_needed(&app).await?;
-    Ok(Json(Shown { about: app.config.about.clone(), needs_setup }))
+    let spares = app.config.spare.as_ref().map_or(0, |spare| spare.count());
+    let login_service = own_login::show_strangers(&app).await?;
+    Ok(Json(Shown { about: app.config.about.clone(), needs_setup, spares, login_service }))
 }
 
 #[cfg(test)]

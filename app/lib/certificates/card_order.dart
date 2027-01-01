@@ -8,8 +8,21 @@ import '../security_keys/key_order.dart' show bytesFrom, textFrom;
 import '../two_factor/models.dart';
 import 'certificate.dart';
 
-/// What a signature is for. The number is part of what the card signs.
-enum CardPurpose { signIn, change, add, updateServer }
+/// What a signature is for. The number is part of what the card signs, and
+/// `docs/server-api.md` lists them all.
+enum CardPurpose {
+  signIn(1),
+  change(2),
+  add(3),
+  updateServer(4),
+  startOver(5),
+  giveServer(9),
+  deleteServer(10);
+
+  const CardPurpose(this.number);
+
+  final int number;
+}
 
 /// What a smart card is asked to sign, for one server only.
 ///
@@ -53,7 +66,7 @@ class CardOrder {
     final start = BytesBuilder()
       ..add(ascii.encode('Null9 certificate check v1'))
       ..addByte(0)
-      ..addByte(purpose.index + 1)
+      ..addByte(purpose.number)
       ..addByte(name.length >> 8)
       ..addByte(name.length & 0xff)
       ..add(name)

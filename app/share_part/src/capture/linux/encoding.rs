@@ -8,7 +8,7 @@ use livekit::webrtc::prelude::I420Buffer;
 
 use super::card::{Card, Failed, Planes, Shape};
 use super::marks::Marks;
-use crate::capture::{Picture, Wanted};
+use crate::capture::{Picture, Ruled, Wanted};
 use crate::cover::Mark;
 use crate::protocol::{Encoder, Format};
 use crate::rebuild::Rebuilder;
@@ -117,8 +117,9 @@ pub struct Encoding<C> {
     failures: u32,
     /// Once this is false, the processor has to do it.
     works: bool,
-    /// Once this is set, it makes nothing newer than H.264.
-    is_only_h264: bool,
+    /// The format that the failures were with.
+    format: Format,
+    ruled: Ruled,
     is_key_due: bool,
     start: Instant,
 }
@@ -133,7 +134,8 @@ impl<C: Card + Send + 'static> Encoding<C> {
             open: None,
             failures: 0,
             works,
-            is_only_h264: false,
+            format: Format::H264,
+            ruled: Ruled::default(),
             is_key_due: false,
             start,
         }
@@ -155,14 +157,12 @@ impl<C: Card + Send + 'static> Encoding<C> {
         if self.works && self.give(picture, mark, wanted.frame_rate, show).is_err() {
             // The next picture tries again. Closing a driver that hangs may never end, which must
             // not hold up the share.
-            let was_newer =
-                self.open.as_ref().is_some_and(|open| open.shape.format != Format::H264);
             if let Some(open) = self.open.take() {
                 thread::spawn(move || drop(open));
             }
             self.failures += 1;
-            if self.failures == MOST_FAILURES && was_newer {
-                self.is_only_h264 = true;
+            if self.failures == MOST_FAILURES && self.format != Format::H264 {
+                self.ruled.out(self.format);
                 self.failures = 0;
             }
             self.works = self.failures < MOST_FAILURES;
@@ -207,7 +207,11 @@ impl<C: Card + Send + 'static> Encoding<C> {
 
     /// Makes sure that there is an encoder for this. False if none works.
     fn prepare(&mut self, captured: (u32, u32), wanted: &Wanted) -> bool {
-        let format = if self.is_only_h264 { Format::H264 } else { wanted.format };
+        let format = self.ruled.instead_of(wanted.format);
+        if self.format != format {
+            self.format = format;
+            self.failures = 0;
+        }
         let size = fit(captured, wanted.height);
         let shape = Shape { size, frame_rate: wanted.frame_rate, format };
         if let Some(open) = &mut self.open
@@ -251,7 +255,8 @@ impl<C: Card + Send + 'static> Encoding<C> {
         self.open = find(shape);
         if self.open.is_none() && format != Format::H264 {
             // It would only look again for every change of the size.
-            self.is_only_h264 = true;
+            self.ruled.out(format);
+            self.format = Format::H264;
             self.open = find(Shape { format: Format::H264, ..shape });
         }
         // Nobody can use anything of a new encoder before its first key frame.
@@ -504,6 +509,25 @@ pub(super) mod tests {
         }
         // It looked for one only once.
         assert_eq!(plan(|plan| plan.opened.len()), 4);
+    }
+
+    #[test]
+    fn tries_every_format_that_did_not_fail() {
+        with(&[Encoder::Nvenc]);
+        plan(|plan| plan.newer_fail = true);
+        let mut encoding = Encoding::new(Encoder::Automatic, 5);
+        let [av1, h265] = [Format::Av1, Format::H265].map(|format| Wanted { format, ..WANTED });
+        // Each may fail once, and a failure of one does not count for the other.
+        for wanted in [av1.clone(), h265.clone()] {
+            assert_eq!(encode_as(&mut encoding, (320, 180), wanted), (vec![], true));
+        }
+        for _ in 0..2 {
+            assert_eq!(encode_as(&mut encoding, (320, 180), av1.clone()), (vec![], true));
+        }
+        let made = |format| (vec![(Encoder::Nvenc, format, true)], true);
+        assert_eq!(encode_as(&mut encoding, (320, 180), av1), made(Format::H264));
+        plan(|plan| plan.newer_fail = false);
+        assert_eq!(encode_as(&mut encoding, (320, 180), h265), made(Format::H265));
     }
 
     #[test]

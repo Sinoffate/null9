@@ -37,8 +37,19 @@ in_database psql -qU postgres -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS null9_restored" \
     -c "CREATE DATABASE null9_restored OWNER null9" < /dev/null
 in_database pg_restore -U null9 -d null9_restored --exit-on-error
-# A device signed out after the backup was made must not come back.
-in_database psql -qU null9 -d null9_restored -v ON_ERROR_STOP=1 -c "DELETE FROM sessions" < /dev/null
+# A device signed out after the backup was made must not come back. And nobody gets a server
+# because of days that were counted in another time: see docs/stepping-in.md. A backup from
+# before that has no such function.
+in_database psql -qU null9 -d null9_restored -v ON_ERROR_STOP=1 <<'EOF'
+BEGIN;
+DELETE FROM sessions;
+DO $$ BEGIN
+    IF to_regprocedure('public.stand_ins_start_anew()') IS NOT NULL THEN
+        PERFORM public.stand_ins_start_anew();
+    END IF;
+END $$;
+COMMIT;
+EOF
 
 # Every file has a name of its own that is never used again, so adding files can't harm
 # what the server has now.

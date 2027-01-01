@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/health/health_text.dart';
 import 'package:null9/health/machine_health.dart';
 
@@ -25,6 +26,8 @@ void main() {
     expect(health.network!.sent, 750000);
     expect(health.network!.most, 5000000);
     expect((health.people, health.streams), (7, 2));
+    expect(health.backups!.last, DateTime.utc(2026, 12, 30, 2));
+    expect(health.backups!.copy!.last, DateTime.utc(2026, 12, 30, 2, 1));
     expect(health.warnings.single.about, HealthPart.files);
     expect(health.warnings.single.level, HealthState.watch);
   });
@@ -53,6 +56,62 @@ void main() {
     });
     expect((row.filesFree, row.sent, row.people), (null, null, 3));
   });
+
+  test('reads each kind of warning about backups', () {
+    final warnings = HealthWarning.readAll([
+      warningJson(about: 'backup'),
+      warningJson(about: 'backup_test', level: 'act'),
+      warningJson(about: 'backup_copy'),
+    ]);
+    expect(warnings.map((warning) => warning.about), [
+      HealthPart.backup,
+      HealthPart.backupTest,
+      HealthPart.backupCopy,
+    ]);
+    expect(noticeOf(warnings[1]).title, 'A backup did not pass its test');
+    // Notifications never show the server's words, or these would be new for each reason.
+    final titles = {
+      for (final about in HealthPart.values)
+        for (final level in [HealthState.watch, HealthState.act])
+          noticeOf(HealthWarning(about: about, id: 'w', level: level)).title,
+    };
+    expect(titles, hasLength(greaterThan(9)));
+  });
+
+  test(
+    'explains what is wrong with a backup, also in words of a newer server',
+    () {
+      String advice(String about, Json changes) {
+        final health = MachineHealth.fromJson({
+          ...healthJson(),
+          'backups': backupsJson(changes),
+          'warnings': [warningJson(about: about)],
+        });
+        return adviceOn(health.warnings.single, health).text;
+      }
+
+      expect(
+        advice('backup', {'problem': 'space'}),
+        'There is not enough space on the disk. The server tries again every '
+        'hour.',
+      );
+      expect(advice('backup', {}), contains('status'));
+      expect(
+        advice('backup_test', {'test_problem': 'restore'}),
+        startsWith('It could not be restored.'),
+      );
+      expect(
+        advice('backup_copy', {
+          'copy': {'last': null, 'problem': 'missing'},
+        }),
+        startsWith('Its disk is not there.'),
+      );
+      expect(
+        advice('backup', {'problem': 'moonlight'}),
+        isNot(contains('moonlight')),
+      );
+    },
+  );
 
   test('says how long a disk lasts at this pace', () {
     int? files(HealthRow row) => row.filesFree;

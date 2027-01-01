@@ -24,12 +24,15 @@ use crate::{
     cameras::{Holder, Room},
     channels::Kind,
     config::CallConfig,
+    direct,
     error::{Error, Result},
     extract::{Json, Path, Query},
     guests::{self, GuestCaller},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
+    rounds,
     servers::ScreenLimits,
+    stand_ins,
     temporary::{self, EMPTY_FOR, Guest},
 };
 
@@ -37,6 +40,8 @@ type State = axum::extract::State<App>;
 
 /// Long enough to connect. Being in a call does not depend on it.
 const SECONDS: u64 = 5 * 60;
+/// The same for a sound check, which is over in a minute.
+const CHECK_SECONDS: u64 = 60;
 
 #[derive(Serialize)]
 pub struct Call {
@@ -50,6 +55,12 @@ pub struct Call {
     /// calls of guests, who have neither.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_signs: bool,
+    /// The kinds of rounds that this server knows. Left out in the same cases.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    rounds: &'static [&'static str],
+    /// Whether this server knows the line on a voice channel. Missing in the same cases.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_line: bool,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -77,14 +88,17 @@ struct Video {
 pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> Result<Json<Call>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::CONNECT)?;
-    let (kind, name): (Kind, String) = sqlx::query_as(
-        "SELECT c.kind, u.display_name FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
+    let (kind, name, allows_visitors): (Kind, String, bool) = sqlx::query_as(
+        "SELECT c.kind, u.display_name, c.allows_visitors FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
     )
     .bind(channel_id)
     .bind(caller.user_id)
     .fetch_one(&mut *db)
     .await?;
+    let is_let_in = allows_visitors && app.knocks.is_visitor(channel_id, caller.user_id);
+    if !access.may_be_in_call(channel_id, is_let_in) {
+        access.require_in(channel_id, Permissions::CONNECT)?;
+    }
     if kind != Kind::Voice {
         return Err(Error::Forbidden("Text channels do not hold calls."));
     }
@@ -96,6 +110,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     temporary::note_joining(&mut db, channel_id).await?;
 
     drop(db);
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     if let Some(media) = &app.media {
         let device = (caller.user_id, caller.session_id);
         let heard = app.keys.is_heard_in(device, channel_id);
@@ -110,14 +125,20 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     }
 
     let device = (caller.user_id, caller.session_id);
-    let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
+    // Its room closes with the next look around.
+    app.sound_checks.end(caller.session_id);
+    let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
+    let mut call = let_in(config, channel_id, device, name, permissions)?;
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
+    call.rounds = rounds::KINDS;
+    call.has_line = true;
     Ok(Json(call))
 }
 
 /// A token for the call of a channel, for a device that may be in it.
-fn let_in(
+pub fn let_in(
     config: &CallConfig,
     channel_id: Uuid,
     (user, session): (Uuid, Uuid),
@@ -145,7 +166,15 @@ fn let_in(
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Call { url: config.public_url.clone(), room, token, screen_limits: None, has_signs: false })
+    Ok(Call {
+        url: config.public_url.clone(),
+        room,
+        token,
+        screen_limits: None,
+        has_signs: false,
+        rounds: &[],
+        has_line: false,
+    })
 }
 
 /// The same for a guest, for the only call that they may be in.
@@ -186,7 +215,7 @@ pub struct Extra {
 
 /// A token for a connection that sends one thing and hears nothing. Without anything to
 /// send, it is for one that only receives.
-fn extra(
+pub fn extra(
     config: &CallConfig,
     channel_id: Uuid,
     identity: String,
@@ -221,7 +250,7 @@ pub struct Wanted {
     /// Only for a share that has some, because losing `speak` or `share_sound` ends such a
     /// connection.
     #[serde(default)]
-    sound: bool,
+    pub sound: bool,
 }
 
 /// Lets a device send its screen over a connection of its own, which can send a screen, its
@@ -236,6 +265,7 @@ pub async fn share(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
     if !permissions.contains(Permissions::SHARE_IN_CALL) {
         return Err(Error::Forbidden("You may not share your screen in that channel."));
     }
@@ -269,6 +299,7 @@ pub async fn share_voice(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let permissions = access.channel(channel_id);
+    let permissions = app.rounds.limit(channel_id, caller.user_id, permissions);
     if !permissions.contains(Permissions::SHARE_IN_CALL)
         || !permissions.contains(Permissions::SPEAK)
     {
@@ -315,7 +346,9 @@ pub async fn whisper(
 ) -> Result<Json<Extra>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    if !access.may_whisper_to(channel_id) {
+    if !access.may_whisper_to(channel_id)
+        || app.rounds.mutes_anywhere(caller.user_id, Instant::now())
+    {
         return Err(Error::Forbidden("You may not whisper to that channel."));
     }
     let Some(config) = &app.config.calls else {
@@ -457,6 +490,8 @@ pub enum Fix {
     /// Only a share, and its owner may still be in the call.
     EndShare,
     Limit(Vec<&'static str>),
+    /// Only a share. Its picture goes on.
+    SilenceShare,
 }
 
 pub type Fixes<'a> = Vec<(&'a Device, Fix)>;
@@ -480,6 +515,7 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
     match fix {
         Fix::Remove | Fix::EndShare => media.remove(device).await,
         Fix::Limit(sources) => media.limit(device, &sources).await,
+        Fix::SilenceShare => media.silence_share(device).await,
     }
 }
 
@@ -505,8 +541,8 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .into_iter()
     .collect();
     let channel_ids: Vec<Uuid> = devices.iter().map(|d| d.channel_id).collect();
-    let channels: HashMap<Uuid, (Uuid, i32, Option<i32>)> = sqlx::query_as(
-        "SELECT c.id, c.server_id, s.max_cameras, t.max_people FROM channels c
+    let channels: HashMap<Uuid, (Uuid, i32, Option<i32>, bool)> = sqlx::query_as(
+        "SELECT c.id, c.server_id, s.max_cameras, t.max_people, c.allows_visitors FROM channels c
          JOIN servers s ON s.id = c.server_id
          LEFT JOIN temporary_channels t ON t.channel_id = c.id
          WHERE c.id = ANY($1) AND c.kind = 'voice'",
@@ -515,11 +551,12 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .fetch_all(&mut *db)
     .await?
     .into_iter()
-    .map(|(id, server, max_cameras, max_people): (Uuid, Uuid, i32, Option<i32>)| {
-        (id, (server, max_cameras, max_people))
+    .map(|(id, server, max_cameras, max_people, allows_visitors)| {
+        (id, (server, max_cameras, max_people, allows_visitors))
     })
     .collect();
 
+    let private = in_private_calls(&mut db, &devices).await?;
     let continuing = continuing_streams(app, &mut db).await?;
     let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
 
@@ -552,22 +589,55 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     // They take no place of their own.
     let mut sharing = Vec::new();
     for device in devices {
+        let private_owner = device.owner().filter(|o| private.contains(&(device.channel_id, *o)));
+        if let Some(owner) = private_owner {
+            // Everyone there may do the same, and nothing is full.
+            if device.is_of_share() {
+                sharing.push((device, owner, direct::CALL_RIGHTS));
+            } else {
+                allowed.push(device);
+                cameras.push(Holder {
+                    channel_id: device.channel_id,
+                    identity: &device.identity,
+                    is_on: device.has_camera_on,
+                    max_cameras: i32::MAX,
+                });
+                guests.push(Guest {
+                    channel_id: device.channel_id,
+                    user_id: owner.0,
+                    is_let_in: false,
+                    max_people: None,
+                    permissions: direct::CALL_RIGHTS,
+                });
+            }
+            continue;
+        }
         let owner = device
             .owner()
             .filter(|owner| sessions.contains(owner) || without_account.contains_key(owner));
         let channel = channels.get(&device.channel_id);
-        let (Some((user, session)), Some(&(server, max_cameras, max_people))) = (owner, channel)
+        let (Some((user, session)), Some(&(server, max_cameras, max_people, allows_visitors))) =
+            (owner, channel)
         else {
             // Signed out, the channel is gone, or this server never let them in.
             fixes.push((device, Fix::Remove));
             continue;
         };
         let access = known.get(&server).and_then(|people| people.get(&user));
-        let permissions = match without_account.get(&(user, session)) {
+        let guest = without_account.get(&(user, session));
+        let permissions = match guest {
             Some(guest) => guest.in_channel(device.channel_id),
             None => access.map_or(Permissions::NONE, |access| access.channel(device.channel_id)),
         };
-        if !permissions.contains(Permissions::CONNECT) {
+        // A guest has only their pass, and can't be let in to anything else.
+        let is_let_in = guest.is_none() && app.knocks.is_visitor(device.channel_id, user);
+        // A visit is only for the call itself.
+        let visits = allows_visitors && is_let_in && !device.is_of_share();
+        let may_be_in = match guest {
+            Some(_) => permissions.contains(Permissions::CONNECT),
+            None => access.is_some_and(|access| access.may_be_in_call(device.channel_id, visits)),
+        };
+        if !may_be_in {
             fixes.push((device, Fix::Remove));
             continue;
         }
@@ -575,6 +645,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             sharing.push((device, (user, session), permissions));
             continue;
         }
+        let permissions = app.rounds.limit(device.channel_id, user, permissions);
         allowed.push(device);
         cameras.push(Holder {
             channel_id: device.channel_id,
@@ -587,12 +658,17 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             user_id: user,
             max_people,
             permissions,
+            is_let_in,
         });
     }
     let too_many = app.seats.assign(&guests);
     let rooms = app.cameras.assign(&cameras);
     for ((device, guest), room) in allowed.into_iter().zip(guests).zip(rooms) {
-        let sources = media::sources(guest.permissions);
+        let mut sources = media::sources(guest.permissions);
+        // What someone says into a sound check is not for the call.
+        if device.owner().is_some_and(|(_, session)| app.sound_checks.is_running(session)) {
+            sources.retain(|source| *source != "microphone");
+        }
         if too_many.contains(&(guest.channel_id, guest.user_id)) {
             fixes.push((device, Fix::Remove));
             continue;
@@ -624,12 +700,78 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             || !permissions.contains(Permissions::SHARE_IN_CALL)
             || !device.has_share_rights(permissions)
             // Without a group, nobody could be meant to hear the voice.
-            || device.is_share_voice() && !app.keys.is_sharer(owner, device.channel_id)
+            || device.is_share_voice()
+                && (!app.keys.is_sharer(owner, device.channel_id)
+                    || app.sound_checks.is_running(owner.1))
         {
             fixes.push((device, Fix::EndShare));
+        } else {
+            let limited = app.rounds.limit(device.channel_id, owner.0, permissions);
+            if !device.has_share_rights(limited) {
+                // Only for as long as a game mutes them, so the picture may stay.
+                let fix = if device.is_share_voice() { Fix::EndShare } else { Fix::SilenceShare };
+                fixes.push((device, fix));
+            }
         }
     }
     Ok(fixes)
+}
+
+/// The conversation and owner of each of these devices that may be in the call of a private
+/// conversation.
+async fn in_private_calls(
+    db: &mut PgConnection,
+    devices: &[&Device],
+) -> Result<HashSet<(Uuid, (Uuid, Uuid))>> {
+    let asked: Vec<(Uuid, Uuid)> =
+        devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.1))).collect();
+    let found = direct::may_call(db, &asked).await?;
+    Ok(found.into_iter().map(|(id, user, session)| (id, (user, session))).collect())
+}
+
+/// Takes the microphone of a device out of every call at once. [`find_fixes`] keeps it so while
+/// a sound check runs, and gives it back afterwards.
+pub async fn close_microphone(media: &Media, owner: (Uuid, Uuid)) -> Result<()> {
+    let rooms = media.rooms().await?;
+    for device in rooms.in_calls.iter().chain(&rooms.sharing) {
+        if device.owner() != Some(owner) {
+            continue;
+        }
+        if device.is_share_voice() {
+            media.remove(device).await?;
+        } else if let Some(others) = device.sources_without("MICROPHONE") {
+            media.limit(device, &others).await?;
+        }
+    }
+    Ok(())
+}
+
+/// A token for one of the two connections of a sound check. One sends and the other hears.
+pub fn check_token(
+    config: &CallConfig,
+    room: &str,
+    (user, session): (Uuid, Uuid),
+    sends: bool,
+) -> Result<String> {
+    let now = get_current_timestamp();
+    let sources = if sends { vec!["microphone"] } else { Vec::new() };
+    let ending = if sends { "send" } else { "hear" };
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: format!("{user}:{session}:check:{ending}"),
+        nbf: now,
+        exp: now + CHECK_SECONDS,
+        name: String::new(),
+        video: Video {
+            room: room.to_owned(),
+            room_join: true,
+            can_subscribe: !sends,
+            can_publish: sends,
+            can_publish_data: false,
+            can_publish_sources: sources,
+        },
+    };
+    media::sign(config, &grant)
 }
 
 /// How long a stream may go on after a restart of this server before its app has started a
@@ -670,7 +812,8 @@ pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Resul
             && device.may_send(&media::WHISPER_SOURCES)
         {
             let access = find_access(&mut db, owner, device.channel_id).await?;
-            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id));
+            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id))
+                && !app.rounds.mutes_anywhere(owner.0, Instant::now());
         }
         if !may {
             ending.push(device);
@@ -694,6 +837,7 @@ pub async fn end_watching(app: &App, media: &Media, devices: &[Device]) -> Resul
         return Ok(());
     }
     let mut db = app.db.acquire().await?;
+    let private = in_private_calls(&mut db, &devices.iter().collect::<Vec<_>>()).await?;
     let mut ending = Vec::new();
     for device in devices {
         let mut may = false;
@@ -701,6 +845,9 @@ pub async fn end_watching(app: &App, media: &Media, devices: &[Device]) -> Resul
             && app.keys.is_viewer(owner, device.channel_id)
             && device.only_receives()
         {
+            if private.contains(&(device.channel_id, owner)) {
+                continue;
+            }
             let access = find_access(&mut db, owner, device.channel_id).await?;
             may = access.is_some_and(|access| {
                 access.channel(device.channel_id).contains(Permissions::CONNECT)

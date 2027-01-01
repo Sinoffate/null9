@@ -207,6 +207,9 @@ impl Messages {
     }
 
     /// Says that the line ends at `last`. Nothing is sent before that is reached.
+    /// The place of a message whose contents are still on their way does not count, if only
+    /// messages come after it: an app may name the entry before it, so that nobody can hold
+    /// up a removal with places.
     pub fn caught_up(&mut self, conversation: Uuid, last: u64) -> Result<()> {
         if self.number(conversation)?.is_none_or(|number| number < last) {
             self.caught_up.remove(&conversation);
@@ -243,6 +246,12 @@ impl Messages {
             self.caught_up.remove(&conversation);
         }
         Ok(())
+    }
+
+    /// The sealed bytes of a message of this device that the server gave a place, for as long
+    /// as its entry was not read here.
+    pub fn sealed(&self, conversation: Uuid, nonce: Uuid) -> Result<Option<Vec<u8>>> {
+        self.store.look(|change| change.sealed(conversation, nonce))
     }
 
     /// The server answered `stale`. Read the line, and ask [`Messages::next`] again.
@@ -310,6 +319,17 @@ impl Messages {
         self.store.look(|change| change.entries(conversation, before, most))
     }
 
+    /// Messages with files, the newest first, or those before the number `before`. Voice
+    /// messages are left out. Fewer than `most` means that there are no more.
+    pub fn with_files(
+        &self,
+        conversation: Uuid,
+        before: Option<u64>,
+        most: u32,
+    ) -> Result<Vec<Message>> {
+        self.store.look(|change| change.with_files(conversation, before, most))
+    }
+
     /// One message as it is now, or `None` if it is not here or was deleted.
     pub fn message(&self, conversation: Uuid, id: Uuid) -> Result<Option<Message>> {
         self.store.look(|change| change.message(conversation, id))
@@ -341,6 +361,7 @@ impl Messages {
     }
 
     /// Deletes everything about a conversation, also its keys. For one that is over.
+    /// Does nothing if it is gone already.
     pub fn forget(&mut self, conversation: Uuid) -> Result<()> {
         self.caught_up.remove(&conversation);
         self.change(|change| change.forget(conversation))
@@ -374,6 +395,12 @@ impl Messages {
     /// and never revoked. It may come back without comparing codes.
     pub fn is_known(&self, offered: &Offered) -> Result<bool> {
         self.store.look(|change| change.is_known(offered))
+    }
+
+    /// Whether this person left the conversation or was taken out, and nobody has added them
+    /// since. Then only the person may add them, whatever the server says.
+    pub fn has_left(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_left(conversation, user))
     }
 
     /// Adds devices, with the key packages that the server just gave out for them.
@@ -424,7 +451,8 @@ impl Messages {
         self.change(|change| change.approve(own, other, now))
     }
 
-    /// The person chose to send even though nobody vouched for this device.
+    /// The person chose to send even though nobody vouched for this device, or lets someone
+    /// stay who had left. See [`Standing::Returned`].
     pub fn send_anyway(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
         self.change(|change| {
             let (_, group) = change.open(conversation)?;

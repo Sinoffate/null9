@@ -274,7 +274,7 @@ struct Null9Capture {
     encoder_.reset();
     to_nv12_.reset();
     if (++failures_ == kMostFailures && format_ != kH264) {
-      is_only_h264_ = true;
+      is_ruled_out_[format_] = true;
       failures_ = 0;
     }
     is_on_card_ = failures_ < kMostFailures;
@@ -283,7 +283,7 @@ struct Null9Capture {
   // Makes sure that there is an encoder for this. False if none works.
   bool Prepare(const Null9Wanted& wanted) {
     const Size size = Fit(size_.width, size_.height, wanted.height);
-    const Null9Format format = is_only_h264_ ? kH264 : wanted.format;
+    const Null9Format format = is_ruled_out_[wanted.format] ? kH264 : wanted.format;
     const auto now = Clock::now();
     if (encoder_ && size == encoded_ && wanted.frame_rate == frame_rate_ && format == format_) {
       const double change = static_cast<double>(wanted.kbps) / kbps_;
@@ -302,10 +302,11 @@ struct Null9Capture {
     frame_rate_ = wanted.frame_rate;
     kbps_ = wanted.kbps;
     opened_ = now;
+    if (format != format_) failures_ = 0;
     if (Find(format)) return true;
     if (format == kH264) return false;
     // It would only look again for every change of the size.
-    is_only_h264_ = true;
+    is_ruled_out_[format] = true;
     return Find(kH264);
   }
 
@@ -352,8 +353,8 @@ struct Null9Capture {
   std::deque<Shows> shows_;
   Null9Encoder which_ = kProcessor;
   Null9Format format_ = kH264;
-  // Once this is set, it makes nothing newer.
-  bool is_only_h264_ = false;
+  // The formats that did not work, by their number. H.264 takes their place.
+  bool is_ruled_out_[3] = {};
   Size encoded_ = {};
   int frame_rate_ = 0;
   int kbps_ = 0;

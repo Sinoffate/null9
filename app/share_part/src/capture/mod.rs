@@ -60,6 +60,21 @@ pub struct Wanted {
     pub cover: Option<Arc<Cover>>,
 }
 
+/// The formats that turned out not to work in this share. H.264 takes their place.
+#[derive(Default)]
+pub struct Ruled(Vec<Format>);
+
+impl Ruled {
+    pub fn out(&mut self, format: Format) {
+        self.0.push(format);
+    }
+
+    /// This format, or H.264 if it did not work.
+    pub fn instead_of(&self, format: Format) -> Format {
+        if self.0.contains(&format) { Format::H264 } else { format }
+    }
+}
+
 impl Wanted {
     /// What to begin with.
     fn first(settings: &Settings) -> Self {
