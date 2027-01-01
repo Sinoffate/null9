@@ -4,6 +4,7 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -16,6 +17,8 @@ use crate::two_factor::Used;
 
 /// The main stopped for a planned change, and no record came. After this long it goes on.
 pub const PATIENCE: Duration = Duration::from_secs(60);
+
+const OLD_MACHINE: &str = "old-machine";
 
 /// Everything that is needed to finish a takeover after a power cut.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -32,6 +35,22 @@ pub struct Takeover {
     pub user_id: Option<Uuid>,
     /// Second steps that were used while the database took no changes.
     pub used: Vec<Used>,
+    /// The whole server moved here with `deploy/move.sh`, or back.
+    #[serde(default)]
+    pub moved: bool,
+}
+
+/// Where this server came from, when it moved here with `deploy/move.sh`. Members can't see it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct OldMachine {
+    pub number: i32,
+    /// The server's name, such as `https://voice.example`.
+    pub url: String,
+    /// The old machine itself, wherever the name leads.
+    pub at: Option<SocketAddr>,
+    /// How long to go on asking it. Until the host says that the door may open, there is none.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub until: Option<OffsetDateTime>,
 }
 
 pub struct Shelf(PathBuf);
@@ -59,9 +78,26 @@ impl Shelf {
         json(&self.0.join("takeover"))
     }
 
-    /// Call before signing the record: the term is used up from then on.
+    /// Call before signing a record: the term is used up from then on.
+    pub fn use_term(&self, term: i64) -> io::Result<()> {
+        write(&self.0, "term", term.to_string().as_bytes())
+    }
+
+    pub fn old_machine(&self) -> io::Result<Option<OldMachine>> {
+        json(&self.0.join(OLD_MACHINE))
+    }
+
+    pub fn keep_old_machine(&self, old: &OldMachine) -> io::Result<()> {
+        write(&self.0, OLD_MACHINE, &serde_json::to_vec(old)?)
+    }
+
+    pub fn forget_old_machine(&self) -> io::Result<()> {
+        remove(&self.0.join(OLD_MACHINE))
+    }
+
+    /// Call before signing the record of this takeover.
     pub fn begin(&self, takeover: &Takeover) -> io::Result<()> {
-        write(&self.0, "term", takeover.term.to_string().as_bytes())?;
+        self.use_term(takeover.term)?;
         write(&self.0, "takeover", &serde_json::to_vec(takeover)?)
     }
 

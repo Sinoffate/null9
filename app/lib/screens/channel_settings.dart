@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../forms/forms_section.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
+import 'call_places.dart';
 import 'channel_look.dart';
 import 'parts.dart';
 import 'slow_mode.dart';
@@ -21,10 +23,9 @@ Future<void> showChannelSettings(
   Session session,
   Channel channel, {
   required void Function(ServerPlace place) open,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) =>
-      _ChannelSettings(session: session, channel: channel, open: open),
+}) => showCallWindow<void>(
+  context,
+  _ChannelSettings(session: session, channel: channel, open: open),
 );
 
 class _ChannelSettings extends StatefulWidget {
@@ -56,6 +57,9 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
   /// Null while it is no time that the server takes.
   late int? _slowMode = widget.channel.slowModeSeconds ?? 0;
 
+  /// Whether new messages need a form. Null while this person has not chosen it.
+  bool? _isFormOnly;
+
   @override
   void dispose() {
     _name.dispose();
@@ -75,6 +79,8 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final hasColour = _look.color != old.color;
     final hasSound = _sound != old.sound;
     final hasSlowMode = _slowMode != (old.slowModeSeconds ?? 0);
+    final now = widget.session.channelOf(old.id) ?? old;
+    final hasFormOnly = _isFormOnly != null && _isFormOnly != now.isFormOnly;
     if (![
       hasName,
       hasTopic,
@@ -82,6 +88,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       hasColour,
       hasSound,
       hasSlowMode,
+      hasFormOnly,
     ].contains(true)) {
       return null;
     }
@@ -92,6 +99,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       color: hasColour ? (value: _look.color) : null,
       sound: hasSound ? _sound : null,
       slowModeSeconds: hasSlowMode ? _slowMode : null,
+      isFormOnly: hasFormOnly ? _isFormOnly : null,
     );
   }
 
@@ -184,6 +192,15 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               seconds: widget.channel.slowModeSeconds ?? 0,
               mayChange: session.maySlow(channel),
               onChanged: (seconds) => setState(() => _slowMode = seconds),
+            ),
+          if (channel.kind == ChannelKind.text &&
+              channel.may('manage_channels') &&
+              session.hasForms)
+            FormsSection(
+              session: session,
+              channel: channel,
+              isFormOnly: _isFormOnly ?? channel.isFormOnly,
+              onFormOnly: (isOnly) => setState(() => _isFormOnly = isOnly),
             ),
           if (channel.kind == ChannelKind.voice &&
               channel.may('change_channel_sound')) ...[

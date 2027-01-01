@@ -1,7 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/certificates/card_order.dart';
+import 'package:null9/certificates/card_reader.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/two_factor/models.dart';
 
+import '../fake_card_reader.dart';
 import 'direct_app.dart';
 
 const _code = '4821 0937 5560 7714 2093 8846';
@@ -60,6 +65,49 @@ void main() {
     await tester.enterText(field('Password'), 'secret');
     await tapOn(tester, find.text('Start over'));
     expect(it.direct!.log, ['start over with secret']);
+  });
+
+  testDesktop('a smart card signs for starting over', (tester) async {
+    final before = CardReader.here;
+    final reader = FakeCardReader();
+    CardReader.here = reader;
+    addTearDown(() => CardReader.here = before);
+    final it = await openDirect(
+      tester,
+      before: (it) {
+        it.direct!.access = DirectAccess.notApproved;
+        it.api
+          ..knowsCards = true
+          ..cards.add(
+            SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+          );
+      },
+    );
+    await tapOn(tester, inList('Add this device'));
+    await tapOn(tester, find.text('I have no other device'));
+    it.direct!.problem = ApiException(
+      ApiProblem.codeNeeded,
+      'Update Null9.',
+      secondStep: SecondStep(
+        hasApp: false,
+        card: CardChallenge(
+          id: 'c',
+          host: 'voice.example.org',
+          accountId: '00000000-0000-0000-0000-000000000001',
+          challenge: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
+          keys: {FakeCardReader.hashOf(0): 'c1'},
+        ),
+      ),
+    );
+    await tester.enterText(field('Password'), 'secret');
+    await tester.tap(find.text('Start over'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(reader.asked.single.$1.purpose, CardPurpose.startOver);
+    it.direct!.problem = null;
+    reader.sign();
+    await tester.pumpAndSettle();
+    expect(it.direct!.log, hasLength(2));
   });
 
   testDesktop('a device in use asks whether the new one is theirs', (
@@ -268,6 +316,20 @@ void main() {
       expect(find.text('Who may write to you'), findsOneWidget);
       await tapOn(tester, find.text('Nobody new'));
       expect(it.direct!.whoMayWrite, WhoMayWrite.nobodyNew);
+    });
+
+    testDesktop('turn direct connections on and off', (tester) async {
+      final it = await openDirect(tester);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tapOn(tester, find.text('Direct messages'));
+      expect(find.textContaining('see your internet address'), findsOneWidget);
+      await tapOn(tester, find.text('Connect directly'));
+      expect(it.direct!.connectDirectly, isTrue);
+      await tapOn(tester, find.text('Connect directly'));
+      expect(it.direct!.connectDirectly, isFalse);
+      it.direct!.change(() => it.direct!.connectDirectly = null);
+      await tester.pumpAndSettle();
+      expect(find.text('Connect directly'), findsNothing);
     });
 
     testDesktop('list whom the person blocked', (tester) async {

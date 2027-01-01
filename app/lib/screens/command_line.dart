@@ -8,11 +8,13 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../free_times/ask_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
@@ -140,7 +142,8 @@ class _CommandLineState extends State<CommandLine> {
   bool _mayWrite(Channel channel) =>
       widget.writer.isChannelShown &&
       channel.kind == ChannelKind.text &&
-      channel.may('send_messages');
+      channel.may('send_messages') &&
+      !_session.needsForm(channel);
 
   KeyEventResult _onKey(KeyEvent event) {
     if (!isCommand(_text.text) || _text.value.isComposingRangeValid) {
@@ -276,6 +279,14 @@ class _CommandLineState extends State<CommandLine> {
         style: style,
       );
     }
+    if (channel != null &&
+        widget.writer.isChannelShown &&
+        _session.needsForm(channel)) {
+      return Text(
+        'New messages here need the form. Type /form to fill it in.',
+        style: style,
+      );
+    }
     // The bar above has a button for it too.
     if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
@@ -322,6 +333,8 @@ class _CommandLineState extends State<CommandLine> {
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
+    final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final hasTasks = mayWrite && _session.hasTasks(channel);
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -410,12 +423,25 @@ class _CommandLineState extends State<CommandLine> {
                 Expanded(
                   child: _field(channel, pastes.formatters, mayWrite: mayWrite),
                 ),
-                if (timeline != null && (maxBytes != null || mayMakePolls))
+                if (timeline != null &&
+                    (maxBytes != null ||
+                        mayMakePolls ||
+                        mayFindTimes ||
+                        hasTasks))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
                     onMakePoll: mayMakePolls
                         ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
+                    onFindTime: mayFindTimes
+                        ? () => unawaited(
+                            askForFreeTimes(context, _session, timeline),
+                          )
+                        : null,
+                    onAddTask: hasTasks
+                        ? () =>
+                              unawaited(makeTaskIn(context, _session, channel))
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)

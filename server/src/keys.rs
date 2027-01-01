@@ -27,7 +27,7 @@ use uuid::Uuid;
 use self::{
     call::{Call, Device, Saved},
     recording::Recordings,
-    watch::{Answer, Start, Watching},
+    watch::{Answer, Audience, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
         Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
@@ -39,10 +39,10 @@ use crate::{
     access::Access,
     direct,
     error::{Error, Result},
-    guests,
+    guests, knocks,
     limits::Limits,
     permissions::Permissions,
-    streams,
+    protection, rounds, streams,
 };
 
 pub use self::{
@@ -192,6 +192,11 @@ impl Calls {
     /// The channel, stream, user and watch group of every stream.
     pub fn running_streams(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).running()).unwrap_or_default()
+    }
+
+    /// Who sees the picture of this stream now. `None` while nothing of it is shared.
+    pub fn audience(&self, stream_id: Uuid) -> Option<Audience> {
+        lock(self.watching.as_ref()?).audience(stream_id)
     }
 
     /// Ends what is shared of these streams.
@@ -717,6 +722,16 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         answers.groups.insert(question.group_id, refused);
     }
     find_willing(&mut db, questions, &mut answers).await?;
+    for question in questions {
+        let Some(server) = servers.get(&question.channel_id) else { continue };
+        let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
+        // Like those who don't accept it, so that the speaker is not told who they are.
+        let people: Vec<Uuid> = question.people.iter().copied().collect();
+        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        for listener in out {
+            answers.accepts.remove(&(question.group_id, listener));
+        }
+    }
     Ok(answers)
 }
 
@@ -751,6 +766,7 @@ async fn find_willing(
     for question in questions {
         let pairs = question.people.iter().map(|listener| (*listener, question.speaker.user));
         let accepts = pairs.filter(|pair| willing.contains(&pair.0) && !blocked.contains(pair));
+        let accepts = accepts.map(|(listener, _)| (question.group_id, listener));
         answers.accepts.extend(accepts);
     }
     Ok(())
@@ -830,10 +846,11 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.keys.follow_call(room);
     let people = app.keys.people_in(id);
     app.priority.keep_only(id, |device| app.keys.is_in_call(device, id));
-    app.rounds.follow(id, &app.keys.accounts_in(id), Instant::now());
-    app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
+    rounds::follow(app, id, &HashSet::new());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
+    app.lines.keep_only(id, &people);
+    knocks::update(app, id, &people);
     if let Room::Conversation(id) = room {
         direct::follow_call(app, id, &people).await;
     }
@@ -955,8 +972,16 @@ async fn tick(
 ) -> Result<()> {
     let now = Instant::now();
     let current = open(&app.db, call, room, server, now).await?;
-    match permitted(app, room, &current.devices()).await? {
-        Some(allowed) => current.keep_only(&allowed, now),
+    knocks::end_refused(app, room.id()).await?;
+    let mut rights = find_rights(app, room, &current.devices()).await?;
+    if let Some(rights) = &mut rights {
+        let has_host = current.connected().any(|device| rights.is_host(*device));
+        if app.knocks.end_without_host(room.id(), has_host, now) {
+            rights.visitors.clear();
+        }
+    }
+    match rights {
+        Some(rights) => current.keep_only(&rights.in_call(), now),
         None => current.end(Reason::ChannelDeleted),
     }
     if let Room::Conversation(id) = room {
@@ -970,10 +995,7 @@ async fn tick(
 /// voice channel or conversation.
 async fn permitted(app: &App, room: Room, devices: &[Device]) -> Result<Option<HashSet<Device>>> {
     let rights = find_rights(app, room, devices).await?;
-    Ok(rights.map(|rights| {
-        let devices = rights.devices.into_iter();
-        devices.filter(|(_, own)| own.contains(Permissions::CONNECT)).map(|(d, _)| d).collect()
-    }))
+    Ok(rights.map(|rights| rights.in_call()))
 }
 
 /// What some devices may do in one call at this moment.
@@ -981,12 +1003,32 @@ struct Rights {
     /// Those that are signed in, and whose owner is a member of the server. Those of guests too,
     /// while their pass lasts.
     devices: HashMap<Device, Permissions>,
+    /// Those that may be in the call only because someone let them in. This counts for the
+    /// call and nothing else.
+    visitors: HashSet<Device>,
+    /// Those with a guest pass, who are no hosts to a visitor.
+    guests: HashSet<Device>,
     max_viewers: usize,
 }
 
 impl Rights {
     fn of(&self, device: Device) -> Option<Permissions> {
         self.devices.get(&device).copied()
+    }
+
+    /// Whether its owner belongs in the call without anyone's help.
+    fn is_host(&self, device: Device) -> bool {
+        !self.guests.contains(&device) && self.may_connect(device)
+    }
+
+    fn may_connect(&self, device: Device) -> bool {
+        self.of(device).is_some_and(|own| own.contains(Permissions::CONNECT))
+    }
+
+    /// Those that may be in the call.
+    fn in_call(&self) -> HashSet<Device> {
+        let own = self.devices.keys().copied().filter(|device| self.may_connect(*device));
+        own.chain(self.visitors.iter().copied()).collect()
     }
 }
 
@@ -997,14 +1039,15 @@ async fn find_rights(app: &App, room: Room, devices: &[Device]) -> Result<Option
         Room::Channel(id) => id,
         Room::Conversation(id) => return find_private_rights(&mut db, id, devices).await,
     };
-    let found: Option<(Uuid, i32)> = sqlx::query_as(
-        "SELECT s.id, s.max_viewers FROM channels c JOIN servers s ON s.id = c.server_id
+    let found: Option<(Uuid, i32, bool)> = sqlx::query_as(
+        "SELECT s.id, s.max_viewers, c.allows_visitors FROM channels c
+         JOIN servers s ON s.id = c.server_id
          WHERE c.id = $1 AND c.kind = 'voice'",
     )
     .bind(channel_id)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((server_id, max_viewers)) = found else { return Ok(None) };
+    let Some((server_id, max_viewers, allows_visitors)) = found else { return Ok(None) };
     let sessions: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
@@ -1016,19 +1059,31 @@ async fn find_rights(app: &App, room: Room, devices: &[Device]) -> Result<Option
     let others: Vec<Uuid> =
         devices.iter().map(|d| d.session).filter(|session| !known.contains(session)).collect();
     let mut devices = HashMap::new();
+    let mut visitors = HashSet::new();
+    let mut with_pass = HashSet::new();
     for ((user, session), guest) in guests::rights(app, &mut db, &others).await? {
-        devices.insert(Device { user, session }, guest.in_channel(channel_id));
+        let device = Device { user, session };
+        devices.insert(device, guest.in_channel(channel_id));
+        with_pass.insert(device);
     }
     for (user, session) in sessions {
         if let Entry::Vacant(empty) = people.entry(user) {
             let access = Access::find(&mut db, server_id, user).await?;
-            empty.insert(access.map(|access| access.channel(channel_id)));
+            let is_let_in = allows_visitors && app.knocks.is_visitor(channel_id, user);
+            empty.insert(access.map(|access| {
+                (access.channel(channel_id), access.may_be_in_call(channel_id, is_let_in))
+            }));
         }
-        if let Some(own) = people[&user] {
-            devices.insert(Device { user, session }, own);
+        if let Some((own, may_be_in_call)) = people[&user] {
+            let device = Device { user, session };
+            devices.insert(device, own);
+            if may_be_in_call && !own.contains(Permissions::CONNECT) {
+                visitors.insert(device);
+            }
         }
     }
-    Ok(Some(Rights { devices, max_viewers: max_viewers.try_into().unwrap_or(0) }))
+    let max_viewers = max_viewers.try_into().unwrap_or(0);
+    Ok(Some(Rights { devices, visitors, guests: with_pass, max_viewers }))
 }
 
 /// The same in a private conversation, where everyone may do the same.
@@ -1044,7 +1099,9 @@ async fn find_private_rights(
     let members = direct::may_call(db, &asked).await?;
     let may = |device: &&Device| members.contains(&(id, device.user, device.session));
     let devices = devices.iter().filter(may).map(|d| (*d, direct::CALL_RIGHTS)).collect();
-    Ok(Some(Rights { devices, max_viewers: direct::MOST_DEVICES }))
+    // Nobody knocks there, and nobody comes with a pass.
+    let (visitors, guests) = (HashSet::new(), HashSet::new());
+    Ok(Some(Rights { devices, visitors, guests, max_viewers: direct::MOST_DEVICES }))
 }
 
 #[cfg(test)]
@@ -1070,6 +1127,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
@@ -1079,6 +1137,7 @@ mod tests {
             own_login: None,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

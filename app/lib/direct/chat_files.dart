@@ -38,6 +38,9 @@ class _ChatFilesState extends State<ChatFiles> {
   /// Something changed while it was reading.
   bool _isStale = false;
 
+  /// A conversation changes many times a second while a file goes out.
+  Timer? _wait;
+
   DirectChat get _chat => widget.chat;
 
   @override
@@ -49,11 +52,18 @@ class _ChatFilesState extends State<ChatFiles> {
 
   @override
   void dispose() {
+    _wait?.cancel();
     _chat.removeListener(_refresh);
     super.dispose();
   }
 
-  void _refresh() => _isReading ? _isStale = true : unawaited(_read());
+  void _refresh() {
+    if (_wait?.isActive ?? false) return;
+    _wait = Timer(
+      const Duration(milliseconds: 300),
+      () => _isReading ? _isStale = true : unawaited(_read()),
+    );
+  }
 
   /// Reads what is shown again, because a message can come or go, or one page [further].
   Future<void> _read({bool further = false}) async {

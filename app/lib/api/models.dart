@@ -5,6 +5,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
+import '../free_times/free_times.dart';
+import '../forms/channel_form.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -31,6 +33,7 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.knowsMovingIn = true,
   });
 
   Account.fromJson(Json json)
@@ -43,7 +46,8 @@ class Account {
       joinSound = json['join_sound'] as String?,
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
-      hasStatuses = json.containsKey('status');
+      hasStatuses = json.containsKey('status'),
+      knowsMovingIn = json['moves_in'] == true;
 
   final String id;
   final String username;
@@ -70,6 +74,9 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// Whether the server takes what comes from an old one. False for one that is too old.
+  final bool knowsMovingIn;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -81,6 +88,7 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    knowsMovingIn: knowsMovingIn,
   );
 }
 
@@ -181,15 +189,20 @@ class ServerDetails extends ServerSummary {
     this.maxViewers,
     this.hasPins = false,
     this.hasPolls = false,
+    this.hasFreeTimes = false,
+    this.hasForms = false,
     this.hasInnerGroups = false,
     this.cameraLimits,
+    this.hasTasks = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
     this.hasEvents = false,
+    this.hasStreamPlans = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasStreamReactions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -219,18 +232,23 @@ class ServerDetails extends ServerSummary {
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
+      hasFreeTimes = json['has_free_times'] as bool? ?? false,
+      hasForms = json['has_forms'] as bool? ?? false,
       hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
       },
+      hasTasks = json['has_tasks'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
+      hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -304,11 +322,20 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough for polls.
   final bool hasPolls;
 
+  /// Whether the server is new enough to ask when people are free.
+  final bool hasFreeTimes;
+
+  /// Whether the server is new enough for forms.
+  final bool hasForms;
+
   /// Whether the server is new enough for groups in groups.
   final bool hasInnerGroups;
 
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
+
+  /// Whether the server is new enough for tasks.
+  final bool hasTasks;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
@@ -321,6 +348,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether people can plan events there.
   final bool hasEvents;
+
+  /// Whether people can plan streams there.
+  final bool hasStreamPlans;
 
   /// The most that the person's roles let them do. Null if this server is too old for that,
   /// and then its bans can't end either.
@@ -346,6 +376,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
+
+  /// Whether the server passes on reactions to streams.
+  final bool hasStreamReactions;
 
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
@@ -403,16 +436,21 @@ class ServerDetails extends ServerSummary {
     maxViewers: maxViewers,
     hasPins: hasPins,
     hasPolls: hasPolls,
+    hasFreeTimes: hasFreeTimes,
+    hasForms: hasForms,
     hasInnerGroups: hasInnerGroups,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    hasStreamReactions: hasStreamReactions,
+    hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
+    hasStreamPlans: hasStreamPlans,
     limits: limits,
   );
 }
@@ -615,6 +653,8 @@ class Channel implements ListRow {
     this.sound = const VoiceSound(),
     this.slowModeSeconds,
     this.slowModeWait = 0,
+    this.forms = const [],
+    this.isFormOnly = false,
     this.permissions = const {},
   }) : unreadMessages = unread;
 
@@ -649,6 +689,8 @@ class Channel implements ListRow {
       },
       slowModeSeconds = json['slow_mode_seconds'] as int?,
       slowModeWait = json['slow_mode_wait'] as int? ?? 0,
+      forms = listOf(json['forms'] ?? const [], readFormTitle),
+      isFormOnly = json['form_only'] as bool? ?? false,
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -698,6 +740,12 @@ class Channel implements ListRow {
 
   /// How many seconds this person still had to wait when the server said this.
   final int slowModeWait;
+
+  /// The oldest first.
+  final List<FormTitle> forms;
+
+  /// Whether every new message needs one of [forms]. Replies in threads don't.
+  final bool isFormOnly;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -734,6 +782,8 @@ class Channel implements ListRow {
     sound: sound,
     slowModeSeconds: slowModeSeconds,
     slowModeWait: slowModeWait,
+    forms: forms,
+    isFormOnly: isFormOnly,
     permissions: permissions ?? this.permissions,
   );
 }
@@ -752,6 +802,8 @@ class Caller {
     this.hasCameraOn = false,
     this.isCameraStopped = false,
     this.watchGroups = const [],
+    this.raisedHand,
+    this.breakMinutes,
   });
 
   Caller.fromJson(Json json)
@@ -768,7 +820,9 @@ class Caller {
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
-      ];
+      ],
+      raisedHand = json['raised_hand'] as int?,
+      breakMinutes = json['break_minutes'] as int?;
 
   /// By a moderator.
   final bool isMuted;
@@ -800,6 +854,12 @@ class Caller {
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
+  /// The place of their hand among the raised ones, from 1. Null while it is down.
+  final int? raisedHand;
+
+  /// For how many full minutes they have been on a break. Null without one.
+  final int? breakMinutes;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -812,6 +872,8 @@ class Caller {
       other.isRecording == isRecording &&
       other.hasCameraOn == hasCameraOn &&
       other.isCameraStopped == isCameraStopped &&
+      other.raisedHand == raisedHand &&
+      other.breakMinutes == breakMinutes &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -826,12 +888,15 @@ class Caller {
     hasCameraOn,
     isCameraStopped,
     Object.hashAll(watchGroups),
+    raisedHand,
+    breakMinutes,
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups)';
+      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
+      '$raisedHand, $breakMinutes)';
 }
 
 @immutable
@@ -988,6 +1053,54 @@ class EmojiList {
   late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
 }
 
+/// A moving picture that a server keeps for everyone there to send.
+@immutable
+class ServerGif {
+  const ServerGif({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+  });
+
+  ServerGif.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  /// Its content never changes.
+  final String id;
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+}
+
+/// All GIFs of a server.
+@immutable
+class GifList {
+  GifList(this.all, {required this.maxBytes});
+
+  GifList.fromJson(Json json)
+    : all = listOf(json['gifs'], ServerGif.fromJson),
+      maxBytes = json['max_bytes'] as int;
+
+  /// The newest first.
+  final List<ServerGif> all;
+
+  /// How much room they can take together.
+  final int maxBytes;
+
+  late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
+}
+
 /// A look for the app that someone shared with everyone on a server.
 @immutable
 class ServerTheme {
@@ -1056,6 +1169,8 @@ class Message {
     this.isPinned = false,
     this.decision,
     this.poll,
+    this.freeTimes,
+    this.form,
     this.emoji = const {},
   });
 
@@ -1096,6 +1211,14 @@ class Message {
       },
       poll = switch (json['poll']) {
         final Json poll => Poll.fromJson(poll),
+        _ => null,
+      },
+      freeTimes = switch (json['free_times']) {
+        final Json times => FreeTimes.fromJson(times),
+        _ => null,
+      },
+      form = switch (json['form']) {
+        final Json form => FilledForm.fromJson(form),
         _ => null,
       };
 
@@ -1140,8 +1263,14 @@ class Message {
   /// If there is one, [body] is only a text about it, for apps that know no polls.
   final Poll? poll;
 
+  /// When people are free, if it asks for that. [body] is only a text then too.
+  final FreeTimes? freeTimes;
+
+  /// If there is one, [body] says the same as text, for apps that know no forms.
+  final FilledForm? form;
+
   /// What was written, on its own.
-  String get words => poll?.question ?? body;
+  String get words => poll?.question ?? freeTimes?.title ?? body;
 
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
@@ -1175,6 +1304,8 @@ class Message {
       isPinned: isPinned,
       decision: decision,
       poll: poll,
+      freeTimes: freeTimes,
+      form: form,
       emoji: emoji,
     );
   }
@@ -1517,16 +1648,21 @@ class CallGrant {
     required this.url,
     required this.token,
     this.screenLimits = const ScreenLimits(),
+    this.hasSigns = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
-      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json);
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      hasSigns = json['has_signs'] as bool? ?? false;
 
   final String url;
   final String token;
   final ScreenLimits screenLimits;
+
+  /// Whether the server knows raised hands and breaks. Older ones don't.
+  final bool hasSigns;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

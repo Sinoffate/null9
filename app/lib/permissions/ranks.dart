@@ -224,6 +224,8 @@ extension Ranks on Session {
           (permission) => switch (permission.name) {
             'use_camera' => showsCameras,
             makeEvents => triesLater,
+            // Without the screens for it, it would do nothing.
+            handleReports => triesNext,
             _ => true,
           },
         );

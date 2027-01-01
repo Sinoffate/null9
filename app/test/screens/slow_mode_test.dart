@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/forms/channel_form.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/command_line.dart';
@@ -14,6 +15,8 @@ import '../permissions/open_app.dart';
 
 const _writer = {'view_channel', 'send_messages', 'attach_files'};
 const _moderator = {..._writer, 'manage_messages'};
+
+final _gif = File('test/files/pictures/moving.gif').readAsBytesSync();
 
 void main() {
   late OpenApp it;
@@ -26,6 +29,7 @@ void main() {
     bool triesNext = true,
     Size size = desktop,
     String? interface,
+    String? form,
   }) async {
     it = OpenApp();
     it.api.serverList = [
@@ -35,11 +39,22 @@ void main() {
         slowMode: every,
         slowWait: wait,
         maxFileBytes: 1000000,
+        hasForms: form != null,
       ),
     ];
     it.settings
       ..isTestVersion = true
       ..triesNext = triesNext;
+    if (form != null) {
+      it.settings.triesLater = true;
+      it.api.putForm(
+        'netcode',
+        ChannelForm(
+          name: form,
+          fields: const [AskedField(kind: FieldKind.line, name: 'What?')],
+        ),
+      );
+    }
     if (interface != null) it.settings.interface = interface;
     await it.open(tester, size: size);
     if (size == phone) await tapOn(tester, find.text('netcode'));
@@ -92,6 +107,64 @@ void main() {
     await enter(tester);
     expect(sent(), ['send one', 'send two']);
     await tester.pump(const Duration(seconds: 30));
+  });
+
+  testDesktop('a GIF chosen during the wait stays beside the box', (
+    tester,
+  ) async {
+    await open(tester, wait: 20);
+    it.api.putGif('Happy dance', _gif);
+    await tester.enterText(box, 'hello');
+    await tapOn(tester, find.byTooltip('Add an emoji'));
+    await tapOn(tester, find.text('GIFs'));
+    await tapOn(tester, find.byKey(const ValueKey('g1')));
+    expect(it.api.log.where((l) => l.startsWith('share gif')), isEmpty);
+    expect(find.textContaining('Happy dance.gif, '), findsOne);
+    expect(written(tester), 'hello');
+    await tester.pump(const Duration(seconds: 20));
+    await enter(tester);
+    expect(it.api.log, contains('share gif g1 in netcode'));
+    expect(sent(), ['send hello']);
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testDesktop('a GIF that the server refuses comes back', (tester) async {
+    await open(tester);
+    it.api.putGif('Happy dance', _gif);
+    await tapOn(tester, find.byTooltip('Add an emoji'));
+    await tapOn(tester, find.text('GIFs'));
+    it.api.failure = const ApiException(
+      ApiProblem.slowMode,
+      'Wait.',
+      waitSeconds: 9,
+    );
+    await tapOn(tester, find.byKey(const ValueKey('g1')));
+    expect(find.textContaining('Happy dance.gif, '), findsOne);
+    expect(find.text('Slow mode. You can send this in 9 seconds.'), findsOne);
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testDesktop('shares one line with the button for a form', (tester) async {
+    await open(tester, wait: 20, form: 'Bug report');
+    final line = find.textContaining('You can send the next message');
+    final button = find.text('Fill in the form');
+    expect(line, findsOne);
+    expect(
+      (tester.getCenter(line).dy - tester.getCenter(button).dy).abs(),
+      lessThan(4),
+    );
+    await tester.pump(const Duration(seconds: 20));
+    expect(line, findsNothing);
+  });
+
+  testWidgets('stands above the button for a form on a phone', (tester) async {
+    await open(tester, wait: 20, form: 'Bug report', size: phone);
+    final line = find.textContaining('You can send the next message');
+    expect(
+      tester.getBottomLeft(line).dy,
+      lessThan(tester.getTopLeft(find.text('Fill in the form')).dy),
+    );
+    await tester.pump(const Duration(seconds: 20));
   });
 
   testDesktop('opens with the wait that the server knows, in minutes', (

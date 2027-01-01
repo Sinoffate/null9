@@ -11,13 +11,16 @@ import '../api/null9_api.dart';
 import '../call/call_key_link.dart';
 import '../call/keys/api.dart';
 import '../call/keys/messages.dart';
+import '../direct_connection/direct_way.dart' show DirectWays;
 import '../files/outgoing_file.dart';
 import '../state/known_devices.dart';
 import '../two_factor/models.dart';
 import 'direct_api.dart';
+import 'direct_links.dart';
 import 'direct_messages.dart';
 import 'history_copies.dart';
 import 'line_sync.dart';
+import 'locked_backup.dart';
 import 'message_file.dart';
 import 'sealed_files.dart';
 import 'synced_chat.dart';
@@ -30,7 +33,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   /// [account] is whoever is signed in, and [nameOf] finds the names of others, or null.
   /// [makeDevice] answers our device for an identity, with the key that [deviceKey] keeps.
   /// [news] is everything from the server about private messages. [reconnections] fires when
-  /// a connection is back. [onProblem] gets what the person has to know.
+  /// a connection is back. [onProblem] gets what the person has to know. [ways] makes direct
+  /// connections, and [isBlocked] says whom the person blocked. [blocks] fires when that may
+  /// have changed.
   SyncedDirect({
     required Null9Api api,
     required this.account,
@@ -41,6 +46,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     required this._nameOf,
     required Stream<Json> news,
     required Stream<void> reconnections,
+    required this._ways,
+    required this._isBlocked,
+    required this._blocks,
     void Function(String problem)? onProblem,
     Future<Directory> Function() temporary = getTemporaryDirectory,
   }) : _null9 = api,
@@ -50,6 +58,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
        files = SealedFiles(api, temporary: temporary) {
     _listening = [news.listen(_onNews), reconnections.listen((_) => refresh())];
     _known.addListener(_onKnown);
+    _blocks.addListener(_onBlocks);
     refresh();
   }
 
@@ -63,8 +72,12 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   final KnownDevices _known;
   final DirectPerson? Function(String userId) _nameOf;
   final void Function(String problem) _onProblem;
+  final DirectWays _ways;
+  final bool Function(String userId) _isBlocked;
+  final Listenable _blocks;
   final SealedFiles files;
   late final _copies = HistoryCopies(this);
+  late final _backup = LockedBackup(this, _null9);
   late final List<StreamSubscription<void>> _listening;
 
   @override
@@ -200,14 +213,16 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   Timer? _retry;
   int _failures = 0;
 
-  void _after(Duration wait, void Function() work) {
-    if (_isClosed) return;
+  Timer? after(Duration wait, void Function() work) {
+    if (_isClosed) return null;
+    _timers.removeWhere((timer) => !timer.isActive);
     late final Timer timer;
     timer = Timer(wait, () {
       _timers.remove(timer);
       work();
     });
     _timers.add(timer);
+    return timer;
   }
 
   /// Whether the server could be asked when that was last tried.
@@ -274,6 +289,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (_isClosed) return;
     if (settings == null) return _setAccess(DirectAccess.notOnServer);
     _settings = settings;
+    _tell();
     if (_store == null) {
       final session = await _null9.sessionId();
       if (!await _open(session)) return;
@@ -342,6 +358,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _people.addAll(_readPeople(await store.note(name: _peopleNote)));
     _store = store;
     await _copies.open();
+    await _backup.open();
     for (final one in await store.conversations()) {
       if (one.kind == ConversationKind.own) continue;
       final note = await store.note(name: _conversationNote(one.id));
@@ -577,8 +594,11 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _isTidied = true;
     // After every line, because a welcome that came before the copy may still wait.
     run(_copies.take);
+    run(_backup.update);
   }
 
+  /// Whether every line was read since the app started.
+  bool get isCaughtUp => _isTidied;
   bool _isTidied = false;
 
   // News from the server.
@@ -595,6 +615,14 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
           // Then it is fetched, which says what is wrong with it.
         }
         run(line.sync);
+      case {
+        'type': 'direct_signal',
+        'conversation_id': final String id,
+        'from': final String from,
+        'connection': final String connection,
+        'data': final String data,
+      }:
+        _lines[id]?.links.hear(from, connection, data);
       case {'type': 'direct_changed', 'conversation_id': final String id}:
         if (id == _settings?.ownConversation || !_lines.containsKey(id)) {
           return refresh();
@@ -670,6 +698,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         }
       }
     }
+    await _allowLinks(line);
     await _wasRead(line.id, server.read);
     if (_isHere(line)) await _chatOf(line).refresh();
   }
@@ -685,6 +714,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   Future<void> _drop(LineSync line) async {
     _dropped.add(line.id);
+    line.links.close();
     if (_lines.remove(line.id) == null) return;
     final chat = _chats.remove(line.id);
     await store.forget(conversation: line.id);
@@ -693,9 +723,125 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _tell();
   }
 
+  // Direct connections.
+
+  @override
+  DirectLinks linksOf(LineSync line) => DirectLinks(
+    me: _sessionId,
+    ways: _ways,
+    signal: (to, connection, data) =>
+        api.signal(line.id, to: to, connection: connection, data: data),
+    look: () => _hold(() => _lookAtLinks(line)),
+    onArrived: () => run(line.sync),
+  );
+
+  /// Asks the server again, because it doesn't tell of each change.
+  Future<void> _lookAtLinks(LineSync line) async {
+    if (_settings?.connectDirectly != true || _store == null) {
+      return line.links.allow(const {});
+    }
+    final before = line.server;
+    final now = await api.conversation(line.id);
+    if (now == null || !_isHere(line)) return line.links.allow(const {});
+    line.server = now;
+    await heard(line, before);
+    await _allowLinks(line);
+  }
+
+  /// Says with which devices [line] may connect directly: those that are in its group now, if
+  /// both people accepted each other and want it, and the person knows all of the devices.
+  Future<void> _allowLinks(LineSync line) async {
+    final server = line.server;
+    final other = server?.otherThan(me);
+    Future<Set<String>> sessions() async {
+      if (_settings?.connectDirectly != true ||
+          line.isGone ||
+          other == null ||
+          _isBlocked(other) ||
+          server!.state != 'open' ||
+          !server.isDirect) {
+        return const {};
+      }
+      final stored = await store.conversation(conversation: line.id);
+      if (stored?.state != ConversationState.open) return const {};
+      final members = await store.members(conversation: line.id);
+      return members.any(SyncedChat.isUnknown)
+          ? const {}
+          : {for (final one in members) one.identity.split(':').last};
+    }
+
+    final Set<String> all;
+    try {
+      all = await sessions();
+    } on MessageError {
+      // This device is not in the group now.
+      return line.links.allow(const {});
+    }
+    // The person may have blocked them meanwhile.
+    line.links.allow(
+      other != null && _isBlocked(other) || _settings?.connectDirectly != true
+          ? const {}
+          : all,
+    );
+  }
+
+  void _allowAllLinks() {
+    for (final line in _lines.values) {
+      if (_settings?.connectDirectly != true ||
+          _isBlocked(line.server?.otherThan(me) ?? '')) {
+        // At once, because the other device could go on reading the address.
+        line.links.allow(const {});
+      } else if (_store != null) {
+        run(() => _allowLinks(line));
+      }
+    }
+  }
+
+  Set<String> _blockedBefore = const {};
+
+  void _onBlocks() {
+    final now = {
+      for (final line in _lines.values)
+        if (line.server?.otherThan(me) case final other? when _isBlocked(other))
+          other,
+    };
+    if (setEquals(now, _blockedBefore)) return;
+    _blockedBefore = now;
+    _allowAllLinks();
+  }
+
+  @override
+  bool get asksToConnect =>
+      _settings != null &&
+      _settings!.knowsDirect &&
+      _settings!.connectDirectly == null;
+
+  @override
+  bool? get connectDirectly => switch (_settings) {
+    final settings? when settings.knowsDirect =>
+      settings.connectDirectly ?? false,
+    _ => null,
+  };
+
+  @override
+  Future<void> setConnectDirectly(bool isOn) => act(() async {
+    await api.setConnectDirectly(isOn);
+    _settings = await api.settings();
+    _allowAllLinks();
+    _tell();
+  });
+
   @override
   Future<void> received(LineSync line, List<LineEvent> events) async {
     if (!_isHere(line)) return;
+    if (events.any(
+      (one) => switch (one.kind) {
+        LineEventKind.arrived || LineEventKind.sent => false,
+        _ => true,
+      },
+    )) {
+      await _allowLinks(line);
+    }
     final isOwn = line.server?.kind == ConversationKind.own;
     final chat = isOwn ? null : _chatOf(line);
     // What came while the app was closed is no news.
@@ -728,6 +874,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (events.isNotEmpty) await _refreshOwn();
     // This takes in a copy of the history, once every line was read.
     if (_isTidied && (await store.copies(own: line.id)).isNotEmpty) refresh();
+    // Another device may have turned the backup on or off, or made a new code.
+    if (events.isNotEmpty) _backup.hasChanged();
     for (final chat in _chats.values) {
       run(chat.refresh);
     }
@@ -744,7 +892,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   @override
   void later(LineSync line, Duration wait, {bool tidy = false}) =>
-      _after(wait, () => run(() => line.sync(tidy: tidy)));
+      after(wait, () => run(() => line.sync(tidy: tidy)));
 
   Future<void> _wasRead(String id, int number) async {
     if (await store.number(conversation: id) == null) return;
@@ -1081,6 +1229,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
     _settings = await api.settings();
     await _refreshOwn();
+    _backup.hasChanged();
     final keys = {for (final key in letIn) base64Encode(key)};
     final sessions = {
       for (final MapEntry(:key, :value) in _ownMembers.entries)
@@ -1100,6 +1249,26 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   @override
   Future<void> closeCopy(DirectCopy copy) => act(() => _copies.close(copy));
+
+  @override
+  DirectBackup get backup => _backup.now;
+
+  @override
+  NewBackupCode makeBackupCode() => ShownBackupCode();
+
+  @override
+  Future<void> turnOnBackup(NewBackupCode code) =>
+      act(() => _backup.turnOn(code as ShownBackupCode));
+
+  @override
+  Future<DirectRestored> restoreBackup({String? typed}) =>
+      act(() => _backup.restore(typed));
+
+  @override
+  Future<void> deleteBackup() => act(_backup.delete);
+
+  @override
+  Future<void> putOffBackup() => act(_backup.putOff);
 
   /// Shows what came with a copy. The server has nothing about a conversation that ended
   /// before this device was there, so what is known about it comes from the copy too.
@@ -1149,6 +1318,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   Future<void> startOver({required String password, Proof? proof}) =>
       act(() async {
         await _startOwn(password: password, proof: proof);
+        await _backup.startOver();
         _letInBy = null;
         await store.setNote(name: _letInByNote);
         refresh();
@@ -1437,6 +1607,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         // It is only in memory. The file still has to be closed and erased.
         debugPrint('A recording did not end: ${error.runtimeType}');
       }
+    }
+    _blocks.removeListener(_onBlocks);
+    for (final line in _lines.values) {
+      line.links.close();
     }
     _retry?.cancel();
     for (final timer in _timers) {

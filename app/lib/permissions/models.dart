@@ -436,6 +436,7 @@ class ChannelChange {
     this.after,
     this.sound,
     this.slowModeSeconds,
+    this.isFormOnly,
   }) : isMove = false,
        groupId = null;
 
@@ -448,7 +449,8 @@ class ChannelChange {
       color = null,
       topic = null,
       sound = null,
-      slowModeSeconds = null;
+      slowModeSeconds = null,
+      isFormOnly = null;
 
   final String? name;
   final String? topic;
@@ -463,6 +465,9 @@ class ChannelChange {
 
   /// 0 turns slow mode off.
   final int? slowModeSeconds;
+
+  /// Whether new messages need a form of the channel.
+  final bool? isFormOnly;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -487,6 +492,7 @@ class ChannelChange {
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
     'slow_mode_seconds': ?slowModeSeconds,
+    'form_only': ?isFormOnly,
   };
 }
 

@@ -44,6 +44,14 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   WhoMayWrite get whoMayWrite;
   Future<void> setWhoMayWrite(WhoMayWrite choice);
 
+  /// Whether this device connects directly to people whom the person accepted, which shows
+  /// them its internet address. Null if this server can't help with that.
+  bool? get connectDirectly;
+
+  /// Whether the person never chose that. Until then nothing connects directly.
+  bool get asksToConnect;
+  Future<void> setConnectDirectly(bool isOn);
+
   /// The person's own devices, this one first.
   List<OwnDevice> get ownDevices;
 
@@ -77,6 +85,26 @@ abstract interface class DirectMessages implements Listenable, FileSource {
 
   /// The person said no, or has seen how it went. Does nothing while [copy] is on its way.
   Future<void> closeCopy(DirectCopy copy);
+
+  /// The sealed copy of the messages on the server, which only the backup code opens.
+  DirectBackup get backup;
+
+  /// A new code, which counts only after [turnOnBackup].
+  NewBackupCode makeBackupCode();
+
+  /// Keeps a backup that [code] opens from now on, in place of any other. The person should
+  /// have the code by then. It is uploaded after this, which can take a while.
+  Future<void> turnOnBackup(NewBackupCode code);
+
+  /// Brings back what is in the backup. [typed] is the code from the person, or null for the
+  /// key that this device has. What came back stays if it ends halfway.
+  Future<DirectRestored> restoreBackup({String? typed});
+
+  /// Deletes the backup on the server for good. No device adds to it any more.
+  Future<void> deleteBackup();
+
+  /// The person doesn't want to be asked about the backup now.
+  Future<void> putOffBackup();
 
   /// Goes on with this device alone, without the ones before.
   Future<void> startOver({required String password, Proof? proof});
@@ -471,6 +499,76 @@ class DirectCopy {
   /// How many this device didn't have.
   final int messages;
   final String problem;
+}
+
+enum DirectBackupState {
+  /// The server wasn't asked yet, or this device can't read private messages.
+  unknown,
+  off,
+  on,
+
+  /// Nothing is added until there is a new code, because someone else may have the key.
+  needsNewCode,
+
+  /// There is one, and this device can't open it without its code.
+  locked,
+}
+
+/// The locked backup, as far as this device knows.
+@immutable
+class DirectBackup {
+  const DirectBackup({
+    required this.state,
+    this.updatedAt,
+    this.size = 0,
+    this.part,
+    this.problem = '',
+    this.wasOpened = false,
+    this.asks = false,
+  });
+
+  final DirectBackupState state;
+
+  /// When something was last added, or null if there is nothing on the server.
+  final DateTime? updatedAt;
+
+  /// In bytes, as the server keeps it.
+  final int size;
+
+  /// How much of it came back so far, from 0 to 1. Null while nothing is brought back.
+  final double? part;
+
+  /// Why the last try to add something failed.
+  final String problem;
+
+  /// Whether it needs a new code because its old one was typed here.
+  final bool wasOpened;
+
+  /// Whether the person should be asked about it above the conversations.
+  final bool asks;
+}
+
+/// What came back from the backup.
+@immutable
+class DirectRestored {
+  const DirectRestored({required this.messages, this.newest});
+
+  /// How many this device didn't have.
+  final int messages;
+
+  /// When the newest message in the backup was sent.
+  final DateTime? newest;
+}
+
+/// A backup code that is shown once. Nothing stores it.
+abstract interface class NewBackupCode {
+  /// Eight groups of four.
+  String get text;
+
+  /// Whether [typed] is the group at [place], counted from 0.
+  bool isGroup(int place, String typed);
+
+  void dispose();
 }
 
 /// One thing in a conversation.

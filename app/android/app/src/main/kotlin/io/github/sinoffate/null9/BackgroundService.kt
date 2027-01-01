@@ -20,9 +20,10 @@ import android.os.Looper
 /**
  * Keeps the app running without a screen. Android shows a lasting notification meanwhile.
  *
- * There are two reasons for it, alone or together, each with service types of its own. For
- * notifications, it stays connected. For a share, it captures the screen while the person
- * uses other apps, and keeps the microphone of the call, which would go silent otherwise.
+ * There are three reasons for it, alone or together, each with service types of its own. For
+ * notifications, it stays connected. For a call, it keeps the sound and the microphone, which
+ * would go silent otherwise once the screen is off or another app is in front. For a share, it
+ * captures the screen.
  *
  * Android only gives a service the microphone while the app is in front. A single app that is
  * shared comes in front as soon as the person has chosen it. So during a call, the service
@@ -40,7 +41,7 @@ class BackgroundService : Service() {
         val runs = show()
         answerShare(runs && share != Share.NONE)
         val isWanted = isHeld(this)
-        if (!runs || !(isWanted || share != Share.NONE)) {
+        if (!runs || !(isWanted || share != Share.NONE || call != Call.NONE)) {
             answer(runs)
             stopSelf()
             return START_NOT_STICKY
@@ -63,6 +64,7 @@ class BackgroundService : Service() {
             share = Share.NONE
             answerShare(false)
         }
+        if (call != Call.NONE && show(types(withMicrophone = true))) return true
         return show(types(withMicrophone = false))
     }
 
@@ -80,6 +82,9 @@ class BackgroundService : Service() {
         false
     }
 
+    /** Changes only what the notification says. */
+    private fun renew() = getSystemService(NotificationManager::class.java).notify(ID, lasting())
+
     private fun types(withMicrophone: Boolean): Int {
         var types = 0
         if (Build.VERSION.SDK_INT >= 29 && share == Share.ON) {
@@ -87,6 +92,10 @@ class BackgroundService : Service() {
         }
         if (Build.VERSION.SDK_INT >= 30 && withMicrophone && mayRecord(this)) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        // So that someone who only listens hears on.
+        if (Build.VERSION.SDK_INT >= 29 && call != Call.NONE) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         }
         // Android has no type for this before 14, and wants none.
         if (Build.VERSION.SDK_INT >= 34 && (isHeld || types == 0)) {
@@ -97,7 +106,7 @@ class BackgroundService : Service() {
 
     /** One of the reasons to run is over. */
     private fun onLessWanted() {
-        if (isHeld || share != Share.NONE) {
+        if (isHeld || share != Share.NONE || call != Call.NONE) {
             show()
         } else {
             stopSelf()
@@ -140,10 +149,10 @@ class BackgroundService : Service() {
 
     private fun lasting(): Notification {
         // People can hide the one for the connection, and should still see that they share.
-        val (id, name) = if (share == Share.NONE) {
-            CHANNEL to R.string.connection
-        } else {
-            SHARE_CHANNEL to R.string.share
+        val (id, name) = when {
+            share != Share.NONE -> SHARE_CHANNEL to R.string.share
+            call != Call.NONE -> CALL_CHANNEL to R.string.call
+            else -> CHANNEL to R.string.connection
         }
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -169,25 +178,43 @@ class BackgroundService : Service() {
                 ).build(),
             )
         }
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        // Only this, and nothing to unmute with: the phone can be locked, in a pocket.
+        if (share == Share.NONE && (call == Call.PHONE_BUSY || call == Call.MUTED_BY_PHONE)) {
+            builder.addAction(
+                Notification.Action.Builder(null, getString(R.string.call_show), open).build(),
+            )
+        }
         val (title, text) = when (share) {
-            Share.NONE -> R.string.connection_title to R.string.connection_text
+            // No names, because everyone can read it on the locked phone.
+            Share.NONE -> when (call) {
+                Call.NONE -> R.string.connection_title to R.string.connection_text
+                Call.OPEN -> R.string.call_title to R.string.call_open
+                Call.MUTED -> R.string.call_title to R.string.call_muted
+                Call.PHONE_BUSY -> R.string.call_title to R.string.call_phone_busy
+                Call.MUTED_BY_PHONE -> R.string.call_title to R.string.call_muted_by_phone
+                Call.VIEWERS -> R.string.viewers_title to R.string.call_open
+            }
             Share.ASKING -> R.string.share_asking_title to R.string.share_asking_text
             Share.ON -> R.string.share_title to R.string.share_text
         }
         return builder
             .setSmallIcon(R.drawable.ic_notice)
+            // Each change of it would make a sound otherwise, if the person turned that on.
+            .setOnlyAlertOnce(true)
             .setContentTitle(getString(title))
             .setContentText(getString(text))
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
+            .setContentIntent(open)
             .build()
     }
+
+    /** Whether the person is in a call, or lets those who watch hear them. */
+    enum class Call { NONE, OPEN, MUTED, PHONE_BUSY, MUTED_BY_PHONE, VIEWERS }
 
     /** How far a share is. That never outlives this run of the app. */
     private enum class Share { NONE, ASKING, ON }
@@ -196,6 +223,7 @@ class BackgroundService : Service() {
         /** Messages count up from 1, so this one is out of their way. */
         const val ID = -1
         private const val CHANNEL = "connection"
+        private const val CALL_CHANNEL = "call"
         private const val SHARE_CHANNEL = "share"
         private const val STOP_SHARE = "io.github.sinoffate.null9.STOP_SHARE"
         private const val FILE = "background"
@@ -210,8 +238,7 @@ class BackgroundService : Service() {
 
         private var share = Share.NONE
 
-        /** Whether the person is in a call, or lets those who watch hear them. */
-        private var usesMicrophone = false
+        private var call = Call.NONE
 
         private var waiting = mutableListOf<(Boolean) -> Unit>()
         private var waitingToShare: ((Boolean) -> Unit)? = null
@@ -245,16 +272,22 @@ class BackgroundService : Service() {
             running?.onLessWanted()
         }
 
-        /** The microphone is held during a share only while [isUsed]. */
-        fun useMicrophone(context: Context, isUsed: Boolean) {
-            if (usesMicrophone == isUsed) return
-            usesMicrophone = isUsed
-            if (share != Share.ON) return
-            // To begin, the person has Null9 in front. Only a start then gives it the microphone.
-            if (isUsed) start(context) else running?.show()
+        /** Runs the service during a call. */
+        fun setCall(context: Context, now: Call) {
+            val before = call
+            if (before == now) return
+            call = now
+            val service = running
+            when {
+                now == Call.NONE -> service?.onLessWanted()
+                // To begin, the person has Null9 in front. Only a start then gives it the
+                // microphone, and another one from the background could cost it that.
+                before == Call.NONE -> start(context)
+                else -> service?.renew()
+            }
         }
 
-        private fun mayRecord(context: Context) = usesMicrophone &&
+        private fun mayRecord(context: Context) = call != Call.NONE &&
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 

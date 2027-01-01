@@ -15,6 +15,7 @@ add_executable(${BINARY_NAME}
   "tray.cc"
   "window_frame.cc"
   "window_memory.cc"
+  "${CMAKE_SOURCE_DIR}/../native/control_command/control_command.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

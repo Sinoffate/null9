@@ -125,6 +125,16 @@ impl Phone {
         self.ready().await;
     }
 
+    /// Takes over the change that another device makes.
+    pub async fn follow(&mut self) {
+        let asked = self.hear_of("call_proposals").await;
+        self.list = asked["proposals"].as_array().unwrap().iter().map(bytes).collect();
+        self.app.take(&self.list);
+        let accepted = self.hear_of("call_commit").await;
+        self.app.follow(&bytes(&accepted["commit"]));
+        self.ready().await;
+    }
+
     pub async fn leave(&mut self) {
         self.say("call_leave", json!({})).await;
     }

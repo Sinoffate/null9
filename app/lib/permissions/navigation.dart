@@ -59,12 +59,21 @@ class EmojiPlace extends ServerPlace {
   const EmojiPlace();
 }
 
+class GifsPlace extends ServerPlace {
+  const GifsPlace();
+}
+
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
 
 class LogPlace extends ServerPlace {
   const LogPlace();
+}
+
+/// What people reported.
+class ReportsPlace extends ServerPlace {
+  const ReportsPlace();
 }
 
 /// How the machine of the server does, for the people who run it.
@@ -82,9 +91,17 @@ class UpdatesPlace extends ServerPlace {
 
 /// Lets anything below it open a part of the server's settings.
 class ServerNavigation extends InheritedWidget {
-  const ServerNavigation({super.key, required this.open, required super.child});
+  const ServerNavigation({
+    super.key,
+    required this.open,
+    this.openMessage,
+    required super.child,
+  });
 
   final void Function(ServerPlace place) open;
+
+  /// Shows a message where it was written.
+  final Future<void> Function(Message message)? openMessage;
 
   static void Function(ServerPlace place) of(BuildContext context) =>
       maybeOf(context)!;
@@ -92,6 +109,10 @@ class ServerNavigation extends InheritedWidget {
   /// Null in the window of a stream, which has none of these places.
   static void Function(ServerPlace place)? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ServerNavigation>()?.open;
+
+  static Future<void> Function(Message message)? openMessageOf(
+    BuildContext context,
+  ) => context.getInheritedWidgetOfExactType<ServerNavigation>()?.openMessage;
 
   @override
   bool updateShouldNotify(ServerNavigation old) => false;
@@ -149,8 +170,10 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
+    GifsPlace() => triesNext && _mayAny(const {'manage_emoji'}),
     InvitesPlace() => _mayAny(const {'create_invites'}),
     LogPlace() => _mayAny(const {'view_log'}),
+    ReportsPlace() => triesNext && _mayAny(const {handleReports}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
     HealthPlace() => account.isAdmin && triesLater,
@@ -166,8 +189,10 @@ extension Openable on Session {
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
     EmojiPlace() => 'Emoji',
+    GifsPlace() => 'GIFs',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
+    ReportsPlace() => 'Reports',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     UpdatesPlace() => 'Updates',
   };
@@ -185,7 +210,11 @@ extension Openable on Session {
     EmojiPlace() =>
       'Pictures for messages and reactions on this server. The limit is about '
           'space on its disk, and whoever runs the server can change it.',
+    GifsPlace() =>
+      'Moving pictures for everyone on this server to send. The limit is about space '
+          'on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
+    ReportsPlace() => "You don't see who sent a report.",
     HealthPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>

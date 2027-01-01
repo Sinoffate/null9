@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::atomic::{AtomicU32, Ordering},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use windows_sys::Win32::{
@@ -190,7 +190,14 @@ impl Container {
     fn new() -> io::Result<Self> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = wide(format!("{NAME}.{}.{count}", std::process::id()).as_ref());
+        // Windows soon gives the number of a program to another one. If the first was ended
+        // before it could delete its profile, the time keeps their names apart.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+        Self::with_name(&format!("{NAME}.{}.{count}.{now:x}", std::process::id()))
+    }
+
+    fn with_name(name: &str) -> io::Result<Self> {
+        let name = wide(name.as_ref());
         let mut sid = ptr::null_mut();
         // SAFETY: the names end with a zero, and `sid` gets a new number.
         let made = unsafe {
@@ -364,5 +371,17 @@ pub fn tidy() {
             // SAFETY: the name ends with a zero.
             unsafe { DeleteAppContainerProfile(wide(&name).as_ptr()) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_left_by_a_program_with_our_number_is_not_in_the_way() {
+        let number = std::process::id();
+        let _left = Container::with_name(&format!("{NAME}.{number}.0")).unwrap();
+        Container::new().unwrap();
     }
 }

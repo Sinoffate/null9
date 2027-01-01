@@ -11,12 +11,22 @@ import 'live_follows.dart';
 
 /// Someone who went live while Null9 is in front.
 class LiveNews {
-  const LiveNews(this.stream, {required this.isNamed});
+  const LiveNews(this.stream, {required this.isNamed, this.isAsked = false});
 
   final ArrivedMessage stream;
 
   /// False while others can see the screen.
   final bool isNamed;
+
+  /// Whether the person asked about this stream when it was planned, and may not follow
+  /// whoever streams.
+  final bool isAsked;
+
+  String get title => isNamed
+      ? liveTitle(stream)
+      : isAsked
+      ? someoneStreams
+      : someoneIsLive;
 }
 
 /// Shows [news] at the top right, over [child]. It never takes the keyboard, so that no
@@ -173,7 +183,7 @@ class _LiveCardState extends State<LiveCard> {
                           spacing: 2,
                           children: [
                             Text(
-                              isNamed ? liveTitle(stream) : someoneIsLive,
+                              widget.news.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

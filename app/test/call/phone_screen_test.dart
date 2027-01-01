@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/phone_call.dart';
 import 'package:null9/call/phone_screen.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/viewer_voice.dart';
@@ -14,10 +15,11 @@ class _Phone {
     _messenger
       ..setMockMethodCallHandler(_share, (call) async {
         calls.add(call.method);
-        if (call.method == 'useMicrophone') {
-          microphone.add(call.arguments as bool);
-        }
         if (call.method == 'start') return answer();
+        return null;
+      })
+      ..setMockMethodCallHandler(_background, (call) async {
+        if (call.method == 'call') told.add(call.arguments as String);
         return null;
       })
       ..setMockMethodCallHandler(_media, (call) async {
@@ -41,19 +43,21 @@ class _Phone {
     addTearDown(() {
       _messenger
         ..setMockMethodCallHandler(_share, null)
+        ..setMockMethodCallHandler(_background, null)
         ..setMockMethodCallHandler(_media, null);
     });
   }
 
   static const _share = MethodChannel('null9/share');
+  static const _background = MethodChannel('null9/background');
   static const _media = MethodChannel('FlutterWebRTC.Method');
   static final _messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   final calls = <String>[];
 
-  /// What Android was told about the microphone.
-  final microphone = <bool>[];
+  /// What Android was told about the call.
+  final told = <String>[];
 
   /// What Android says to "start": the id of the track, or null if the person refused.
   FutureOr<String?> Function() answer = () => 'track';
@@ -134,6 +138,7 @@ void main() {
   });
 
   test('a phone keeps the microphone only for a call or for viewers', () async {
+    PhoneCall.forget();
     final phone = _Phone();
     final service = LiveKitCallService(
       shareSupport: ShareSupport.detect(
@@ -143,15 +148,25 @@ void main() {
     );
     final voice = service.viewerVoice.state;
     service.state.value = const CallState(phase: CallPhase.joining);
-    expect(phone.microphone, isEmpty);
+    expect(phone.told, isEmpty);
     service.state.value = const CallState(phase: CallPhase.inCall);
     service.state.value = const CallState(phase: CallPhase.reconnecting);
-    expect(phone.microphone, [true]);
+    expect(phone.told, ['OPEN']);
+    service.state.value = const CallState(
+      phase: CallPhase.inCall,
+      isMuted: true,
+    );
+    // A moderator's muting counts too.
+    service.state.value = const CallState(
+      phase: CallPhase.inCall,
+      maySpeak: false,
+    );
+    expect(phone.told, ['OPEN', 'MUTED']);
     voice.value = const ViewerVoiceState(isOn: true);
     service.state.value = const CallState();
-    expect(phone.microphone, [true]);
+    expect(phone.told.last, 'VIEWERS');
     voice.value = const ViewerVoiceState();
-    expect(phone.microphone, [true, false]);
+    expect(phone.told, ['OPEN', 'MUTED', 'VIEWERS', 'NONE']);
   });
 
   test('only someone who did not end it themselves is told why', () {

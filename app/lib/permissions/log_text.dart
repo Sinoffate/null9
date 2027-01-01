@@ -28,13 +28,21 @@ const logActions = {
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
   'decision_removed': 'Decisions taken off',
+  'task_deleted': 'Tasks deleted',
   'reaction_removed': 'Reactions removed',
+  'report_hidden': 'Reported messages hidden',
+  'report_shown': 'Reported messages shown again',
+  'report_closed': 'Reports closed',
+  'report_reopened': 'Reports opened again',
   'theme_removed': 'Themes taken out',
   'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'gif_added': 'GIFs added',
+  'gif_renamed': 'GIFs renamed',
+  'gif_removed': 'GIFs removed',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -45,6 +53,9 @@ const logActions = {
   'channel_created': 'Channels made',
   'channel_updated': 'Channels changed',
   'channel_deleted': 'Channels deleted',
+  'form_created': 'Forms made',
+  'form_updated': 'Forms changed',
+  'form_deleted': 'Forms deleted',
   'group_created': 'Groups made',
   'group_updated': 'Groups renamed',
   'group_deleted': 'Groups deleted',
@@ -58,6 +69,7 @@ const logActions = {
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
   'server_created': 'Server made',
+  'moved_in': 'Moved in from an old server',
   'server_updated': 'Server settings',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
@@ -95,6 +107,11 @@ String logText(Session session, LogEntry entry) {
     'member_joined' => 'joined with an invite that $whom made',
     'member_left' => 'left the server',
     'server_created' => 'made the server',
+    'moved_in' => switch (details['from']) {
+      'discord' => 'moved channels and roles in from Discord',
+      'teamspeak' => 'moved channels and roles in from TeamSpeak',
+      _ => 'moved channels and roles in from an old server',
+    },
     'timeout_given' => switch (details['minutes']) {
       final int minutes => 'timed out $whom for ${minutesText(minutes)}',
       _ => 'timed out $whom',
@@ -119,8 +136,19 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'task_deleted' => 'deleted a task that $whom made in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
+    'gif_added' => 'added a GIF',
+    'gif_renamed' => 'renamed a GIF',
+    'gif_removed' => 'removed a GIF',
+    'report_hidden' =>
+      'hid the message in report ${text('code') ?? ''}, by $whom',
+    'report_shown' =>
+      'showed the message in report ${text('code') ?? ''} again, by $whom',
+    'report_closed' => 'closed report ${text('code') ?? ''} about $whom',
+    'report_reopened' =>
+      'opened report ${text('code') ?? ''} about $whom again',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
     'emoji_renamed' => switch (_change(details, 'name')) {
@@ -151,6 +179,12 @@ String logText(Session session, LogEntry entry) {
           'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
+    'form_created' => 'made the form ${text('name') ?? ''} in $place',
+    'form_deleted' => 'deleted the form ${text('name') ?? ''} in $place',
+    'form_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the form $from in $place to $to',
+      null => 'changed a form in $place',
+    },
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
     'event_post_removed' =>
@@ -403,6 +437,10 @@ String _channelChange(Json details, String place) {
       seconds == 0
           ? 'turned slow mode off in $place'
           : 'set slow mode in $place to ${secondsText(seconds)}',
+    if (_change(details, 'form_only') case (_, final isOnly))
+      isOnly == true
+          ? 'let only filled in forms start something new in $place'
+          : 'let people write in $place without its form again',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
 }

@@ -78,7 +78,9 @@ fn a_picture_that_lies_about_its_size_is_refused() {
 }
 
 /// Every one of them gets an answer. If one crashed Tesseract, or made it call something that
-/// the lock forbids, there would be none.
+/// the lock forbids, there would be none, and at once. Windows can take seconds to make a
+/// container while it is busy, whatever the picture. So one without an answer because the time
+/// was over gets two more tries. None of these pictures takes long to read.
 #[test]
 fn thousands_of_odd_pictures_do_no_harm() {
     let next = AtomicU32::new(0);
@@ -92,7 +94,14 @@ fn thousands_of_odd_pictures_do_no_harm() {
                         break;
                     }
                     let odd = odd_picture(number, &words);
-                    let answer = send(Path::new(PROGRAM), &request(&odd, "en"));
+                    let bytes = request(&odd, "en");
+                    let answer = (0..3).find_map(|_| {
+                        let begin = Instant::now();
+                        let answer = send(Path::new(PROGRAM), &bytes);
+                        let was_cut_off = begin.elapsed() >= Duration::from_secs(3);
+                        (answer.is_some() || !was_cut_off).then_some(answer)
+                    });
+                    let answer = answer.flatten();
                     assert!(answer.is_some(), "number {number}, {}x{}", odd.width, odd.height);
                 }
             });
