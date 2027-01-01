@@ -1,5 +1,6 @@
 //! A quiet connection for phones, open all day. It carries only what to show as
-//! notifications, because everything that arrives wakes the phone.
+//! notifications, because everything that arrives wakes the phone. While its home screen
+//! shows voice channels, the phone also asks who is in them.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -24,15 +25,18 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    clubs,
     direct::{self, News},
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
+    game_votes,
     health::{self, Warning},
-    live::{self, End, RESTARTING, Wire},
+    home_screen::{self, Questions},
+    live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, tasks,
+    planned, players, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -42,7 +46,7 @@ type State = axum::extract::State<App>;
 const GATHER: Duration = Duration::from_secs(3);
 /// The most conversations to notify about.
 const MOST: usize = 20;
-/// In bytes. The phone has nothing to say.
+/// In bytes. The phone has little to say.
 const LARGEST_MESSAGE: usize = 1024;
 
 #[derive(Deserialize)]
@@ -67,12 +71,24 @@ struct Notices {
     /// Private messages, by the name of their author alone. This server has no text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     direct: Vec<direct::Notice>,
+    /// Private calls that ring now or were missed. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    calls: Vec<direct::CallNotice>,
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
+    /// About games that the person is in for. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    players: Vec<players::Notice>,
+    /// About votes on game nights. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    game_votes: Vec<game_votes::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// About a server that gets another owner. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stand_ins: Vec<stand_ins::Notice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -105,6 +121,16 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The message is in a talk of this game club that is closed for the person. The text says
+    /// only that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed_in: Option<sqlx::types::Json<ClosedIn>>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct ClosedIn {
+    club_id: Uuid,
+    title: String,
 }
 
 pub async fn connect(
@@ -121,9 +147,11 @@ pub async fn connect(
 
 async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
     let ping_every = pace.ping_every();
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut rings = app.rings.told.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
@@ -142,14 +170,17 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
         let mut due: Option<time::Instant> = None;
+        let mut questions = Questions::default();
         loop {
+            let now = time::Instant::now();
+            let answer_at = questions.due(now);
             let changed = tokio::select! {
                 wake = wakes.recv() => match wake {
                     Ok(Wake::Server(id, seq)) => phone.concerns(id, seq).await?,
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
-                    Ok(Wake::Counters(..)) => false,
+                    Ok(Wake::Counters(..) | Wake::Picks(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
@@ -169,21 +200,40 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     }
                 },
                 Ok(()) = warnings.changed() => true,
+                told = rings.recv() => {
+                    // At once, because someone is waiting.
+                    if told.map_or(true, |told| direct::concerns_phone(&told, caller.user_id)) {
+                        phone.update().await?;
+                    }
+                    false
+                }
                 () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
                     due = None;
                     phone.update().await?;
                     false
                 }
+                () = time::sleep_until(answer_at.unwrap_or(now)), if answer_at.is_some() => {
+                    if let Some(question) = questions.take(time::Instant::now()) {
+                        phone.wire.require_session().await?;
+                        let user_id = caller.user_id;
+                        let answer = home_screen::answer(&phone.app, user_id, question).await?;
+                        phone.wire.send(&answer).await?;
+                    }
+                    false
+                }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
-                    Some(Ok(_)) => {
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
+                    Some(Ok(frame)) => {
                         heard = time::Instant::now();
+                        if let Frame::Text(text) = frame {
+                            questions.hear(&text);
+                        }
                         false
                     }
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > ping_every * 5 / 2 {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     phone.wire.require_session().await?;
                     // Not every app gets to see a ping, so it could not tell a quiet
@@ -199,6 +249,9 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("phone", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         phone.wire.close(reason).await;
     }
@@ -246,6 +299,9 @@ impl Phone {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
             })
+            // The person may come now, or the event was called off.
+            || (!self.shown.game_votes.is_empty()
+                && batch.rows.iter().any(|row| row.kind == events::PLANS_CHANGED))
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 
@@ -254,7 +310,12 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.notices.iter().any(|notice| notice.message_id == message.id) {
+        let shown = &self.shown;
+        if shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+            || shown.players.iter().any(|notice| notice.message_id == message.id)
+            || shown.game_votes.iter().any(|notice| notice.message_id == message.id)
+        {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -274,17 +335,21 @@ impl Phone {
     /// The same for something that the person did on another device.
     async fn changes(&mut self, change: Personal) -> Result<bool, End> {
         Ok(match change {
-            Personal::ChannelRead { channel_id, .. } => self
-                .shown
-                .notices
-                .iter()
-                .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none()),
+            Personal::ChannelRead { channel_id, .. } => {
+                let shown = &self.shown;
+                shown
+                    .notices
+                    .iter()
+                    .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
+                    || shown.events.iter().any(|n| n.is_of_stream_in(channel_id))
+            }
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } | Personal::EventNews | Personal::TaskGiven { .. } => {
-                true
-            }
+            Personal::ThreadFollowed { .. }
+            | Personal::EventNews
+            | Personal::TaskGiven { .. }
+            | Personal::StandInsChanged { .. } => true,
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -297,10 +362,16 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::ReportsChanged { .. }
+            | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::PlayersNotice { .. }
+            | Personal::GameVoteNotice { .. }
+            | Personal::BadgesChanged { .. }
+            // What is on the screen already stays. The next one is as it should be.
+            | Personal::ClubMarked { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
@@ -334,10 +405,20 @@ impl Phone {
             warnings,
             notices: find(&mut db, user_id, self.streams).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
+            calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,
+            },
+            players: match self.settings.silences() {
+                true => vec![],
+                false => players::notices(&mut db, user_id, None).await?,
+            },
+            game_votes: match self.settings.silences() {
+                true => vec![],
+                false => game_votes::notices(&mut db, user_id, None).await?,
             },
         })
     }
@@ -396,11 +477,22 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
              w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
-             left(msg.body, 500) AS body,
+             CASE WHEN EXISTS (SELECT FROM player_asks a WHERE a.message_id = msg.id)
+                 THEN 'Who''s up for ' || msg.body || '?'
+                 WHEN EXISTS (SELECT FROM game_votes v WHERE v.message_id = msg.id)
+                 THEN 'Game night vote: ' || left(msg.body, 480)
+                 ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
-             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             (SELECT json_build_object('club_id', club.id, 'title', club.title)
+              FROM club_parts part JOIN clubs club ON club.id = part.club_id
+              WHERE part.root_id = msg.thread_root_id
+                  AND NOT EXISTS (SELECT FROM club_marks
+                      WHERE part_id = part.id AND user_id = $1)
+                  AND NOT EXISTS (SELECT FROM club_opens
+                      WHERE part_id = part.id AND user_id = $1)) AS closed_in
          FROM newest w JOIN messages msg ON msg.id = w.id
          JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
@@ -410,6 +502,12 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
     .bind(streams)
     .fetch_all(&mut *db)
     .await?;
+    for notice in &mut notices {
+        if let Some(closed_in) = &notice.closed_in {
+            notice.body = clubs::closed_text(&closed_in.title);
+            notice.names.clear();
+        }
+    }
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
     for notice in &notices {
         if let Entry::Vacant(unknown) = servers.entry(notice.server_id) {

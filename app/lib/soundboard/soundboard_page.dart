@@ -11,6 +11,7 @@ import '../screens/parts.dart';
 import '../state/call_volumes.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'board_sound.dart';
 import 'soundboard.dart';
 import 'soundboard_scope.dart';
@@ -199,8 +200,7 @@ class _SoundRow extends StatelessWidget {
             onPressed: onTry,
             icon: Icon(isTrying ? Icons.stop : Icons.play_arrow),
           );
-          final isWide =
-              box.maxWidth >= 600 * MediaQuery.textScalerOf(context).scale(1);
+          final isWide = box.maxWidth >= 600 * ReadingScope.room(context);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

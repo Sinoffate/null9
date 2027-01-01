@@ -1,5 +1,5 @@
-//! Who muted or deafened themselves in a call. Each app says it about its own device, so
-//! that others can see who does not hear them. It is kept in memory for as long as that
+//! Who muted or deafened themselves in a call, and who changes their voice with an effect.
+//! Each app says it about its own device, so that others can see it. It is kept in memory for as long as that
 //! device is connected, and never stored or logged.
 
 use std::{
@@ -16,17 +16,22 @@ use crate::App;
 #[serde(tag = "type", rename_all = "snake_case")]
 enum FromApp {
     VoiceState {
+        /// Or of a private conversation.
+        #[serde(alias = "conversation_id")]
         channel_id: Uuid,
         #[serde(flatten)]
         closed: Closed,
     },
 }
 
-/// What someone closed on one device.
+/// What someone did to their own microphone and speakers on one device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 pub struct Closed {
     pub muted: bool,
     pub deafened: bool,
+    /// Older apps have no effects and leave it out.
+    #[serde(default)]
+    pub voice_effect: bool,
 }
 
 /// What each device said last.
@@ -89,8 +94,8 @@ mod tests {
     fn an_old_connection_ends_nothing_that_a_new_one_said() {
         let said = Said::default();
         let [session, channel, other, old, new] = [(); 5].map(|()| Uuid::new_v4());
-        let muted = Closed { muted: true, deafened: false };
-        said.say(session, old, channel, Closed { muted: true, deafened: true });
+        let muted = Closed { muted: true, ..Closed::default() };
+        said.say(session, old, channel, Closed { deafened: true, ..muted });
         said.say(session, new, channel, muted);
         said.forget(session, old);
         assert_eq!(said.of(session, channel), muted);

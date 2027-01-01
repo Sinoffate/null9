@@ -2,10 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../two_factor/models.dart';
+import '../two_factor/two_factor_dialogs.dart';
 import 'parts.dart';
 
 /// Says what deleting the account does, and does it once the password is given.
@@ -68,39 +71,69 @@ class _DeleteAccountState extends State<DeleteAccount> {
       builder: (_) => _NewOwnerDialog(session: _session, server: server),
     );
     if (owner == null || !mounted) return;
-    await _attempt(
-      () => _session.handOver(server.id, owner.id),
-      (error) => error.message,
+    await _askWhoItIs(
+      title: 'Hand over ${server.name} to ${owner.displayName}?',
+      // Two people can have the same name.
+      text:
+          '${owner.displayName} (${owner.username}) can then do everything on '
+          'the server. You cannot take it back.',
+      action: 'Hand over',
+      purpose: CardPurpose.giveServer,
+      onAction: (password, proof) =>
+          _session.handOver(server.id, owner.id, password, proof: proof),
     );
   }
 
-  Future<void> _deleteServer(ServerDetails server) async {
-    final isSure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${server.name}?'),
-        scrollable: true,
-        content: const Text(
-          'This deletes the server with every channel, message and file in it, '
-          'for everyone. It cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: _dangerous(context),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete server'),
-          ),
-        ],
-      ),
-    );
-    if (isSure != true || !mounted) return;
+  Future<void> _deleteServer(ServerDetails server) => _askWhoItIs(
+    title: 'Delete ${server.name}?',
+    text:
+        'This deletes the server with every channel, message and file in it, '
+        'for everyone. It cannot be undone.',
+    action: 'Delete server',
+    purpose: CardPurpose.deleteServer,
+    onAction: (password, proof) async {
+      try {
+        await _session.deleteServer(server.id, password, proof: proof);
+      } on ApiException catch (error) {
+        if (error.problem != ApiProblem.notFound) rethrow;
+        throw const ApiException(
+          ApiProblem.notFound,
+          'This server is too old for that. The person who runs it has to '
+          'update it first.',
+        );
+      }
+    },
+  );
+
+  /// Does [onAction] once the person gave their password and second step.
+  Future<void> _askWhoItIs({
+    required String title,
+    required String text,
+    required String action,
+    required CardPurpose purpose,
+    required Future<void> Function(String password, Proof? proof) onAction,
+  }) async {
+    TwoFactorStatus? status;
     await _attempt(
-      () => _session.deleteServer(server.id),
+      () async => status = await _session.api.twoFactor(),
       (error) => error.message,
+    );
+    final known = status;
+    if (known == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => PasswordAndProof(
+        session: _session,
+        status: known,
+        title: title,
+        text: text,
+        action: action,
+        purpose: purpose,
+        onAction: (password, proof) async {
+          await onAction(password, proof);
+          if (context.mounted) Navigator.pop(context);
+        },
+      ),
     );
   }
 
@@ -363,7 +396,7 @@ class _NewOwnerDialogState extends State<_NewOwnerDialog> {
         onPressed: _picked == null
             ? null
             : () => Navigator.pop(context, _picked),
-        child: const Text('Hand over'),
+        child: const Text('Continue'),
       ),
     ],
   );

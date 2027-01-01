@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,9 @@ class ToneSettings extends StatefulWidget {
     [Tone.mute, Tone.unmute],
     [Tone.deafen, Tone.undeafen],
     [Tone.stillThere],
+  ];
+  static const signs = [
+    [Tone.hand],
   ];
   static const joining = [
     [Tone.join, Tone.arrive, Tone.depart],
@@ -257,6 +261,7 @@ class _ToneRowState extends State<_ToneRow> {
     final choice = widget.choice;
     String inWords(double volume) =>
         volume == 0 ? 'Off' : '${(volume * 100).round()}%';
+    double allowed(double volume) => max(volume, widget.tone.minVolume);
     final chosen = choice.file?.name ?? choice.style.title;
     final name = SizedBox(width: 108, child: Text(title));
     final menu = MenuAnchor(
@@ -296,12 +301,12 @@ class _ToneRowState extends State<_ToneRow> {
       Expanded(
         child: Slider(
           value: choice.volume,
-          min: widget.tone.minVolume,
-          divisions: ((1 - widget.tone.minVolume) * 20).round(),
+          // The same from 0 to 1 for all, so that equal volumes stand below each other.
+          divisions: 20,
           semanticFormatterCallback: (value) =>
-              'Volume for $title, ${inWords(value)}',
+              'Volume for $title, ${inWords(allowed(value))}',
           onChangeStart: (_) => _isDragging = true,
-          onChanged: _onVolume,
+          onChanged: (value) => _onVolume(allowed(value)),
           onChangeEnd: (_) => _onLetGo(),
         ),
       ),

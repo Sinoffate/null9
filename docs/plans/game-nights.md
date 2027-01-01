@@ -32,6 +32,9 @@ released first. The owner can change the order.
 - Everything stays on the group's own server. No new company is contacted, except where a feature
   below says so.
 - An older app shows a new kind of card as a plain message, in the same way as a poll.
+  An [event in a text channel](../server-api.md#posting-an-event-in-a-text-channel) is the
+  exception: it is no message, so that nobody without access can come across it, and an older app
+  doesn't show it.
 - What the server newly keeps about a person is deleted with their account, and goes into the
   table in [children's privacy](../childrens-privacy.md).
 - What others say about a person or give to them shows only after that person agreed. Anyone can

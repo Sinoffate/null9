@@ -39,7 +39,12 @@ impl Rebuilder {
         for unit in units(frame).filter(|unit| unit.len() > HEADER) {
             let kind = unit[0] >> 1 & 63;
             if SETS.contains(&kind) {
-                sets[usize::from(kind - SETS.start())] = with_start(unit);
+                let (set, unit) = (&mut sets[usize::from(kind - SETS.start())], with_start(unit));
+                // Our encoders make one of each kind. We could not tell which one a slice needs.
+                if !set.is_empty() && *set != unit {
+                    return None;
+                }
+                *set = unit;
             } else if SLICES.contains(&kind) || KEY_SLICES.contains(&kind) {
                 slices.push((kind, unit));
             }
@@ -115,6 +120,15 @@ mod tests {
         assert_eq!(Rebuilder::default().rebuild(&frame(&[VIDEO, SEQUENCE, KEY])), None);
         let built = started().rebuild(&frame(&[KEY])).unwrap();
         assert_eq!(built.data, frame(&[VIDEO, SEQUENCE, PICTURE, KEY]));
+    }
+
+    #[test]
+    fn takes_only_one_parameter_set_of_each_kind() {
+        let second = [PICTURE, &[1]].concat();
+        let units = [VIDEO, SEQUENCE, PICTURE, &second, KEY];
+        assert_eq!(Rebuilder::default().rebuild(&frame(&units)), None);
+        let units = [VIDEO, SEQUENCE, PICTURE, PICTURE, KEY];
+        assert!(Rebuilder::default().rebuild(&frame(&units)).is_some());
     }
 
     #[test]

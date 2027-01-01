@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/sound_packs/pack_choices.dart';
+import 'package:null9/sound_packs/pack_in_use.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/sounds/own_sounds.dart';
 import 'package:null9/sounds/tone_choice.dart';
@@ -45,8 +46,7 @@ Matcher refuses([String words = '']) => throwsA(
 void main() {
   test('a pack comes back as it was shared', () async {
     final pack = SoundPack('Zoë’s bells', {
-      for (final tone in Tone.values)
-        tone: beep(pitch: 300 + 50.0 * tone.index),
+      for (final tone in packTones) tone: beep(pitch: 300 + 50.0 * tone.index),
     });
     final read = await readSoundPack(writeSoundPack(pack));
     expect(read.name, pack.name);
@@ -139,10 +139,10 @@ void main() {
     expect(SoundPack('x', {Tone.join: still}).sounds, hasLength(1));
   });
 
-  test('every built-in sound can be in a pack', () {
+  test('every sound of a pack can be a built-in one', () {
     for (final style in ToneStyle.values) {
       final pack = SoundPack('x', {
-        for (final tone in Tone.values) tone: tone.samples(style),
+        for (final tone in packTones) tone: tone.samples(style),
       });
       expect(writeSoundPack(pack).length, lessThan(largestSoundPack));
     }
@@ -150,7 +150,7 @@ void main() {
 
   test('says when the sounds are too long together', () {
     final pack = SoundPack('x', {
-      for (final tone in Tone.values) tone: beep(seconds: 3),
+      for (final tone in packTones) tone: beep(seconds: 3),
     });
     expect(
       () => writeSoundPack(pack),
@@ -185,12 +185,21 @@ void main() {
       };
       final pack = SoundPack('Frogs', {Tone.mute: beep()});
       final after = await choicesFor(pack, before, own);
-      expect(after.keys, Tone.values);
+      expect(after.keys, unorderedEquals(packTones));
       expect(after[Tone.mute]!.file!.name, 'Frogs');
       expect(after[Tone.mute]!.volume, 0.3);
       expect(await own.read(after[Tone.mute]!.file!), pack.sounds[Tone.mute]);
       expect(after[Tone.join], const ToneChoice(volume: 0));
       expect(after[Tone.arrive], const ToneChoice());
+    });
+
+    test('a pack leaves sounds alone that no pack holds', () async {
+      final before = {Tone.hand: const ToneChoice(volume: 0.3)};
+      final pack = SoundPack('Frogs', {Tone.mute: beep()});
+      final after = await choicesFor(pack, before, own);
+      expect(after[Tone.hand], before[Tone.hand]);
+      expect(isPack(pack.ids, after), isTrue);
+      expect(tonesToShare({Tone.hand: after[Tone.mute]!}), isEmpty);
     });
 
     test('says when there is no room for the sounds', () async {

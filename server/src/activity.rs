@@ -168,7 +168,7 @@ mod tests {
     fn an_old_connection_ends_nothing_that_a_new_one_said() {
         let said = Said::default();
         let [user, session, other, old, new] = [(); 5].map(|()| Uuid::new_v4());
-        let device = |session_id| Caller { user_id: user, session_id };
+        let device = |session_id| Caller { user_id: user, session_id, token_hash: [0; 32] };
         let shown = |said: &Said| said.now().get(&user).map(|game| game.name.clone());
 
         said.say(&device(session), old, Some(playing("a")));

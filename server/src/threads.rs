@@ -234,7 +234,8 @@ pub async fn follow_after_reply(
 ) -> Result<()> {
     // The person who started the thread, on its first reply only: after that they may
     // have stopped following it.
-    let starter: Option<Uuid> = sqlx::query_scalar(
+    // Nobody started the talk of a game club.
+    let starter: Option<Option<Uuid>> = sqlx::query_scalar(
         "SELECT root.author_id FROM messages root WHERE root.id = $1 AND NOT EXISTS (
              SELECT FROM messages r WHERE r.thread_root_id = $1 AND r.seq < $2)",
     )
@@ -242,7 +243,7 @@ pub async fn follow_after_reply(
     .bind(reply.seq)
     .fetch_optional(&mut *db)
     .await?;
-    let people = [author.user_id].into_iter().chain(starter).chain(mentioned).collect();
+    let people = [author.user_id].into_iter().chain(starter.flatten()).chain(mentioned).collect();
     follow(db, reply, author, people).await
 }
 

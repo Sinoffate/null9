@@ -15,7 +15,7 @@ use super::{
     call::Device,
     find_rights, lock,
     whisper::Place,
-    wire::{Code, Say, Sign},
+    wire::{Code, Room, Say, Sign},
 };
 use crate::{App, error::Result, permissions::Permissions};
 
@@ -25,7 +25,7 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(15);
 
 struct Recording {
     id: Uuid,
-    channel_id: Uuid,
+    room: Room,
     by: Device,
     line: u64,
     heard: Instant,
@@ -46,14 +46,14 @@ impl Recordings {
 
     /// The channel and user of everyone who records.
     pub fn people(&self) -> HashSet<(Uuid, Uuid)> {
-        self.all().iter().map(|one| (one.channel_id, one.by.user)).collect()
+        self.all().iter().map(|one| (one.room.id(), one.by.user)).collect()
     }
 
     /// Which devices record in each channel.
-    fn devices(&self) -> HashMap<Uuid, Vec<Device>> {
+    fn devices(&self) -> HashMap<Room, Vec<Device>> {
         let mut found = HashMap::<_, Vec<_>>::new();
         for one in self.all().iter() {
-            found.entry(one.channel_id).or_default().push(one.by);
+            found.entry(one.room).or_default().push(one.by);
         }
         found
     }
@@ -61,12 +61,12 @@ impl Recordings {
 
 /// Holding `all` while sending keeps the messages in the order of the changes.
 impl Calls {
-    fn places(&self, channel_id: Uuid) -> HashMap<Device, Place> {
-        self.whispers.as_ref().map(|all| lock(all).places(channel_id)).unwrap_or_default()
+    fn places(&self, room: Room) -> HashMap<Device, Place> {
+        self.whispers.as_ref().map(|all| lock(all).places(room.id())).unwrap_or_default()
     }
 
-    fn signs(all: &[Recording], channel_id: Uuid) -> Say {
-        let here = all.iter().filter(|one| one.channel_id == channel_id);
+    fn signs(all: &[Recording], room: Room) -> Say {
+        let here = all.iter().filter(|one| one.room == room);
         let recordings = here.map(|one| Sign {
             recording_id: one.id,
             user_id: one.by.user,
@@ -75,50 +75,50 @@ impl Calls {
         Say::CallRecordings { recordings: recordings.collect() }
     }
 
-    fn tell(&self, all: &mut [Recording], channel_id: Uuid, line: u64) {
-        self.send(line, channel_id, Self::signs(all, channel_id));
-        for one in all.iter_mut().filter(|one| one.channel_id == channel_id) {
+    fn tell(&self, all: &mut [Recording], room: Room, line: u64) {
+        self.send(line, room, Self::signs(all, room));
+        for one in all.iter_mut().filter(|one| one.room == room) {
             one.told.insert(line);
         }
     }
 
-    fn tell_everyone(&self, all: &mut [Recording], channel_id: Uuid) {
-        for line in self.places(channel_id).values().filter_map(|place| place.line) {
-            self.tell(all, channel_id, line);
+    fn tell_everyone(&self, all: &mut [Recording], room: Room) {
+        for line in self.places(room).values().filter_map(|place| place.line) {
+            self.tell(all, room, line);
         }
     }
 
     fn tell_who_saw(&self, one: &Recording) {
         let seen = one.seen.iter().map(ToString::to_string).collect();
-        self.send(one.line, one.channel_id, Say::CallRecordSeen { recording_id: one.id, seen });
+        self.send(one.line, one.room, Say::CallRecordSeen { recording_id: one.id, seen });
     }
 
     /// Starts a recording, or says that it still goes on.
-    pub(super) fn record(&self, line: &Line, channel_id: Uuid, id: Uuid) -> Result<(), Code> {
+    pub(super) fn record(&self, line: &Line, room: Room, id: Uuid) -> Result<(), Code> {
         let mut all = self.recordings.all();
         if let Some(one) = all.iter_mut().find(|one| one.id == id) {
-            if (one.line, one.channel_id) != (line.id, channel_id) {
+            if (one.line, one.room) != (line.id, room) {
                 return Err(Code::Invalid);
             }
             one.heard = Instant::now();
             self.tell_who_saw(one);
             return Ok(());
         }
-        let place = self.places(channel_id).get(&line.device).copied();
+        let place = self.places(room).get(&line.device).copied();
         if !place.is_some_and(|place| place.member && place.line == Some(line.id)) {
             return Err(Code::NotInCall);
         }
-        all.retain(|one| (one.channel_id, one.by) != (channel_id, line.device));
+        all.retain(|one| (one.room, one.by) != (room, line.device));
         all.push(Recording {
             id,
-            channel_id,
+            room,
             by: line.device,
             line: line.id,
             heard: Instant::now(),
             seen: BTreeSet::new(),
             told: BTreeSet::new(),
         });
-        self.tell_everyone(&mut all, channel_id);
+        self.tell_everyone(&mut all, room);
         if let Some(one) = all.last() {
             self.tell_who_saw(one);
         }
@@ -129,23 +129,18 @@ impl Calls {
         self.recordings.all().iter().any(|one| one.id == id)
     }
 
-    pub(super) fn stop_recording(&self, line: &Line, channel_id: Uuid, id: Uuid) {
-        self.end_recordings(|one| (one.id, one.line, one.channel_id) == (id, line.id, channel_id));
+    pub(super) fn stop_recording(&self, line: &Line, room: Room, id: Uuid) {
+        self.end_recordings(|one| (one.id, one.line, one.room) == (id, line.id, room));
     }
 
-    pub(super) fn saw_recording(
-        &self,
-        line: &Line,
-        channel_id: Uuid,
-        id: Uuid,
-    ) -> Result<(), Code> {
+    pub(super) fn saw_recording(&self, line: &Line, room: Room, id: Uuid) -> Result<(), Code> {
         let mut all = self.recordings.all();
-        let place = self.places(channel_id).get(&line.device).copied();
+        let place = self.places(room).get(&line.device).copied();
         if place.is_none_or(|place| place.line != Some(line.id)) {
             return Err(Code::NotInCall);
         }
         // One that is over by now needs no answer.
-        let one = all.iter_mut().find(|one| (one.id, one.channel_id) == (id, channel_id));
+        let one = all.iter_mut().find(|one| (one.id, one.room) == (id, room));
         if let Some(one) = one.filter(|one| one.by != line.device)
             && one.seen.insert(line.device)
         {
@@ -156,43 +151,38 @@ impl Calls {
 
     /// Tells a device that joins, before it gets any keys. An app that was closed has to show
     /// the sign again. Gives what it was told, for `correct_recordings`.
-    pub(super) fn show_recordings(
-        &self,
-        line: &Line,
-        channel_id: Uuid,
-        is_joining: bool,
-    ) -> Vec<Uuid> {
+    pub(super) fn show_recordings(&self, line: &Line, room: Room, is_joining: bool) -> Vec<Uuid> {
         let mut all = self.recordings.all();
         if is_joining {
-            for one in all.iter_mut().filter(|one| one.channel_id == channel_id) {
+            for one in all.iter_mut().filter(|one| one.room == room) {
                 if one.seen.remove(&line.device) {
                     self.tell_who_saw(one);
                 }
             }
-            if all.iter().all(|one| one.channel_id != channel_id) {
+            if all.iter().all(|one| one.room != room) {
                 return Vec::new();
             }
         }
-        self.tell(&mut all, channel_id, line.id);
-        all.iter().filter(|one| one.channel_id == channel_id).map(|one| one.id).collect()
+        self.tell(&mut all, room, line.id);
+        all.iter().filter(|one| one.room == room).map(|one| one.id).collect()
     }
 
     /// Tells a device again if one of these ended before it was in the call, because only
     /// those in the call hear of that.
-    pub(super) fn correct_recordings(&self, line: &Line, channel_id: Uuid, shown: &[Uuid]) {
+    pub(super) fn correct_recordings(&self, line: &Line, room: Room, shown: &[Uuid]) {
         let mut all = self.recordings.all();
         if shown.iter().any(|id| all.iter().all(|one| one.id != *id)) {
-            self.tell(&mut all, channel_id, line.id);
+            self.tell(&mut all, room, line.id);
         }
     }
 
     fn end_recordings(&self, is_over: impl Fn(&Recording) -> bool) {
         let mut all = self.recordings.all();
-        let ended: HashSet<Uuid> =
-            all.iter().filter(|one| is_over(one)).map(|one| one.channel_id).collect();
+        let ended: HashSet<Room> =
+            all.iter().filter(|one| is_over(one)).map(|one| one.room).collect();
         all.retain(|one| !is_over(one));
-        for channel_id in ended {
-            self.tell_everyone(&mut all, channel_id);
+        for room in ended {
+            self.tell_everyone(&mut all, room);
         }
     }
 
@@ -201,21 +191,20 @@ impl Calls {
     }
 
     /// Call this after each change to who is in a call.
-    pub(super) fn follow_call(&self, channel_id: Uuid) {
-        let places = self.places(channel_id);
+    pub(super) fn follow_call(&self, room: Room) {
+        let places = self.places(room);
         self.end_recordings(|one| {
-            one.channel_id == channel_id
-                && places.get(&one.by).is_none_or(|place| place.line != Some(one.line))
+            one.room == room && places.get(&one.by).is_none_or(|place| place.line != Some(one.line))
         });
         let mut all = self.recordings.all();
         // A recording can start just while someone joins.
         for line in places.values().filter_map(|place| place.line) {
-            let mut here = all.iter().filter(|one| one.channel_id == channel_id);
+            let mut here = all.iter().filter(|one| one.room == room);
             if here.any(|one| !one.told.contains(&line)) {
-                self.tell(&mut all, channel_id, line);
+                self.tell(&mut all, room, line);
             }
         }
-        for one in all.iter_mut().filter(|one| one.channel_id == channel_id) {
+        for one in all.iter_mut().filter(|one| one.room == room) {
             let before = one.seen.len();
             one.seen.retain(|device| places.contains_key(device));
             if one.seen.len() != before {
@@ -226,16 +215,16 @@ impl Calls {
 }
 
 /// Whether this device may record.
-pub async fn is_allowed(app: &App, channel_id: Uuid, device: Device) -> Result<bool> {
-    Ok(allowed(app, channel_id, &[device]).await?.contains(&device))
+pub async fn is_allowed(app: &App, room: Room, device: Device) -> Result<bool> {
+    Ok(allowed(app, room, &[device]).await?.contains(&device))
 }
 
 /// Those that may record: the server lets people do it, and they have the permission.
-async fn allowed(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<HashSet<Device>> {
-    if !is_on(app, channel_id).await? {
+async fn allowed(app: &App, room: Room, devices: &[Device]) -> Result<HashSet<Device>> {
+    if !is_on(app, room).await? {
         return Ok(HashSet::new());
     }
-    let Some(rights) = find_rights(app, channel_id, devices).await? else {
+    let Some(rights) = find_rights(app, room, devices).await? else {
         return Ok(HashSet::new());
     };
     let may = |device: &Device| {
@@ -244,8 +233,9 @@ async fn allowed(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<Hash
     Ok(devices.iter().copied().filter(may).collect())
 }
 
-/// Whether the server lets people record at all.
-async fn is_on(app: &App, channel_id: Uuid) -> Result<bool> {
+/// Whether the server lets people record at all. Nobody decides that for a private call.
+async fn is_on(app: &App, room: Room) -> Result<bool> {
+    let Room::Channel(channel_id) = room else { return Ok(true) };
     let allowed = sqlx::query_scalar(
         "SELECT s.recording_allowed FROM servers s JOIN channels c ON c.server_id = s.id
          WHERE c.id = $1",
@@ -259,11 +249,11 @@ async fn is_on(app: &App, channel_id: Uuid) -> Result<bool> {
 /// Ends what is not allowed any more, or whose app has gone quiet.
 pub async fn check(app: &App) -> Result<()> {
     app.keys.end_recordings(|one| one.heard.elapsed() > SILENCE_LIMIT);
-    for (channel_id, devices) in app.keys.recordings.devices() {
-        let allowed = allowed(app, channel_id, &devices).await?;
+    for (room, devices) in app.keys.recordings.devices() {
+        let allowed = allowed(app, room, &devices).await?;
         // One that started since then is looked at the next time.
         app.keys.end_recordings(|one| {
-            one.channel_id == channel_id && devices.contains(&one.by) && !allowed.contains(&one.by)
+            one.room == room && devices.contains(&one.by) && !allowed.contains(&one.by)
         });
     }
     Ok(())

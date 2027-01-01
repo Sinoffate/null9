@@ -24,7 +24,7 @@ TextStyle nameText({
   FontWeight weight = FontWeight.bold,
   Color color = GameColours.text,
 }) => TextStyle(
-  fontFamily: Palette.textFont,
+  fontFamily: SceneFont.standIn ?? Palette.textFont,
   fontSize: size,
   fontWeight: weight,
   height: 1.2,

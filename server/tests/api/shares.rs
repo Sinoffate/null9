@@ -81,7 +81,7 @@ pub fn share_of(device: &Value) -> Value {
 }
 
 /// The same, when it may send sound with the picture.
-fn share_with_sound_of(device: &Value) -> Value {
+pub fn share_with_sound_of(device: &Value) -> Value {
     let mut share = share_of(device);
     share["permission"]["can_publish_sources"] = json!(["SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
     share

@@ -30,6 +30,18 @@ class FileSettings extends InheritedNotifier<Settings> {
           ?.notifier
           ?.choice<bool>(_cleansPhotos) ??
       true;
+
+  /// Whether a long paste becomes a file. For use when something happens, not while building.
+  static bool takesPastes(BuildContext context) =>
+      context
+          .getInheritedWidgetOfExactType<FileSettings>()
+          ?.notifier
+          ?.triesLater ??
+      false;
+
+  /// Whether text files show what is in them.
+  static bool showsText(BuildContext context) =>
+      of(context)?.triesLater ?? false;
 }
 
 /// The page of the settings about files.
@@ -72,7 +84,8 @@ class FilesPage extends StatelessWidget {
                 title: 'Load pictures by themselves',
                 about:
                     'When this is off, each picture shows its name and size '
-                    'until you ask for it. So does each theme.',
+                    'until you ask for it. So does each theme'
+                    '${settings.triesLater ? ' and text file' : ''}.',
               ),
               _choice(
                 context,
