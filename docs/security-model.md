@@ -10,6 +10,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Words in pictures](server-api.md#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
+| The timeline of [something broken](server-api.md#something-broke) | Encrypted in transit, stored on your server. It links to messages and holds no copies. Whoever can see the channel can see it | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | [Whiteboards](#whiteboards) in voice channels, with their pictures | Encrypted in transit, stored on your server while they are open, or until someone deletes one that was kept | Yes. The app says so the whole time a board is open |
 | Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
@@ -362,6 +363,24 @@ made, so the app treats it like any stranger's file:
   has to say so and name who made it.
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
+## Lists of mods
+
+Only the reading is built, for Minecraft. Nothing in the app uses it yet. Mods come from strangers, so the
+app treats each one as a hostile file:
+
+- **It only reads,** and only small files with facts about a mod. It never runs or writes anything.
+  Everything is unpacked in memory.
+- **A reader of its own.** The one for shared saves takes only zip files that Null9 made. Most
+  mods are written by Java or other programs, which it refuses. This one goes by the list at the end of the zip
+  file, and refuses a name that is there twice, passwords, and a file that is not where the
+  list says. It never looks into a zip file inside of another.
+- **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
+  512 MB for everything that is read and unpacked. Over a limit, the list says that it is not complete.
+- **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
+  that could not be read.
+- **A broken file is skipped** and named, and the others are still read.
+- **Checksums are not checked.** A damaged file can show a wrong name, and nothing else follows from it.
 
 ## Deleting an account
 

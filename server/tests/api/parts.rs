@@ -120,6 +120,12 @@ impl Scene {
             // Dan is not online, which only someone who may poke is told.
             "poke" => who.post(&format!("{server}/members/{}/poke", dan.id), json!({})).await,
             "make_events" => planned::make(who, id, planned::plan(voice, "x", 1)).await,
+            // She is no member, which only someone who may open one gets to hear.
+            "open_incidents" => {
+                let body = json!({ "line": "x", "role_id": self.plain, "in_charge": eve.id,
+                    "nonce": Uuid::new_v4() });
+                who.post(&format!("{server}/incidents"), body).await
+            }
             "create_invites" => who.post(&format!("{server}/invites"), json!({})).await,
             "manage_invites" => {
                 let made = ann.post(&format!("{server}/invites"), json!({})).await.ok(201);

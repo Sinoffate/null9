@@ -20,6 +20,7 @@ use crate::{
     files::{self, File},
     forms,
     free_times::{self, FreeTimes},
+    incidents::{self, WriteUp},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -65,6 +66,12 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// In the timeline of its channel, where something broke.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub in_timeline: bool,
+    /// It says how something broken was sorted out. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_up: Option<sqlx::types::Json<WriteUp>>,
     /// Left out unless someone marked it as a decision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<sqlx::types::Json<decisions::Mark>>,
@@ -125,6 +132,12 @@ macro_rules! select_messages {
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 EXISTS (SELECT FROM incident_entries e WHERE e.message_id = m.id) AS in_timeline,
+                 (SELECT json_build_object('began_at', w.began_at, 'ended_at', w.ended_at,
+                         'place', CASE WHEN i.id IS NOT NULL THEN json_build_object(
+                             'incident', i.id, 'channel', i.channel_id, 'server', i.server_id) END)
+                     FROM incident_write_ups w LEFT JOIN incidents i ON i.id = w.incident_id
+                     WHERE w.message_id = m.id AND m.deleted_at IS NULL) AS write_up,
                  (SELECT json_build_object('id', d.id, 'line', d.line, 'marked_by',
                          coalesce(d.marked_by, '00000000-0000-0000-0000-000000000000'),
                          'marked_by_name', coalesce(marker.display_name, 'Deleted account'),
@@ -304,7 +317,11 @@ async fn load_page(
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
     polls::fill(db, messages, viewer).await?;
-    free_times::fill(db, messages, viewer).await
+    free_times::fill(db, messages, viewer).await?;
+    match viewer {
+        Some(viewer) => incidents::fill_write_ups(db, messages, viewer).await,
+        None => Ok(()),
+    }
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -568,8 +585,8 @@ pub async fn update(
 }
 
 /// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
-/// what tasks and decisions copied from it. An empty record stays so that threads hold together
-/// and apps that were offline learn of it.
+/// what tasks and decisions copied from it. An empty record stays so that threads and
+/// timelines hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -585,6 +602,10 @@ pub async fn delete(
     }
     // If it was hidden because of a report, nobody can show it again.
     sqlx::query("DELETE FROM hidden_messages WHERE message_id = $1")
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = $1")
         .bind(message_id)
         .execute(&mut *tx)
         .await?;
@@ -637,6 +658,7 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
         events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
     }
+    incidents::message_changed(db, server_id, message.id).await?;
     if decisions::forget_messages(db, &[message.id]).await? {
         let event = Event::DecisionsChanged { channel: message.channel_id };
         events::emit(db, server_id, event).await?;

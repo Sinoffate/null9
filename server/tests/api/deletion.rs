@@ -78,6 +78,12 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("incident_entries.added_by", "emptied"),
+    ("incident_entries.person_id", "emptied"),
+    ("incident_entries.words", "emptied"),
+    ("incident_told.user_id", "goes with the row"),
+    ("incidents.in_charge", "emptied"),
+    ("incidents.opened_by", "emptied"),
     ("hidden_messages.body", "goes with the row"),
     ("hidden_messages.files", "goes with the row"),
     ("hidden_messages.form", "goes with the row"),
@@ -239,6 +245,11 @@ const OTHERS: &str = "
     guests: id session_id pass_id token_hash name muted joined_at
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
+    incident_calls: channel_id incident_id last_joined_at
+    incident_entries: id incident_id kind at message_id
+    incident_told: incident_id
+    incident_write_ups: message_id incident_id began_at ended_at
+    incidents: id server_id channel_id nonce began_at ended_at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     lockdowns: server_id until read_only
@@ -601,6 +612,16 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     // They keep order, or this would stop the rest of what they do here.
     zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 
+    // Something that they opened and wrote about, and one where they are in charge.
+    let role = ann.give_role(id, zan, json!([])).await;
+    for (opener, in_charge) in [(zan, ann), (ann, zan)] {
+        let body = json!({ "line": "x", "role_id": role, "in_charge": in_charge.id,
+            "nonce": Uuid::new_v4() });
+        let made = opener.post(&format!("/servers/{id}/incidents"), body).await.ok(201);
+        let entries = format!("/incidents/{}/entries", text(&made["id"]));
+        zan.post(&entries, json!({ "words": "zanzibar looked" })).await.ok(201);
+    }
+
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;
     let code = ann.invite(&other).await;
@@ -712,6 +733,13 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(limits, 2);
+    // The timelines still say that something was there.
+    let words: Vec<String> =
+        sqlx::query_scalar("SELECT words FROM incident_entries WHERE kind = 'words'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(words, ["", ""]);
     // Their message is not pinned any more. What they pinned of someone else's still is.
     let pins = ann.get(&format!("/channels/{channel}/pins")).await.ok(200);
     assert_eq!(pins["pins"].as_array().unwrap().len(), 1);

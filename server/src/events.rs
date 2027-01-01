@@ -15,6 +15,7 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
@@ -121,6 +122,17 @@ pub enum Personal {
     TaskSeen {
         task_id: Uuid,
     },
+    /// Something broke, and the person should know. Goes to whoever has the role or was put in
+    /// charge.
+    IncidentOpened {
+        server_id: Uuid,
+        channel_id: Uuid,
+        incident_id: Uuid,
+    },
+    /// Such news is not new to the person any more: they saw it, or it is over.
+    IncidentSeen {
+        incident_id: Uuid,
+    },
     /// A match of the person's can be played now.
     MatchReady {
         channel_id: Uuid,
@@ -187,6 +199,11 @@ pub enum Event {
         channel: Uuid,
         task: Uuid,
     },
+    /// Its timeline, or who is in charge. Beginning and ending also change channels.
+    IncidentChanged {
+        channel: Uuid,
+        incident: Uuid,
+    },
     /// What counts as decided in this channel, or something about it. Says no more, so apps
     /// load the list again.
     DecisionsChanged {
@@ -222,6 +239,9 @@ impl Event {
                 ("message_updated", Some(channel), Some(message))
             }
             Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::IncidentChanged { channel, incident } => {
+                (INCIDENT_CHANGED, Some(channel), Some(incident))
+            }
             Event::DecisionsChanged { channel } => (DECISIONS_CHANGED, Some(channel), None),
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))

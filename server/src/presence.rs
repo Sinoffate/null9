@@ -20,7 +20,7 @@ use crate::{
     call_lines::Line,
     calls,
     error::Result,
-    guests, keys,
+    guests, incidents, keys,
     media::{Media, Rooms},
     priority, sound_check,
     talking::Talkers,
@@ -80,6 +80,10 @@ pub struct InCall {
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub watch_groups: BTreeSet<Uuid>,
+    /// The same for the terminals they share. Apart, because an app from before would take
+    /// them for screens.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub terminals: BTreeSet<Uuid>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -312,8 +316,8 @@ fn tell_private_calls(app: &App, calls: &Calls) {
 }
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
-/// has to go. Then deletes the temporary channels that nobody uses any more, and closes
-/// such whiteboards.
+/// has to go. Then deletes the temporary channels that nobody uses any more, and the voice
+/// channels of what is over, and closes such whiteboards.
 async fn correct(
     app: &App,
     media: Option<&Media>,
@@ -340,6 +344,7 @@ async fn correct(
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
         temporary::delete_empty(app, seen, Instant::now()).await?;
+        incidents::delete_empty(app, seen, Instant::now()).await?;
         boards::close_unused(app, seen, Instant::now()).await
     };
     enforced.and(whispers).and(watching).and(checks).and(tidied.await)
@@ -385,6 +390,11 @@ fn list(
         if let Some(person) = calls.get_mut(&channel).and_then(|people| people.get_mut(&user)) {
             person.sharing_screen = true;
             person.watch_groups.insert(group);
+        }
+    }
+    for (channel, user, group) in keys.terminals() {
+        if let Some(person) = calls.get_mut(&channel).and_then(|people| people.get_mut(&user)) {
+            person.terminals.insert(group);
         }
     }
     // The second part still has a call's keys.

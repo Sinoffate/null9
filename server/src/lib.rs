@@ -22,7 +22,8 @@ use tokio::{
     task::JoinSet,
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
-use tracing::Instrument;
+use tracing::{Instrument, Level};
+use tracing_subscriber::filter::{FilterFn, filter_fn};
 use uuid::Uuid;
 
 use reports::handling;
@@ -67,6 +68,7 @@ mod gifs;
 mod guests;
 pub mod health;
 mod home_screen;
+mod incidents;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -134,6 +136,7 @@ mod table;
 mod talking;
 mod tasks;
 mod temporary;
+mod terminals;
 pub mod text;
 mod themes;
 mod threads;
@@ -153,6 +156,17 @@ use rounds::games;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
+/// Goes on top of what a host asks for in `RUST_LOG`. They may ask for a detailed log of
+/// everything, also by the name of one part. The library for WebSockets stays quiet even then,
+/// because it would log whole messages.
+pub fn without_messages() -> FilterFn {
+    filter_fn(|about| {
+        let mut parts = about.target().split("::");
+        *about.level() <= Level::INFO
+            || !matches!(parts.next(), Some("tungstenite" | "tokio_tungstenite"))
+    })
+}
+
 /// What every request handler shares.
 #[derive(Clone)]
 pub struct App(Arc<Shared>);
@@ -171,6 +185,7 @@ pub struct Shared {
     phones: live::Connections,
     board_viewers: live::Connections,
     boards: boards::Rooms,
+    terminals: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     sound_checks: sound_check::Running,
@@ -259,6 +274,7 @@ impl App {
             phones: live::Connections::default(),
             board_viewers: live::Connections::default(),
             boards: boards::Rooms::default(),
+            terminals: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             sound_checks: sound_check::Running::default(),
@@ -675,6 +691,7 @@ fn router(app: App) -> Router {
         .route("/guest/leave", post(guests::leave))
         .route("/guest/call", post(calls::join_as_guest))
         .route("/guest/live", get(guests::live::connect))
+        .route("/guest/terminals/{group}/live", get(terminals::connect_guest))
         .route("/guest/pictures/{picture}", get(guests::picture))
         .route(
             "/messages/{message}",
@@ -698,6 +715,14 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/servers/{server}/incidents", post(incidents::open))
+        .route("/incidents/{incident}", get(incidents::show))
+        .route("/incidents/{incident}/seen", put(incidents::mark_seen))
+        .route("/incidents/{incident}/entries", post(incidents::add_entry))
+        .route("/incidents/{incident}/entries/{entry}", delete(incidents::remove_entry))
+        .route("/incidents/{incident}/in-charge", put(incidents::take_over))
+        .route("/incidents/{incident}/end", post(incidents::end))
+        .route("/incidents/{incident}/open-again", post(incidents::open_again))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
@@ -769,6 +794,7 @@ fn router(app: App) -> Router {
         .route("/shelf/sections/{section}/versions", get(shelf::versions))
         .route("/shelf/versions/{version}", get(shelf::version))
         .route("/live", get(live::connect))
+        .route("/terminals/{group}/live", get(terminals::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
         .route(
