@@ -20,6 +20,7 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
+    this.names = const {},
     this.showsLater = false,
     this.hasCameras = false,
     this.hasSigns = false,
@@ -34,8 +35,11 @@ class HotkeySettings extends StatefulWidget {
   /// The person's whispers, which can too.
   final List<WhisperHotkey> whispers;
 
-  /// Shows just the key for this, for a place that is about nothing else.
-  final HotkeyUse? only;
+  /// Shows just the keys for these, for a place that is about nothing else.
+  final List<HotkeyUse>? only;
+
+  /// What such a place calls them, if its heading says some of the title already.
+  final Map<HotkeyUse, String> names;
 
   /// Whether to list the actions that come after 0.5.0.
   final bool showsLater;
@@ -327,7 +331,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         behavior: HitTestBehavior.translucent,
         onPointerDown: _onPointer,
         child: widget.only != null
-            ? _row(widget.only!)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (final use in widget.only!) _row(use)],
+              )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 8,
@@ -428,7 +435,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Row(
             spacing: 8,
             children: [
-              Expanded(child: Text(action.title)),
+              Expanded(child: Text(widget.names[action] ?? action.title)),
               Text(shown, style: key == null ? muted : null),
               _button(
                 key == null

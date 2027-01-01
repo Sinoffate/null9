@@ -68,6 +68,11 @@ without the switch "Try what comes after 0.5.0", which
   own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
   their stream and over their preview. You can turn reactions off for yourself. The person who runs
   the server has to update it first.
+- **A timer for your runs.** In a call, open "Activities" and then "Run timer". Name your run and its
+  splits, and the timer shows how far ahead of your best you are, or behind. Hotkeys for start, split,
+  undo and stop work while your game is in front. On Windows and Linux it can open a small window with a
+  green background, which OBS can take in. Your best times stay on your device, and you can post a run
+  in a channel. For now, only you see the timer.
 
 ## Chat
 

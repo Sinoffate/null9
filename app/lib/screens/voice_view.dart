@@ -16,6 +16,9 @@ import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../run_timer/open_run.dart';
+import '../run_timer/own_run.dart';
+import '../run_timer/run_card.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
@@ -69,6 +72,7 @@ class VoiceView extends StatelessWidget {
       session.calls.cameras,
       session.signs,
       recordings,
+      CallPlaces.maybeOf(context)?.openRun,
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
@@ -431,6 +435,57 @@ class _InCallState extends State<_InCall> {
     isTile: isTile,
   );
 
+  /// The run timer with the people in the call beside it, or below it with little room.
+  Widget _withRun(Widget? blocked, {required Widget people}) => LayoutBuilder(
+    builder: (context, box) {
+      const gap = 24.0;
+      if (hasLargeText(context) || box.maxWidth < RunCard.width + gap + 240) {
+        return ListView(
+          children: [
+            ?blocked,
+            _run(box.maxHeight),
+            for (final person in state.people) _person(person),
+            CallLimits(session: session, channel: channel),
+          ],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: gap,
+        children: [
+          SizedBox(
+            width: RunCard.width,
+            child: SingleChildScrollView(child: _run(box.maxHeight)),
+          ),
+          Expanded(child: people),
+        ],
+      );
+    },
+  );
+
+  /// With as many splits as fit above its buttons, which then need no scrolling.
+  Widget _run(double height) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: RunOnPage(
+      open: CallPlaces.of(context).openRun,
+      isCard: true,
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: isPhone ? double.infinity : RunCard.width,
+          ),
+          child: OwnRun(
+            isPhone: isPhone,
+            rows: isPhone
+                ? ((height - 340) ~/ 40).clamp(3, 6)
+                : ((height - 200) ~/ 34).clamp(3, 12),
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -448,6 +503,7 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
+    final hasRun = !isJoining && CallPlaces.of(context).openRun.timer != null;
     // For one thumb, the button to talk is in the panel of the call.
     final isTalkBelow =
         isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
@@ -501,6 +557,14 @@ class _InCallState extends State<_InCall> {
         ),
       ),
     );
+    final room = _CallRoom(
+      people: state.people.length,
+      pictures: [for (final share in state.shares) _picture(share)],
+      above: blocked,
+      below: CallLimits(session: session, channel: channel),
+      person: (index, {required isTile}) =>
+          _person(state.people[index], isTile: isTile),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
       child: LayoutBuilder(
@@ -533,6 +597,13 @@ class _InCallState extends State<_InCall> {
               ),
             if (!isJoining && session.signs.hands.isNotEmpty)
               HandsUp(session: session, channel: channel),
+            // Beside something large, a line has to do.
+            if (hasRun && (cameras.isNotEmpty || state.shares.isNotEmpty))
+              RunOnPage(
+                open: CallPlaces.of(context).openRun,
+                isCard: false,
+                child: RunSign(color: palette.text),
+              ),
             if (cameras.isNotEmpty) ...[
               Expanded(child: _cameraRoom(context, cameras, above: blocked)),
               below(box),
@@ -543,6 +614,9 @@ class _InCallState extends State<_InCall> {
                 child: ListView(
                   children: [
                     ?blocked,
+                    if (hasRun && state.shares.isEmpty)
+                      // The button to talk stands below the list.
+                      _run(box.maxHeight - 120),
                     if (isJoining)
                       ..._waitingFor(context)
                     else
@@ -568,16 +642,9 @@ class _InCallState extends State<_InCall> {
               Expanded(
                 child: isJoining
                     ? ListView(children: _waitingFor(context))
-                    : _CallRoom(
-                        people: state.people.length,
-                        pictures: [
-                          for (final share in state.shares) _picture(share),
-                        ],
-                        above: blocked,
-                        below: CallLimits(session: session, channel: channel),
-                        person: (index, {required isTile}) =>
-                            _person(state.people[index], isTile: isTile),
-                      ),
+                    : hasRun && state.shares.isEmpty
+                    ? _withRun(blocked, people: room)
+                    : room,
               ),
               below(box),
             ],

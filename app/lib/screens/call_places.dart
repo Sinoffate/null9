@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../hotkeys/hotkeys.dart';
 import '../recording/recordings.dart';
+import '../run_timer/open_run.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -23,6 +25,8 @@ class CallPlaces extends InheritedWidget {
     required this.whispers,
     required this.settings,
     required this.sleepTimer,
+    required this.openRun,
+    required this.hotkeys,
     required this.openCall,
     required this.openVerified,
     required this.openSound,
@@ -40,6 +44,12 @@ class CallPlaces extends InheritedWidget {
   final Recordings recordings;
   final Settings settings;
   final SleepTimer sleepTimer;
+
+  /// The run timer of this person.
+  final OpenRun openRun;
+
+  /// Null where the system has none, as on a phone.
+  final Hotkeys? hotkeys;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -110,6 +120,8 @@ Future<T?> showCallWindow<T>(
       whispers: places.whispers,
       settings: places.settings,
       sleepTimer: places.sleepTimer,
+      openRun: places.openRun,
+      hotkeys: places.hotkeys,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
       openSound: () => leave(places.openSound),

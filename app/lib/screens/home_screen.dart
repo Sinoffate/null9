@@ -2848,6 +2848,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             session: _session,
                             priority: _priority,
                             sleepTimer: _sleepTimer,
+                            openRun: widget.app.openRun,
+                            hotkeys: _hotkeys,
                             recordings: _recordings,
                             whispers: _whispers,
                             settings: widget.settings,

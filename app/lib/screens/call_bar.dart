@@ -21,6 +21,7 @@ import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../run_timer/own_run.dart';
 import '../share_check/share_picks.dart';
 import '../soundboard/board_sound.dart';
 import '../soundboard/soundboard.dart';
@@ -717,7 +718,7 @@ class CallBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
-    final sleepTimer = CallPlaces.of(context).sleepTimer;
+    final CallPlaces(:sleepTimer, :openRun) = CallPlaces.of(context);
     // The last minute before it leaves, or that it did.
     final sleepNews = SleepNews(timer: sleepTimer, session: session);
     if (channel == null) {
@@ -739,6 +740,11 @@ class CallBar extends StatelessWidget {
                 child: StreamEndedLine(log: log),
               ),
             if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
+            // It goes on without the call.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: RunSign(color: context.palette.listText),
+            ),
           ],
         ),
       );
@@ -757,6 +763,7 @@ class CallBar extends StatelessWidget {
         recordings,
         whispers,
         sleepTimer,
+        openRun,
         starter,
         settings,
       ]),
@@ -879,6 +886,9 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
+        final run = openRun.timer != null && !openRun.isOnPage
+            ? RunSign(color: palette.listText)
+            : null;
         final started = isIn && (starter?.hasJustJoined ?? false)
             ? const StartSign()
             : null;
@@ -959,7 +969,7 @@ class CallBar extends StatelessWidget {
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             // A phone has it above, where it has the whole width.
-            if (!isTitleAbove) ?sleeps,
+            if (!isTitleAbove) ...[?sleeps, ?run],
             ?whisperReady,
             if (!isTitleAbove) ?ownSigns,
             ArrivalNews(checks: session.codeChecks),
@@ -1092,6 +1102,7 @@ class CallBar extends StatelessWidget {
                       ?question,
                       ?ownSigns,
                       ?sleeps,
+                      ?run,
                       ?started,
                       ?trouble,
                       ?music,
@@ -1166,6 +1177,7 @@ class CallBar extends StatelessWidget {
           final isSignAbove = isRoomy && !isLong;
           final signs = [
             if (isRoomy && !isTyping) ?sleeps,
+            if (!isTyping) ?run,
             if (!isTyping && !isLong)
               Row(
                 spacing: 8,
@@ -1298,6 +1310,7 @@ class CallBar extends StatelessWidget {
                     ?question,
                     ?seenLine,
                     ?sleeps,
+                    ?run,
                     ?started,
                     ?phone,
                     ?ownSigns,

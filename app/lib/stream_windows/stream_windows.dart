@@ -223,15 +223,18 @@ class _WindowContent extends StatelessWidget {
       child: Navigator(
         onGenerateRoute: (_) => PageRouteBuilder<void>(
           pageBuilder: (_, _, _) => Scaffold(
-            body: ListenableBuilder(
-              listenable: windows,
-              builder: (_, _) => StreamStage(
-                source: window.source,
-                isFullScreen: window.isFullScreen,
-                onFullScreen: (isFullScreen) =>
-                    windows.setFullScreen(window, isFullScreen),
+            body: switch (window.source) {
+              final PlainSource source => source.picture(),
+              _ => ListenableBuilder(
+                listenable: windows,
+                builder: (_, _) => StreamStage(
+                  source: window.source,
+                  isFullScreen: window.isFullScreen,
+                  onFullScreen: (isFullScreen) =>
+                      windows.setFullScreen(window, isFullScreen),
+                ),
               ),
-            ),
+            },
           ),
         ),
       ),

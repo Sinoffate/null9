@@ -36,6 +36,9 @@ abstract interface class StreamSource {
   Widget? side({required VoidCallback onClose});
 }
 
+/// One whose picture is all that its window shows, without controls over it.
+abstract interface class PlainSource implements StreamSource {}
+
 /// How the shared screen of someone is called.
 String screenTitle(String name) => "$name's screen";
 
