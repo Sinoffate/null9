@@ -1,0 +1,176 @@
+//! The small games in a call, as kinds of rounds. Their rules are in `four.rs` and `quiz.rs`.
+
+use sqlx::PgConnection;
+
+use super::*;
+use crate::{access::Access, quiz::Written};
+
+/// Whoever may not write in the channel can only watch.
+const NEEDED: Permissions = Permissions::SEND_MESSAGES;
+
+/// In a channel, a round.
+type Place = Path<(Uuid, Uuid)>;
+
+#[derive(Deserialize)]
+pub struct Piece {
+    /// Counts from 0.
+    column: usize,
+}
+
+#[derive(Deserialize)]
+pub struct QuizAnswer {
+    /// Counts from 1. An answer that was on its way for too long must not count for the next one.
+    question: usize,
+    /// Counts from 0.
+    answer: usize,
+}
+
+pub async fn start_four(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "four in a row", |_, _| {
+        Ok(Kind::FourInARow(Four::ask(caller.user_id)))
+    })
+    .await
+}
+
+pub async fn start_quiz(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(written): Json<Written>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "a quiz", |people, now| {
+        Ok(Kind::Quiz(Quiz::start(caller.user_id, written, people, now)?))
+    })
+    .await
+}
+
+/// `make` gets everyone in the call, and whether they may play.
+async fn start(
+    app: &App,
+    caller: &Caller,
+    channel_id: Uuid,
+    what: &str,
+    make: impl FnOnce(HashMap<Uuid, bool>, Instant) -> Result<Kind>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    let mut db = app.db.acquire().await?;
+    let access = enter_to_play(app, &mut db, caller, channel_id).await?;
+    app.limits.round(caller.user_id)?;
+    let name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+        .bind(caller.user_id)
+        .fetch_one(&mut *db)
+        .await?;
+    let people = people_in(app, &mut db, access.server_id, channel_id).await?;
+    // Again, because they may have left meanwhile.
+    require_in_call(app, caller, channel_id)?;
+    if people.len() < 2 {
+        return Err(Error::Conflict("You are the only one here."));
+    }
+    let now = Instant::now();
+    let text = format!("{name} started {what}. Update Null9 to play.");
+    let round = Round::game(caller.user_id, text, make(people, now)?, now);
+    let shown = round.seen_by(caller.user_id, now);
+    app.rounds.start(channel_id, round)?;
+    Ok((StatusCode::CREATED, Json(shown)))
+}
+
+async fn enter_to_play(
+    app: &App,
+    db: &mut PgConnection,
+    caller: &Caller,
+    channel_id: Uuid,
+) -> Result<Access> {
+    let access = access::for_channel(db, channel_id, caller.user_id).await?;
+    require_in_call(app, caller, channel_id)?;
+    access.require_in(channel_id, NEEDED)?;
+    Ok(access)
+}
+
+/// Everyone in the call but guests, and whether they may play.
+async fn people_in(
+    app: &App,
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+) -> Result<HashMap<Uuid, bool>> {
+    let people: Vec<Uuid> = app.keys.accounts_in(channel_id).into_iter().collect();
+    let all = Access::find_all(db, server_id, &people).await?;
+    // Some may have left meanwhile. Whoever came meanwhile is treated as coming later.
+    let here = app.keys.accounts_in(channel_id);
+    let still_here = all.into_iter().filter(|(person, _)| here.contains(person));
+    Ok(still_here
+        .map(|(person, access)| (person, access.channel(channel_id).contains(NEEDED)))
+        .collect())
+}
+
+/// Takes the free place.
+pub async fn sit(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    four(&app, &caller, place, |four, now| four.sit(caller.user_id, now)).await
+}
+
+pub async fn drop_piece(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Piece { column }): Json<Piece>,
+) -> Result<StatusCode> {
+    four(&app, &caller, place, |four, _| four.drop(caller.user_id, column)).await
+}
+
+pub async fn give_up(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    four(&app, &caller, place, |four, _| four.give_up(caller.user_id)).await
+}
+
+pub async fn again(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    four(&app, &caller, place, |four, _| four.again(caller.user_id)).await
+}
+
+async fn four(
+    app: &App,
+    caller: &Caller,
+    Path(place): Place,
+    change: impl FnOnce(&mut Four, Instant) -> Result<()>,
+) -> Result<StatusCode> {
+    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::FourInARow(four) => change(four, now).map(|()| true),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn answer_quiz(
+    app: State,
+    caller: Caller,
+    Path(place): Place,
+    Json(QuizAnswer { question, answer }): Json<QuizAnswer>,
+) -> Result<StatusCode> {
+    enter_to_play(&app, &mut *app.db.acquire().await?, &caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::Quiz(quiz) => quiz.answer(caller.user_id, question, answer, now),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The next question, or the points after the last one.
+pub async fn next_question(app: State, caller: Caller, Path(place): Place) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    let access = enter_to_play(&app, &mut db, &caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    let people = people_in(&app, &mut db, access.server_id, place.0).await?;
+    drop(db);
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::Quiz(quiz) => quiz.next(caller.user_id, people, now).map(|()| true),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}

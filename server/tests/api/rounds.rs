@@ -255,3 +255,157 @@ async fn everyone_sees_the_same_wheel(db: PgPool) {
     assert_eq!(told["taken_out"], json!([started["entries"][chosen]]));
     assert_eq!((told["entries"].as_array().unwrap().len(), &told["spins"]), (2, &json!(2)));
 }
+
+/// Skips to the first news in which `is_it` is true, and answers with its round.
+async fn hear(phone: &mut Phone, is_it: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let mut told = phone.wait_for("round_changed").await;
+        if is_it(&told["round"]) {
+            return told["round"].take();
+        }
+    }
+}
+
+#[sqlx::test]
+async fn two_play_four_in_a_row_and_the_server_decides(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let start = s.path("/four-in-a-row");
+    s.ann.post(&start, Value::Null).await.ok(409);
+    let game = s.bob.post(&start, Value::Null).await.ok(201);
+    assert_eq!(game["kind"], "four_in_a_row");
+    assert_eq!(game["text"], "bob started four in a row. Update Null9 to play.");
+    assert_eq!(game["places"][0]["user_id"], json!(s.bob.id));
+    assert!((590..=600).contains(&game["seconds_left"].as_u64().unwrap()), "{game}");
+    s.cat.post(&start, Value::Null).await.ok(409);
+
+    let path = |what: &str| s.path(&format!("s/{}/four-in-a-row/{what}", text(&game["id"])));
+    let (play, pieces, again) = (path("place"), path("pieces"), path("again"));
+    let give_up = path("give-up");
+    let column = |column: usize| json!({ "column": column });
+    s.bob.post(&pieces, column(0)).await.ok(409);
+    s.ann.put(&play, Value::Null).await.ok(409);
+    s.cat.put(&play, Value::Null).await.ok(204);
+    s.cat.post(&pieces, column(0)).await.ok(409);
+    s.bob.post(&pieces, column(7)).await.ok(400);
+    for turn in 0..7 {
+        let who = if turn % 2 == 0 { &s.bob } else { &s.cat };
+        who.post(&pieces, column(turn % 2)).await.ok(204);
+    }
+    let won = hear(&mut s.cats, |round| !round["over"].is_null()).await;
+    assert_eq!((&won["over"]["how"], &won["over"]["user_id"]), (&json!("won"), &json!(s.bob.id)));
+    assert_eq!(won["columns"][0], json!(["first", "first", "first", "first"]));
+    // The round goes on for another game, in which the other one begins.
+    assert_eq!(won["ended"], Value::Null);
+    s.bob.post(&again, Value::Null).await.ok(204);
+    assert_eq!(s.cat.get(&s.path("")).await.ok(200)["turn"], "second");
+    s.cat.post(&give_up, Value::Null).await.ok(204);
+    let over = s.cat.get(&s.path("")).await.ok(200);
+    assert_eq!(over["over"]["winner_id"], json!(s.bob.id));
+
+    // It is neither a ready check nor a quiz.
+    let id = text(&game["id"]);
+    s.cat.put(&s.path(&format!("s/{id}/ready")), Value::Null).await.ok(409);
+    s.bob.post(&s.path(&format!("s/{id}/spin")), json!({})).await.ok(409);
+    s.bob.post(&s.path(&format!("s/{id}/quiz/next")), Value::Null).await.ok(409);
+    s.bob.delete(&s.path(&format!("s/{id}"))).await.ok(204);
+    s.cat.put(&play, Value::Null).await.ok(409);
+}
+
+fn questions() -> Value {
+    let question = |n: u32, answers: Value| json!({ "text": format!("Question {n}?"), "answers": answers, "right": 1 });
+    json!({ "seconds": 10, "questions": [
+        question(1, json!(["north", "south"])), question(2, json!(["east", "west", "up"]))
+    ] })
+}
+
+#[sqlx::test]
+async fn a_quiz_tells_the_right_answer_only_when_the_time_is_up(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let start = s.path("/quiz");
+    s.ann.post(&start, questions()).await.ok(409);
+    s.bob.post(&start, json!({ "seconds": 10, "questions": [] })).await.ok(400);
+    let quiz = s.bob.post(&start, questions()).await.ok(201);
+    assert_eq!((&quiz["kind"], &quiz["right"]), (&json!("quiz"), &json!(1)));
+    assert_eq!(quiz["text"], "bob started a quiz. Update Null9 to play.");
+    let path = s.path(&format!("s/{}/quiz", text(&quiz["id"])));
+    let (answer, next) = (format!("{path}/answer"), format!("{path}/next"));
+    let open = hear(&mut s.cats, |_| true).await;
+    assert_eq!(open["question"], json!({ "text": "Question 1?", "answers": ["north", "south"] }));
+    // One is the time for the question, the other the time without a move.
+    assert!(open["time_left"].as_u64().unwrap() <= 10, "{open}");
+    assert!(open["seconds_left"].as_u64().unwrap() > 500, "{open}");
+    assert!(!open.to_string().contains("Question 2"));
+
+    let say = |question: u32, answer: u32| json!({ "question": question, "answer": answer });
+    s.bob.put(&answer, say(1, 1)).await.ok(403);
+    s.ann.put(&answer, say(1, 1)).await.ok(409);
+    s.cat.put(&answer, say(2, 1)).await.ok(409);
+    s.cat.put(&answer, say(1, 5)).await.ok(400);
+    s.bob.post(&next, Value::Null).await.ok(409);
+    s.cat.put(&answer, say(1, 0)).await.ok(204);
+    s.cat.put(&answer, say(1, 1)).await.ok(204);
+    // Everyone has answered, so it closes after 5 seconds.
+    loop {
+        let round = hear(&mut s.cats, |_| true).await;
+        if !round["took"].is_null() {
+            assert_eq!((&round["right"], &round["took"]), (&json!(1), &json!([0, 1])));
+            assert_eq!(round["your_points"], 1);
+            break;
+        }
+        assert_eq!(round["right"], Value::Null);
+    }
+    s.cat.put(&answer, say(1, 0)).await.ok(409);
+    s.cat.post(&next, Value::Null).await.ok(403);
+    s.bob.post(&next, Value::Null).await.ok(204);
+    let second = hear(&mut s.cats, |round| round["number"] == 2).await;
+    assert_eq!((&second["right"], &second["answered"]), (&Value::Null, &json!(0)));
+
+    s.bob.delete(&s.path(&format!("s/{}", text(&quiz["id"])))).await.ok(204);
+    let end = hear(&mut s.cats, |round| !round["ended"].is_null()).await;
+    assert_eq!((&end["ended"], &end["counted"]), (&json!("stopped"), &json!(1)));
+    assert_eq!(end["points"], json!([{ "user_id": s.cat.id, "points": 1 }]));
+    assert_eq!((&end["right"], &end["question"]), (&Value::Null, &Value::Null));
+}
+
+#[sqlx::test]
+async fn whoever_may_not_write_only_watches_the_games(db: PgPool) {
+    let s = Scene::start(db).await;
+    let hush = format!("/channels/{}/overrides/members/{}", s.channel, s.cat.id);
+    s.ann.put(&hush, json!({ "deny": ["send_messages"] })).await.ok(204);
+    s.cat.post(&s.path("/four-in-a-row"), Value::Null).await.ok(403);
+    s.cat.post(&s.path("/quiz"), questions()).await.ok(403);
+
+    let game = s.bob.post(&s.path("/four-in-a-row"), Value::Null).await.ok(201);
+    let round = s.path(&format!("s/{}", text(&game["id"])));
+    s.cat.put(&format!("{round}/four-in-a-row/place"), Value::Null).await.ok(403);
+    s.bob.delete(&round).await.ok(204);
+
+    let quiz = s.bob.post(&s.path("/quiz"), questions()).await.ok(201);
+    let seen = s.cat.get(&s.path("")).await.ok(200);
+    assert_eq!(
+        (&seen["may_answer"], &seen["question"]["text"]),
+        (&json!(false), &json!("Question 1?"))
+    );
+    let answer = s.path(&format!("s/{}/quiz/answer", text(&quiz["id"])));
+    s.cat.put(&answer, json!({ "question": 1, "answer": 1 })).await.ok(403);
+}
+
+/// The longest one that is allowed, in letters that take the most bytes.
+#[sqlx::test]
+async fn the_longest_quiz_fits(db: PgPool) {
+    let s = Scene::start(db).await;
+    let long = |chars| "𐐨".repeat(chars);
+    let question = json!({ "text": long(200), "answers": vec![long(80); 4], "right": 3 });
+    let quiz = json!({ "seconds": 60, "questions": vec![question; 30] });
+    s.bob.post(&s.path("/quiz"), quiz).await.ok(201);
+}
+
+#[sqlx::test]
+async fn a_game_needs_someone_else(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    s.cats.leave().await;
+    s.bobs.commit().await;
+    s.bobs.wait_for("call_everyone_ready").await;
+    s.bob.post(&s.path("/four-in-a-row"), Value::Null).await.ok(409);
+    s.bob.post(&s.path("/quiz"), questions()).await.ok(409);
+}
