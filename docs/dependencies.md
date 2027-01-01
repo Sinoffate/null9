@@ -34,12 +34,13 @@ would warn us.
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
 | rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in. The server's tests use it too, for a made-up [login service](own-login.md) |
 | openidconnect | 4.1.1 | MIT | None found | Speaks with the [host's own login service](own-login.md) and checks its tokens, so that we write none of those checks. Without its own HTTP client. Brings in `oauth2` (MIT or Apache 2.0), and the RustCrypto libraries that check signatures |
-| hyper, hyper-util, http-body-util | 1.13.1, 0.1.22, 0.1.5 | MIT | None found | Speak HTTP with that login service, over a connection that the server made itself. By the makers of axum, which already uses all three |
+| hyper, hyper-util, http-body-util | 1.13.1, 0.1.22, 0.1.5 | MIT | None found | Speak HTTP with that login service, over a connection that the server made itself. After a [move](move-server.md), they ask the old machine in the same way. By the makers of axum, which already uses all three |
 | tokio-rustls, webpki-roots | 0.26.6, 1.0.12 | MIT or Apache 2.0, CDLA Permissive 2.0 | None found | Encrypt that connection, and the list of companies whose certificates count. `sqlx` already uses `rustls`, `ring` and the list. Only `tokio-rustls` is new |
 | socket2 | 0.6 | MIT or Apache 2.0 | None found | On Windows, keeps other programs off the port for OBS. The Rust kit already uses it |
 | windows-sys | 0.61.2 | MIT or Apache 2.0 | None found | Microsoft's own list of Windows calls, for the pipes, the port and the memory of the share part. The Rust kit already uses it |
 | subtle | 2.6.1 | BSD 3-Clause | None found | Compares the password from OBS in constant time |
 | rand (Rust) | 0.9 | MIT or Apache 2.0 | None found | Overwrites old keys in the share part. The Rust kit already uses it |
+| age | 1.4.0 | BSD 3-Clause. Brings in Go's own `x/crypto`, `x/sys` and `x/term`, and its author's `edwards25519`, `nistec` and `hpke`, all BSD 3-Clause | See the "tunnel" job of the server package, which asks Go's database for each pull request | Locks the file in which a server [moves](move-server.md). `move.sh` gets the finished program from its releases and checks the SHA-256 that we noted. By Filippo Valsorda, who looked after Go's cryptography |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |

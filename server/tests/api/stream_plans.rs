@@ -46,7 +46,7 @@ async fn set_in_voice(s: &Scene, who: &Client, rule: Value) {
 }
 
 /// Everything that a live connection hears of one's streams and events, until a message that
-/// is sent now. Whatever was started before has been told by then.
+/// is sent now. Notices of events can come after that message: wait for one with `next_notice`.
 async fn heard(s: &Scene, live: &mut Live) -> Vec<String> {
     let last = s.ann.say(&s.text, "that was all").await;
     let mut kinds = vec![];
@@ -347,7 +347,9 @@ async fn a_follower_who_asked_is_not_told_twice(db: PgPool) {
     let mut lives = [connect(&both).await, connect(&follows).await, connect(&no_reminder).await];
     let first = go_live(&s.bob, &s.voice, true).await;
     hears(&mut lives[1], "stream_started").await;
-    assert_eq!(heard(&s, &mut lives[0]).await, ["started"]);
+    // Waits for it, because a message can be faster than a notice.
+    assert_eq!(next_notice(&mut lives[0]).await["kind"], "started");
+    assert_eq!(heard(&s, &mut lives[0]).await, [""; 0]);
     assert_eq!(heard(&s, &mut lives[2]).await, ["stream_started"]);
     // On a phone it is there once as well.
     let mut phone = both.open("/me/notifications/live?streams=true").await;

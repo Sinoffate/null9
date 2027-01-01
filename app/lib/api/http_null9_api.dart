@@ -16,6 +16,7 @@ import 'host_info.dart';
 import '../direct/direct_api.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
+import '../gifs/gif_picture.dart' show maxGifBytes;
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
@@ -183,6 +184,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'forbidden' => ApiProblem.forbidden,
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
+          'slow_mode' => ApiProblem.slowMode,
           'conflict' => ApiProblem.conflict,
           'answer_changed' => ApiProblem.answerChanged,
           'form_changed' => ApiProblem.formChanged,
@@ -202,6 +204,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
         secondStep: _secondStepIn(error),
+        waitSeconds: switch (error['wait_seconds']) {
+          final int seconds => seconds,
+          _ => null,
+        },
         fields: _fieldsIn(error),
       );
     }
@@ -634,6 +640,48 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _readAll('/emoji/$emojiId', maxEmojiBytes);
 
   @override
+  Future<GifList?> serverGifs(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/gifs'),
+        GifList.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif) =>
+      readAnswer(
+        _send(
+          'POST',
+          '/servers/$serverId/gifs',
+          utf8.encode(jsonEncode({'name': name, 'file': base64.encode(gif)})),
+        ),
+        ServerGif.fromJson,
+      );
+
+  @override
+  Future<void> renameGif(String serverId, String gifId, String name) =>
+      _ask('PATCH', '/servers/$serverId/gifs/$gifId', body: {'name': name});
+
+  @override
+  Future<void> removeGif(String serverId, String gifId) =>
+      _ask('DELETE', '/servers/$serverId/gifs/$gifId');
+
+  @override
+  Future<Uint8List> readGif(String gifId) =>
+      _readAll('/gifs/$gifId', maxGifBytes);
+
+  @override
+  Future<String> shareGif(String channelId, String gifId) => readAnswer(
+    _ask('POST', '/channels/$channelId/gifs', body: {'gif_id': gifId}),
+    (json) => json['id'] as String,
+  );
+
+  @override
   Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {
     try {
       return await readAnswers(
@@ -713,8 +761,8 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> deleteServer(String serverId) =>
-      _ask('DELETE', '/servers/$serverId');
+  Future<void> deleteServer(String serverId, String password, {Proof? proof}) =>
+      _ask('POST', '/servers/$serverId/delete', body: _proven(password, proof));
 
   @override
   Future<String> createInvite(
@@ -1282,6 +1330,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
+
+  @override
+  Future<void> setHand(String channelId, {required bool isUp}) =>
+      _ask(isUp ? 'PUT' : 'DELETE', '/channels/$channelId/call/hand');
+
+  @override
+  Future<void> lowerHand(String channelId, String userId) =>
+      _ask('DELETE', '/channels/$channelId/call/members/$userId/hand');
+
+  @override
+  Future<void> setBreak(String channelId, {required bool isOn}) =>
+      _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
 
   @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>

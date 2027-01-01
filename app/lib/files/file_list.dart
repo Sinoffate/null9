@@ -6,6 +6,7 @@ import 'package:voice_messages/voice_messages.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../profiles/person_picture.dart';
 import '../screens/parts.dart' show Problem, dayInWords;
 import '../sound_packs/pack_card.dart';
 import '../sound_packs/sound_pack.dart';
@@ -24,6 +25,7 @@ import 'file_source.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
 import 'line_link.dart';
+import 'picture_motion.dart';
 import 'shared_picture.dart';
 import 'text_files.dart';
 import 'text_preview.dart';
@@ -261,6 +263,10 @@ class _SaveFileButtonState extends State<SaveFileButton> {
         );
 }
 
+/// It comes with the next release.
+bool _controlsMotion(BuildContext context) =>
+    ProfileScope.of(context)?.notifier?.triesNext ?? false;
+
 class _Picture extends StatefulWidget {
   const _Picture({
     super.key,
@@ -303,7 +309,7 @@ class _PictureState extends State<_Picture> {
       file.id,
       maxSide: (_width * pixels).round(),
     );
-    return Image(
+    Widget show(Widget? button) => Image(
       // A new key makes it load again.
       key: ValueKey(_asked),
       image: picture,
@@ -333,7 +339,8 @@ class _PictureState extends State<_Picture> {
             ),
           );
         }
-        return Semantics(
+        final isMoving = button != null && picture.isMoving;
+        final shown = Semantics(
           label: 'Picture ${file.name}. Open larger',
           button: true,
           child: Material(
@@ -351,8 +358,9 @@ class _PictureState extends State<_Picture> {
                 padding: const EdgeInsets.all(3),
                 child: ConstrainedBox(
                   // Even a picture one pixel wide can be pressed.
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
+                  constraints: BoxConstraints(
+                    // With room beside the button.
+                    minWidth: isMoving ? 96 : 48,
                     minHeight: 48,
                     maxWidth: _width,
                     maxHeight: _height,
@@ -363,8 +371,18 @@ class _PictureState extends State<_Picture> {
             ),
           ),
         );
+        if (!isMoving) return shown;
+        return Stack(
+          children: [
+            shown,
+            Positioned(left: 3, bottom: 3, child: button),
+          ],
+        );
       },
     );
+    return _controlsMotion(context)
+        ? PictureMotionControl(builder: (_, button) => show(button))
+        : show(null);
   }
 }
 
@@ -501,6 +519,23 @@ class _LargePicture extends StatelessWidget {
   final SharedFile file;
   final Widget save;
 
+  Widget _show(Widget? button) {
+    final picture = SharedPicture(api, file.id, maxSide: 4096);
+    return Image(
+      image: picture,
+      semanticLabel: 'Picture ${file.name}',
+      errorBuilder: (_, _, _) => const Text('This picture can’t be shown.'),
+      frameBuilder: (_, image, _, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          InteractiveViewer(maxScale: 8, child: Center(child: image)),
+          if (button != null && picture.isMoving)
+            Positioned(left: 12, bottom: 12, child: button),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Dialog.fullscreen(
     backgroundColor: context.palette.main,
@@ -522,17 +557,9 @@ class _LargePicture extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: InteractiveViewer(
-            maxScale: 8,
-            child: Center(
-              child: Image(
-                image: SharedPicture(api, file.id, maxSide: 4096),
-                semanticLabel: 'Picture ${file.name}',
-                errorBuilder: (_, _, _) =>
-                    const Text('This picture can’t be shown.'),
-              ),
-            ),
-          ),
+          child: _controlsMotion(context)
+              ? PictureMotionControl(builder: (_, button) => _show(button))
+              : _show(null),
         ),
       ],
     ),

@@ -75,7 +75,7 @@ these, in this order:
 
 | Line | Tabs on its page | Beside it |
 | --- | --- | --- |
-| Streams | | How many are live. Planned streams are on its page, below those that are live. Under "Ended", one's own have [how it went](fifth-calls-and-streams-screens.md#how-your-stream-went) |
+| Streams | | How many are live. Planned streams are on its page, below those that are live. Under "Ended", one's own have [how it went](../streams.md#how-a-stream-went) |
 | Threads | | Unread, and mentions in yellow |
 | Events | Events and game night votes, Tournaments | When the next one starts that the person said yes to |
 | Games | Shelf, Servers, Club, In common | How many play on the servers |

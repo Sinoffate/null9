@@ -43,6 +43,7 @@ use crate::{
     update_tables,
 };
 
+mod moving;
 mod opening;
 mod record;
 pub mod removals;
@@ -50,7 +51,12 @@ mod shelf;
 mod shown;
 mod taking_over;
 
+pub use moving::{
+    OldSays, Verdict, arrive, keep_record, open_door, sign_move, standing_of, take_back,
+    who_answers,
+};
 use record::{HandOver, Key, Record};
+pub use shelf::OldMachine;
 use shelf::Shelf;
 pub use taking_over::HandedOver;
 
@@ -87,6 +93,8 @@ pub struct Settings {
     pub list: PathBuf,
     /// The database that `deploy/spare.sh` makes for the machines.
     pub database: String,
+    /// Certificates to trust besides the usual ones, when a server that moved asks the old one.
+    pub roots: Option<PathBuf>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -104,6 +112,10 @@ struct Machine {
     /// HTTP, because the tunnel encrypts it.
     #[serde(default)]
     ask: Option<String>,
+    /// The server moved away from it, or to it, with `deploy/move.sh`. Its records count, and
+    /// nothing else.
+    #[serde(default)]
+    moved: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -165,6 +177,7 @@ pub struct Spare {
     /// Is read again each time, and this one counts while the file can't be read.
     group: Mutex<Group>,
     database: String,
+    roots: Option<PathBuf>,
     machines_db: OnceLock<PgPool>,
     client: Client,
     phase: Mutex<Phase>,
@@ -215,21 +228,30 @@ fn unreadable(error: std::io::Error) -> String {
     format!("cannot read what this machine keeps about takeovers: {error}")
 }
 
+/// The record that this machine keeps, signed with this key. There are two lines if `sign_again`
+/// was the last to write it, and then either key fits.
+fn fitting(key: &Key, group: Uuid, kept: &str) -> Option<(Record, String)> {
+    kept.lines().find_map(|token| Some((key.read_record(group, token)?, token.to_owned())))
+}
+
 /// Signs the record that this machine keeps with a new key. Doing it twice changes nothing, so
 /// it can be done again after a power cut. Returns whether there is a record.
+///
+/// The one with the old key stays below it. So the server still starts if the power goes out
+/// before the new key is in its place.
 pub fn sign_again(settings: Settings, new: &[u8; 32]) -> Result<bool, String> {
     let group = read_group(&settings.list)?.group;
     let shelf = Shelf::new(settings.dir);
     let failed = |e| format!("cannot use what this machine keeps about takeovers: {e}");
-    let Some(token) = shelf.record().map_err(failed)? else { return Ok(false) };
+    let Some(kept) = shelf.record().map_err(failed)? else { return Ok(false) };
     let new = Key::new(new);
-    if new.read_record(group, token.trim()).is_some() {
+    if fitting(&new, group, &kept).is_some() {
         return Ok(true);
     }
-    let record = Key::new(&settings.key).read_record(group, token.trim());
-    let record = record.ok_or("The record of who is in charge was signed with another key.")?;
+    let (record, old) = fitting(&Key::new(&settings.key), group, &kept)
+        .ok_or("The record of who is in charge was signed with another key.")?;
     let token = new.sign_record(&record).map_err(|e| format!("{e:?}"))?;
-    shelf.keep_record(&token).map_err(failed)?;
+    shelf.keep_record(&format!("{token}\n{old}")).map_err(failed)?;
     Ok(true)
 }
 
@@ -241,9 +263,8 @@ impl Spare {
         let known = shelf.record().map_err(unreadable)?;
         // Without the right one, it might open the door though another machine is in charge.
         let known = known
-            .map(|token| {
-                let record = key.read_record(group.group, token.trim());
-                record.map(|record| (record, token.trim().to_owned())).ok_or(
+            .map(|kept| {
+                fitting(&key, group.group, &kept).ok_or(
                     "The record of who is in charge is not from this group of machines. Its key \
                      or its list of machines was changed.",
                 )
@@ -256,6 +277,7 @@ impl Spare {
             list: settings.list,
             group: Mutex::new(group),
             database: settings.database,
+            roots: settings.roots,
             machines_db: OnceLock::new(),
             client: Client::builder()
                 .no_proxy()
@@ -288,7 +310,7 @@ impl Spare {
 
     fn others(&self) -> Vec<Machine> {
         let mut machines = self.group().machines;
-        machines.retain(|machine| machine.number != self.machine);
+        machines.retain(|machine| machine.number != self.machine && !machine.moved);
         machines
     }
 
@@ -420,6 +442,7 @@ impl Spare {
             }
             locked(&self.heard).insert(machine.number, (status.clone(), Instant::now()));
         }
+        self.ask_old_machine().await;
         let all = answers.len() == count;
         (answers, all)
     }
@@ -458,7 +481,10 @@ impl Spare {
             return Ok(Phase::Waiting);
         }
         let hands_over = self.shelf.still_handing_over().map_err(kept)?.is_some();
-        Ok(if hands_over || !self.is_in_charge() { Phase::Closed } else { Phase::Starting })
+        if hands_over || !self.is_in_charge() {
+            return Ok(Phase::Closed);
+        }
+        Ok(if self.is_held().map_err(kept)? { Phase::Opening } else { Phase::Starting })
     }
 
     /// Runs the server in whatever part this machine has, until `stop` completes.
@@ -488,6 +514,13 @@ impl Spare {
             let door = while_shut(&app, &listener, stopped.clone(), is_over);
             let work = async {
                 match phase {
+                    Phase::Opening if self.is_held().unwrap_or(false) => {
+                        // What takes long comes before the last question to the old machine.
+                        if self.finish_takeover(&app, &options).await {
+                            self.hold(&app).await;
+                        }
+                        false
+                    }
                     Phase::Opening => {
                         just_took_over = self.finish_takeover(&app, &options).await;
                         false
@@ -623,7 +656,7 @@ fn shut_router(app: App) -> Router {
         .route("/api/v1/takeover/record", post(show_record))
         .route("/api/v1/takeover/hand-over", post(hand_over))
         .route("/api/v1/takeover/start", post(taking_over::start))
-        .fallback(async || not_in_charge())
+        .fallback(async |app: FromApp| of(&app).map_or(NO_SPARE, |spare| spare.refusal()))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(axum::middleware::from_fn(crate::log_request))
         .with_state(app)

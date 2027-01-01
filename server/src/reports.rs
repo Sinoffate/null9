@@ -459,7 +459,7 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
             && person.saturating_add(size) <= room.person;
         // One that another report holds takes no more space.
         if is_held || is_there && fits {
-            set_kept(db, report_id, Some(file_id)).await?;
+            set_kept(db, app, report_id, Some(file_id)).await?;
         } else {
             all_kept = false;
         }
@@ -468,17 +468,32 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
 }
 
 /// Keeps one file of a report, or all of them, without asking whether there is room.
-async fn set_kept(db: &mut PgConnection, report_id: Uuid, one: Option<Uuid>) -> Result<()> {
-    sqlx::query(
+async fn set_kept(
+    db: &mut PgConnection,
+    app: &App,
+    report_id: Uuid,
+    one: Option<Uuid>,
+) -> Result<()> {
+    let now_kept: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE report_files k SET kept = true
          WHERE report_id = $1 AND ($2::uuid IS NULL OR file_id = $2) AND NOT kept
              AND (EXISTS (SELECT FROM files f WHERE f.id = k.file_id)
-                  OR EXISTS (SELECT FROM report_files o WHERE o.file_id = k.file_id AND o.kept))",
+                  OR EXISTS (SELECT FROM report_files o WHERE o.file_id = k.file_id AND o.kept))
+         RETURNING file_id",
     )
     .bind(report_id)
     .bind(one)
-    .execute(db)
+    .fetch_all(&mut *db)
     .await?;
+    let Some(store) = &app.files else { return Ok(()) };
+    let gifs: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT gif_id, id FROM files WHERE id = ANY($1) AND gif_id IS NOT NULL")
+            .bind(now_kept)
+            .fetch_all(db)
+            .await?;
+    for (gif, file) in gifs {
+        store.keep_copy(gif, file).await?;
+    }
     Ok(())
 }
 

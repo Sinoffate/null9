@@ -48,6 +48,7 @@ it on beyond what GitHub's terms allow.
 | How to go from nothing to a server with friends on it | [Set up your first server](docs/first-server.md) |
 | Everything about running a server | [Self-hosting](docs/self-hosting.md) |
 | Everything about installing, updating and removing the app | [Installing](docs/installing.md) |
+| How scripts and button boxes can control the app | [Controlling Null9 from other programs](docs/control-from-programs.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Where each feature has its place in the app, and how much fits there | [Where things go](docs/design/where-things-go.md) |

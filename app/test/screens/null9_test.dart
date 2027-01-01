@@ -38,6 +38,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
@@ -1281,6 +1282,71 @@ void main() {
       await tapOn(tester, button('Unmute'));
       expect(calls.state.value.isMuted, isFalse);
     });
+
+    _testDesktop('say that this person is hard to hear, and help', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('You are hard to hear'), findsNothing);
+      calls.findTrouble(MicrophoneTrouble.tooQuiet);
+      await tester.pumpAndSettle();
+      expect(find.text('You are hard to hear'), findsOneWidget);
+      expect(find.text('Your microphone is very quiet.'), findsOneWidget);
+      await tapOn(tester, button('Close'));
+      expect(find.text('You are hard to hear'), findsNothing);
+      expect(calls.microphoneTrouble, isNull);
+
+      calls.findTrouble(MicrophoneTrouble.distorted);
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+      await tapOn(tester, button('Look at it'));
+      expect(calls.microphoneTrouble, isNull);
+      expect(find.text('Even out voices'), findsOneWidget);
+    });
+
+    _testDesktop('put a problem with encryption before the microphone', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls
+        ..findTrouble(MicrophoneTrouble.distorted)
+        ..findOverdue({'me'});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsNothing);
+      calls.findOverdue({});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+    });
+
+    for (final (scale, space) in [
+      (1.0, TextSpace.normal),
+      (2.0, TextSpace.normal),
+      (1.0, TextSpace.widest),
+      (2.0, TextSpace.widest),
+    ]) {
+      testWidgets('say on a phone what is wrong, $scale, ${space.name}', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        settings.reading = Reading(space: space, isWholeApp: true);
+        await open(tester, size: _phone);
+        await join(tester);
+        calls.findTrouble(MicrophoneTrouble.tooQuiet);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('You are hard to hear'), findsOneWidget);
+        // The buttons of the call stay in view.
+        expect(button('Mute').hitTestable(), findsOneWidget);
+        expect(button('Leave').hitTestable(), findsOneWidget);
+        await tester.ensureVisible(button('Look at it'));
+        await tapOn(tester, button('Look at it'));
+        expect(find.text('Voice and sound'), findsOneWidget);
+        expect(find.text('You are hard to hear'), findsNothing);
+      });
+    }
 
     _testDesktop('say that there is no microphone', (tester) async {
       calls.microphoneProblem = MicrophoneProblem.missing;
@@ -4192,9 +4258,12 @@ void main() {
 
       await tapOn(tester, button('Delete server'));
       expect(find.text('Delete Friday raids?'), findsOneWidget);
-      expect(api.log, isNot(contains('delete server s2')));
+      expect(find.textContaining('It cannot be undone.'), findsWidgets);
+      expect(api.log, isNot(contains(startsWith('delete server s2'))));
+      await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Delete server').last);
-      expect(api.log, contains('delete server s2'));
+      expect(api.log, contains('delete server s2 with long enough'));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(field('Password'), findsOneWidget);
     });
 
@@ -4232,6 +4301,45 @@ void main() {
         FakeNull9Api.rightCode,
       );
       await tapOn(tester, button('Hand over').last);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
+    });
+
+    _testDesktop('deletes no server on one that is too old for it', (
+      tester,
+    ) async {
+      api.serverList = [owned('s1', 'nullHybrid')];
+      await openDeletion(tester);
+      await tapOn(tester, button('Delete server'));
+      await tester.enterText(field('Password'), 'long enough');
+      api.failure = const ApiException(ApiProblem.notFound, 'Not found.');
+      await tapOn(tester, button('Delete server').last);
+      expect(find.textContaining('has to update it first'), findsOneWidget);
+      expect(find.text('Delete nullHybrid?'), findsOneWidget);
+    });
+
+    _testDesktop('lets a smart card sign for deleting a server only', (
+      tester,
+    ) async {
+      final before = CardReader.here;
+      final reader = FakeCardReader();
+      CardReader.here = reader;
+      addTearDown(() => CardReader.here = before);
+      api
+        ..serverList = [owned('s1', 'nullHybrid')]
+        ..knowsCards = true
+        ..cards.add(
+          SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+        );
+      await openDeletion(tester);
+      await tapOn(tester, button('Delete server'));
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.tap(button('Delete server').last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(reader.asked.single.$1.purpose, CardPurpose.deleteServer);
+      reader.sign();
+      await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('You own 1 server.'), findsNothing);
     });

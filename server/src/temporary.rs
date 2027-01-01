@@ -407,6 +407,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
@@ -416,6 +417,7 @@ mod tests {
             own_login: None,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {
