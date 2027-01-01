@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../message_body/message_colors.dart';
+import '../message_body/table_view.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../screens/parts.dart' show phoneWidth;
 import '../theme/palette.dart';
@@ -50,6 +51,9 @@ class _TextPreviewState extends State<TextPreview> {
 
   /// Shorter ones fit beside the numbers.
   static const _shortLine = 60;
+
+  /// What surely fits into a cell, even in the narrow first column on a phone.
+  static const _shortCell = 20;
 
   /// More than fits beside each other in any window.
   static const _mostLetters = 400;
@@ -121,15 +125,50 @@ class _TextPreviewState extends State<TextPreview> {
     );
   }
 
+  /// What the first lines hold, if the file says that it is a table. Counted once.
+  late final List<List<String>>? _rows =
+      const ['.csv', '.tsv'].any(widget.file.name.toLowerCase().endsWith)
+      ? _text!.rowsAtStart(most: _mostLines + 1)
+      : null;
+
+  Widget _table(BuildContext context, List<List<String>> rows) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: TableView(
+      words: rows,
+      maySort: false,
+      cell: (row, column) => Text(
+        _shorten(StreamerScope.safeText(context, rows[row][column])),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        textDirection: TextDirection.ltr,
+      ),
+    ),
+  );
+
+  static String _shorten(String text) => text.length <= _mostLetters
+      ? text
+      : String.fromCharCodes(text.runes.take(_mostLetters));
+
   Widget _preview(BuildContext context, SharedText text) {
     final palette = context.palette;
     final muted = TextStyle(fontSize: 14, color: palette.muted);
-    final count = min(_mostLines, text.lines.length);
+    final rows = _rows;
+    final count = min(
+      rows == null ? _mostLines : _mostLines + 1,
+      text.lines.length,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
     final isAll =
         !text.isCut &&
         text.lines.length == count &&
-        text.lines.every((line) => line.length <= _shortLine);
-    final numbers = MediaQuery.textScalerOf(context).scale(count > 9 ? 22 : 12);
+        (rows == null
+            ? text.lines.every((line) => line.length <= _shortLine)
+            : rows.every(
+                (row) => row.every(
+                  (cell) => scaler.scale(cell.length * 1) <= _shortCell,
+                ),
+              ));
+    final numbers = scaler.scale(count > 9 ? 22 : 12);
     // The button does the same, and says so.
     final start = ExcludeFocus(
       child: InkWell(
@@ -221,7 +260,10 @@ class _TextPreviewState extends State<TextPreview> {
                   ],
                 ),
               ),
-              ColoredBox(color: palette.code, child: start),
+              ColoredBox(
+                color: palette.code,
+                child: rows == null ? start : _table(context, rows),
+              ),
               if (!isAll)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -256,9 +298,7 @@ class _TextPreviewState extends State<TextPreview> {
     String line,
   ) {
     final safe = StreamerScope.safeText(context, line);
-    final short = safe.length <= _mostLetters
-        ? safe
-        : String.fromCharCodes(safe.runes.take(_mostLetters));
+    final short = _shorten(safe);
     return TextSpan(
       children: markedSpans(
         context.palette,

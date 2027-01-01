@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_list.dart';
+import '../files/pasted_table.dart';
 import '../files/line_link.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
@@ -361,6 +362,11 @@ class _ChatMessageState extends State<ChatMessage> {
             onPressed: () =>
                 Clipboard.setData(ClipboardData(text: _message.body)),
           ),
+        ?copyTablesRow(
+          context,
+          _message.body,
+          (id) => widget.session.nameInChat(_chat, id),
+        ),
         if (isMine && widget.mayWrite && _message.voiceLength == null)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: _edit),
       ],

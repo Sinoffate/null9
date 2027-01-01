@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
+import '../files/pasted_table.dart';
 import '../screens/page_header.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
@@ -110,8 +111,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _send() {
-    final text = _text.text.trim();
-    final files = _chat.draftFiles.value;
+    final (:text, :files) = withTables(_text.text, _chat.draftFiles.value);
     if (text.isEmpty && files.isEmpty ||
         files.length > filesPerMessage ||
         tooLong(text) > 0) {

@@ -10,6 +10,7 @@ import '../api/null9_api.dart';
 import '../events/event_post.dart';
 import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
+import '../files/pasted_table.dart';
 import '../message_body/message_copying.dart';
 import '../gifs/gif_chooser.dart';
 import '../gifs/gif_picture.dart';
@@ -1016,8 +1017,7 @@ bool sendWritten(
   Timeline timeline,
   TextEditingController field,
 ) {
-  final text = field.text.trim();
-  final files = timeline.draftFiles.value;
+  final (:text, :files) = withTables(field.text, timeline.draftFiles.value);
   if (text.isEmpty && files.isEmpty ||
       files.length > filesPerMessage ||
       tooLong(text) > 0 ||
@@ -1163,9 +1163,10 @@ class Composer extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, files, wait]),
       builder: (context, _) {
-        final over = tooLong(controller.text);
-        final tooMany = files.value.length > filesPerMessage;
-        final isEmpty = controller.text.trim().isEmpty && files.value.isEmpty;
+        final sent = withTables(controller.text, files.value);
+        final over = tooLong(sent.text);
+        final tooMany = sent.files.length > filesPerMessage;
+        final isEmpty = sent.text.isEmpty && sent.files.isEmpty;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
@@ -1180,7 +1181,11 @@ class Composer extends StatelessWidget {
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: pastes.asText),
+              AttachedFiles(
+                files: files,
+                asText: pastes.asText,
+                cut: pastes.cut,
+              ),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -1255,6 +1260,7 @@ class Composer extends StatelessWidget {
                 ),
               ),
             ),
+            ?pastes.tableNote(),
           ],
         );
       },

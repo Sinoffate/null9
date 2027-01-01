@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../message_body/markup.dart' show withoutHiddenControls;
+import '../message_body/table_text.dart';
 
 /// The most of a text file that is loaded to show it.
 const largestShownText = 1000000;
@@ -33,6 +34,17 @@ class SharedText {
 
   /// The marks in a line, counted from 0.
   List<Mark> marksIn(int line) => _marks[line] ?? const [];
+
+  /// The first rows if this is a table, up to [most] of them, also as they are on screen. Null
+  /// if it is none.
+  List<List<String>>? rowsAtStart({required int most}) {
+    final marker = _Marker();
+    final rows = rowsOfFile(_typed, most: most);
+    if (rows == null) return null;
+    return [
+      for (final row in rows) [for (final cell in row) marker.show(cell).$1],
+    ];
+  }
 
   /// Whether the file goes on after this.
   final bool isCut;

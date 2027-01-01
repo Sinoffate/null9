@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
+import '../files/file_settings.dart';
 import '../files/line_link.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -15,6 +16,7 @@ import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
 import 'message_copying.dart';
+import 'table_view.dart';
 
 typedef OpenLink = Future<bool> Function(Uri address);
 
@@ -51,6 +53,7 @@ class _MessageBodyState extends State<MessageBody> {
   String? _shown;
   Set<String>? _names;
   bool _hasLineLinks = false;
+  bool _hasTables = false;
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
@@ -77,18 +80,22 @@ class _MessageBodyState extends State<MessageBody> {
     final text = StreamerScope.safeText(context, widget.text);
     final names = widget.emoji?.keys.toSet();
     final hasLineLinks = LineLinks.of(context) != null;
+    final hasTables = mayHoldTable(text) && FileSettings.showsTables(context);
     if (text == _shown &&
         setEquals(names, _names) &&
-        hasLineLinks == _hasLineLinks) {
+        hasLineLinks == _hasLineLinks &&
+        hasTables == _hasTables) {
       return;
     }
     _hasLineLinks = hasLineLinks;
+    _hasTables = hasTables;
     _shown = text;
     _names = names;
     _blocks = parseMessage(
       text,
       emoji: {...?names},
       hasLineLinks: hasLineLinks,
+      hasTables: hasTables,
     );
   }
 
@@ -151,6 +158,15 @@ class _Blocks extends StatelessWidget {
           CodeBlock() => _Code(block),
           QuoteBlock(:final blocks) => _quote(context, blocks),
           ListBlock() => _list(block),
+          TableBlock(:final rows) => TableView(
+            words: wordsIn(block, mentionName),
+            cell: (row, column) => _Paragraph(
+              rows[row][column],
+              mentionName: mentionName,
+              emoji: emoji,
+              openLink: openLink,
+            ),
+          ),
         },
     ],
   );
@@ -196,6 +212,21 @@ class _Blocks extends StatelessWidget {
     ],
   );
 }
+
+/// What each cell of [table] says, without its formatting.
+List<List<String>> wordsIn(
+  TableBlock table,
+  String Function(String id) mentionName,
+) => [
+  for (final row in table.rows)
+    [
+      for (final cell in row)
+        [
+          for (final run in cell)
+            run.mention ? '@${mentionName(run.text)}' : run.text,
+        ].join().trim(),
+    ],
+];
 
 class _Code extends StatelessWidget {
   _Code(this.block)

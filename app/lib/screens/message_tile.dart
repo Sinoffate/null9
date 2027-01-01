@@ -10,6 +10,7 @@ import '../files/file_list.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../files/line_link.dart';
+import '../files/pasted_table.dart';
 import '../forms/form_view.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
@@ -252,6 +253,12 @@ class _MessageTileState extends State<MessageTile> {
               ),
             ),
           ),
+        if (!message.isDeleted &&
+            !message.isStream &&
+            message.poll == null &&
+            message.freeTimes == null &&
+            message.form == null)
+          ?copyTablesRow(context, message.body, session.nameOf),
         if (widget.onEdit case final edit? when !message.isDeleted)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
         if (widget.onEndPoll case final end? when !message.isDeleted)

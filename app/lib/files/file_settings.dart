@@ -42,6 +42,10 @@ class FileSettings extends InheritedNotifier<Settings> {
   /// Whether text files show what is in them.
   static bool showsText(BuildContext context) =>
       of(context)?.triesLater ?? false;
+
+  /// Whether lines with bars show as a table.
+  static bool showsTables(BuildContext context) =>
+      of(context)?.triesLater ?? false;
 }
 
 /// The page of the settings about files.

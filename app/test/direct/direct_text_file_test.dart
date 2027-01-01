@@ -94,6 +94,19 @@ void main() {
     expect(chat.draftFiles.value.single.name, 'paste.txt');
   });
 
+  testDesktop('a table goes into a private message as its lines', (
+    tester,
+  ) async {
+    final (_, chat) = await openWith(tester);
+    await tapOn(tester, inList('Tess'));
+    await tester.enterText(composer('Tess'), 'Name\tPoints\nMako\t5');
+    await tester.pumpAndSettle();
+    expect(find.text('A table with 2 columns and 1 row'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Send'));
+    expect(chat.draftFiles.value, isEmpty);
+    expect(chat.outgoing.single.body, '| Name | Points |\n| Mako | 5 |');
+  });
+
   testDesktop('a link opens nothing from someone who is not accepted', (
     tester,
   ) async {
