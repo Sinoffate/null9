@@ -48,6 +48,8 @@ pub(crate) struct Conversation {
     pub keys_at: Option<i64>,
     pub owes_keys: bool,
     pub owes_devices: bool,
+    pub seen_at: Option<i64>,
+    pub copied_to: u64,
 }
 
 pub(crate) fn mls_id(group_id: Uuid) -> GroupId {
@@ -80,7 +82,7 @@ impl Change<'_> {
             .db
             .prepare_cached(
                 "SELECT kind, group_id, number, state, coalesce(stopped_at, 0), keys_at,
-                        owes_keys, owes_devices
+                        owes_keys, owes_devices, seen_at, copied_to
                  FROM conversation WHERE id = ?1",
             )?
             .query_row([id], |row| {
@@ -95,6 +97,8 @@ impl Change<'_> {
                     keys_at: row.get(5)?,
                     owes_keys: row.get(6)?,
                     owes_devices: row.get(7)?,
+                    seen_at: row.get(8)?,
+                    copied_to: row.get(9)?,
                 };
                 Ok((kind, state, conversation))
             })
@@ -133,9 +137,11 @@ impl Change<'_> {
         Ok(())
     }
 
-    pub fn set_number(&self, id: Uuid, number: u64) -> Result<()> {
-        self.db
-            .execute("UPDATE conversation SET number = ?2 WHERE id = ?1", params![id, number])?;
+    pub fn set_number(&self, id: Uuid, number: u64, seen_at: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE conversation SET number = ?2, seen_at = ?3 WHERE id = ?1",
+            params![id, number, seen_at],
+        )?;
         Ok(())
     }
 

@@ -136,6 +136,49 @@ void main() {
     expect(next.enabled, isFalse);
   });
 
+  // It must never hear a closed microphone.
+  group('what listens for trouble', () {
+    late bool listens;
+    setUp(() {
+      isAllowed = true;
+      listens = false;
+      final use = MicrophoneUse((_) {}, (now) => listens = now)
+        ..wantsTrouble = true;
+      device = _FakeTrack();
+      microphone = GatedMicrophone(
+        _FakeStream(),
+        device,
+        () => isAllowed,
+        use: use,
+      );
+      device.onChange = (_) =>
+          expect(listens, isFalse, reason: 'it starts after, and stops before');
+    });
+
+    test('hears only an open microphone', () async {
+      expect(listens, isFalse);
+      await microphone.start();
+      await microphone.enable();
+      expect((device.enabled, listens), (true, true));
+      await microphone.muteByPerson();
+      expect((device.enabled, listens), (false, false));
+      await microphone.unmuteByPerson();
+      expect((device.enabled, listens), (true, true));
+      isAllowed = false;
+      await microphone.enable();
+      expect((device.enabled, listens), (false, false));
+    });
+
+    test('ends with the microphone', () async {
+      microphone.mediaStreamTrack.enabled = true;
+      expect(listens, isTrue);
+      await microphone.stop();
+      expect(listens, isFalse);
+      microphone.mediaStreamTrack.enabled = true;
+      expect(listens, isFalse);
+    });
+  });
+
   // While it rests, everything that comes out of the microphone is silence.
   group('the noise remover', () {
     late bool rests;

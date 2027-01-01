@@ -42,6 +42,12 @@ Source: "{#AppFolder}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{autoprograms}\Null9"; Filename: "{app}\null9.exe"; AppUserModelID: "io.github.sinoffate.null9"
 Name: "{autodesktop}\Null9"; Filename: "{app}\null9.exe"; AppUserModelID: "io.github.sinoffate.null9"; Tasks: desktop
 
+[Registry]
+; The links of invites, which the page of a server opens.
+Root: HKA; Subkey: "Software\Classes\null9"; ValueType: string; ValueData: "Null9 invite"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\null9"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\null9\shell\open\command"; ValueType: string; ValueData: """{app}\null9.exe"" ""%1"""
+
 [Tasks]
 Name: desktop; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 

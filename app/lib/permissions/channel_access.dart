@@ -185,7 +185,7 @@ class ChannelGroupPicker extends StatelessWidget {
         for (final group in groups)
           DropdownMenuItem(
             value: group.id,
-            child: Text(group.name, overflow: TextOverflow.ellipsis),
+            child: Text(session.pathOf(group), overflow: TextOverflow.ellipsis),
           ),
       ],
       onChanged: onChanged,

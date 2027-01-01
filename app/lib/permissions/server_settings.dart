@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../badges/badge_parts.dart';
 import '../badges/badges_page.dart';
 import '../emoji/emoji_page.dart';
+import '../gifs/gifs_page.dart';
+import '../health/health_page.dart';
+import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -17,24 +20,49 @@ import 'roles_page.dart';
 import 'server_page.dart';
 import 'why_page.dart';
 
-/// The parts of the server's settings, as the list names them.
-const _parts = <(String, IconData, ServerPlace)>[
-  ('Server', Icons.dns_outlined, OverviewPlace()),
-  ('Roles', Icons.shield_outlined, RolesPlace()),
-  ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
-  ('People', Icons.people_outline, PeoplePlace()),
-  ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
-  ('Invites', Icons.person_add_alt, InvitesPlace()),
-  ('Badges', badgeIcon, BadgesPlace()),
-  ('Log', Icons.history, LogPlace()),
-  ('Updates', Icons.download_outlined, UpdatesPlace()),
+/// The parts of the server's settings, as the list names them, under their headings. Which
+/// part a new setting joins is in docs/design/where-things-go.md.
+const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
+  (
+    'Server',
+    [
+      ('Server', Icons.dns_outlined, OverviewPlace()),
+      ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
+      ('GIFs', Icons.gif_box_outlined, GifsPlace()),
+    ],
+  ),
+  (
+    'People',
+    [
+      ('People', Icons.people_outline, PeoplePlace()),
+      ('Roles', Icons.shield_outlined, RolesPlace()),
+      ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
+      ('Invites', Icons.person_add_alt, InvitesPlace()),
+      ('Badges', badgeIcon, BadgesPlace()),
+    ],
+  ),
+  (
+    'Safety',
+    [
+      ('Reports', Icons.flag_outlined, ReportsPlace()),
+      ('Log', Icons.history, LogPlace()),
+    ],
+  ),
+  (
+    'This machine',
+    [
+      ('Health', Icons.monitor_heart_outlined, HealthPlace()),
+      ('Updates', Icons.download_outlined, UpdatesPlace()),
+    ],
+  ),
 ];
 
 extension ServerSettings on Session {
   /// What the person may open, the first of it on top.
   List<ServerPlace> get serverPlaces => [
-    for (final (_, _, place) in _parts)
-      if (mayOpen(place)) place,
+    for (final (_, parts) in _headings)
+      for (final (_, _, place) in parts)
+        if (mayOpen(place)) place,
   ];
 }
 
@@ -68,17 +96,45 @@ class ServerSettingsList extends StatelessWidget {
             ),
           ),
         ),
-        for (final (title, icon, place) in _parts)
-          if (session.mayOpen(place))
-            ListButton(
-              icon: icon,
-              text: title,
-              colour: _isIn(place, open) ? palette.listText : palette.listMuted,
-              isBold: _isIn(place, open),
-              isSelected: _isIn(place, open),
-              onTap: () => ServerNavigation.of(context)(place),
-            ),
+        for (final (heading, parts) in _headings)
+          ...underHeading(heading, [
+            for (final (title, icon, place) in parts)
+              if (session.mayOpen(place))
+                ListButton(
+                  icon: icon,
+                  text: title,
+                  colour: _isIn(place, open)
+                      ? palette.listText
+                      : palette.listMuted,
+                  isBold: _isIn(place, open),
+                  isSelected: _isIn(place, open),
+                  trailing: place is ReportsPlace
+                      ? _NewReports(session: session)
+                      : null,
+                  onTap: () => ServerNavigation.of(context)(place),
+                ),
+          ]),
       ],
+    );
+  }
+}
+
+/// How many reports nobody has taken yet.
+class _NewReports extends StatelessWidget {
+  const _NewReports({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) {
+    final serverId = session.serverId!;
+    session.reports.follow(serverId);
+    return ListenableBuilder(
+      listenable: session.reports,
+      builder: (context, _) => switch (session.reports.newOn(serverId)) {
+        0 => const SizedBox.shrink(),
+        final count => CountBadge(count),
+      },
     );
   }
 }
@@ -97,7 +153,14 @@ class ServerSettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     // Another part starts at its top.
-    key: ValueKey((session.serverId, place.runtimeType)),
+    key: ValueKey((
+      session.serverId,
+      place.runtimeType,
+      switch (place) {
+        HealthPlace(:final showsWeek) => showsWeek,
+        _ => false,
+      },
+    )),
     padding: context.palette.page(top: 8),
     child: Material(
       type: MaterialType.transparency,
@@ -113,25 +176,34 @@ class ServerSettingsView extends StatelessWidget {
                 session: session,
                 roleId: roleId,
               ),
-              ChannelsPlace(:final place, :final subject) => ChannelsPage(
-                session: session,
-                place: place,
-                subject: subject,
-              ),
+              ChannelsPlace(:final place, :final subject, :final held) =>
+                ChannelsPage(
+                  session: session,
+                  place: place,
+                  subject: subject,
+                  held: held,
+                ),
               WhyPlace(:final userId, :final channelId) => WhyPage(
                 session: session,
                 userId: userId,
                 channelId: channelId,
               ),
-              PreviewPlace(:final subject) => PreviewPage(
+              PreviewPlace(:final subject, :final heldIn) => PreviewPage(
                 session: session,
                 subject: subject,
+                heldIn: heldIn,
               ),
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiPage(session: session),
+              GifsPlace() => GifsPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
               BadgesPlace() => BadgesPage(session: session),
+              ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
+              HealthPlace(:final showsWeek) => HealthPage(
+                session: session,
+                showsWeek: showsWeek,
+              ),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },
     ),

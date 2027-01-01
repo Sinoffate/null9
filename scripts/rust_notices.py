@@ -29,9 +29,11 @@ LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
     "app/packages/soundboard/rust": COMPUTERS,
+    "app/packages/speech/rust": COMPUTERS,
     "app/packages/call_recorder/rust": COMPUTERS,
     "app/packages/voice_messages/rust": COMPUTERS + PHONES,
     "app/share_part": COMPUTERS,
+    "app/words_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
 KIT = ROOT / "app/share_part/kit"
@@ -69,18 +71,31 @@ WITHOUT_A_LICENCE = {
     "openmls_basic_credential": "openmls",
     "openmls_memory_storage": "openmls",
     "openmls_rust_crypto": "openmls",
+    "openmls_sqlite_storage": "openmls",
     "openmls_traits": "openmls",
     "pbjson": "pbjson",
     "pbjson-types": "pbjson",
+    "refinery": "refinery",
+    "refinery-core": "refinery",
     "str0m-proto": "str0m",
     "str0m-rust-crypto": "str0m",
     "tract-extra": "tract",
     "tract-transformers": "tract",
 }
 
-# The notice of Opus stays out of the repository. scripts/opus_notice.sh puts this very text
-# into the app.
-OPUS_NOTICE = "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
+# Crates that only help to build, but bring C code that ends up in the app. Cargo doesn't count
+# them as part of it.
+BUILT_IN = {
+    "openssl-src": ("OpenSSL", ["openssl/LICENSE.txt"]),
+    "sqlcipher-src": ("SQLCipher", ["sqlcipher/LICENSE-sqlcipher"]),
+}
+
+# The notices of Opus and seccompiler stay out of the repository. scripts/opus_notice.sh puts
+# these very texts into the app.
+ADDED_LATER = {
+    "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551",
+    "051a73a9b3811f17c6b6ba5659d0258cee303a47af0e79ec4b05e6566e021750",
+}
 
 STANDARD_LIBRARY = "Rust standard library"
 # Parts of it with notices of their own, from the folder of its source.
@@ -192,12 +207,26 @@ def collect():
             if package["source"] is None and not is_from_kit:
                 continue  # Our own.
             for text in notices_of(package, unused):
-                if hashlib.sha256(text.encode()).hexdigest() != OPUS_NOTICE:
+                if hashlib.sha256(text.encode()).hexdigest() not in ADDED_LATER:
                     add(package["name"], text)
             if "MPL" in (package["license"] or ""):
                 source_wanted.add((package["name"], package["version"]))
     if unused:
         sys.exit(f"No longer needed in {Path(__file__).name}: {', '.join(sorted(unused))}")
+
+    metadata = json.loads(
+        run("cargo", "metadata", "--locked", "--format-version", "1",
+            folder=ROOT / "call-keys/bridge")
+    )
+    for crate, (name, files) in BUILT_IN.items():
+        for package in metadata["packages"]:
+            if package["name"] == crate:
+                for path in files:
+                    folder = Path(package["manifest_path"]).parent
+                    add(name, (folder / path).read_text(encoding="utf-8"))
+                break
+        else:
+            sys.exit(f"No longer needed in {Path(__file__).name}: {crate}")
 
     # The licence asks us to say where the source code is.
     for name, version in source_wanted:

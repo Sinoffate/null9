@@ -59,6 +59,24 @@ void main() {
     });
   }
 
+  test('a phone with Android shares its screen, and asks itself', () {
+    final support = ShareSupport.detect(
+      operatingSystem: 'android',
+      environment: {},
+    );
+    expect(support.screens, isTrue);
+    expect(support.windows, isFalse);
+    expect(support.isPhone, isTrue);
+    expect(support.desktopAsks, isTrue);
+    expect(support.sound, isFalse);
+  });
+
+  test('a phone counts lines as if it was held sideways', () {
+    const size = (width: 2400, height: 1080);
+    expect(sideways((width: 1080, height: 2400)), size);
+    expect(sideways(size), size);
+  });
+
   test('with the share part, the desktop offers screens and windows', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',
@@ -98,15 +116,6 @@ void main() {
   test('Linux without any display shares nothing', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',
-      environment: {},
-    );
-    expect(support.screens, isFalse);
-    expect(support.windows, isFalse);
-  });
-
-  test('Android does not share yet', () {
-    final support = ShareSupport.detect(
-      operatingSystem: 'android',
       environment: {},
     );
     expect(support.screens, isFalse);

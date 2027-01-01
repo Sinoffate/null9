@@ -124,6 +124,9 @@ For [#552](https://github.com/Sinoffate/null9/issues/552).
   nothing. It has no yellow number, because a new event is not a message to them.
 - **The menu** has "Copy a link", and for whoever planned it or may plan events "Change…" and
   "Call it off…". Calling off asks first, and says how many people will be told.
+- **The card in a text channel** has the same menu. "Take it out of this channel" is there too, for
+  whoever may change the event or manage messages there. The event stays then. A line sets it apart
+  from "Call it off…", which is last.
 
 ![Planning an event](desktop-event-make.png)
 
@@ -145,6 +148,22 @@ For [#552](https://github.com/Sinoffate/null9/issues/552).
   "No reminder", which turns it off for this event. For all events, the switch is on the page
   "Notifications" in the settings. At the start itself nothing comes.
 - **Not loaded:** "The events could not be loaded", with "Try again".
+
+**As built, so far:**
+
+- A press on an event opens its own page on a computer too, with the words about it, the reminder
+  and everyone who comes. On the page of events itself there would be no room for them.
+- "Tell people in" puts a card between the messages of a text channel, and the card is not a message.
+  Search, pins and notifications then can't give it to someone who may not see the event. So nobody
+  can answer it, react to it or pin it. It makes the channel unread, and goes when the event is
+  over. Whoever may manage messages there can take it out of the channel.
+- "Start a vote" comes with [#553](https://github.com/Sinoffate/null9/issues/553).
+- "Copy a link" is not there, because Null9 opens no links to its own pages yet.
+- The end has its own day, so that something can last a whole weekend, up to 7 days.
+- An event is only for voice channels that stay. A temporary one could be gone before it.
+- The notification about a new time has "Not coming", which takes the yes back. On a locked phone
+  a notification says "News about an event" and has no buttons.
+- A reminder waits until streamer mode ends, unless the event has started by then.
 
 ![The events, one event, planning one, and an empty page on Android](android-events.png)
 

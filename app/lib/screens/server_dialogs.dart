@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,13 +7,17 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/voice_sound.dart';
+import '../invites/invite_code.dart';
+import '../move_in/move_in_page.dart';
 import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
+import '../permissions/limits.dart';
 import '../permissions/parts.dart' show problemText;
 import '../state/session.dart';
 import '../streamer_mode/covered.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import 'call_places.dart';
 import 'parts.dart';
 import 'temporary_channel.dart';
 
@@ -44,26 +50,30 @@ class InviteMaker extends StatefulWidget {
 
 class _InviteMakerState extends State<InviteMaker> {
   int _people = 1;
-  int _days = 7;
+  late int _hours = widget.session.triesLater ? 24 : 7 * 24;
   String? _roleId;
   bool _isBusy = false;
   String? _invite;
+
+  /// The code of [_invite], once it is shown as a picture too.
+  String? _code;
   String? _problem;
 
   Future<void> _make() async {
     setState(() {
       _isBusy = true;
-      _problem = _invite = null;
+      _problem = _invite = _code = null;
     });
     try {
       final session = widget.session;
       final code = await session.api.createInvite(
         session.serverId!,
-        maxUses: _people,
-        expiresInHours: _days * 24,
+        maxUses: _closest(RoleLimit.inviteUses, _people),
+        expiresInHours: _closest(RoleLimit.inviteLife, _hours),
         roleId: _roleId,
       );
       _invite = '${Invitation(session.address, code)}';
+      if (session.triesLater) _code = code;
       widget.onMade?.call();
     } on ApiException catch (error) {
       _problem = error.message;
@@ -71,26 +81,55 @@ class _InviteMakerState extends State<InviteMaker> {
     if (mounted) setState(() => _isBusy = false);
   }
 
+  int? _most(RoleLimit limit) => widget.session.server?.limits?[limit.id];
+
+  List<int> _choices(RoleLimit limit) => choicesUpTo(
+    limit == RoleLimit.inviteLife ? const [24, 7 * 24, 30 * 24] : limit.choices,
+    _most(limit),
+  );
+
+  int _closest(RoleLimit limit, int wanted) =>
+      closestTo(wanted, _choices(limit));
+
   Widget _choice(
     String label,
-    int value,
-    Map<int, String> choices,
+    RoleLimit limit,
+    int wanted,
     void Function(int) onChanged,
   ) => SizedBox(
     width: 240,
     child: DropdownButtonFormField<int>(
-      initialValue: value,
-      decoration: InputDecoration(labelText: label),
+      // What someone may choose can change while this is open.
+      key: ValueKey(_most(limit)),
+      initialValue: _closest(limit, wanted),
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: switch (_most(limit)) {
+          final most? => 'Your roles allow ${limit.inWords(most)} at most',
+          null => null,
+        },
+        helperMaxLines: 2,
+      ),
       items: [
-        for (final MapEntry(:key, value: text) in choices.entries)
-          DropdownMenuItem(value: key, child: Text(text)),
+        for (final value in _choices(limit))
+          DropdownMenuItem(value: value, child: Text(limit.inWords(value))),
       ],
       onChanged: (picked) => setState(() => onChanged(picked!)),
     ),
   );
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => switch (_code) {
+    final code? => InviteCode(
+      key: ValueKey(code),
+      session: widget.session,
+      code: code,
+      onAnother: () => setState(() => _invite = _code = null),
+    ),
+    null => _form(context),
+  };
+
+  Widget _form(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 16,
@@ -99,17 +138,18 @@ class _InviteMakerState extends State<InviteMaker> {
         spacing: 16,
         runSpacing: 16,
         children: [
-          _choice('Invite works for', _people, const {
-            1: '1 person',
-            5: '5 people',
-            25: '25 people',
-            100: '100 people',
-          }, (people) => _people = people),
-          _choice('Invite ends after', _days, const {
-            1: '1 day',
-            7: '7 days',
-            30: '30 days',
-          }, (days) => _days = days),
+          _choice(
+            'Invite works for',
+            RoleLimit.inviteUses,
+            _people,
+            (people) => _people = people,
+          ),
+          _choice(
+            'Invite ends after',
+            RoleLimit.inviteLife,
+            _hours,
+            (hours) => _hours = hours,
+          ),
           InviteRolePicker(
             session: widget.session,
             onChanged: (roleId) => _roleId = roleId,
@@ -163,24 +203,26 @@ class _InviteMakerState extends State<InviteMaker> {
 }
 
 Future<void> showAddServerDialog(BuildContext context, Session session) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add a server'),
-        scrollable: true,
-        content: SizedBox(
-          width: 420,
-          child: ServerAdder(
-            session: session,
-            onDone: () => Navigator.pop(context),
+    showCallWindow<void>(
+      context,
+      Builder(
+        builder: (context) => AlertDialog(
+          title: const Text('Add a server'),
+          scrollable: true,
+          content: SizedBox(
+            width: 420,
+            child: ServerAdder(
+              session: session,
+              onDone: () => Navigator.pop(context),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
 
@@ -237,6 +279,17 @@ class _ServerAdderState extends State<ServerAdder> {
     await widget.session.acceptInvite(invite.code);
   });
 
+  void _moveIn() {
+    unawaited(
+      showMoveIn(
+        context,
+        widget.session,
+        toNewServer: true,
+        replaces: widget.onDone != null,
+      ),
+    );
+  }
+
   Future<void> _make() => _do(() async {
     final name = _name.text.trim();
     if (name.isEmpty) throw const FormatException('Give the server a name.');
@@ -272,6 +325,12 @@ class _ServerAdderState extends State<ServerAdder> {
           onPressed: _isBusy ? null : _make,
           child: const Text('Make server'),
         ),
+        if (widget.session.triesLater && widget.session.account.knowsMovingIn)
+          TextButton.icon(
+            onPressed: _isBusy ? null : _moveIn,
+            icon: const Icon(Icons.sync),
+            label: const Text('Move in from Discord or TeamSpeak'),
+          ),
       ],
       if (_problem case final problem?) Problem(problem),
     ],
