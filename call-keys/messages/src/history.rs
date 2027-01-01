@@ -439,6 +439,32 @@ impl Change<'_> {
         Ok(Page { entries, has_older })
     }
 
+    pub fn with_files(&self, id: Uuid, before: Option<u64>, most: u32) -> Result<Vec<Message>> {
+        self.conversation(id)?;
+        let before = before.unwrap_or(i64::MAX.unsigned_abs());
+        // Only leaves out what surely has none, because someone can write about "files" too.
+        let question = format!(
+            "SELECT {COLUMNS} FROM message
+             WHERE conversation = ?1 AND kind = 'text' AND number < ?2 AND content IS NOT NULL
+                AND instr(CAST(content AS TEXT), '\"files\"') > 0
+                AND number > (SELECT emptied FROM conversation WHERE id = ?1)
+             ORDER BY number DESC"
+        );
+        let mut found = self.db.prepare_cached(&question)?;
+        let mut rows = found.query_map(params![id, before], stored)?;
+        let mut all = Vec::new();
+        while all.len() < most as usize {
+            let Some(row) = rows.next() else { break };
+            if let Shown::Message(message) = self.shown(row?)?
+                && !message.text.files.is_empty()
+                && !message.text.voice
+            {
+                all.push(message);
+            }
+        }
+        Ok(all)
+    }
+
     fn news(&self, id: Uuid, first: u64, before: u64) -> Result<Vec<Shown>> {
         let mut found = self.db.prepare_cached(
             "SELECT number, at, kind, by_user, about, until FROM news

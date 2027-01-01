@@ -205,13 +205,15 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 
 **Done when:** the owner of a group is gone for months, and the group still has someone who can give roles, make channels and let people in.
 
+The [security design](../stepping-in.md) has the details. Where it says more than this page, it counts.
+
 - **What it does:** the owner of a server picks one member as stand-in, and how long to wait: 30, 60 or 90 days. The member has to say yes. Both can end it at any time.
 - **When the owner hasn't opened Null9 for that long,** the stand-in gets a button "Step in". Then 14 more days begin. The owner gets a notice on every device each few days, and the administrators see that it runs.
 - **Opening Null9 is enough to stop it.** The owner sees what happened and doesn't have to press anything. A phone that only waits for messages in a pocket doesn't count as opening.
 - **After the 14 days,** the stand-in becomes the owner. Everyone sees a line that says so.
 - **If the owner comes back,** they can take the server back for 30 days, with one press and their password. During this time nobody can remove or ban them, and the server can't be deleted or given on. Otherwise they stay a member with their roles.
-- **Password and second step** are asked when picking someone, when stepping in and when taking it back. The log has all of it.
-- **Nobody is fooled by a clock:** only days on which the server ran count, and after a restored backup they start anew. Until the time is over, the stand-in doesn't learn when the owner was last there.
+- **Password and second step** are asked when picking someone, when saying yes, when stepping in and when taking it back. The stand-in has to have a second step. The log has all of it.
+- **Nobody is fooled by a clock:** only the time in which the server ran counts, and it starts anew after a restored backup, a move or a takeover by a spare. So on a machine that isn't always on, it takes longer. Until the time is over, the stand-in doesn't learn when the owner was last there.
 - **What a stand-in never gets:** the owner's account, password or private messages. Nobody can read those, as before.
 - **The machine is something else.** Who owns the server in Null9 can't restart the computer that it runs on. So the host's page gets "If I can't look after it": a page to print, with what runs where, what has to be paid, where the backups are, and the first three commands. It has gaps to fill in by hand, and the app keeps nothing of it. That is a letter for a drawer, and no password belongs into Null9.
 - **Accounts that can host** are not passed on by this. Someone with the machine can already [make one](../server-api.md#running-it). A new command there gives a server to another member, for when nobody was picked.

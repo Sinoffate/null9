@@ -23,14 +23,18 @@ import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
+import '../start/start_parts.dart';
+import '../start/starter.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../call_check/check_window.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
@@ -543,6 +547,7 @@ class CallBar extends StatelessWidget {
     this.onSoundboard,
     this.soundboardKey,
     this.whispers,
+    this.starter,
     this.isPhone = false,
     this.isTyping = false,
     this.isLow = false,
@@ -568,6 +573,9 @@ class CallBar extends StatelessWidget {
 
   /// Null on a phone.
   final Whispers? whispers;
+
+  /// Knows whether the person is here only because Null9 started. Null in a window of its own.
+  final Starter? starter;
 
   /// Shows what this person watches.
   final VoidCallback onWatch;
@@ -629,6 +637,7 @@ class CallBar extends StatelessWidget {
         recordings,
         whispers,
         sleepTimer,
+        starter,
         settings,
       ]),
       builder: (context, _) {
@@ -662,7 +671,9 @@ class CallBar extends StatelessWidget {
         final buttons = [
           for (final control in controls)
             if (sends.isEmpty || !_sendsPicture(control))
-              CallButton(control, isIconOnly: isTyping || isLow),
+              InReach(
+                child: CallButton(control, isIconOnly: isTyping || isLow),
+              ),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -774,6 +785,9 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
+        final started = isIn && (starter?.hasJustJoined ?? false)
+            ? const StartSign()
+            : null;
         final cameraProblems = CameraProblems(session: session);
         // A phone has a line of its own for it.
         final seen = isSeen && !isPhone
@@ -829,11 +843,13 @@ class CallBar extends StatelessWidget {
                     colour: palette.listText,
                     warning: palette.listAccent,
                     isSmall: true,
+                    onCheck: () => showSoundCheck(context, session),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
             ),
             if (isIn) microphone,
+            if (!isTitleAbove) ?started,
             ?seen,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
@@ -897,7 +913,7 @@ class CallBar extends StatelessWidget {
             if (!isTyping)
               Wrap(
                 spacing: 16,
-                children: [?music, ?whisperReady, ?prioritySign],
+                children: [?started, ?music, ?whisperReady, ?prioritySign],
               ),
           ];
           // Above the keyboard, the rest shares a small part of the screen.
@@ -998,6 +1014,7 @@ class CallBar extends StatelessWidget {
                     ...shares,
                     ?seenLine,
                     ?sleeps,
+                    ?started,
                     Column(
                       children: [
                         Row(
@@ -1233,6 +1250,7 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
+    if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';

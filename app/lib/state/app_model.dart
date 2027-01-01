@@ -19,6 +19,8 @@ import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
+import '../start/start_choice.dart';
+import '../start/starter.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -144,6 +146,9 @@ class AppModel extends ChangeNotifier {
   /// The person's own run timer.
   late final openRun = OpenRun(settings, presses: hotkeys?.presses);
 
+  /// Goes where the person wants to be when they start Null9.
+  late final starter = Starter(settings, now: now);
+
   bool isStarting = true;
   bool _isSigningOut = false;
 
@@ -167,6 +172,7 @@ class AppModel extends ChangeNotifier {
       // Signing in explains what is missing.
     }
     isStarting = false;
+    starter.use(session);
     notifyListeners();
   }
 
@@ -246,6 +252,7 @@ class AppModel extends ChangeNotifier {
           'again next time.';
     }
     _open(address, api, account, isNewSignIn: true);
+    starter.use(session);
     notifyListeners();
   }
 
@@ -300,7 +307,9 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
-        settings.saveWhispers(session.account.id, const []);
+        settings
+          ..saveWhispers(session.account.id, const [])
+          ..setStartPlace(session.signedInId, null);
       }
     }
     unawaited(
@@ -348,6 +357,7 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    starter.use(null);
     notice = reason;
     notifyListeners();
     final directEnd = _closeDirect(closing, erases: isByPerson);
@@ -440,6 +450,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    starter.dispose();
     session?.dispose();
     gameSwitcher?.dispose();
     openRun.dispose();

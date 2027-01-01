@@ -22,10 +22,11 @@ without the switch "Try what comes after 0.5.0", which
   on too, and never in streamer mode.
 
 - **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
-  message as a text file. "Keep it as text" undoes that, if the text fits into a message. You can also
-  give the file another name.
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. Type over
+  the name to give the file another one.
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
-  copy it. Press a line number to copy a link that leads others to that line.
+  copy it. Press a line number to copy a link that leads others to that line. Long lines go on to the
+  side, or below each other with "Break long lines". Ctrl+G goes to a line by its number.
 
 ## Game nights
 
@@ -70,6 +71,10 @@ without the switch "Try what comes after 0.5.0", which
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
+- **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
+  join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
+  choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
+  A notification, a link or an update joins nothing.
 
 ## For hosts
 
