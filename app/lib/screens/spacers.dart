@@ -318,7 +318,7 @@ class _SpacerDialogState extends State<_SpacerDialog> {
                   child: Text(switch (session.groupOf(id)) {
                     final group? => session.pathOf(group),
                     null => 'No group',
-                  }),
+                  }, overflow: TextOverflow.ellipsis),
                 ),
             ],
             onChanged: (id) => setState(() => _groupId = id),

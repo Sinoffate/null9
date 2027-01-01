@@ -7,6 +7,7 @@ import '../../api/models.dart';
 import '../../call/call_service.dart';
 import '../../screens/caller_menu.dart';
 import '../../screens/call_bar.dart' show callControls;
+import '../../permissions/ranks.dart';
 import '../../screens/channel_list.dart' show channelSections;
 import '../../soundboard/board_sound.dart';
 import '../../soundboard/soundboard.dart';
@@ -765,7 +766,10 @@ class _GameViewState extends State<GameView> {
     if (_host.session.server case final server?)
       for (final section in channelSections(server))
         (
-          section.group?.name,
+          switch (section.group) {
+            final group? => _host.session.pathOf(group),
+            null => null,
+          },
           [
             for (final channel in section.channels)
               if (isHere(channel)) option(channel),

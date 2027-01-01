@@ -151,9 +151,6 @@ class ChannelList extends StatefulWidget {
   State<ChannelList> createState() => _ChannelListState();
 }
 
-/// How far a group in a group stands to the right.
-const _innerIndent = 14.0;
-
 class _ChannelListState extends State<ChannelList> {
   late final _drag = ChannelDrag(
     server: () => session.server,
@@ -567,7 +564,7 @@ class _ChannelListState extends State<ChannelList> {
       name: name,
       place: _renamed == item ? null : place,
       isLast: isLast,
-      indent: group?.parentId == null ? 0 : _innerIndent,
+      outerId: group?.parentId,
       child: place != null && _renamed == place
           ? _NameField(
               name: name,
@@ -588,6 +585,7 @@ class _ChannelListState extends State<ChannelList> {
       required VoidCallback? onTap,
     }) => SectionHeading(
       text,
+      spoken: group == null ? null : session.pathOf(group),
       isClosed: isClosed,
       inCalls: hidden.fold(
         0,
@@ -975,7 +973,7 @@ class _ChannelListState extends State<ChannelList> {
         ...section('Text', ChannelKind.text, null),
         for (final group in server.groupsIn(null))
           ...section(group.name, ChannelKind.voice, group),
-        SizedBox(height: palette.headingTop),
+        ArrangeEnd(drag: _drag, height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
             icon: Icons.settings_outlined,
@@ -1017,6 +1015,7 @@ class SectionHeading extends StatelessWidget {
   const SectionHeading(
     this.text, {
     super.key,
+    this.spoken,
     required this.isClosed,
     required this.onTap,
     this.inCalls = 0,
@@ -1027,6 +1026,9 @@ class SectionHeading extends StatelessWidget {
   });
 
   final String text;
+
+  /// For screen readers, if [text] alone leaves something out.
+  final String? spoken;
   final bool isClosed;
 
   /// Null if there is nothing to close.
@@ -1093,7 +1095,7 @@ class SectionHeading extends StatelessWidget {
         button: onTap != null,
         expanded: onTap == null ? null : !isClosed,
         label: [
-          text,
+          spoken ?? text,
           if (inCalls > 0) '$inCalls in calls',
           if (mentions > 0) '$mentions mentions',
           if (unread > 0) '$unread unread',

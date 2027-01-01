@@ -13,10 +13,15 @@ import '../permissions/ranks.dart';
 import '../state/session.dart';
 import 'spacers.dart';
 
+/// The place below all groups. A group that is dropped there becomes the last one.
+class ListEnd {
+  const ListEnd();
+}
+
 /// Where something that is dragged would land, and where the list shows that.
 ///
-/// An item of the list is a [Movable], where a group stands for its heading, or the
-/// [ChannelKind] of a heading above channels outside every group.
+/// An item of the list is a [Movable], where a group stands for its heading, the
+/// [ChannelKind] of a heading above channels outside every group, or the [ListEnd].
 @immutable
 class DropSpot {
   const DropSpot({
@@ -72,20 +77,23 @@ List<ListRow> rowsIn(ServerDetails server, String? groupId) => [
   ...server.rowsOf(ChannelKind.text, groupId),
 ];
 
-/// Where [dragged] would go when it is dropped on [item], in its lower half or not. Null
-/// where it cannot go, or where it already is.
+/// Where [dragged] would go when it is dropped on [item], in its lower half or not. [isMiddle]
+/// is for the middle third. Null where it cannot go, or where it already is.
 DropSpot? dropSpot(
   ServerDetails server,
   Movable dragged,
   Object item, {
   required bool isLower,
+  bool isMiddle = false,
 }) {
   if (item == dragged) return null;
+  final isGroup = dragged is Place && dragged.isGroup;
+  if (item is ListEnd) return isGroup ? _lastSpot(server, dragged.id) : null;
   final over = _rowOf(server, item);
   final groupId =
       over?.groupId ?? (item is Place && item.isGroup ? item.id : null);
-  if (dragged is Place && dragged.isGroup) {
-    return _groupSpot(server, dragged.id, groupId, over, isLower);
+  if (isGroup) {
+    return _groupSpot(server, dragged.id, groupId, over, isLower, isMiddle);
   }
   final row = _rowOf(server, dragged);
   if (row == null) return null;
@@ -160,6 +168,18 @@ DropSpot? _rowSpot(
   );
 }
 
+/// Below all groups, and in none.
+DropSpot? _lastSpot(ServerDetails server, String draggedId) {
+  final ids = [for (final group in server.groupsIn(null)) group.id];
+  if (ids.isEmpty || ids.last == draggedId) return null;
+  return DropSpot(
+    groupId: null,
+    after: ids.last,
+    item: const ListEnd(),
+    isBelow: false,
+  );
+}
+
 /// Where the group [draggedId] would go when it is dropped on the heading of [groupId], or on
 /// [over] in it.
 DropSpot? _groupSpot(
@@ -168,6 +188,7 @@ DropSpot? _groupSpot(
   String? groupId,
   ListRow? over,
   bool isLower,
+  bool isMiddle,
 ) {
   final dragged = _groupOf(server, draggedId);
   final target = _groupOf(server, groupId);
@@ -212,8 +233,12 @@ DropSpot? _groupSpot(
   }
 
   if (target == null) return at(null, (_) => 0);
-  // Into a group: below its heading, or anywhere among its rows for one that is in it.
-  final goesIn = over == null ? isLower : dragged.parentId == target.id;
+  // Into a group: below its heading, or anywhere among its rows for one that is in it. Below
+  // the heading of an empty one is also behind it, so only the middle leads into that.
+  final isEmpty = itemsOf(target.id).length == 1;
+  final goesIn = over == null
+      ? (isEmpty ? isMiddle : isLower)
+      : dragged.parentId == target.id;
   if (target.parentId == null && goesIn && possible.contains(target.id)) {
     return at(target.id, (_) => 0);
   }
@@ -574,6 +599,9 @@ class Arranger {
     final GroupChange? back;
     if (group.parentId == old.parentId) {
       back = GroupChange(after: after);
+    } else if (old.parentId != null &&
+        !(oldParent?.permissions.contains('arrange_channels') ?? false)) {
+      back = null;
     } else if (!old.followsParent && isUnchanged) {
       back = GroupChange(parent: (id: old.parentId), after: after);
     } else if (old.followsParent &&

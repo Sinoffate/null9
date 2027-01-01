@@ -157,6 +157,10 @@ class PlaceName extends StatelessWidget {
                 session.nameOfPlace(place) ?? '',
                 if (place.isGroup) '(group)',
               ].join(' '),
+              // The indent tells the rest to those who see it.
+              semanticsLabel: place.isGroup && group?.parentId != null
+                  ? '${session.pathOf(group!)} (group)'
+                  : null,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -387,7 +391,10 @@ class _PlacePermissions extends StatelessWidget {
 
   Widget _groupNote() {
     final inside = [...session.channelsUnder(place.id)];
+    final groups = session.server!.groupsIn(place.id);
     String names(bool follows) => listed([
+      for (final group in groups)
+        if (group.followsParent == follows) 'the group ${group.name}',
       for (final (channel, isReached) in inside)
         if (isReached == follows) channel.name,
     ]);
@@ -395,7 +402,7 @@ class _PlacePermissions extends StatelessWidget {
     return Muted(
       [
         following.isEmpty
-            ? 'No channel follows this group.'
+            ? 'Nothing follows this group.'
             : 'Followed by $following.',
         if (own.isNotEmpty) 'With their own settings: $own.',
         "Channels you can't see are not listed.",

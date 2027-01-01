@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/arrange_channels.dart';
+import 'package:null9/screens/channel_drag.dart';
 import 'package:null9/screens/channel_list.dart';
 
 import '../permissions/open_app.dart';
@@ -73,14 +74,24 @@ Finder _row(String name) => _inList(find.text(name));
 void main() {
   group('a dropped group', () {
     final server = _server().inParts;
-    String? spot(String dragged, Object item, {bool isLower = false}) {
+    String? spot(
+      String dragged,
+      Object item, {
+      bool isLower = false,
+      bool isMiddle = false,
+      ServerDetails? on,
+    }) {
       final spot = dropSpot(
-        server,
+        on ?? server,
         Place.group(dragged),
         item,
         isLower: isLower,
+        isMiddle: isMiddle,
       );
       if (spot == null) return null;
+      if (spot.item is ListEnd) {
+        return '${spot.groupId} after ${spot.after}, at the end';
+      }
       final line = (spot.item as Movable).id;
       return '${spot.groupId} after ${spot.after}, '
           '${spot.isBelow ? 'below' : 'above'} $line';
@@ -125,6 +136,48 @@ void main() {
         'null after null, above discord',
       );
       expect(spot('raids', ChannelKind.text), 'null after null, above discord');
+    });
+
+    test('goes past the last one, whatever that holds', () {
+      // Staff is the last one, and empty.
+      final empty = server.withChannels([
+        for (final channel in server.channels)
+          if (channel.groupId != 'staff') channel,
+      ]);
+      const staff = Place.group('staff');
+      expect(
+        spot('teamspeak', staff, isLower: true, on: empty),
+        'null after staff, below staff',
+      );
+      // Only its middle leads into it.
+      expect(
+        spot('games', staff, isLower: true, isMiddle: true, on: empty),
+        'staff after null, below staff',
+      );
+      expect(
+        spot('games', staff, on: empty),
+        'null after teamspeak, below boss',
+      );
+
+      // TeamSpeak is the last one, and holds Raids.
+      final holding = _server(groups: [_groups.last, ..._groups.take(5)])
+          .inParts;
+      for (final dragged in ['staff', 'discord', 'raids', 'games']) {
+        expect(
+          spot(dragged, const ListEnd(), on: holding),
+          'null after teamspeak, at the end',
+        );
+      }
+      expect(spot('teamspeak', const ListEnd(), on: holding), isNull);
+      expect(
+        dropSpot(
+          holding,
+          const Place.channel('hello'),
+          const ListEnd(),
+          isLower: false,
+        ),
+        isNull,
+      );
     });
 
     test('stays outside if it holds groups itself', () {
@@ -189,6 +242,20 @@ void main() {
     await tester.ensureVisible(_row(name));
     await tester.tap(_row(name), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
+  }
+
+  /// Drags with a mouse, which stays down.
+  Future<TestGesture> drag(WidgetTester tester, String from, Offset to) async {
+    final start = tester.getCenter(_row(from));
+    final mouse = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 1; i <= 5; i++) {
+      await mouse.moveTo(Offset.lerp(start, to, i / 5)!);
+      await tester.pump();
+    }
+    return mouse;
   }
 
   for (final (size, platform) in [
@@ -374,16 +441,8 @@ void main() {
       );
     await it.open(tester);
     it.api.log.clear();
-    final start = tester.getCenter(_row('Staff'));
     final to = tester.getCenter(_row('Discord')) + const Offset(0, 8);
-    final mouse = await tester.startGesture(
-      start,
-      kind: PointerDeviceKind.mouse,
-    );
-    for (var i = 1; i <= 5; i++) {
-      await mouse.moveTo(Offset.lerp(start, to, i / 5)!);
-      await tester.pump();
-    }
+    final mouse = await drag(tester, 'Staff', to);
     await mouse.up();
     await tester.pumpAndSettle();
     expect(sent(), [
@@ -397,6 +456,91 @@ void main() {
       sent().last,
       'save group null staff {"parent_id":"discord","after":null}',
     );
+  });
+
+  testDesktop('a group dragged below all others becomes the last one', (
+    tester,
+  ) async {
+    it.api.serverList = [
+      _server(groups: [_groups.last, ..._groups.take(5)]),
+    ];
+    await it.open(tester);
+    it.api.log.clear();
+    final to = tester.getBottomLeft(_row('boss')) + const Offset(20, 24);
+    final mouse = await drag(tester, 'Staff', to);
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(sent(), ['save group null staff {"after":"teamspeak"}']);
+  });
+
+  testDesktop('the line starts where the dragged group would', (tester) async {
+    await it.open(tester);
+    final line = find.byKey(const ValueKey('drop line'));
+    double indent() =>
+        tester.getTopLeft(line).dx -
+        tester.getTopLeft(find.byType(ArrangeItem).first).dx;
+    final rows = tester.getCenter(_row('tracks'));
+    // Last in Discord.
+    var mouse = await drag(tester, 'Games', rows + const Offset(0, 8));
+    expect(indent(), ArrangeItem.innerIndent);
+    await mouse.cancel();
+    await tester.pumpAndSettle();
+    // After Discord, below the same row.
+    mouse = await drag(
+      tester,
+      'Games',
+      tester.getTopLeft(_row('TeamSpeak')) - const Offset(-20, 2),
+    );
+    expect(indent(), 0);
+    await mouse.cancel();
+    await tester.pumpAndSettle();
+  });
+
+  testDesktop('the groups in a dragged group fade with it', (tester) async {
+    await it.open(tester);
+    double opacity(String row) => tester
+        .widget<Opacity>(
+          find.ancestor(of: _row(row), matching: find.byType(Opacity)).first,
+        )
+        .opacity;
+    final to = tester.getCenter(_row('desk'));
+    final mouse = await drag(tester, 'Discord', to);
+    expect([opacity('news'), opacity('minecraft')], everyElement(0.4));
+    expect(opacity('lobby'), 1);
+    await mouse.cancel();
+    await tester.pumpAndSettle();
+  });
+
+  testDesktop('Undo is there only for who may put the group back', (
+    tester,
+  ) async {
+    const held = {'view_channel', 'manage_channels', 'arrange_channels'};
+    ServerDetails server(String? parent) => _server(
+      groups: [
+        _group('Discord', held: {'view_channel'}),
+        _group('Music', parent: parent, held: held),
+      ],
+    );
+    it.api.serverList = [server('discord')];
+    await it.open(tester);
+    it.api.serverList = [server(null)];
+    final to = tester.getTopLeft(_row('Discord')) + const Offset(20, 0);
+    final mouse = await drag(tester, 'Music', to);
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(sent().last, contains('"parent_id":null'));
+    expect(find.text('Took Music out of its group'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  testDesktop('screen readers hear which group an inner one is in', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await it.open(tester);
+    expect(find.bySemanticsLabel('Discord / Games'), findsOneWidget);
+    expect(find.bySemanticsLabel('Discord'), findsOneWidget);
+    handle.dispose();
   });
 
   testDesktop('deleting says where the channels and groups go', (tester) async {
@@ -441,6 +585,12 @@ void main() {
       'try group games {"follows_parent":false}',
       'save group c1 games {"follows_parent":false}',
     ]);
+    await choose('Discord (group)');
+    expect(find.textContaining('Followed by the group Games'), findsOneWidget);
+    expect(
+      find.textContaining('With their own settings: the group Music'),
+      findsOneWidget,
+    );
     await choose('Music (group)');
     expect(
       find.textContaining('This group has its own settings.'),
