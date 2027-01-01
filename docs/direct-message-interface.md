@@ -4,7 +4,7 @@ The exact messages behind [direct-messages.md](direct-messages.md), which explai
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
-is built, apart from [calls](#calls).
+is built.
 That includes the server's part of [direct connections](direct-connections.md).
 
 ## Basics
@@ -442,15 +442,62 @@ On the [quiet connection for phones](server-api.md#the-quiet-connection-for-phon
 
 ## Calls
 
-Built with [#484](https://github.com/Sinoffate/null9/issues/484), and settled in detail there.
+The rules are in [Calls in a conversation](direct-messages.md#calls-in-a-conversation). The server's part is built, and the
+app's part follows with [#484](https://github.com/Sinoffate/null9/issues/484).
 
-- `POST /conversations/{id}/call`, `/share`, and the others under `/channels/{channel}` that a call
-  needs, with the same bodies and answers. Whispers and moderation don't exist here.
-- The [call key messages](call-key-messages.md) carry `conversation_id` in the place of `channel_id`.
-  The server refuses a device that isn't in the group of the conversation as `forbidden`.
-- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person.
-- `direct_call` on `/live`, and `calls` on the quiet connection: `conversation_id`, `from`, `state` of
-  `ringing`, `answered`, `over` or `missed`, and `ends_at` while it rings.
+**A call is there as long as someone is in its key group,** so this works the same when the sound goes directly between two
+devices. An app that only needs the keys never asks for a way into the media server.
+
+- **Keys:** the [call key messages](call-key-messages.md) and `watch_start` carry `conversation_id` in the place of
+  `channel_id`. The first `call_join` makes it ring.
+- **Who may join:** a device in the group that the conversation has now, with a sign-in, that isn't about to be taken out. Its person
+  has accepted the conversation, and a pair isn't `closed`. Anyone else gets `forbidden`. The server looks again every second. Whoever may
+  not be there any more gets `call_ended` with `removed`, is disconnected from the media server, and the others get new keys.
+- **The media server:** `POST /conversations/{id}/call`, `/share`, `/share-voice` and `/watch` answer as those under
+  `/channels/{channel}`, but without `screen_limits` and `has_signs`. Whispers, streams, raised hands and moderation don't exist here.
+- `voice_state` on `/live` takes `conversation_id` as well.
+
+`direct_call` on `/live` says how a call stands:
+
+```json
+{
+  "type": "direct_call", "conversation_id": "<id>", "call_id": "<id>", "from": "<user id>",
+  "state": "ringing", "called_at": "2026-12-31T00:05:46Z", "ends_at": "2026-12-31T00:06:31Z"
+}
+```
+
+| `state` | The app of someone who is called | The app of the caller |
+| --- | --- | --- |
+| `ringing` | Rings, at most until `ends_at` | Shows that it calls |
+| `answered` | Stops ringing. Shows that a call goes on, which it can join | The same |
+| `over` | Stops ringing, or the call has ended | Everyone declined, or the call has ended |
+| `missed` | Stops ringing. Stores that a call was missed | "No answer", whatever the reason |
+
+- `answered` carries `people`: everyone in the call by user id, as in [presence](server-api.md#live-updates). It comes again when that changes, at most
+  about once a second. The parts about sharing and cameras are only there for what goes through the media server.
+- After each connection, the app hears of every call that rings or goes on, and of every missed one that it hasn't stored. It
+  forgets any other call that it knew of.
+- `POST /conversations/{id}/call/have` with `{ "call_id": "<id>" }`: this device has stored the missed call. Until then the server
+  keeps it, for 30 days at most, and the newest 100 for each device.
+- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person. The caller hears of it once
+  everyone has declined.
+- Someone with "Do not disturb", or who muted the conversation, hears nothing while it rings, and `missed` after it. Someone who
+  hasn't accepted, or who blocked the caller in a group, hears nothing at all. The caller can't tell these apart from
+  someone who doesn't answer.
+- A restart of the server ends no call. One that was ringing counts as missed.
+- **Limit:** one person can ring one conversation 5 times, then once a minute, and 10 times in all, then once a minute. After that,
+  `call_join` gets `slow_down`.
+
+The [quiet connection](server-api.md#the-quiet-connection-for-phones) carries `calls`, at once and without the usual 3 seconds:
+
+```json
+{ "calls": [{ "conversation_id": "<id>", "kind": "pair", "call_id": "<id>", "from": "<user id>", "from_name": "Ann",
+  "state": "ringing", "called_at": "2026-12-31T00:05:46Z", "ends_at": "2026-12-31T00:06:31Z" }] }
+```
+
+- `state` is `ringing` or `missed`. A missed call is there for a day, or until the person opens that conversation on any device, which sends
+  `PUT /conversations/{id}/read`. It is left out when there is none.
+- An app shows `from_name` on a locked phone only if the person allowed names there.
 
 ## Errors
 

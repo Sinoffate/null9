@@ -13,6 +13,8 @@ services:
       # Calls go through this machine. NULL9_DOMAIN stays the first one's name on all of them,
       # because people's security keys are bound to it.
       LIVEKIT_PUBLIC_URL: wss://${NULL9_MACHINE_NAME:-${NULL9_DOMAIN}}:${NULL9_HTTPS_PORT:-443}
+      # People who sign in with the host's own login service come back to this machine too.
+      NULL9_ADDRESS: https://${NULL9_MACHINE_NAME:-${NULL9_DOMAIN}}:${NULL9_HTTPS_PORT:-443}
     volumes:
       - {type: bind, source: ./secrets/spare-key, target: /run/secrets/spare-key, read_only: true, bind: *existing}
       - {type: bind, source: ./spare/known, target: /spare/known, read_only: true, bind: *existing}

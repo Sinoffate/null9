@@ -3,13 +3,14 @@
 The Windows and Linux apps get WebRTC from `libwebrtc`, a ready-made library that
 `flutter_webrtc` downloads. It decodes H.264 on the processor and has no way to put in another
 decoder ([#381](https://github.com/Sinoffate/null9/issues/381)). So we build it ourselves, from
-the same commits and with the same scripts, but with a newer Opus and five small patches:
+the same commits and with the same scripts, but with a newer Opus and six small patches:
 
 | Patch | For | What it does |
 | --- | --- | --- |
 | `decoder.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app give a decoder for H.264. WebRTC's own decoder takes over whenever it can't go on |
 | `av1.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Puts [two steps of ours](../av1_frames/README.md) around the encryption of AV1, which gives no picture without them |
 | `encoded_video.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Hands the app the frames of a received video as they came, for [a buffer in memory](../stream_buffer/README.md). WebRTC has this itself, for recording in a browser, and the patch only passes it on |
+| `other_device.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app tell the echo removal what it plays on another device than WebRTC, for [a second sound device](https://github.com/Sinoffate/null9/issues/887) |
 | `no_h265.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Leaves out H.265, which Null9 does not use |
 | `newest_opus.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Puts Opus 1.6.1 in place of the copy from March 2025 that comes with WebRTC |
 
@@ -21,6 +22,10 @@ gives no decoder, H.264 is decoded as before.
 `encoded_video.patch` hands over a frame after it was decrypted and given to the decoder, also when
 the decoder refused it. So the app gets nothing that it had no key for, but a frame can be broken.
 Only the app can start this, for one track at a time. Nothing in the app does yet.
+
+`other_device.patch` adds the other device's sound to what the echo removal is shown, never to what
+WebRTC plays, sends or records. As long as the app hands over nothing, everything passes as it did
+before. Nothing in the app does yet.
 
 Opus comes from Chromium's `third_party/opus`, at the commit that
 [webrtc-build.yml](../../../.github/workflows/webrtc-build.yml) names. That copy has the build file

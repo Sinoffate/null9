@@ -899,6 +899,30 @@ async fn a_removal_says_which_spare_has_it(db: PgPool) {
     machines.end().await;
 }
 
+/// A spare that takes over without the lockdown lets whoever it shuts out back in.
+#[sqlx::test]
+async fn a_lockdown_says_which_spare_has_it(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    for number in 1..=2 {
+        machines.change(number).start();
+    }
+    let main = machines.on(1);
+    main.is("in_charge").await;
+    let copies = "DELETE FROM played_copies; INSERT INTO played_copies VALUES (2, 'FFFFFFFF/0')";
+    sql(&machines.options, &main.spares, copies.into()).await;
+    let ann = main.with(&machines.ann);
+    let path = format!("/servers/{}/lockdown", machines.server);
+
+    let (_, copied) = changed(&ann, Method::POST, &path, json!({ "minutes": 10 })).await;
+    assert_eq!(copied.as_deref(), Some("2"));
+    let (_, copied) = changed(&ann, Method::PATCH, &path, json!({ "read_only": true })).await;
+    assert_eq!(copied.as_deref(), Some("2"));
+    // Ending it takes nothing away.
+    let (change, _) = changed(&ann, Method::DELETE, &path, json!({})).await;
+    assert_eq!(change, None);
+    machines.end().await;
+}
+
 #[sqlx::test]
 async fn members_learn_where_the_machines_are(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;

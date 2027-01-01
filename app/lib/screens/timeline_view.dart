@@ -11,9 +11,12 @@ import '../events/event_post.dart';
 import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
+import '../gifs/gif_chooser.dart';
+import '../gifs/gif_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
 import '../files/line_link.dart' show countText;
+import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
@@ -31,9 +34,16 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import '../free_times/ask_window.dart';
+import '../free_times/free_view.dart';
+import '../free_times/free_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
+import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
+import '../decisions/decision_window.dart';
+import '../decisions/decision_words.dart';
+import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
@@ -129,8 +139,24 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      DecisionsScope.of(context) == null,
       _session.showsPolls,
+      _session.showsFreeTimes,
+      _session.showsForms,
+      _session.hasTasks(widget.channel),
+      _session.tasks.of(widget.channel.id),
     );
+  }
+
+  bool _watchesTasks = false;
+
+  /// Keeps the tasks of the channel up to date while someone can see them.
+  void _watchTasks() {
+    final watches = _session.hasTasks(widget.channel);
+    if (watches == _watchesTasks) return;
+    _watchesTasks = watches;
+    final id = widget.channel.id;
+    watches ? _session.tasks.show(id) : _session.tasks.hide(id);
   }
 
   void _dropOldTiles() {
@@ -194,6 +220,7 @@ class _TimelineViewState extends State<TimelineView>
     WidgetsBinding.instance.removeObserver(this);
     if (widget.writer == null) _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
+    if (_watchesTasks) _session.tasks.hide(widget.channel.id);
     _timeline.removeListener(_onChange);
     _session.events.removeListener(_onChange);
     if (_player case final player?
@@ -291,6 +318,11 @@ class _TimelineViewState extends State<TimelineView>
     if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
   }
 
+  Future<void> _findTime() async {
+    final isSent = await askForFreeTimes(context, _session, _timeline);
+    if (isSent && mounted) _toNewest();
+  }
+
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     final text = readMentions(message.body, _session.usernameOf);
@@ -386,8 +418,25 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
       ),
-      // The votes would stand for something else then.
-      onEdit: isMine && message.poll == null ? () => _edit(message) : null,
+      // The votes would stand for something else then, and nothing would check a form.
+      onEdit:
+          isMine &&
+              message.poll == null &&
+              message.freeTimes == null &&
+              message.form == null
+          ? () => _edit(message)
+          : null,
+      onShowFreeList:
+          _session.showsFreeTimes &&
+              message.freeTimes?.areAnswersDeleted == false
+          ? () => unawaited(
+              showFreeTimes(context, _session, message, isList: true),
+            )
+          : null,
+      onTakeFreeBack:
+          _session.showsFreeTimes && (message.freeTimes?.isMine ?? false)
+          ? () => unawaited(takeFreeTimesBack(context, _session, message))
+          : null,
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
@@ -396,6 +445,27 @@ class _TimelineViewState extends State<TimelineView>
               setPinned(context, _session, message, pinned: !message.isPinned),
             )
           : null,
+      onDecide:
+          DecisionsScope.of(context) != null &&
+              mayDecide(widget.channel) &&
+              !message.isStream
+          ? () => unawaited(
+              askWhatWasDecided(context, _session, widget.channel, message),
+            )
+          : null,
+      onMakeTask:
+          _session.hasTasks(widget.channel) && mayChangeTasks(widget.channel)
+          ? () => unawaited(
+              makeTaskIn(context, _session, widget.channel, message: message),
+            )
+          : null,
+      onShowTask: switch (_session.tasks
+          .of(widget.channel.id)
+          ?.of(message.id)) {
+        final task? when _session.hasTasks(widget.channel) =>
+          () => TasksScope.of(context)?.call(widget.channel, taskId: task.id),
+        _ => null,
+      },
       onDelete: isMine || widget.channel.may('manage_messages')
           ? () => _delete(message)
           : null,
@@ -634,6 +704,7 @@ class _TimelineViewState extends State<TimelineView>
 
   @override
   Widget build(BuildContext context) {
+    _watchTasks();
     final held = _heldAt;
     final hasNewer = held != null && _newestSeq > held;
     final isAway =
@@ -641,6 +712,9 @@ class _TimelineViewState extends State<TimelineView>
     final inset = _isThread
         ? context.palette.threadInset
         : context.palette.inset;
+    final channel = widget.channel;
+    final hasForms = !_isThread && _session.formsOf(channel).isNotEmpty;
+    final needsForm = hasForms && _session.needsForm(channel);
     return Column(
       children: [
         Expanded(
@@ -663,6 +737,16 @@ class _TimelineViewState extends State<TimelineView>
             ],
           ),
         ),
+        if (widget.writer == null && hasForms && !needsForm)
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+            child: FormLine(
+              session: _session,
+              channel: channel,
+              timeline: _timeline,
+              onSent: _toNewest,
+            ),
+          ),
         if (widget.writer == null)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
@@ -673,32 +757,57 @@ class _TimelineViewState extends State<TimelineView>
                     child: VoiceBar.of(
                       _timeline,
                       onSent: _toNewest,
-                      orElse: Composer(
-                        session: _session,
-                        channelId: widget.channel.id,
-                        controller: _text,
-                        focusNode: _writing,
-                        hint: _timeline.root?.isStream ?? false
-                            ? 'Message the stream chat'
-                            : _isThread
-                            ? 'Reply'
-                            : 'Message ${widget.channel.name}',
-                        files: _timeline.draftFiles,
-                        voiceDraft: _timeline.voiceDraft,
-                        maxFileBytes: widget.channel.may('attach_files')
-                            ? _session.server?.maxFileBytes
-                            : null,
-                        onMakePoll: _session.hasPolls
-                            ? () => unawaited(_makePoll())
-                            : null,
-                        onSend: _send,
-                        // Otherwise it would take the keyboard from the command line.
-                        takesFocus: _isThread || !context.palette.hasLines,
-                        onTyped: (text) => _session.typing.typed(
-                          _timeline,
-                          isEmpty: text.trim().isEmpty,
-                        ),
-                      ),
+                      orElse: needsForm
+                          ? FormNeeded(
+                              session: _session,
+                              channel: channel,
+                              onSent: _toNewest,
+                            )
+                          : Composer(
+                              session: _session,
+                              channelId: widget.channel.id,
+                              controller: _text,
+                              focusNode: _writing,
+                              hint: _timeline.root?.isStream ?? false
+                                  ? 'Message the stream chat'
+                                  : _isThread
+                                  ? 'Reply'
+                                  : 'Message ${widget.channel.name}',
+                              files: _timeline.draftFiles,
+                              voiceDraft: _timeline.voiceDraft,
+                              maxFileBytes: widget.channel.may('attach_files')
+                                  ? _session.server?.maxFileBytes
+                                  : null,
+                              onMakePoll: _session.hasPolls
+                                  ? () => unawaited(_makePoll())
+                                  : null,
+                              onFindTime: _session.hasFreeTimes
+                                  ? () => unawaited(_findTime())
+                                  : null,
+                              onAddTask: _session.hasTasks(widget.channel)
+                                  ? () => unawaited(
+                                      makeTaskIn(
+                                        context,
+                                        _session,
+                                        widget.channel,
+                                      ),
+                                    )
+                                  : null,
+                              onSendGif: (gif) => unawaited(
+                                _timeline.send(
+                                  '',
+                                  files: [gifToSend(_session.api, gif)],
+                                ),
+                              ),
+                              onSend: _send,
+                              // Otherwise it would take the keyboard from the command line.
+                              takesFocus:
+                                  _isThread || !context.palette.hasLines,
+                              onTyped: (text) => _session.typing.typed(
+                                _timeline,
+                                isEmpty: text.trim().isEmpty,
+                              ),
+                            ),
                     ),
                   )
                 : _session.server?.timedOutUntil != null
@@ -714,7 +823,10 @@ class _TimelineViewState extends State<TimelineView>
           ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: inset),
-          child: TypingSign(session: _session, timeline: _timeline),
+          // The line with the form says it above the box.
+          child: widget.writer == null && hasForms && !needsForm
+              ? const SizedBox(height: 12)
+              : TypingSign(session: _session, timeline: _timeline),
         ),
       ],
     );
@@ -907,6 +1019,9 @@ class Composer extends StatelessWidget {
     required this.voiceDraft,
     required this.maxFileBytes,
     required this.onMakePoll,
+    required this.onSendGif,
+    required this.onFindTime,
+    required this.onAddTask,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -929,6 +1044,15 @@ class Composer extends StatelessWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Sends a GIF at once and by itself. Null when none can be sent here.
+  final ValueChanged<ServerGif>? onSendGif;
+
+  /// The same for asking when people are free.
+  final VoidCallback? onFindTime;
+
+  /// Null when no tasks can be made here.
+  final VoidCallback? onAddTask;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -943,6 +1067,12 @@ class Composer extends StatelessWidget {
       title: 'Add an emoji',
       own: own,
       serverName: session.server?.name,
+      onGifs: switch (onSendGif) {
+        final send? when maxFileBytes != null => () => unawaited(
+          _chooseGif(context, send),
+        ),
+        _ => null,
+      },
     );
     if (chosen == null || !context.mounted) return;
     final TextEditingValue(:text, :selection) = controller.value;
@@ -956,6 +1086,17 @@ class Composer extends StatelessWidget {
       selection: TextSelection.collapsed(offset: before.length),
     );
     focusNode.requestFocus();
+  }
+
+  /// What someone has written stays in the box.
+  Future<void> _chooseGif(
+    BuildContext context,
+    ValueChanged<ServerGif> send,
+  ) async {
+    final gif = await chooseGif(context, session);
+    if (gif == null) return;
+    send(gif);
+    if (context.mounted) focusNode.requestFocus();
   }
 
   @override
@@ -1018,12 +1159,18 @@ class Composer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
-                      prefixIcon: maxFileBytes == null && onMakePoll == null
+                      prefixIcon:
+                          maxFileBytes == null &&
+                              onMakePoll == null &&
+                              onFindTime == null &&
+                              onAddTask == null
                           ? null
                           : AttachButton(
                               files: files,
                               maxFileBytes: maxFileBytes,
                               onMakePoll: onMakePoll,
+                              onFindTime: onFindTime,
+                              onAddTask: onAddTask,
                             ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,

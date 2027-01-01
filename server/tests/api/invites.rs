@@ -198,11 +198,15 @@ async fn a_ready_made_role_is_added_like_any_other(db: PgPool) {
     assert_eq!(offered["name"], "Moderator");
     let roles = format!("/servers/{id}/roles");
     bob.post(&roles, offered.clone()).await.ok(403);
-    let made = ann.post(&roles, offered.clone()).await.ok(201);
+    let mut new = offered.clone();
+    new["knows_parts"] = json!(true);
+    let made = ann.post(&roles, new).await.ok(201);
     assert_eq!(made["permissions"], offered["permissions"]);
     let give = format!("/servers/{id}/members/{}/roles/{}", bob.id, text(&made["id"]));
     ann.put(&give, Value::Null).await.ok(204);
-    for permission in ["kick_members", "time_out_members", "view_log", "create_invites"] {
+    for permission in
+        ["kick_members", "time_out_members", "view_log", "create_invites", "manage_emoji"]
+    {
         assert!(may(&bob, &id, permission).await, "{permission}");
     }
     assert!(!may(&bob, &id, "manage_roles").await && !may(&bob, &id, "ban_members").await);

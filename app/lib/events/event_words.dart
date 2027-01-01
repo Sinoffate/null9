@@ -24,7 +24,7 @@ String shortWeekday(DateTime day) =>
     const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day.weekday - 1];
 
 /// Such as "6 hours".
-String _lengthText(Duration length) {
+String lengthText(Duration length) {
   // Never too early.
   final minutes = (length.inSeconds / 60).ceil();
   if (minutes < 60) return minutes <= 1 ? 'a minute' : '$minutes minutes';
@@ -63,8 +63,32 @@ String eventTimeText(
     else if (oldStartsAt != null)
       'no longer ${_beside(context, oldStartsAt, startsAt)}'
     else if (endsAt == null && DateUtils.isSameDay(startsAt, now))
-      'in ${_lengthText(startsAt.difference(now))}',
+      'in ${lengthText(startsAt.difference(now))}',
   ].join(', ');
+}
+
+/// When a planned stream starts and who streams, to go before the name of the channel. The
+/// day stands beside it.
+String streamTimeText(
+  BuildContext context,
+  Session session,
+  PlannedEvent event,
+  DateTime now,
+) {
+  final PlannedEvent(:startsAt, :oldStartsAt, :madeBy) = event;
+  final clock = timeOf(context, startsAt);
+  final time = [
+    if (DateUtils.isSameDay(startsAt, now)) 'Today',
+    clock,
+    if (oldStartsAt != null && !event.isCalledOff && now.isBefore(startsAt))
+      'no longer ${_beside(context, oldStartsAt, startsAt)}',
+  ].join(', ');
+  final who = switch (madeBy) {
+    null => null,
+    final id when id == session.account.id => '${session.nameOf(id)} (you)',
+    final id => session.nameOf(id),
+  };
+  return who == null ? '$time, in' : '$time. $who, in';
 }
 
 /// When the person's next event starts, for the list of channels.
@@ -86,7 +110,11 @@ String calledOffText(Session session, PlannedEvent event) =>
       final id => '${session.nameOf(id)} called it off',
     };
 
-String peopleText(int count) => switch (count) {
+/// How many said yes. To a stream, that means that they want to be reminded.
+String peopleText(int count, {bool isStream = false}) => switch (count) {
+  0 when isStream => 'Nobody has asked to be reminded yet',
+  1 when isStream => '1 person wants to watch',
+  _ when isStream => '$count people want to watch',
   0 => 'Nobody has said yes yet',
   1 => '1 person is coming',
   _ => '$count people are coming',

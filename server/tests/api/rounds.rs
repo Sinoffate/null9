@@ -511,3 +511,80 @@ async fn pick_and_ban_takes_the_permission_to_write(db: PgPool) {
     // Watching is fine.
     assert_eq!(s.cat.get(&s.path("")).await.ok(200)["id"], round["id"]);
 }
+
+#[sqlx::test]
+async fn in_a_quiz_with_a_buzzer_the_first_press_to_arrive_counts(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let dan = s.server.join(&s.ann, &s.id, "dan").await;
+    let _dans = joined_as_third(&mut s, &dan).await;
+    let start = s.path("/buzzer-quiz");
+    s.ann.post(&start, json!({})).await.ok(409);
+    s.bob.post(&start, json!({ "questions": 0 })).await.ok(400);
+    let quiz = s.bob.post(&start, json!({ "questions": 1 })).await.ok(201);
+    assert_eq!((&quiz["kind"], &quiz["buzzers"]), (&json!("buzzer_quiz"), &json!("closed")));
+    assert_eq!(quiz["text"], "bob started a quiz. Update Null9 to play.");
+    let round = s.path(&format!("s/{}", text(&quiz["id"])));
+    let path = |what: &str| format!("{round}/buzzer-quiz/{what}");
+    let at = json!({ "question": 1 });
+
+    for person in [&s.cat, &dan] {
+        person.post(&path("press"), at.clone()).await.ok(409);
+    }
+    s.cat.post(&path("open"), at.clone()).await.ok(403);
+    s.bob.post(&path("open"), at.clone()).await.ok(204);
+    s.cat.post(&path("press"), at.clone()).await.ok(204);
+    // Dan's app says that it was long before. Nobody asks it.
+    let long_ago = json!({ "question": 1, "pressed_at": "2001-01-01T00:00:00Z", "at": 0 });
+    dan.post(&path("press"), long_ago).await.ok(409);
+    let pressed = hear(&mut s.cats, |round| round["buzzers"] == "pressed").await;
+    assert_eq!(pressed["first"], s.cat.id);
+    assert!(!pressed.to_string().contains(&dan.id), "{pressed}");
+
+    let verdict = |who: &Client, right: bool| json!({ "question": 1, "user_id": who.id, "right": right, "points": 2 });
+    s.cat.post(&path("verdict"), verdict(&s.cat, true)).await.ok(403);
+    s.bob.post(&path("verdict"), verdict(&s.cat, false)).await.ok(204);
+    s.cat.post(&path("press"), at.clone()).await.ok(409);
+    let open = s.cat.get(&s.path("")).await.ok(200);
+    assert_eq!((&open["buzzers"], &open["wrong"]), (&json!("open"), &json!(s.cat.id)));
+    assert_eq!(open["waits"], json!([s.cat.id]));
+    dan.post(&path("press"), at.clone()).await.ok(204);
+    s.bob.post(&path("verdict"), verdict(&dan, true)).await.ok(204);
+
+    // The question reaches the others only now.
+    let shown = json!({ "question": 1, "text": "Who came last?" });
+    s.cat.put(&path("question"), shown.clone()).await.ok(403);
+    s.bob.put(&path("question"), shown).await.ok(204);
+    let told = hear(&mut s.cats, |round| !round["question"].is_null()).await;
+    assert_eq!((&told["question"], &told["buzzers"]), (&json!("Who came last?"), &json!("right")));
+    assert_eq!((&told["first"], &told["worth"]), (&json!(dan.id), &json!(2)));
+
+    s.cat.post(&path("points"), json!({ "user_id": s.cat.id, "by": 9 })).await.ok(403);
+    s.bob.post(&path("points"), json!({ "user_id": s.cat.id, "by": 1 })).await.ok(204);
+    s.bob.post(&path("points"), json!({ "user_id": s.ann.id, "by": 1 })).await.ok(409);
+    s.bob.post(&path("next"), at.clone()).await.ok(204);
+    let end = hear(&mut s.cats, |round| !round["ended"].is_null()).await;
+    assert_eq!(end["ended"], "finished");
+    let points = [(&dan, 2), (&s.cat, 1)];
+    let points = points.map(|(who, points)| json!({ "user_id": who.id, "points": points }));
+    assert_eq!(end["points"], json!(points));
+    assert_eq!(s.bob.get(&s.path("")).await.ok(200), Value::Null);
+}
+
+#[sqlx::test]
+async fn a_quiz_with_a_buzzer_takes_the_permission_to_write(db: PgPool) {
+    let s = Scene::start(db).await;
+    let quiet = format!("/channels/{}/overrides/members/{}", s.channel, s.cat.id);
+    s.ann.put(&quiet, json!({ "deny": ["send_messages"] })).await.ok(204);
+    let start = s.path("/buzzer-quiz");
+    s.cat.post(&start, json!({})).await.ok(403);
+    let teams = json!({ "teams": [[s.cat.id], [s.ann.id]] });
+    s.bob.post(&start, teams).await.ok(409);
+    let quiz = s.bob.post(&start, json!({})).await.ok(201);
+    let path = s.path(&format!("s/{}/buzzer-quiz", text(&quiz["id"])));
+    let at = json!({ "question": 1 });
+    s.bob.post(&format!("{path}/open"), at.clone()).await.ok(204);
+    s.cat.post(&format!("{path}/press"), at.clone()).await.ok(403);
+    assert_eq!(s.cat.get(&s.path("")).await.ok(200)["buzzers"], "open");
+    // It is not the other kind of quiz.
+    s.bob.post(&s.path(&format!("s/{}/quiz/next", text(&quiz["id"]))), at).await.ok(409);
+}

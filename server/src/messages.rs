@@ -23,7 +23,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    pins, polls,
+    picture_words, pins, polls,
     reactions::{self, Reaction},
     slow_mode, streams, tasks, text, threads,
 };
@@ -120,7 +120,9 @@ macro_rules! select_messages {
                  coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.form, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
-                         'size', f.size) ORDER BY f.position)
+                         'size', f.size, 'has_words',
+                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
+                         ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  (SELECT json_build_object('id', d.id, 'line', d.line, 'marked_by',
@@ -162,6 +164,14 @@ pub struct Messages {
     messages: Vec<Message>,
     /// True when there are more in the direction asked for.
     has_more: bool,
+}
+
+#[derive(Serialize)]
+pub struct Found {
+    #[serde(flatten)]
+    page: Messages,
+    /// The files among them whose words match, instead of or as well as the text.
+    found_in_pictures: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -664,13 +674,14 @@ pub async fn mark_read(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Finds messages in the channels the person can see, newest first.
+/// Finds messages in the channels the person can see, newest first, by their text or by the
+/// words in one of their pictures.
 pub async fn search(
     app: State,
     caller: Caller,
     Path(server_id): Path<Uuid>,
     Json(body): Json<Search>,
-) -> Result<Json<Messages>> {
+) -> Result<Json<Found>> {
     app.limits.search(caller.user_id)?;
     let query = text::name("The search", &body.query, 200)?;
     let mut db = app.db.acquire().await?;
@@ -678,12 +689,24 @@ pub async fn search(
     let mut channels = access.visible_channels(&mut db).await?;
     channels.retain(|id| body.channel_id.is_none_or(|only| only == *id));
     let limit = page_size(body.limit);
+    // Two searches put together, so that each can use its own index and stops at the limit.
     let mut messages: Vec<Message> = sqlx::query_as(select_messages!(
-        "WHERE m.search @@ websearch_to_tsquery('simple', $1) AND m.channel_id = ANY($2)
-             AND ($3::uuid IS NULL OR m.author_id = $3) AND m.seq < $4 AND m.deleted_at IS NULL
+        "WHERE m.id = ANY(ARRAY(
+             (SELECT id FROM messages
+              WHERE search @@ websearch_to_tsquery('simple', $1) AND channel_id = ANY($2)
+                  AND ($3::uuid IS NULL OR author_id = $3) AND seq < $4 AND deleted_at IS NULL
+              ORDER BY seq DESC LIMIT $5)
+             UNION ALL
+             (SELECT id FROM messages
+              WHERE id IN (
+                      SELECT f.message_id FROM picture_words w JOIN files f ON f.id = w.file_id
+                      WHERE w.search @@ websearch_to_tsquery('simple', $1))
+                  AND channel_id = ANY($2)
+                  AND ($3::uuid IS NULL OR author_id = $3) AND seq < $4 AND deleted_at IS NULL
+              ORDER BY seq DESC LIMIT $5)))
          ORDER BY m.seq DESC LIMIT $5"
     ))
-    .bind(query)
+    .bind(&query)
     .bind(&channels)
     .bind(body.author_id)
     .bind(body.before.unwrap_or(i64::MAX))
@@ -693,7 +716,9 @@ pub async fn search(
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
     fill(&mut db, &mut messages, Some(caller.user_id)).await?;
-    Ok(Json(Messages { messages, has_more }))
+    let ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
+    let found_in_pictures = picture_words::matching(&mut db, &ids, &query).await?;
+    Ok(Json(Found { page: Messages { messages, has_more }, found_in_pictures }))
 }
 
 /// Records who a message mentions, and returns those it did not mention before. Ids of

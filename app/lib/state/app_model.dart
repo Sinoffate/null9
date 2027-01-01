@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
@@ -282,6 +283,7 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      settings: settings,
       games: games,
       makeDirect: makeDirect,
       idleness: switch (idleTime) {
@@ -316,6 +318,7 @@ class AppModel extends ChangeNotifier {
         settings
           ..saveWhispers(session.account.id, const [])
           ..setStartPlace(session.signedInId, null);
+        _forgetForms(session);
       }
     }
     unawaited(
@@ -366,6 +369,8 @@ class AppModel extends ChangeNotifier {
     starter.use(null);
     notice = reason;
     notifyListeners();
+    // Before anything that can fail.
+    if (isByPerson) _forgetForms(closing);
     final directEnd = _closeDirect(closing, erases: isByPerson);
     try {
       closing.dispose();
@@ -381,6 +386,11 @@ class AppModel extends ChangeNotifier {
       await _forget(reason, directEnd, isByPerson: isByPerson);
     }
     return !_isSaved;
+  }
+
+  void _forgetForms(Session session) {
+    session.areFormsErased = true;
+    settings.forgetFormDrafts(session.signedInId);
   }
 
   /// Deletes what a session leaves on this device, and says what could not go.

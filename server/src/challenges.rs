@@ -30,8 +30,38 @@ pub enum Purpose {
     Update(Uuid),
     /// Starting over with private messages, from this session.
     StartOver(Uuid),
+    /// Deleting the account, from this session.
+    Delete(Uuid),
+    /// Tying the account to the login service, from this session.
+    Tie(Uuid),
     /// Letting a spare server take over. It has no sessions of its own.
     TakeOver,
+    /// Giving a server to someone else, from this session.
+    GiveServer {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+}
+
+impl Purpose {
+    /// The server that this changes.
+    pub fn server(self) -> Option<Uuid> {
+        match self {
+            Self::GiveServer { server_id, .. } => Some(server_id),
+            _ => None,
+        }
+    }
+
+    /// The session that wants to do this, if it is a serious step of a signed-in person.
+    pub fn step_of(self) -> Option<Uuid> {
+        match self {
+            Self::Change(id) | Self::Update(id) | Self::StartOver(id) | Self::Delete(id) => {
+                Some(id)
+            }
+            Self::GiveServer { session_id, .. } => Some(session_id),
+            Self::Add(_) | Self::Tie(_) | Self::SignIn | Self::TakeOver => None,
+        }
+    }
 }
 
 struct Waiting<T> {

@@ -84,6 +84,8 @@ prepare() {
 }
 is_name() { printf %s "$1" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+'; }
 is_key() { printf %s "$1" | grep -Eqx '[0-9a-f]{64}'; }
+# The login service chose this one, so it can look like anything on one line.
+is_client_secret() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
 
 # Whether the machine in charge is one that move.sh took this server to.
 has_moved() { [ -n "$number" ] && [ -z "$(setting NULL9_MACHINE_ADDRESS)" ] && [ "$(in_charge)" != "$number" ]; }
@@ -350,6 +352,11 @@ remove() {
         echo "  run ./move.sh erase there. After this, turning the server on there with ./move.sh undo"
         echo "  would not turn it off here."
     fi
+    if [ -s secrets/login-client-secret ]; then
+        echo "- The spare can still ask your login service as Null9. Once this is done, make a new"
+        echo "  client secret there, end all sign-ins of Null9, and take out the spare's address."
+        echo "  docs/self-hosting.md says how."
+    fi
     is_yes || fail "nothing was changed"
     echo "$1" > spare/removing
     forget "$1"
@@ -472,7 +479,9 @@ same. Update this machine, or run setup.sh with the main's address. The code sti
     for key in $(sh spare-parts.sh copied-keys); do
         value=$(given "$key")
         [ -n "$value" ] || continue
-        is_key "$value" || fail "the main machine gave a $key that is not one"
+        check=is_key
+        [ "$key" != login-client-secret ] || check=is_client_secret
+        "$check" "$value" || fail "the main machine gave a $key that is not one"
         printf %s "$value" > secrets/new-key
         give secrets/new-key
         mv secrets/new-key "secrets/$key"
@@ -666,7 +675,12 @@ status() {
         echo "It was in charge before, and serves nobody now. To follow the other one: $0 copy"
         exit 1
     fi
-    waiting=$(postgres -d null9 -c "SELECT id FROM files WHERE uploaded" < /dev/null | while read -r id; do
+    # As in spare-parts.sh.
+    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL
+        THEN 'SELECT id FROM files WHERE uploaded'
+        ELSE 'SELECT id FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id FROM gifs'
+        END" < /dev/null)
+    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r id; do
         [ -e "files/${id#"${id%??}"}/$id" ] || echo "$id"
     done | wc -l)
     echo "Shared files that are not here yet: $waiting"

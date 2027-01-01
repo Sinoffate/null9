@@ -1,4 +1,9 @@
-use axum::{http::StatusCode, response::Response};
+use std::collections::HashSet;
+
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -33,9 +38,13 @@ pub const GROUPS_PER_SERVER: i64 = 100;
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Group {
     id: Uuid,
+    /// The group that this one lies in.
+    parent_id: Option<Uuid>,
+    /// Whether it uses the overrides of that group instead of having its own.
+    follows_parent: bool,
     name: String,
-    /// Its place among the groups that this person sees. The stored number would show that
-    /// others lie in between.
+    /// Its place among the groups that this person sees, where those in a group come right
+    /// after it. The stored number would show that others lie in between.
     position: i32,
     /// What this person may do here, and in every channel that follows the group.
     #[sqlx(skip)]
@@ -72,6 +81,8 @@ pub struct Channel {
     /// How many seconds this person still has to wait before they can write here.
     #[sqlx(skip)]
     slow_mode_wait: i32,
+    /// Whether people inside can let in someone who lacks `connect`, for one visit.
+    allows_visitors: bool,
     /// Its forms, without their fields.
     forms: sqlx::types::Json<Vec<forms::Short>>,
     /// Whether a new message outside threads needs one of them.
@@ -146,6 +157,8 @@ pub struct Update {
     color: Option<Option<Color>>,
     /// 0 turns slow mode off.
     slow_mode_seconds: Option<i32>,
+    /// Only for a voice channel that stays.
+    allows_visitors: Option<bool>,
     /// Whether a new message needs a form. Only for a channel that has one.
     form_only: Option<bool>,
 }
@@ -153,12 +166,21 @@ pub struct Update {
 #[derive(Deserialize)]
 pub struct CreateGroup {
     name: String,
+    /// The group to put it in. It follows that one.
+    parent_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
 pub struct UpdateGroup {
     name: Option<String>,
-    /// The group that this one should come right after. Null: first.
+    /// Left out: no change. Null: take it out of the group around it.
+    #[serde(default, deserialize_with = "present")]
+    parent_id: Option<Option<Uuid>>,
+    /// True drops the group's own overrides for those of the group around it. False copies
+    /// those, and stops following.
+    follows_parent: Option<bool>,
+    /// The group in the same place that this one should come right after. Null: first.
+    /// Left out: a group that moves comes last there.
     #[serde(default, deserialize_with = "present")]
     after: Option<Option<Uuid>>,
 }
@@ -187,7 +209,7 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     let mut channels: Vec<Channel> = sqlx::query_as(
         "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.emoji, c.color,
              c.sound_mode, c.sound_kbps, c.slow_mode_seconds,
-             c.follows_group, c.form_only,
+             c.allows_visitors, c.follows_group, c.form_only,
              coalesce((SELECT json_agg(json_build_object('id', f.id, 'version', f.version,
                      'name', f.name) ORDER BY f.id)
                  FROM forms f WHERE f.channel_id = c.id), '[]') AS forms,
@@ -237,14 +259,19 @@ const MANAGING: Permissions = Permissions::ANY_OF_CHANNELS.and(
 );
 
 /// Leaves out groups that hold nothing the person can see or manage, because the name
-/// alone could give a private group away.
+/// alone could give a private group away. A group in a group counts as something in it.
 async fn groups(
     db: &mut PgConnection,
     access: &Access,
     channels: &[Channel],
 ) -> Result<Vec<Group>> {
+    // Each group comes right before those in it, also for apps that know of no such groups.
     let mut groups: Vec<Group> = sqlx::query_as(
-        "SELECT id, name, position FROM channel_groups WHERE server_id = $1 ORDER BY position, id",
+        "SELECT g.id, g.parent_id, g.follows_parent, g.name, g.position
+         FROM channel_groups g LEFT JOIN channel_groups p ON p.id = g.parent_id
+         WHERE g.server_id = $1
+         ORDER BY coalesce(p.position, g.position), coalesce(p.id, g.id),
+             g.parent_id IS NOT NULL, g.position, g.id",
     )
     .bind(access.server_id)
     .fetch_all(db)
@@ -252,9 +279,12 @@ async fn groups(
     for group in &mut groups {
         group.permissions = access.group(group.id);
     }
-    groups.retain(|g| {
+    let shown = |g: &Group| {
         g.permissions.has_any(MANAGING) || channels.iter().any(|c| c.group_id == Some(g.id))
-    });
+    };
+    let around: HashSet<Uuid> =
+        groups.iter().filter(|g| shown(g)).filter_map(|g| g.parent_id).collect();
+    groups.retain(|g| around.contains(&g.id) || shown(g));
     for (place, group) in (0..).zip(&mut groups) {
         group.position = place;
     }
@@ -360,6 +390,8 @@ pub async fn create(
             access.server
         }
     };
+    let grantable =
+        body.group_id.map_or(access.grantable(), |group| access.grantable_in_group(group));
     let in_group = body.group_id.is_some();
     if body.follows_group == Some(true) && !in_group {
         return invalid("Only a channel in a group can follow one.");
@@ -412,7 +444,7 @@ pub async fn create(
         overrides::stop_following(&mut tx, &[id]).await?;
     }
     for change in &body.overrides {
-        overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
+        overrides::write(&mut tx, &access, Place::Channel(id), grantable, change).await?;
     }
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
@@ -431,6 +463,7 @@ pub async fn create(
         color: None,
         slow_mode_seconds: 0,
         slow_mode_wait: 0,
+        allows_visitors: false,
         forms: sqlx::types::Json(Vec::new()),
         form_only: false,
         follows_group: in_group && !own,
@@ -469,13 +502,15 @@ pub async fn update(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
-    let (old_emoji, old_color, old_slow_mode, old_form_only): (
+    let (old_emoji, old_color, old_slow_mode, allowed_visitors, old_form_only): (
         Option<String>,
         Option<Color>,
         i32,
         bool,
+        bool,
     ) = sqlx::query_as(
-        "SELECT emoji, color, slow_mode_seconds, form_only FROM channels WHERE id = $1",
+        "SELECT emoji, color, slow_mode_seconds, allows_visitors, form_only
+         FROM channels WHERE id = $1",
     )
     .bind(channel_id)
     .fetch_one(&mut *tx)
@@ -483,6 +518,7 @@ pub async fn update(
     let emoji = emoji.unwrap_or_else(|| old_emoji.clone());
     let color = body.color.unwrap_or(old_color);
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
+    let allows_visitors = body.allows_visitors.unwrap_or(allowed_visitors);
     let form_only = body.form_only.unwrap_or(old_form_only);
     let before = Settings::of_channel(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
@@ -505,6 +541,14 @@ pub async fn update(
     if slow_mode != old_slow_mode {
         needed = needed | Permissions::MANAGE_MESSAGES;
     }
+    if allows_visitors != allowed_visitors {
+        // It decides who can get in, like an override.
+        needed = needed | Permissions::CHANGE_CHANNEL_PERMISSIONS;
+    }
+    if allows_visitors && !allowed_visitors {
+        // Nobody can hand out what they lack.
+        needed = needed | Permissions::CONNECT;
+    }
     if moved || body.after.is_some() {
         needed = needed | Permissions::ARRANGE_CHANNELS;
     }
@@ -522,6 +566,12 @@ pub async fn update(
     require_changes(access.channel(channel_id), needed, any)?;
     if sets_sound {
         require_voice(kind)?;
+    }
+    if allows_visitors && !allowed_visitors {
+        require_voice(kind)?;
+        if temporary::find(&mut tx, channel_id).await?.is_some() {
+            return Err(Error::Conflict("A temporary channel can't let in visitors."));
+        }
     }
     if form_only && !old_form_only {
         forms::require_some(&mut tx, channel_id).await?;
@@ -550,7 +600,7 @@ pub async fn update(
         if !access.can_view(group_id) {
             return invalid("There is no such channel group.");
         }
-        overrides::follow(&mut tx, &access, channel_id, group_id).await?;
+        overrides::follow(&mut tx, &access, Place::Channel(channel_id), group_id).await?;
     } else if followed && !follow {
         overrides::stop_following(&mut tx, &[channel_id]).await?;
     }
@@ -570,7 +620,8 @@ pub async fn update(
              sound_mode = $9,
              sound_kbps = $10,
              slow_mode_seconds = $11,
-             form_only = $12
+             allows_visitors = $12,
+             form_only = $13
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -584,6 +635,7 @@ pub async fn update(
     .bind(sound.mode())
     .bind(sound.kbps())
     .bind(slow_mode)
+    .bind(allows_visitors)
     .bind(form_only)
     .execute(&mut *tx)
     .await?;
@@ -604,6 +656,7 @@ pub async fn update(
         .change("moved", false, moved)
         .change("reordered", false, reordered && !moved)
         .change("follows_group", followed, follow)
+        .change("allows_visitors", allowed_visitors, allows_visitors)
         .change("sound_mode", old_sound.mode(), sound.mode())
         .change("sound_kbps", old_sound.kbps(), sound.kbps())
         .change("slow_mode_seconds", old_slow_mode, slow_mode)
@@ -615,7 +668,14 @@ pub async fn update(
         events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
     }
     let after = Settings::of_channel(&mut tx, channel_id).await?;
-    previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
+    let closes = allowed_visitors && !allows_visitors && !trial.dry_run;
+    let place = Place::Channel(channel_id);
+    let done = previews::finish(tx, &access, trial, &before, &after, place).await?;
+    if closes {
+        // Those inside have to go already. This is for when it is allowed again at once.
+        app.knocks.end_visits(channel_id);
+    }
+    Ok(done)
 }
 
 /// Deletes the channel and every message in it.
@@ -666,7 +726,7 @@ pub async fn remove(
 
 pub fn require_voice(kind: Kind) -> Result<()> {
     if kind != Kind::Voice {
-        return invalid("Only voice channels have sound.");
+        return invalid("Only voice channels have that.");
     }
     Ok(())
 }
@@ -712,7 +772,15 @@ pub async fn create_group(
     let name = text::name("The group name", &body.name, 60)?;
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
-    access.require(Permissions::ARRANGE_CHANNELS)?;
+    // Someone who manages one group can add groups to that group only.
+    match body.parent_id {
+        Some(parent_id) => {
+            let allowed = access.require_managing(parent_id, Permissions::ARRANGE_CHANNELS);
+            enter_group(&mut tx, &access, parent_id, allowed).await?;
+            require_outer(&mut tx, parent_id).await?;
+        }
+        None => access.require(Permissions::ARRANGE_CHANNELS)?,
+    }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_groups WHERE server_id = $1")
         .bind(server_id)
         .fetch_one(&mut *tx)
@@ -720,7 +788,7 @@ pub async fn create_group(
     if count >= GROUPS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channel groups."));
     }
-    let id = insert_group(&mut tx, server_id, &name).await?;
+    let id = insert_group(&mut tx, server_id, body.parent_id, &name).await?;
     group_created(id, &name).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     let group = one_group(&mut tx, server_id, id, caller).await?;
@@ -728,15 +796,23 @@ pub async fn create_group(
     Ok((StatusCode::CREATED, Json(group)))
 }
 
-/// Adds a group after all others. The name is checked already.
-pub async fn insert_group(db: &mut PgConnection, server_id: Uuid, name: &str) -> Result<Uuid> {
-    let position = order::last_group(&mut *db, server_id).await?;
+/// Adds a group after all others, in `parent_id` if there is one, which it then follows. The name
+/// and whether the outer one can hold groups are checked already.
+pub async fn insert_group(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+) -> Result<Uuid> {
+    let position = order::last_group(&mut *db, server_id, parent_id).await?;
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO channel_groups (id, server_id, name, position) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO channel_groups (id, server_id, parent_id, follows_parent, name, position)
+         VALUES ($1, $2, $3, $3 IS NOT NULL, $4, $5)",
     )
     .bind(id)
     .bind(server_id)
+    .bind(parent_id)
     .bind(name)
     .bind(position)
     .execute(db)
@@ -753,12 +829,77 @@ pub async fn update_group(
     app: State,
     caller: Caller,
     Path((server_id, group_id)): Path<(Uuid, Uuid)>,
+    Query(trial): Query<Trial>,
     Json(body): Json<UpdateGroup>,
-) -> Result<Json<Group>> {
+) -> Result<Response> {
     let name = body.name.map(|n| text::name("The group name", &n, 60)).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = manage_group(&mut tx, server_id, group_id, caller).await?;
-    let old_name = group_name(&mut tx, group_id).await?;
+    let (old_name, old_parent, followed): (String, Option<Uuid>, bool) =
+        sqlx::query_as("SELECT name, parent_id, follows_parent FROM channel_groups WHERE id = $1")
+            .bind(group_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let before = Settings::of_group(&mut tx, group_id).await?;
+    let parent = body.parent_id.unwrap_or(old_parent);
+    let moved = parent != old_parent;
+    // As for a channel, a move alone never changes who can get in.
+    let follow = body.follows_parent.unwrap_or(followed && !moved);
+    let new_overrides = follow && (moved || !followed);
+    if new_overrides || (followed && body.follows_parent == Some(false)) {
+        let mut needed = Permissions::CHANGE_CHANNEL_PERMISSIONS;
+        if new_overrides || !moved {
+            needed = needed | Permissions::MANAGE_CHANNELS;
+        }
+        access.require_in(group_id, needed)?;
+    }
+    if let Some(parent_id) = parent.filter(|_| moved || new_overrides) {
+        let mut needed = Permissions::NONE;
+        if moved {
+            needed = needed | Permissions::ARRANGE_CHANNELS;
+        }
+        if new_overrides {
+            needed = needed | Permissions::MANAGE_CHANNELS;
+        }
+        let allowed = access.require_managing(parent_id, needed);
+        enter_group(&mut tx, &access, parent_id, allowed).await?;
+    }
+    if let Some(parent_id) = parent.filter(|_| moved) {
+        if parent_id == group_id {
+            return invalid("A group cannot lie in itself.");
+        }
+        require_outer(&mut tx, parent_id).await?;
+        require_no_groups_in(&mut tx, group_id).await?;
+    }
+    if new_overrides {
+        let Some(parent_id) = parent else {
+            return invalid("The group is not in another group.");
+        };
+        // Following shows who can get in there, so it takes seeing the group.
+        if !access.can_view(parent_id) {
+            return invalid("There is no such channel group.");
+        }
+        overrides::follow(&mut tx, &access, Place::Group(group_id), parent_id).await?;
+    } else if followed && !follow {
+        overrides::stop_following_parent(&mut tx, &[group_id]).await?;
+    }
+    let last = match body.after {
+        None if moved => Some(order::last_group(&mut tx, server_id, parent).await?),
+        _ => None,
+    };
+    let name = name.unwrap_or_else(|| old_name.clone());
+    sqlx::query(
+        "UPDATE channel_groups SET name = $2, parent_id = $3, follows_parent = $4,
+             position = coalesce($5, position)
+         WHERE id = $1",
+    )
+    .bind(group_id)
+    .bind(&name)
+    .bind(parent)
+    .bind(follow)
+    .bind(last)
+    .execute(&mut *tx)
+    .await?;
     let mut reordered = false;
     if let Some(after) = body.after {
         // The same answer for a group that is hidden from them as for no group.
@@ -768,25 +909,60 @@ pub async fn update_group(
                 return invalid("There is no such channel group to put it after.");
             }
         }
-        reordered = order::place_group(&mut tx, server_id, group_id, after).await?;
+        reordered = order::place_group(&mut tx, server_id, parent, group_id, after).await?;
     }
-    let name = name.unwrap_or_else(|| old_name.clone());
-    sqlx::query("UPDATE channel_groups SET name = $2 WHERE id = $1")
-        .bind(group_id)
-        .bind(&name)
-        .execute(&mut *tx)
+    // Not which groups: the other one may be hidden from whoever reads this.
+    Entry::new("group_updated")
+        .place(Place::Group(group_id))
+        .change("name", old_name, &name)
+        .change("moved", false, moved)
+        .change("reordered", false, reordered && !moved)
+        .change("follows_parent", followed, follow)
+        .add_if_changed(&mut tx, &access)
         .await?;
-    let entry = Entry::new("group_updated").place(Place::Group(group_id));
-    let entry = entry.change("name", old_name, &name).change("reordered", false, reordered);
-    entry.add_if_changed(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
+    if new_overrides {
+        events::emit(&mut tx, server_id, Event::AccessChanged).await?;
+    }
+    let after = Settings::of_group(&mut tx, group_id).await?;
+    let place = Place::Group(group_id);
+    if let Some(effect) = previews::tried(&mut tx, &access, trial, &before, &after, place).await? {
+        tx.rollback().await?;
+        return Ok(Json(effect).into_response());
+    }
     let group = one_group(&mut tx, server_id, group_id, caller).await?;
     tx.commit().await?;
-    Ok(Json(group))
+    Ok(Json(group).into_response())
 }
 
-/// Deletes the group and its spacers. Its channels stay, without a group. Those that followed it
-/// keep a copy of its overrides, so that nothing private opens.
+/// Checks that a group can hold others: groups go one level deep.
+async fn require_outer(db: &mut PgConnection, group_id: Uuid) -> Result<()> {
+    let is_inner: bool =
+        sqlx::query_scalar("SELECT parent_id IS NOT NULL FROM channel_groups WHERE id = $1")
+            .bind(group_id)
+            .fetch_one(db)
+            .await?;
+    if is_inner {
+        return invalid("A group that lies in another group cannot hold groups.");
+    }
+    Ok(())
+}
+
+async fn require_no_groups_in(db: &mut PgConnection, group_id: Uuid) -> Result<()> {
+    let holds_groups: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM channel_groups WHERE parent_id = $1)")
+            .bind(group_id)
+            .fetch_one(db)
+            .await?;
+    if holds_groups {
+        return invalid("A group that holds groups cannot lie in another group.");
+    }
+    Ok(())
+}
+
+/// Deletes the group and its spacers. Its channels stay, and so do the groups in it: they go
+/// to the group around it, or outside every group. Those that followed it keep a copy of its
+/// overrides, so that nothing private opens.
 pub async fn delete_group(
     app: State,
     caller: Caller,
@@ -800,9 +976,19 @@ pub async fn delete_group(
             .fetch_all(&mut *tx)
             .await?;
     overrides::stop_following(&mut tx, &followers).await?;
-    order::before_deleting_group(&mut tx, server_id, group_id).await?;
+    let following: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM channel_groups WHERE parent_id = $1 AND follows_parent")
+            .bind(group_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    overrides::stop_following_parent(&mut tx, &following).await?;
     let place = Place::Group(group_id);
-    let name = group_name(&mut tx, group_id).await?;
+    let (name, parent): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT name, parent_id FROM channel_groups WHERE id = $1")
+            .bind(group_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    order::empty_group(&mut tx, server_id, parent, group_id).await?;
     Entry::new("group_deleted").place(place).detail("name", name).add(&mut tx, &access).await?;
     log::before_deleting(&mut tx, server_id, place).await?;
     sqlx::query("DELETE FROM channel_groups WHERE id = $1")
@@ -824,14 +1010,6 @@ async fn one_group(
     let access = Access::load(&mut *db, server_id, caller.user_id).await?;
     let listed = listed(db, &access).await?;
     listed.groups.into_iter().find(|g| g.id == group_id).ok_or(Error::NotFound)
-}
-
-async fn group_name(db: &mut PgConnection, group_id: Uuid) -> Result<String> {
-    let name = sqlx::query_scalar("SELECT name FROM channel_groups WHERE id = $1")
-        .bind(group_id)
-        .fetch_one(db)
-        .await?;
-    Ok(name)
 }
 
 /// Locks the server, then checks that the caller may arrange this group.

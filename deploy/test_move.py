@@ -241,6 +241,10 @@ def at_most_one(*machines):
     return found
 
 
+# What a host with a login service of their own has. The server only reads it once settings.env names one.
+LOGIN = {"login-client-secret": "made up: $1 'x'\n", "login-ca.pem": "made up\n" * 700}
+
+
 def begin(old):
     """A server with a bit of everything."""
     old.set_up()
@@ -262,6 +266,8 @@ def begin(old):
     run("chown", "-R", "--reference", old.folder / "secrets/livekit-keys.yaml", kept)
     with (old.folder / "settings.env").open("a") as settings:
         settings.write("NULL9_HOST_NAME=Ann\nNULL9_PRIVACY_URL=https://192.168.7.7/privacy\n")
+    for name, text in LOGIN.items():
+        (old.folder / "secrets" / name).write_text(text)
     old.compose("up", "-d", "--no-build", "--wait", "server")
     old.sql(f"INSERT INTO call_groups (channel_id, state) VALUES ('{calls}', '\\x01'); "
             "INSERT INTO conversations (id, kind, last_number) VALUES (gen_random_uuid(), 'own', 7); "
@@ -285,6 +291,9 @@ def everything_is_there(ann, machine, message):
     machine.sql("UPDATE two_factor SET last_step = 0")
     body = {"username": "ann", "password": PASSWORD, "code": code_from(ann.app)}
     check("[1] authenticator apps work", person.ask("POST", "/sign-in", body)["token"])
+    for name, text in LOGIN.items():
+        there = machine.folder / "secrets" / name
+        check(f"{name} for the login service came along", there.read_text() == text and there.stat().st_uid == 65532)
     check("the settings came along", person.ask("GET", "/about")["host_name"] == "Ann")
 
 
@@ -327,7 +336,8 @@ def wipe(machine):
 def lists_are_whole():
     """[10] Whoever adds a key has to say whether it goes along."""
     parts = DEPLOY / "spare-parts.sh"
-    copied, own = (run("sh", parts, name).stdout.split() for name in ("copied-keys", "own-keys"))
+    copied, own = (run("sh", parts, name).stdout.split() for name in ("moved-keys", "own-keys"))
+    check("a move takes all that a spare gets", {*run("sh", parts, "copied-keys").stdout.split()} <= {*copied})
     made = re.findall(r"> secrets/(?!new-)([a-z-]+)|mv secrets/new-\S+ secrets/([a-z.-]+)", (DEPLOY / "setup.sh").read_text())
     made = {name for pair in made for name in pair if name}
     used = {name for file in DEPLOY.glob("compose*.yaml") for name in re.findall(r"\./secrets/([a-z0-9.-]+)", file.read_text())}
@@ -574,7 +584,7 @@ def erased(old, new):
 def nothing_leaks(machines, said, file, key, disk):
     """[10]"""
     logs = "".join(machine.compose("logs").stdout for machine in machines) + said
-    secrets = [key, PASSWORD, "before the move", "soon on another machine"]
+    secrets = [key, PASSWORD, "before the move", "soon on another machine", LOGIN["login-client-secret"].strip()]
     for machine in machines:
         secrets += [(machine.folder / "secrets" / name).read_text().strip() for name in ("two-factor-key", "spare-key", "call-signing-key")
                     if (machine.folder / "secrets" / name).exists()]

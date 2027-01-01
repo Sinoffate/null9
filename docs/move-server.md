@@ -58,7 +58,7 @@ A list in `move.sh` names each thing, and nothing else gets in. For keys and sec
 | Shared files | Yes | |
 | `settings.env`, and the server's name | Yes | The rest of `.env` is about the old machine. `setup.sh` makes it anew |
 | `two-factor-key`, `link-key`, `spare-key` | Yes | Otherwise authenticator apps, links and the record stop working |
-| The client secret of the [login service](own-login.md) and the key for its renewal tokens | Yes, if there are any | Otherwise nobody with a tied account could sign in |
+| The client secret of the [login service](own-login.md), and the certificate of its authority | Yes, if there are any | Otherwise nobody with a tied account could sign in. `two-factor-key` protects its renewal tokens too |
 | The key for the host's [own AI](own-ai.md) | Yes, if there is one | |
 | `call-signing-key`, the media server's keys, `setup-code` | **No** | The new machine makes its own |
 | The certificate for HTTPS | **No** | The new machine gets one, once the address points to it |

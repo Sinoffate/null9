@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
@@ -41,6 +42,7 @@ import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'more_below.dart';
+import 'message_tile.dart' show timeOf;
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'share_viewers.dart';
@@ -49,10 +51,12 @@ import 'streaming_panel.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
-bool canShare(CallService calls) =>
-    calls.shareSupport.screens ||
-    calls.shareSupport.windows ||
-    calls.shareSupport.streams;
+/// Phones share only for those who try what comes in 0.5.0.
+bool canShare(CallService calls, Settings settings) =>
+    (calls.shareSupport.screens ||
+        calls.shareSupport.windows ||
+        calls.shareSupport.streams) &&
+    (!calls.shareSupport.isPhone || settings.triesNext);
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -115,10 +119,15 @@ Future<void> pickShare(
   final aboutFollowers = aboutTellingOfShare(
     session.callChannel?.name ?? 'the channel',
   );
+  final plan = ownPlanAbout(session, session.callChannel?.id);
+  final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      plannedFor: plannedFor,
+      // Often meant for the people there, as with [tellsFollowers].
+      startsPlanned: false,
       tellsFollowers: tellsFollowers ? false : null,
       aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
@@ -133,7 +142,9 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
-  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
+  session.streams
+    ..tellsFollowersOfShare = choice.tellsFollowers
+    ..isSharePlanned = plan != null && choice.isPlanned;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -215,6 +226,9 @@ class CallActions {
             attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
       : null;
 
+  /// Whether this device can share at all, and may.
+  bool get canShareHere => canShare(_calls, _settings);
+
   bool get isSharing => _state.shares.any((share) => share.isMine);
 
   Future<void> Function()? get stopSharing =>
@@ -225,7 +239,7 @@ class CallActions {
       _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls)
+          canShare(_calls, _settings)
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -386,7 +400,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && canShare(calls))
+    if (hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (

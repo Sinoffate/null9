@@ -294,7 +294,7 @@ it take over, and remove this one: ./spare.sh add"
 
     echo "Writing the file."
     in_server sign-move "$new" < /dev/null > move/packing/record 2> spare/log || { cat spare/log >&2; fail "the record could not be signed"; }
-    for key in $(sh spare-parts.sh copied-keys); do
+    for key in $(sh spare-parts.sh moved-keys); do
         [ ! -s "secrets/$key" ] || cat "secrets/$key" > "move/packing/$key"
     done
     [ ! -s settings.env ] || cat settings.env > move/packing/settings.env
@@ -320,7 +320,7 @@ EOF_NOTE
     awk 'FILENAME == ARGV[1] { done[$3]; next } !($0 in done)' move/packing/sums move/packing/files > move/packing/late
     sums_of move/packing/late >> move/packing/sums
     parts=
-    for part in note record spare-key $(sh spare-parts.sh copied-keys) settings.env database; do
+    for part in note record spare-key $(sh spare-parts.sh moved-keys) settings.env database; do
         case " $parts " in *" $part "*) continue ;; esac
         [ -s "move/packing/$part" ] || continue
         parts="$parts $part"
@@ -555,7 +555,7 @@ unpack() {
     echo "Looking through the file."
     # Only plain files with a name that Null9 gives, before any of it is on the disk.
     unlock | tar -tvf - --numeric-owner --quoting-style=escape > move/listing 2> /dev/null || fail "the file is damaged"
-    keys=$(sh spare-parts.sh copied-keys | tr ' ' '|')
+    keys=$(sh spare-parts.sh moved-keys | sed 's/\./\\./g; s/ /|/g')
     wrong=$(awk '{ print substr($1, 1, 1), NF, $6 }' move/listing |
         grep -Evcx -- "- 6 (note|record|sums|database|settings\.env|$keys|files/([0-9a-f]{2}|kept)/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})") || true
     [ "$wrong" = 0 ] || fail "there are things in the file that Null9 does not put there"
@@ -574,8 +574,8 @@ unpack() {
     for part in record spare-key two-factor-key database; do
         [ -s "move/unpacked/$part" ] || fail "there is no $part in the file"
     done
-    for key in $(sh spare-parts.sh copied-keys); do
-        [ ! -e "move/unpacked/$key" ] || [ "$(wc -c < "move/unpacked/$key")" -le 4096 ] || fail "the $key in the file is not one"
+    for key in $(sh spare-parts.sh moved-keys); do
+        [ ! -e "move/unpacked/$key" ] || [ "$(wc -c < "move/unpacked/$key")" -le 1048576 ] || fail "the $key in the file is not one"
     done
 }
 # Keeps the record, and with it a lock on the door.
@@ -591,7 +591,7 @@ place() {
     arrive || fail "the record could not be kept"
     cat move/look/machines.json > spare/known/machines.json
     give spare/known/machines.json
-    for key in $(sh spare-parts.sh copied-keys); do
+    for key in $(sh spare-parts.sh moved-keys); do
         [ -s "move/unpacked/$key" ] || continue
         cat "move/unpacked/$key" > secrets/new-key
         give secrets/new-key
@@ -700,7 +700,7 @@ cancel() {
             ! docker volume inspect "${project}_$volume" > /dev/null 2>&1 || docker volume rm "${project}_$volume" > /dev/null
         done
         rm -rf files
-        for key in $(sh spare-parts.sh copied-keys); do rm -f "secrets/$key"; done
+        for key in $(sh spare-parts.sh moved-keys); do rm -f "secrets/$key"; done
         rm -f settings.env
         [ ! -e settings.env.before-move ] || mv settings.env.before-move settings.env
         rm -f spare/settings
@@ -711,6 +711,10 @@ cancel() {
         mkdir -p files
         give files
         new_key two-factor-key
+        for key in login-client-secret login-ca.pem; do
+            : > "secrets/$key"
+            give "secrets/$key"
+        done
         make_folders
     fi
     rm -rf move move-request

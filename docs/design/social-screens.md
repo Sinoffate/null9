@@ -416,6 +416,16 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 | | The space used and allowed, a permission, and a reason when one is refused |
 | | Reactions with an emoji of the server, which apps from 0.4 can pass over |
 
+### GIFs of a server
+
+- **"GIFs"** in the window of the emoji button opens the GIFs of the server, with a field to
+  search their names. Pressing one sends it at once, and leaves what was being written.
+- "GIFs" is a page in the settings of the server, with the same rules as "Emoji". The name comes from
+  the file's name. **Removing** asks first and says that it also goes from messages.
+- **In a message** a GIF moves. A button on it holds it still or lets it move. All hold still while
+  the person is in another app, and start still for people who want less motion.
+- **Pictures don't load by themselves** if the person chose that. The window then shows names.
+
 ## Voice messages
 
 For [#479](https://github.com/Sinoffate/null9/issues/479).
@@ -471,7 +481,7 @@ For [#474](https://github.com/Sinoffate/null9/issues/474).
   page. Pressing the number opens the list, as on a computer. Android shows its own sign too.
 - **Android can end a share** by itself, with its own button or, from Android 15 on, when the
   phone is locked. On an older version Null9 ends it when the phone is locked, so that it is the
-  same everywhere. A message says so on coming back, and "Share again" starts from the beginning.
+  same everywhere. A message says so on coming back, and the share button starts from the beginning.
 - **Turning the phone** changes the shape of the picture without a break. Viewers see all of it,
   with empty sides.
 - **No preview** of the own share on a phone, because it would show itself.
@@ -533,6 +543,9 @@ review.
   copy".
 - **One that can't be read** says "This message can't be opened on this device". It never shows
   letters without meaning.
+- **"Files" in the details** lists the files of the conversation that this device knows of, the
+  newest first. Who sent one, and when, leads to its message. Voice messages are not in it, nor are
+  files of someone this person blocked. A request has no list before it is accepted.
 - **Search** in the top bar has a part "On this device" for conversations. The words are not
   sent to the server, and the page says so.
 

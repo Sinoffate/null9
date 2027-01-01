@@ -9,6 +9,7 @@ use null9_server::{
     health::Machine,
     reports::host::{self, Action},
 };
+use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::io::AsyncReadExt;
@@ -17,7 +18,7 @@ use crate::{
     common::{Client, Live, PASSWORD, TestServer, text},
     emoji,
     files::{on_disk, wait_until_empty},
-    free_times,
+    free_times, gifs,
 };
 
 /// Ann owns the server. Mia and Mo may handle reports, and Mia ranks above Mo. Bob, Cy and Dan are
@@ -109,14 +110,17 @@ impl Scene {
                 max_person_bytes: 1,
             }),
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
+            own_login: None,
             update_dir: None,
             domain: None,
             guests: true,
             machine: Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         App::new(self.server.db.clone(), config)
     }
@@ -219,8 +223,7 @@ async fn a_report_about_a_moderator_goes_only_to_those_above(db: PgPool) {
     s.mia.delete(&format!("/servers/{}/members/{}", s.id, s.mia.id)).await.ok(204);
     assert_eq!(s.codes(&s.mo).await, [on_dan]);
     // Someone who becomes the owner can't read the one about them, and it isn't lost.
-    let owner = json!({ "user_id": s.mo.id });
-    s.ann.put(&format!("/servers/{}/owner", s.id), owner).await.ok(204);
+    s.ann.give_server(&s.id, &s.mo.id).await.ok(204);
     assert!(!s.codes(&s.mo).await.contains(&on_mo));
     assert!(host::list(&db).await.unwrap().contains(&on_mo));
 }
@@ -511,6 +514,35 @@ async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
     let all = s.cy.get(&format!("/channels/{}/decisions", s.channel)).await.ok(200);
     let decision = &all["decisions"][0];
     assert_eq!((&decision["line"], &decision["message"]), (&json!(""), &Value::Null));
+}
+
+#[sqlx::test]
+async fn the_words_in_a_hidden_picture_are_hidden_with_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let mut files = Vec::new();
+    for words in ["Error 1204", "Retry"] {
+        let file = s.dan.announce(&s.channel, "beach.png", 1).await;
+        assert_eq!(s.dan.upload(&file, b"x".to_vec()).await, 204);
+        s.dan.put(&format!("/files/{file}/words"), json!({ "words": words })).await.ok(204);
+        files.push(file);
+    }
+    let sent = s.dan.post_message(&s.channel, json!({ "file_ids": files })).await.ok(201);
+    let found = async || {
+        let search = format!("/servers/{}/search", s.id);
+        s.bob.post(&search, json!({ "query": "1204" })).await.ok(200)["found_in_pictures"].clone()
+    };
+    let code = s.report(&s.bob, json!({ "message_id": sent["id"], "reason": "spam" })).await;
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    assert_eq!(found().await, json!([]));
+    s.bob.get(&format!("/files/{}/words", files[0])).await.ok(404);
+
+    s.mo.delete(&hidden).await.ok(204);
+    assert_eq!(found().await, json!([files[0]]));
+    for (file, words) in files.iter().zip(["Error 1204", "Retry"]) {
+        let shown = s.bob.get(&format!("/files/{file}/words")).await.ok(200);
+        assert_eq!(shown, json!({ "words": words }));
+    }
 }
 
 #[sqlx::test]
@@ -975,4 +1007,72 @@ async fn a_role_in_one_channel_does_not_count_for_reports(db: PgPool) {
     let code = s.report(&s.dan, body).await;
     assert_eq!(s.codes(&s.mo).await, [code]);
     assert_eq!(s.cy.get(&s.path("")).await.status, 403);
+}
+
+#[sqlx::test]
+async fn a_gif_of_the_server_stays_in_a_report_after_it_was_removed(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let send = async || {
+        let gif = gifs::add(&s.ann, &s.id, "dance").await;
+        let chosen = json!({ "gif_id": gif });
+        let path = format!("/channels/{}/gifs", s.channel);
+        let file = text(&s.dan.post(&path, chosen).await.ok(201)["id"]);
+        let body = json!({ "body": "", "file_ids": [file] });
+        let sent = s.dan.post_message(&s.channel, body).await.ok(201);
+        (gif, text(&sent["id"]), file)
+    };
+    let app = s.on_the_machine();
+    let has_copy = async |code: &str| {
+        let mut copy = Vec::new();
+        let mut opened = host::open_file(&app, code, 1).await.unwrap();
+        opened.read_to_end(&mut copy).await.unwrap();
+        copy == gifs::gif()
+    };
+    let load = async |file: &str| {
+        s.bob.raw(Method::GET, &format!("/files/{file}")).send().await.unwrap().status().as_u16()
+    };
+
+    let (gif, message, file) = send().await;
+    let code = s.report(&s.bob, json!({ "file_id": file, "reason": "spam" })).await;
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    assert_eq!(load(&file).await, 404);
+    s.mo.delete(&hidden).await.ok(204);
+    assert_eq!(load(&file).await, 200);
+
+    // The copy goes with the report, although the message stays.
+    let (_, other_message, other) = send().await;
+    let serious = json!({ "message_id": other_message, "reason": "harm_to_child" });
+    let ends = s.report(&s.bob, serious).await;
+    let copy = s.server.files.join("kept").join(&other);
+    assert!(copy.exists());
+    host::act(&app, &ends, Action::Keep(0)).await.unwrap();
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    let gone = s.message(&s.bob, "x").await;
+    s.bob.delete(&format!("/messages/{gone}")).await.ok(204);
+    while copy.exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(load(&other).await, 200);
+
+    // Without the GIF, the message comes back, but only the host still has what was in it.
+    let serious = json!({ "message_id": message, "reason": "harm_to_child" });
+    let for_host = s.report(&s.bob, serious).await;
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    s.ann.delete(&format!("/servers/{}/gifs/{gif}", s.id)).await.ok(204);
+    s.mo.delete(&hidden).await.ok(204);
+    let seen = s.bob.get(&format!("/messages/{message}")).await.ok(200);
+    assert_eq!((&seen["deleted"], &seen["files"][0]["id"]), (&json!(false), &json!(file)));
+    assert_eq!(load(&file).await, 410);
+    assert!(has_copy(&for_host).await);
+
+    // Nothing is left behind.
+    s.ann.delete(&format!("/servers/{}", s.id)).await.ok(204);
+    assert!(has_copy(&for_host).await);
+    host::act(&app, &for_host, Action::Keep(0)).await.unwrap();
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    let (_, channel) = s.ann.create_server().await;
+    let gone = text(&s.ann.say(&channel, "x").await["id"]);
+    s.ann.delete(&format!("/messages/{gone}")).await.ok(204);
+    wait_until_empty(&s.server.files).await;
 }
