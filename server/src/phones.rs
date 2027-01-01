@@ -34,7 +34,7 @@ use crate::{
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, tasks,
+    planned, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -78,6 +78,9 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// About a server that gets another owner. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stand_ins: Vec<stand_ins::Notice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -319,9 +322,10 @@ impl Phone {
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } | Personal::EventNews | Personal::TaskGiven { .. } => {
-                true
-            }
+            Personal::ThreadFollowed { .. }
+            | Personal::EventNews
+            | Personal::TaskGiven { .. }
+            | Personal::StandInsChanged { .. } => true,
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -375,6 +379,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,

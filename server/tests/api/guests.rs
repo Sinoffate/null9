@@ -161,7 +161,7 @@ async fn people(live: &mut Live, is_right: impl Fn(&Value) -> bool) -> Value {
 }
 
 /// Reads every route that the server has from the only place where it lists them.
-fn addresses() -> Vec<(String, Vec<Method>)> {
+pub fn addresses() -> Vec<(String, Vec<Method>)> {
     let source = include_str!("../../src/lib.rs");
     let start = source.find("fn router(app: App)").unwrap();
     let routes = &source[start..start + source[start..].find("\n}\n").unwrap()];

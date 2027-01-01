@@ -14,6 +14,7 @@ use crate::{
     invites, lockdown,
     looks::{Frame, NameEffect},
     own_login::ties,
+    stand_ins,
     statuses::Status,
     text,
     two_factor::{self, Proof, Step},
@@ -83,6 +84,8 @@ pub struct Session {
     #[serde(with = "time::serde::rfc3339")]
     last_used_at: OffsetDateTime,
     current: bool,
+    /// Whether its app ever said that someone uses it. An older one can't.
+    says_here: bool,
 }
 
 pub async fn insert(
@@ -195,6 +198,7 @@ pub async fn sign_in(
     let account = load(&mut tx, id).await?;
     let token = auth::start_session(&mut tx, id, &device_name).await?;
     tx.commit().await?;
+    stand_ins::owner_is_here(&app.db, id).await?;
     Ok(Json(SignedIn { account, token }))
 }
 
@@ -254,6 +258,7 @@ pub async fn change_password(
     if !auth::verify_password(&app, body.current, Some(stored.clone())).await? {
         return Err(Error::Forbidden("The current password is wrong."));
     }
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     let new = auth::hash_password(&app, body.new).await?;
     let mut tx = app.db.begin().await?;
     let changed =
@@ -301,7 +306,7 @@ pub async fn reset_password(
 
 pub async fn sessions(app: State, caller: Caller) -> Result<Json<Vec<Session>>> {
     let sessions = sqlx::query_as(
-        "SELECT id, device_name, created_at, last_used_at, id = $2 AS current
+        "SELECT id, device_name, created_at, last_used_at, id = $2 AS current, says_here
          FROM sessions WHERE user_id = $1 AND lasts_until > now() ORDER BY last_used_at DESC",
     )
     .bind(caller.user_id)
