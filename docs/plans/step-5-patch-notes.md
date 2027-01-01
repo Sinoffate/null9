@@ -79,6 +79,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
   about harm to a child, about intimate images or about the server's owner go only to whoever runs
   the server. Under Settings, "Reports you sent" on the page "Account" says how far they are.
+- Report private messages too: you choose which of them go out, and nothing else does. Whoever
+  reads the report will know that it was you, and the window says so.
 - People with the new permission "Handle reports" get a page for them. From there they can hide the
   message, time out, remove or ban the person, and write down how it ended.
 - The tools for moderators and admins are in the list on the left, in a part called "Moderation":

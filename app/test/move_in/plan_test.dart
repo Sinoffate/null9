@@ -112,6 +112,51 @@ void main() {
     ]);
   });
 
+  group('In one group', () {
+    test('has the old groups inside, and the loose channels first', () {
+      final json = _plan.toJson(together: 'Discord');
+      expect(json['rows'], isEmpty);
+      final outer = _list(json['groups']).single;
+      expect(outer['name'], 'Discord');
+      expect(outer['overrides'], isEmpty);
+      expect(outer['rows'], _plan.toJson()['rows']);
+      final inner = _list(outer['groups']).single;
+      final alone = _list(_plan.toJson()['groups']).single;
+      expect(inner['name'], alone['name']);
+      expect(inner['rows'], alone['rows']);
+    });
+
+    test('an old group is as open or closed as it was', () {
+      const open = MovedGroup(name: 'Open');
+      const closed = MovedGroup(
+        name: 'Closed',
+        access: MovedAccess(everyone: MovedRules(deny: {'view_channel'})),
+      );
+      const plan = MovePlan(
+        source: MoveSource.teamspeak,
+        name: 'Old home',
+        everyone: {'view_channel'},
+        known: {'view_channel', 'speak'},
+        groups: [open, closed],
+      );
+      for (final now in [
+        null,
+        {'view_channel', 'speak'},
+      ]) {
+        final json = plan.toJson(together: 'TeamSpeak', everyoneNow: now);
+        final outer = _list(json['groups']).single;
+        final [first, second] = _list(outer['groups']);
+        // It has the same as the group around it, so it follows that.
+        expect(first, isNot(contains('overrides')));
+        expect(outer['overrides'], now == null ? isEmpty : isNotEmpty);
+        expect(
+          _list(second['overrides']).single['deny'],
+          contains('view_channel'),
+        );
+      }
+    });
+  });
+
   // The tests of the server send the same file to it.
   test('says it as the server expects', () {
     final file = teamSpeakFile(6);

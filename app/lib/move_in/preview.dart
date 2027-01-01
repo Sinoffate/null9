@@ -179,6 +179,7 @@ class _ChannelTab extends StatelessWidget {
       },
     );
     final rows = [
+      if (choices.canBeTogether) () => _Together(choices),
       for (final one in plan.rows) () => row(one),
       for (final group in plan.groups) ...[
         () => _Row(
@@ -204,6 +205,54 @@ class _ChannelTab extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8),
       itemCount: rows.length,
       itemBuilder: (_, index) => rows[index](),
+    );
+  }
+}
+
+/// Whether everything goes into one group, and its name.
+class _Together extends StatefulWidget {
+  const _Together(this.choices);
+
+  final MoveChoices choices;
+
+  @override
+  State<_Together> createState() => _TogetherState();
+}
+
+class _TogetherState extends State<_Together> {
+  late final _name = TextEditingController(text: widget.choices.together);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = widget.choices;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CheckboxListTile(
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          value: choices.isTogether,
+          onChanged: (value) => choices.isTogether = value ?? false,
+          title: const Text('Keep it together in one group'),
+          subtitle: const Muted('The old groups go inside it.'),
+        ),
+        if (choices.isTogether)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(48, 4, 0, 8),
+            child: LabelledField(
+              label: 'Name of the group',
+              controller: _name,
+              onChanged: (name) => choices.together = name,
+            ),
+          ),
+        const Divider(),
+      ],
     );
   }
 }

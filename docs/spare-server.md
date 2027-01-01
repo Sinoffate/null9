@@ -116,8 +116,9 @@ The spare does these in this order. If one fails, the door stays shut and the ne
    that way. Every other number that apps use to ask "what is new?" gets the same, such as `last_number` of private conversations.
 5. It deletes what [a restored backup](direct-messages.md#deleting-an-account-and-backups) leaves out for private messages, and asks each app to announce its device again, because the sign-ins may go on.
 6. It ends sign-ins if the copy is old.
+7. It starts every count of days for a [stand-in](stepping-in.md#counting-days) anew.
 
-In a planned change nothing is lost, so only steps 1 to 3 are needed.
+In a planned change nothing is lost, so only steps 1 to 3 and 7 are needed.
 
 **An app also remembers under which record it got its numbers.** If the record is another one now, it loads everything again, whatever the numbers say. That covers two spares that both gave out the same new numbers.
 
@@ -131,6 +132,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
+- ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
 

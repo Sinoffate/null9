@@ -125,6 +125,18 @@ pub fn ask(asked: &Asked, value: &str, own_host: &str) -> Response {
         Purpose::DeleteServer { .. } => {
             confirm(format!("Delete a server of the Null9 account {name}?"))
         }
+        Purpose::PickStandIn { .. } => {
+            confirm(format!("Ask someone to stand in for the Null9 account {name}?"))
+        }
+        Purpose::AcceptStandIn { .. } => {
+            confirm(format!("Become a stand-in with the Null9 account {name}?"))
+        }
+        Purpose::StepIn { .. } => {
+            confirm(format!("Step in for the owner of a server with the Null9 account {name}?"))
+        }
+        Purpose::TakeBack { .. } => {
+            confirm(format!("Take a server back with the Null9 account {name}?"))
+        }
     };
     let words = if words.is_empty() { String::new() } else { format!("<p>{words}</p>\n") };
     let device = match &*asked.device_name {

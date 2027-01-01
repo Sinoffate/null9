@@ -645,7 +645,7 @@ then has one sentence with what is wrong, what to do and a button that leads the
 - A press beside the window doesn't close it. "Stop", the cross and Escape end the check at once.
 - On a phone it is a page, with the call panel below it.
 - "Copy the result" copies text without names, addresses or the names of devices.
-- It doesn't say yet that a voice is distorted.
+- It can't tell on Android that a voice is distorted.
 
 Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
 Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
