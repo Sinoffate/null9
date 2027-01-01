@@ -238,8 +238,8 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
-- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`.
-  Nothing uses it yet. Mods are strangers' files, so read the rules in the
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`
+  and `readFactorioMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.

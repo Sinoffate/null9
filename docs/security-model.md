@@ -339,10 +339,10 @@ The app reads the zip file with its own Dart code. Dart's own library unpacks th
 
 ## Lists of mods
 
-Only the reading is built, for Minecraft. Nothing in the app uses it yet. Mods come from strangers, so the
+Only the reading is built, for Minecraft and Factorio. Nothing in the app uses it yet. Mods come from strangers, so the
 app treats each one as a hostile file:
 
-- **It only reads,** and only small files with facts about a mod. It never runs or writes anything.
+- **It only reads,** and only small files with facts about a mod, and the game's list of those that are on. It never runs or writes anything.
   Everything is unpacked in memory.
 - **A reader of its own.** The one for shared saves takes only zip files that Null9 made. Most
   mods are written by Java or other programs, which it refuses. This one goes by the list at the end of the zip
