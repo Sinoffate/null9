@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
-    direct::Device,
+    direct::{self, Device},
     emoji,
     files::wait_until_empty,
     free_times,
@@ -72,6 +72,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
@@ -187,6 +188,7 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+        in_backup
     hidden_messages: message_id report_id emoji free_times
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -201,6 +203,7 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    locked_backups: version index updated_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         report_id role_name place_name
     member_roles: server_id role_id
@@ -212,7 +215,7 @@ const OTHERS: &str = "
     picks: channel_id server_id place last_turn
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
-        stream_id
+        posted_in posted_seq stream_id
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
@@ -428,6 +431,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.delete(&format!("/events/{event}")).await.ok(204);
     // Two pairs: the older account of the two has the lower id.
     let mut zans = Device::first(zan.clone()).await;
+    direct::back_up(&zans).await;
     Device::first(ann.clone()).await;
     let cy = server.join(ann, id, "cy").await;
     Device::first(cy.clone()).await;

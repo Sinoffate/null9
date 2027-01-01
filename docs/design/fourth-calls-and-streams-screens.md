@@ -1,8 +1,8 @@
 # Screens for night voice, a director and a part of the screen
 
 **Status:** Proposals for [#932](https://github.com/Sinoffate/null9/issues/932). Nothing here is built, and the project
-owner has not seen the drawings yet. What each part does comes from the plan in
-[pull request 947](https://github.com/Sinoffate/null9/pull/947), which the project owner agreed to. What the screens
+owner has not seen the drawings yet. What each part does comes from the plan
+[fourth calls and streams](../plans/fourth-calls-and-streams.md), which the project owner agreed to. What the screens
 added is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [everyday calls](everyday-call-screens.md#rules-for-these-screens) hold

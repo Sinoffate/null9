@@ -1,8 +1,8 @@
 # Screens for one hand, a phone call and the end of a stream
 
 **Status:** Proposals for [#951](https://github.com/Sinoffate/null9/issues/951). Nothing here is built, and the project
-owner has not seen the drawings yet. What each part does comes from the plan in
-[pull request 947](https://github.com/Sinoffate/null9/pull/947), which the project owner agreed to. What the screens
+owner has not seen the drawings yet. What each part does comes from the plan
+[fifth calls and streams](../plans/fifth-calls-and-streams.md), which the project owner agreed to. What the screens
 added is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [everyday calls](everyday-call-screens.md#rules-for-these-screens) hold
