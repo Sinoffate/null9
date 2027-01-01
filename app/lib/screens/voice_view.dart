@@ -31,6 +31,7 @@ import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
+import 'one_hand.dart';
 import 'parts.dart';
 import 'person_in_call.dart';
 import 'watch_parts.dart';
@@ -445,6 +446,9 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
+    // For one thumb, the button to talk is in the panel of the call.
+    final isTalkBelow =
+        isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
     final about = [
       if (isPhone && state.phase == CallPhase.inCall) ...const [
         _PhoneCamera(),
@@ -475,6 +479,7 @@ class _InCallState extends State<_InCall> {
           ),
         ],
       ),
+      if (isTalkBelow && voice.usesButton) TalkModeSwitch(voice: voice),
     ];
     // Large words, or ones with more space, leave some of the page to the people.
     Widget below(BoxConstraints page) => ConstrainedBox(
@@ -545,7 +550,7 @@ class _InCallState extends State<_InCall> {
                         spacing: 12,
                         children: [
                           ...about,
-                          if (hasLargeText(context))
+                          if (hasLargeText(context) && !isTalkBelow)
                             TalkModeSwitch(voice: voice),
                         ],
                       ),
@@ -570,7 +575,7 @@ class _InCallState extends State<_InCall> {
               ),
               below(box),
             ],
-            if (voice.usesButton) ...[
+            if (voice.usesButton && !isTalkBelow) ...[
               TalkButton(
                 voice: voice,
                 state: state,

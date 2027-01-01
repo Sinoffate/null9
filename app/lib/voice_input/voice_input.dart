@@ -39,6 +39,7 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.addListener(_onUse);
     calls.state.addListener(_onReadyForGame);
     unawaited(calls.setNoiseSuppression(_settings.noise));
+    _applyLoudness();
   }
 
   final CallService calls;
@@ -217,11 +218,16 @@ class VoiceInput extends ChangeNotifier {
         await _tryKey();
       }
     }
+    _applyLoudness();
     if (settings.noise != old.noise) {
       await calls.setNoiseSuppression(settings.noise);
     }
     if (_use != _Use.none) await _checkDevices();
   }
+
+  void _applyLoudness() => calls
+    ..setEvenVoices(_settings.evenVoices)
+    ..setMicrophoneAlerts(_settings.microphoneAlerts);
 
   /// Uses [game] in place of some of the normal settings, until this is called again. Null
   /// goes back to them. Nothing of it is kept, and what the person changes meanwhile counts
