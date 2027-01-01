@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::common::{Client, Live, Reply, TestServer, text};
 
-fn in_minutes(minutes: i64) -> String {
+pub fn in_minutes(minutes: i64) -> String {
     let at = OffsetDateTime::now_utc() + time::Duration::minutes(minutes);
     at.replace_nanosecond(0).unwrap().format(&Rfc3339).unwrap()
 }
@@ -26,17 +26,17 @@ pub async fn make(who: &Client, server: &str, mut plan: Value) -> Reply {
     who.post(&format!("/servers/{server}/events"), plan).await
 }
 
-async fn events(who: &Client, server: &str) -> Vec<Value> {
+pub async fn events(who: &Client, server: &str) -> Vec<Value> {
     let found = who.get(&format!("/servers/{server}/events")).await.ok(200);
     found.as_array().unwrap().clone()
 }
 
-async fn comes(who: &Client, event: &str) -> Value {
+pub async fn comes(who: &Client, event: &str) -> Value {
     who.put(&format!("/events/{event}/answer"), json!({ "coming": true })).await.ok(200)
 }
 
 /// Lets time pass for one event, by moving its start.
-async fn move_start(db: &PgPool, event: &str, minutes: i32) {
+pub async fn move_start(db: &PgPool, event: &str, minutes: i32) {
     sqlx::query(
         "UPDATE planned_events SET starts_at = now() + make_interval(mins => $2) WHERE id = $1",
     )
@@ -47,14 +47,14 @@ async fn move_start(db: &PgPool, event: &str, minutes: i32) {
     .unwrap();
 }
 
-async fn connect(who: &Client) -> Live {
+pub async fn connect(who: &Client) -> Live {
     let mut live = who.live(json!({})).await;
     live.next_of("ready").await;
     live
 }
 
 /// The next notice about an event. Skips changes in the server.
-async fn next_notice(live: &mut Live) -> Value {
+pub async fn next_notice(live: &mut Live) -> Value {
     loop {
         let message = live.next().await;
         if message["type"] == "event_notice" {
@@ -64,23 +64,23 @@ async fn next_notice(live: &mut Live) -> Value {
 }
 
 /// Longer than the server takes to look for people to remind.
-async fn hears_of_no_notice(live: &mut Live) {
+pub async fn hears_of_no_notice(live: &mut Live) {
     let heard = tokio::time::timeout(Duration::from_secs(7), next_notice(live)).await;
     assert!(heard.is_err(), "{heard:?}");
 }
 
-struct Scene {
-    server: TestServer,
-    db: PgPool,
-    ann: Client,
-    bob: Client,
-    id: String,
-    text: String,
-    voice: String,
+pub struct Scene {
+    pub server: TestServer,
+    pub db: PgPool,
+    pub ann: Client,
+    pub bob: Client,
+    pub id: String,
+    pub text: String,
+    pub voice: String,
 }
 
 impl Scene {
-    async fn start(db: PgPool) -> Self {
+    pub async fn start(db: PgPool) -> Self {
         let server = TestServer::start(db.clone()).await;
         let ann = server.admin("ann").await;
         let (id, text) = ann.create_server().await;
@@ -94,7 +94,7 @@ impl Scene {
     }
 
     /// A voice channel that only the owner sees.
-    async fn hidden(&self) -> String {
+    pub async fn hidden(&self) -> String {
         let details = self.ann.get(&format!("/servers/{}", self.id)).await.ok(200);
         let everyone = &details["roles"][0]["id"];
         let rule = json!({ "role_id": everyone, "deny": ["view_channel"] });
@@ -102,7 +102,7 @@ impl Scene {
         text(&self.ann.post(&format!("/servers/{}/channels", self.id), body).await.ok(201)["id"])
     }
 
-    async fn hide_voice(&self, hide: bool) {
+    pub async fn hide_voice(&self, hide: bool) {
         let path = format!("/channels/{}/overrides/members/{}", self.voice, self.bob.id);
         let deny = if hide { json!(["view_channel"]) } else { json!([]) };
         self.ann.put(&path, json!({ "deny": deny })).await.ok(204);
@@ -129,7 +129,7 @@ async fn people_plan_events_and_say_that_they_come(db: PgPool) {
         "id": id, "channel_id": s.voice, "made_by": s.ann.id, "title": "Raid",
         "words": "Bring food", "starts_at": start.format(&Rfc3339).unwrap(), "ends_at": null,
         "old_starts_at": null, "called_off": false, "called_off_by": null, "people": [],
-        "post": null, "reminder": null, "may_change": true
+        "post": null, "reminder": null, "may_change": true, "is_stream": false
     });
     assert_eq!(made, expected);
     // Sent again after a lost reply.

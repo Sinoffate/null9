@@ -14,6 +14,7 @@ import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
@@ -45,6 +46,9 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
+
+  @override
+  late final TournamentApi tournaments = HttpTournamentApi(_ask);
 
   @override
   void Function()? onSignedOut;

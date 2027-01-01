@@ -253,7 +253,8 @@ cd /mnt/user/appdata/null9
 docker build -t null9-server -f server/Dockerfile .
 ```
 
-It worked if there is no line with `ERROR` at the end.
+It worked if there is no line with `ERROR` at the end. You can now
+[try it on a copy of your data](#try-a-version-first) before anyone notices.
 
 **4. Start the new version.** Put your own address in place of `voice.example.org`, and your
 own port if you didn't pick 8480. It is the only line here that you have to change:
@@ -302,8 +303,32 @@ cd deploy
 git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate
 ```
 
+To [try it on a copy of your data](#try-a-version-first) first, run
+`git pull && docker compose build && ./try-update.sh`, and then the line above.
+
 **3. Check it,** and keep a copy of the two-factor key, as in steps 5 and 6
 [for Unraid](#update-on-unraid).
+
+### Try a version first
+
+Once the new version is built, and before you start it, run this in the `deploy` folder:
+
+```sh
+./try-update.sh
+```
+
+It starts the new version on a copy of your database, while the real server goes on. After a
+minute or so, or longer with a large database, it says one of these:
+
+- **It starts,** and how long the change of the database took. Your server will be away for
+  about that much longer than usual.
+- **It does not start.** Then don't start it, and report the lines above that.
+- **There is too little space.** It needs room for three times your database, and 2 GB that
+  stay free. You can go on without trying.
+
+The copy has no network and none of your server's keys, and is deleted afterwards. Shared files
+are not part of it, and neither are your own settings. So it finds a version that can't use your
+data, but not a mistake in `settings.env`.
 
 ### Update from the app
 
@@ -340,6 +365,9 @@ What the helper does:
 
 - It installs only versions that Null9 signed and that are newer than yours. It checks that
   before it opens anything it downloaded.
+- It [tries the new version on a copy of your database](#try-a-version-first) before it stops
+  anything. If that does not start, it leaves your server as it is, and nobody is sent away. If there is
+  too little space for a copy, the app says so, and pressing **Update server** again goes on without trying.
 - It backs up the database to `deploy/backups/before-<version>.backup` and keeps the newest
   three. If the new version does not start, it puts everything back, and nobody has to sign in
   again. Shared files are not in there, so still make your own [backups](#back-up-and-restore).
@@ -354,6 +382,8 @@ Good to know:
   Null9 server can't use that. It can only ask for an update.
 - An update never changes the helper itself. When the notes of a version say that there is a
   new helper, update by hand and turn it on again.
+- **An older helper doesn't try versions first.** Turn it on once more to get that: update by hand until
+  there is a file `deploy/try-update.sh`, and then do step 2 again.
 - If you installed with Git and update by hand later, run `git restore .` in `deploy` before
   `git pull`. It drops the files that the helper put there.
 - A new main version of PostgreSQL has to be installed by hand. The app says so, and nothing
@@ -497,6 +527,66 @@ name, messages, files, reactions and votes for everyone, and can't be undone.
 - Backups you made before still hold everything. Delete old ones when you no longer need
   them. If you restore one, the account is back, so delete it again.
 
+### Reports that only you can read
+
+People can report messages, files and other people. Moderators of the server handle most
+reports in the app. These come only to you, and no moderator, administrator or owner learns of
+them:
+
+- sexual abuse or other harm to a child
+- intimate images shared without consent
+- anything about the owner of a server
+
+When one comes in, and at each start while one is open, the server writes "there is a report
+that only you can read" to its output. **Nothing notifies you**, so run this at least once a week,
+and every day on a server with strangers. The app tells people that it can take days until someone reads such a report:
+
+```sh
+docker compose exec -T server /null9-server reports
+```
+
+Each report has a code such as `K7QM`. To read it, and then to act on it:
+
+```sh
+docker compose exec -T server /null9-server report K7QM
+docker compose exec -T server /null9-server report K7QM hide
+docker compose exec -T server /null9-server report K7QM close
+```
+
+- `hide` takes the message away from everyone at once, and `show-again` brings it back. The text
+  and files stay with the report.
+- Reports can keep files up to half of `NULL9_MAX_FILES_GB`. If the report says that there was no
+  room for a file, it goes when its message is deleted. `hide` keeps it all the same.
+- If a moderator passed the report on to you, it says who.
+- `report K7QM file 1 > copy` writes a copy of a file. **Don't open or copy anything that may show
+  abuse of a child** unless the authority you report to asks for it. In many places that is a
+  crime even for you. The report says who, when, where and which file, without showing it.
+- The server notes each time that a report is read or a file is copied, and shows that in the report.
+- To remove the person, ban them in the app or [delete their account](#delete-an-account). The
+  report stays whole, with its files and their username, also if they delete the account
+  themselves or the owner deletes the server.
+
+**What the law may ask of you.** Learning of sexual abuse of a child can bring duties, and
+deleting everything can break them.
+
+1. Hide the message. Don't pass the material on to anyone else, also not to moderators.
+2. Report it. In the United States that is the [CyberTipline](https://report.cybertip.org/), and
+   providers have to. Elsewhere, contact the police or your national hotline.
+3. Keep the report for as long as the law or the authority asks. Null9 keeps it for a year from when it
+   came to you, which is our choice and no legal advice. Set the time that your law asks for. Change the end date with `keep` and a number of days from now,
+   up to 730. You can repeat that. With `keep 0` it is erased within the hour, for good:
+
+   ```sh
+   docker compose exec -T server /null9-server report K7QM keep 400
+   ```
+
+4. Ask a lawyer where you live, before you need the answer.
+
+[Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
+them. Keep them as private as the server itself. The
+[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) hold the reports, but not
+yet the files that only a report still keeps, for example once their message is hidden. Copy those out with `file` if you may need them.
+
 ### Guests
 
 Members with the right to do so can let someone without an account into [one call](guests.md) for up to a day.
@@ -518,6 +608,9 @@ NULL9_MAX_FILE_MB=100
 NULL9_MAX_PERSON_FILES_GB=2
 NULL9_MAX_FILES_GB=10
 ```
+
+The locked backup of someone's private messages can take up to 500 MB more, or 1 GB for a moment
+while an app replaces it. It counts in the space for all, not in that for each person.
 
 If another web proxy is in front, it may have an upload limit of its own.
 
@@ -578,7 +671,8 @@ Good to know:
 - **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
   accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
   off, nobody deletes the old ones but you.
-- **Look at `./backups.sh status` now and then.** The app doesn't warn you yet when a backup fails.
+- **The server knows when a backup or a test fails,** or when none was made for 3 days. The app doesn't show it
+  yet, so look at `./backups.sh status` now and then.
 - If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
   copied within the hour.
 - If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,

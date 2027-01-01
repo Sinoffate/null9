@@ -22,6 +22,7 @@ use crate::{
     layers::Layer,
     log::Entry,
     permissions::{Permissions, Rules},
+    place_roles::{self, Settings},
     previews::{self, Trial},
     roles, temporary,
 };
@@ -42,6 +43,26 @@ impl Place {
         match self {
             Place::Channel(id) => (Some(id), None),
             Place::Group(id) => (None, Some(id)),
+        }
+    }
+
+    /// Fails with `NotFound` when it is not in this server.
+    pub async fn require_in(self, db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+        let id = match self {
+            Place::Group(id) => return require_group(db, server_id, id).await,
+            Place::Channel(id) => id,
+        };
+        sqlx::query_scalar::<_, i32>("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2")
+            .bind(id)
+            .bind(server_id)
+            .fetch_one(db)
+            .await?;
+        Ok(())
+    }
+
+    pub fn id(self) -> Uuid {
+        match self {
+            Place::Channel(id) | Place::Group(id) => id,
         }
     }
 }
@@ -72,6 +93,11 @@ pub struct Override {
 }
 
 impl Override {
+    /// From an app that knows the parts.
+    pub fn of_role(role_id: Uuid, Rules { allow, deny }: Rules) -> Self {
+        Self::new(Subject::Role(role_id), Body { allow, deny, knows_parts: true })
+    }
+
     fn new(subject: Subject, Body { allow, deny, knows_parts }: Body) -> Self {
         let (role_id, user_id) = match subject {
             Subject::Role(id) => (Some(id), None),
@@ -231,13 +257,7 @@ impl Change {
         // Seeing the settings there takes as much as listing them.
         let source = match (from.channel_id, from.group_id) {
             (Some(id), None) => {
-                sqlx::query_scalar::<_, i32>(
-                    "SELECT 1 FROM channels WHERE id = $1 AND server_id = $2",
-                )
-                .bind(id)
-                .bind(access.server_id)
-                .fetch_one(&mut *db)
-                .await?;
+                Place::Channel(id).require_in(db, access.server_id).await?;
                 access.require_in(id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
                 in_force(db, id).await?
             }
@@ -286,14 +306,14 @@ async fn set_in_channel(
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
     temporary::keep_following(&mut tx, channel_id).await?;
-    let before = in_force(&mut tx, channel_id).await?;
+    let before = Settings::of_channel(&mut tx, channel_id).await?;
     stop_following(&mut tx, &[channel_id]).await?;
     let held = access.channel(channel_id);
-    for change in change.list(&mut tx, &access, &before).await? {
+    for change in change.list(&mut tx, &access, &before.overrides).await? {
         write(&mut tx, &access, Place::Channel(channel_id), held, &change).await?;
     }
     events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
-    let after = in_force(&mut tx, channel_id).await?;
+    let after = Settings::of_channel(&mut tx, channel_id).await?;
     previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
 }
 
@@ -309,13 +329,13 @@ async fn set_in_group(
     let access = lock(&mut tx, server_id, caller).await?;
     require_group(&mut tx, server_id, group_id).await?;
     access.require_in(group_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
-    let before = stored(&mut tx, group_id).await?;
+    let before = Settings::of_group(&mut tx, group_id).await?;
     let held = access.group(group_id);
-    for change in change.list(&mut tx, &access, &before).await? {
+    for change in change.list(&mut tx, &access, &before.overrides).await? {
         write(&mut tx, &access, Place::Group(group_id), held, &change).await?;
     }
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
-    let after = stored(&mut tx, group_id).await?;
+    let after = Settings::of_group(&mut tx, group_id).await?;
     previews::finish(tx, &access, trial, &before, &after, Place::Group(group_id)).await
 }
 
@@ -345,12 +365,7 @@ pub async fn write(
 ) -> Result<()> {
     let subject = change.subject()?;
     let mut new = Rules { allow: change.allow, deny: change.deny };
-    if !(new.allow & new.deny).is_empty() {
-        return invalid("A permission cannot be both allowed and denied.");
-    }
-    if !Permissions::CHANNEL.contains(new.allow | new.deny) {
-        return invalid("One of those permissions cannot be set for a channel or group.");
-    }
+    require_possible(new)?;
     let (channel_id, group_id) = place.ids();
     let old: Option<Rules> = sqlx::query_as(
         "SELECT allow, deny FROM overrides
@@ -385,7 +400,7 @@ pub async fn write(
         }
     }
     let old = old.unwrap_or_default();
-    require_change(db, access, held, subject, old, new).await?;
+    require_change(db, access, place, held, subject, old, new).await?;
 
     sqlx::query(
         "DELETE FROM overrides
@@ -413,14 +428,75 @@ pub async fn write(
         .execute(&mut *db)
         .await?;
     }
+    changed(place, change, old, new).add_if_changed(db, access).await
+}
+
+/// For the log.
+fn changed(place: Place, change: &Override, old: Rules, new: Rules) -> Entry {
     Entry::new("override_changed")
         .place(place)
         .role(change.role_id)
         .person(change.user_id)
         .change("allow", old.allow, new.allow)
         .change("deny", old.deny, new.deny)
-        .add_if_changed(db, access)
-        .await
+}
+
+pub fn require_possible(rules: Rules) -> Result<()> {
+    if !(rules.allow & rules.deny).is_empty() {
+        return invalid("A permission cannot be both allowed and denied.");
+    }
+    if !Permissions::CHANNEL.contains(rules.allow | rules.deny) {
+        return invalid("One of those permissions cannot be set for a channel or group.");
+    }
+    Ok(())
+}
+
+/// What a role gets in a place that was just made, so that nothing is stored there yet.
+pub struct Fresh {
+    pub place: Place,
+    pub role_id: Uuid,
+    pub rules: Rules,
+}
+
+/// Saves many at once, with the checks of `write`. Nothing is in force there yet, so it
+/// takes having the permissions in the server. Returns what to put in the log.
+pub async fn insert_fresh(
+    db: &mut PgConnection,
+    access: &Access,
+    mut all: Vec<Fresh>,
+) -> Result<Vec<Entry>> {
+    // The rank of a role counts the same everywhere, so it is looked up once.
+    let mut ranked = HashSet::new();
+    for Fresh { place, role_id, rules } in &all {
+        require_possible(*rules)?;
+        let subject = Subject::Role(*role_id);
+        if ranked.insert(*role_id) {
+            let (old, held) = (Rules::default(), access.server);
+            require_change(db, access, *place, held, subject, old, *rules).await?;
+        } else {
+            require_grantable(access.server, rules.allow | rules.deny)
+                .map_err(|error| blocked(error, subject))?;
+        }
+    }
+    // One that says nothing is not stored, as in `write`.
+    all.retain(|fresh| fresh.rules != Rules::default());
+    let (channels, groups): (Vec<_>, Vec<_>) = all.iter().map(|fresh| fresh.place.ids()).unzip();
+    sqlx::query(
+        "INSERT INTO overrides (server_id, channel_id, group_id, role_id, allow, deny)
+         SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::bigint[], $6::bigint[])",
+    )
+    .bind(access.server_id)
+    .bind(channels)
+    .bind(groups)
+    .bind(all.iter().map(|fresh| fresh.role_id).collect::<Vec<_>>())
+    .bind(all.iter().map(|fresh| fresh.rules.allow).collect::<Vec<_>>())
+    .bind(all.iter().map(|fresh| fresh.rules.deny).collect::<Vec<_>>())
+    .execute(db)
+    .await?;
+    let entry = |Fresh { place, role_id, rules }| {
+        changed(place, &Override::of_role(role_id, rules), Rules::default(), rules)
+    };
+    Ok(all.into_iter().map(entry).collect())
 }
 
 /// Checks that the caller may change what is stored about one role or person. A refusal
@@ -428,13 +504,18 @@ pub async fn write(
 async fn require_change(
     db: &mut PgConnection,
     access: &Access,
+    place: Place,
     held: Permissions,
     subject: Subject,
     old: Rules,
     new: Rules,
 ) -> Result<()> {
-    let checked = check_change(db, access, held, subject, old, new).await;
-    checked.map_err(|error| match (error, subject) {
+    let checked = check_change(db, access, place, held, subject, old, new).await;
+    checked.map_err(|error| blocked(error, subject))
+}
+
+fn blocked(error: Error, subject: Subject) -> Error {
+    match (error, subject) {
         (Error::Forbidden(message), Subject::Role(id)) => {
             Error::Blocked { message, role_id: Some(id), user_id: None }
         }
@@ -442,12 +523,13 @@ async fn require_change(
             Error::Blocked { message, role_id: None, user_id: Some(id) }
         }
         (error, _) => error,
-    })
+    }
 }
 
 async fn check_change(
     db: &mut PgConnection,
     access: &Access,
+    place: Place,
     held: Permissions,
     subject: Subject,
     old: Rules,
@@ -455,7 +537,8 @@ async fn check_change(
 ) -> Result<()> {
     match subject {
         Subject::Role(id) => {
-            access.require_above(roles::find(db, access.server_id, id).await?.position)?;
+            let position = roles::find(db, access.server_id, id).await?.position;
+            access.require_above_in(place.id(), position)?;
         }
         Subject::Person(id) if id == access.user_id => {
             // Someone who became the owner may tidy up what was set for them before.
@@ -463,12 +546,13 @@ async fn check_change(
                 return Err(Error::Forbidden("You cannot change an exception for yourself."));
             }
         }
-        Subject::Person(id) => access.require_above_member(db, id).await?,
+        Subject::Person(id) => access.require_above_member_in(db, place, id).await?,
     }
     require_grantable(held, (old.allow ^ new.allow) | (old.deny ^ new.deny))
 }
 
-/// Drops a channel's own overrides, so that it uses those of `group_id`. The caller
+/// Drops a channel's own overrides, and the roles held only there, so that it uses those of
+/// `group_id`. The caller
 /// must be allowed to make each change that this comes down to. Whoever calls this
 /// also stores the channel's new group.
 pub async fn follow(
@@ -485,15 +569,17 @@ pub async fn follow(
         let before = old.get(&subject).copied().unwrap_or_default();
         let after = new.get(&subject).copied().unwrap_or_default();
         if before != after {
-            require_change(db, access, held, subject, before, after).await?;
+            let place = Place::Channel(channel_id);
+            require_change(db, access, place, held, subject, before, after).await?;
         }
     }
+    place_roles::follow(db, access, channel_id, group_id).await?;
     sqlx::query("DELETE FROM overrides WHERE channel_id = $1").bind(channel_id).execute(db).await?;
     Ok(())
 }
 
-/// Gives each of these channels that follows its group a copy of the group's overrides
-/// instead. This changes nothing about who may do what, so it needs no check.
+/// Gives each of these channels that follows its group a copy of the group's overrides, and of
+/// the roles held there, instead. This changes nothing about who may do what, so it needs no check.
 pub async fn stop_following(db: &mut PgConnection, channels: &[Uuid]) -> Result<()> {
     sqlx::query(
         "INSERT INTO overrides (server_id, channel_id, role_id, user_id, allow, deny)
@@ -504,6 +590,7 @@ pub async fn stop_following(db: &mut PgConnection, channels: &[Uuid]) -> Result<
     .bind(channels)
     .execute(&mut *db)
     .await?;
+    place_roles::copy_from_group(db, channels).await?;
     sqlx::query("UPDATE channels SET follows_group = false WHERE id = ANY($1)")
         .bind(channels)
         .execute(db)

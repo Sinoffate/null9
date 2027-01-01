@@ -29,6 +29,8 @@ String reasonText(
     'override_for_person' => '$result for $name $where',
     'override_for_roles' => '$result for $theRoles $where',
     'override_for_everyone' => '$result for everyone $where',
+    'never' => 'Never, because of $theRoles',
+    'always' => 'Always allowed by $theRoles',
     'roles' when reason.roleIds.isEmpty => "None of $name's roles allow it",
     'roles' => 'Allowed by $theRoles',
     _ => 'The server decided this',

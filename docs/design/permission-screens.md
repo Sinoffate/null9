@@ -195,8 +195,8 @@ move with buttons, so ordering works by keyboard.
 ### The page of one role
 
 The parts, the search and copying are in the app since
-[#458](https://github.com/Sinoffate/null9/issues/458). What this says about never, always and
-"Set all to…" comes with [#460](https://github.com/Sinoffate/null9/issues/460).
+[#458](https://github.com/Sinoffate/null9/issues/458), and never, always and "Set all to…" since
+[#460](https://github.com/Sinoffate/null9/issues/460).
 
 ![A role with some of its permissions opened](desktop-role-open.png)
 
@@ -251,7 +251,7 @@ can act on or give the role are never copied.
 
 ### Allow, not set, never and always
 
-New, [#460](https://github.com/Sinoffate/null9/issues/460).
+Built in [#460](https://github.com/Sinoffate/null9/issues/460).
 
 - The box stays the quick way for "Allow" and "Not set". When a role says never or always, the
   word and an icon take the place of the box, so a press can't undo it by accident. The choice
@@ -267,6 +267,11 @@ New, [#460](https://github.com/Sinoffate/null9/issues/460).
 - Saving "Never" asks first when someone loses something by it, and names them. If the viewer
   has the role too, as with Everyone, it says "You will lose this too". It always adds "The
   owner and administrators are not affected".
+- Someone who is not an administrator can't change what a role always allows. Its row says so.
+- "Extras in calls" has no "Set all to…", for the same reason that it has no box. The box and
+  "Set all to…" of a row with parts change only what the viewer may give.
+- The preview of a role lists both, and in the permissions of a channel the row says when a role
+  overrules the setting there.
 
 ### Limits
 
@@ -355,6 +360,13 @@ A role can have a colour, which names of the people who have it are written in. 
 may change the role picks a ready-made colour, one of their own, or none. None of the
 ready-made ones is close to the yellow of talking or the coral of warnings. An example
 shows a name on a dark and on a light theme. The role that everyone has cannot have one.
+
+![Hiding a role in the people list](desktop-role-hidden.png)
+
+"Hide in the people list" stands below the color and is off at first. The [people
+list](main-screens.md#people-list) then puts people under their next highest role. It is only
+about looks: the color still counts, and profiles still show the role. The role that everyone
+has is never a group, so it has no switch. Nor has any role on a server that is too old for it.
 
 ## Acting on one person
 

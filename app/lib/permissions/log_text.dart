@@ -29,6 +29,7 @@ const logActions = {
   'message_unpinned': 'Messages unpinned',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
@@ -122,6 +123,7 @@ String logText(Session session, LogEntry entry) {
       null => 'renamed an emoji',
     },
     'theme_removed' => 'took out a theme that $whom shared',
+    'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
@@ -266,15 +268,24 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'position') != null) 'moved it',
     if (_change(details, 'color') case (_, final to))
       to == null ? 'took its color away' : 'gave it the color $to',
+    if (_change(details, 'hidden_in_list') case (_, final to))
+      to == true ? 'hid it in the people list' : 'showed it in the people list',
   ];
-  if (_change(details, 'permissions') case (final from, final to)) {
-    final old = _names(from), now = _names(to);
-    final added = now.difference(old), dropped = old.difference(now);
-    if (added.isNotEmpty) {
-      parts.add('now allows: ${_words(session, added, isHere: false)}');
-    }
-    if (dropped.isNotEmpty) {
-      parts.add('no longer allows: ${_words(session, dropped, isHere: false)}');
+  for (final (list, now, before) in const [
+    ('permissions', 'now allows', 'no longer allows'),
+    ('always', 'now always allows', 'no longer always allows'),
+    ('never', 'now never lets them', 'no longer says never about'),
+  ]) {
+    if (_change(details, list) case (final from, final to)) {
+      final old = _names(from), names = _names(to);
+      for (final (what, changed) in [
+        (now, names.difference(old)),
+        (before, old.difference(names)),
+      ]) {
+        if (changed.isNotEmpty) {
+          parts.add('$what: ${_words(session, changed, isHere: false)}');
+        }
+      }
     }
   }
   if (_change(details, 'limits') case (final Json from, final Json to)) {
