@@ -149,7 +149,7 @@ pub async fn add_all(
 /// kept out of it. Otherwise only the owner and administrators still see them.
 pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Place) -> Result<()> {
     let everyone = roles::everyone(db, server_id).await?;
-    let member = Access::of_role(db, server_id, everyone).await?;
+    let member = Access::of_roles(db, server_id, &[everyone]).await?;
     let (held, rules) = match place {
         Place::Channel(id) => (member.channel(id), overrides::in_force(db, id).await?),
         Place::Group(id) => (member.group(id), overrides::in_force_in_group(db, id).await?),

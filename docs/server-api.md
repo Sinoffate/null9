@@ -654,7 +654,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -1584,7 +1584,7 @@ and nothing is saved.
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/access/{user}` | `explain_access` in the channel |
-| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below. With a role also `channel_id=` or `group_id=`, as if it were held only there |
+| `GET /servers/{server}/preview?role_id=`, `?role_ids=` or `?user_id=` | `explain_access`, and roles or a person ranked below. With `role_id` also `channel_id=` or `group_id=`, as if it were held only there |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
 overrides are a group's, and names that group. It can be the one around the channel's own. Each entry in `permissions` has `permission`, `allowed`,
@@ -1618,7 +1618,14 @@ lists their roles that say [who may act on them](#who-may-act-on-a-role-and-who-
 theirs is a giver.
 
 `preview` gives the `permissions`, `own_only`, `hands_out` and `limits` that a role or person has in the server, and the `permissions` in each of
-the `channels` they can see.
+the `channels` they can see. `role_ids` takes several roles with commas between them, and answers for someone who
+has all of them in the whole server. What everyone may do always counts too.
+
+To see the same before a change is saved, add `see_as=`, with one or more roles like `role_ids`, to a
+[trial run](#trying-a-change-first) or to that [of a role](#limits-for-roles). The answer then also has `seen`, with two
+such previews: `before` and `after` the change. This takes what the change itself takes, and what `preview` takes.
+Without `dry_run=true` it is refused with `400`, and nothing is saved. It does not work for giving someone a role in
+one channel or group, because that changes nothing for the role.
 
 All of these leave out channels that the person asking cannot see. Apps say so every
 time, because saying it only sometimes would give a hidden channel away.

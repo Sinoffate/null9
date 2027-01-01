@@ -169,15 +169,19 @@ impl Access {
         Ok(all.collect())
     }
 
-    /// What a member would have with only this role, and the one everybody has.
-    pub async fn of_role(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Self> {
+    /// What a member would have with only these roles, and the one everybody has.
+    pub async fn of_roles(
+        db: &mut PgConnection,
+        server_id: Uuid,
+        role_ids: &[Uuid],
+    ) -> Result<Self> {
         let roles: Vec<Held> = sqlx::query_as(concat!(
             "SELECT id, position, permissions, always, never, own_only, ",
             limit_columns!(),
-            " FROM roles WHERE server_id = $1 AND (position = 0 OR id = $2)",
+            " FROM roles WHERE server_id = $1 AND (position = 0 OR id = ANY($2))",
         ))
         .bind(server_id)
-        .bind(role_id)
+        .bind(role_ids)
         .fetch_all(&mut *db)
         .await?;
         // Nobody has the nil id, so no exceptions apply.
@@ -202,8 +206,7 @@ impl Access {
         .bind(role_id)
         .fetch_one(&mut *db)
         .await?;
-        // Nobody has the nil id, and no role either, so only what everybody has is left.
-        let mut access = Self::of_role(db, server_id, Uuid::nil()).await?;
+        let mut access = Self::of_roles(db, server_id, &[]).await?;
         for place in places_reached(db, place).await? {
             access.hold_in(place, role.clone());
         }

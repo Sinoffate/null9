@@ -239,13 +239,13 @@ async fn change(
             let channels = access.visible_channels(&mut tx).await?;
             tx.rollback().await?;
             return Ok(
-                Json(previews::role_effect(&before, &after, &channels, None)).into_response()
+                Json(previews::role_effect(&before, &after, &channels, None, None)).into_response()
             );
         }
     }
     if trial.dry_run {
         tx.rollback().await?;
-        return Ok(Json(previews::role_effect(&before, &before, &[], None)).into_response());
+        return Ok(Json(previews::role_effect(&before, &before, &[], None, None)).into_response());
     }
     if changed {
         let action = if give { "role_given" } else { "role_taken" };

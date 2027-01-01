@@ -483,7 +483,7 @@ pub async fn update(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
-    Query(trial): Query<Trial>,
+    Query(mut trial): Query<Trial>,
     Json(body): Json<Update>,
 ) -> Result<Response> {
     let name = body.name.map(|n| text::name("The channel name", &n, 60)).transpose()?;
@@ -520,7 +520,7 @@ pub async fn update(
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
     let allows_visitors = body.allows_visitors.unwrap_or(allowed_visitors);
     let form_only = body.form_only.unwrap_or(old_form_only);
-    let before = Settings::of_channel(&mut tx, channel_id).await?;
+    let before = trial.start(&mut tx, &access, Place::Channel(channel_id)).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
     // A move alone never changes who can get in: the channel keeps what it had.
@@ -670,7 +670,7 @@ pub async fn update(
     let after = Settings::of_channel(&mut tx, channel_id).await?;
     let closes = allowed_visitors && !allows_visitors && !trial.dry_run;
     let place = Place::Channel(channel_id);
-    let done = previews::finish(tx, &access, trial, &before, &after, place).await?;
+    let done = previews::finish(tx, &access, trial, before, &after, place).await?;
     if closes {
         // Those inside have to go already. This is for when it is allowed again at once.
         app.knocks.end_visits(channel_id);
@@ -832,7 +832,7 @@ pub async fn update_group(
     app: State,
     caller: Caller,
     Path((server_id, group_id)): Path<(Uuid, Uuid)>,
-    Query(trial): Query<Trial>,
+    Query(mut trial): Query<Trial>,
     Json(body): Json<UpdateGroup>,
 ) -> Result<Response> {
     let name = body.name.map(|n| text::name("The group name", &n, 60)).transpose()?;
@@ -843,7 +843,7 @@ pub async fn update_group(
             .bind(group_id)
             .fetch_one(&mut *tx)
             .await?;
-    let before = Settings::of_group(&mut tx, group_id).await?;
+    let before = trial.start(&mut tx, &access, Place::Group(group_id)).await?;
     let parent = body.parent_id.unwrap_or(old_parent);
     let moved = parent != old_parent;
     // As for a channel, a move alone never changes who can get in.
@@ -929,7 +929,7 @@ pub async fn update_group(
     }
     let after = Settings::of_group(&mut tx, group_id).await?;
     let place = Place::Group(group_id);
-    if let Some(effect) = previews::tried(&mut tx, &access, trial, &before, &after, place).await? {
+    if let Some(effect) = previews::tried(&mut tx, &access, trial, before, &after, place).await? {
         tx.rollback().await?;
         return Ok(Json(effect).into_response());
     }

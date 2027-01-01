@@ -133,6 +133,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// Whether a preview takes several roles, and a trial run says what some roles would see.
+    has_role_previews: bool,
     /// So that an app can tell that groups can lie in other groups.
     has_inner_groups: bool,
     /// The same for forms of a channel.
@@ -310,6 +312,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_role_previews: true,
         has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
