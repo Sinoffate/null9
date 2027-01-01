@@ -13,6 +13,8 @@ String _showBlock(MessageBlock block) => switch (block) {
   CodeBlock(:final code, :final info) => 'code[$info]($code)',
   QuoteBlock(:final blocks) => 'quote(${_show(blocks)})',
   ListBlock(:final items) => 'list(${items.map(_showItem).join('; ')})',
+  TableBlock(:final rows) =>
+    'table(${rows.map((row) => row.map((cell) => cell.map(_showRun).join()).join(', ')).join('; ')})',
 };
 
 String _showItem(ListItem item) => [?item.number, _show(item.blocks)].join(' ');
@@ -38,6 +40,10 @@ String _plain(List<MessageBlock> blocks) => [
       QuoteBlock(:final blocks) => _plain(blocks),
       ListBlock(:final items) => [
         for (final item in items) '${item.number ?? ''} ${_plain(item.blocks)}',
+      ].join(' '),
+      TableBlock(:final rows) => [
+        for (final row in rows)
+          for (final cell in row) cell.map((run) => run.text).join(),
       ].join(' '),
     },
 ].join(' ');

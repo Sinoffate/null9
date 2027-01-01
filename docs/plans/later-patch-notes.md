@@ -72,6 +72,12 @@ without the switch "Try what comes after 0.5.0", which
 - **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
   message as a text file. "Keep it as text" undoes that, if the text fits into a message. Type over
   the name to give the file another one.
+- **Tables.** Copy cells from a spreadsheet or a web page and paste them, and they go with your message as a
+  table. "Keep it as text" undoes that. You can also type one, with lines such as `| Name | Points |`. Press a
+  heading to sort: only you see it sorted. A wide table scrolls in its own box.
+- "Copy as a table" puts a table back into a spreadsheet. A cell that would start a formula there gets a mark
+  in front, so that it calculates nothing. Up to 12 columns and 50 rows fit into a message, and a larger table
+  goes along as a file, whose preview is a table too. Older versions of the app show the lines with the bars.
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
   copy it. Press a line number to copy a link that leads others to that line. Long lines go on to the
   side, or below each other with "Break long lines". Ctrl+G goes to a line by its number.

@@ -23,7 +23,7 @@ String spokenText(String body, String? Function(String userId) nameOf) {
     _codeOrHidden,
     (match) => match[0]!.startsWith('|') ? ' spoiler ' : match[0]!,
   );
-  return _shorten(_calm(_blocks(parseMessage(shown), nameOf)));
+  return _shorten(_calm(_blocks(parseMessage(shown, hasTables: true), nameOf)));
 }
 
 /// A name that someone chose, for a voice.
@@ -38,6 +38,7 @@ String _blocks(
       switch (block) {
         ParagraphBlock(:final runs) => _runs(runs, nameOf),
         CodeBlock() => 'code',
+        TableBlock() => 'table',
         QuoteBlock(:final blocks) => _blocks(blocks, nameOf),
         ListBlock(:final items) => _join([
           for (final item in items) _blocks(item.blocks, nameOf),

@@ -5,6 +5,17 @@ import 'dart:typed_data';
 import 'image_check.dart';
 import 'photo_details.dart';
 
+/// A table that someone pasted into a message.
+class OutgoingTable {
+  const OutgoingTable(this.rows, {required this.inMessage});
+
+  /// The first one is the heading. All have as many cells.
+  final List<List<String>> rows;
+
+  /// The lines that it goes with in the text of the message. Null if it goes as a file.
+  final String? inMessage;
+}
+
 /// A file that someone added to a message, before the server has it.
 class OutgoingFile {
   OutgoingFile({
@@ -14,6 +25,7 @@ class OutgoingFile {
     this.isCleaned = false,
     this.gifId,
     this.pastedText,
+    this.table,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
 
@@ -37,6 +49,10 @@ class OutgoingFile {
 
   /// What it was made from, if someone pasted a long text. Null for any other file.
   final String? pastedText;
+
+  /// Set if what was pasted is a table. `withTables` puts it into the text of the message, if it
+  /// goes there.
+  final OutgoingTable? table;
 
   /// What the server calls it, once it was announced.
   String? id;

@@ -61,10 +61,16 @@ OutgoingFile pastedFile(String text, {String? name}) {
   );
 }
 
-/// Notices long text that arrives in a field at once, however it was pasted, and takes it out
-/// again if [take] wants it.
+/// Whether [text] can have a table from a spreadsheet in it. Reading it says more.
+bool mayBeTable(String text) => text.contains('\t') && text.contains('\n');
+
+/// Notices text that arrives in a field at once, however it was pasted, and takes it out again
+/// if [take] wants it. It looks at long text, or at whatever [looksAt] says.
 class LongPasteFormatter extends TextInputFormatter {
-  LongPasteFormatter(this.take);
+  LongPasteFormatter(this.take, {this.looksAt = isLongPaste});
+
+  /// Must also hold for any text that has one in it for which it holds.
+  final bool Function(String text) looksAt;
 
   /// Answers whether it took the text.
   final bool Function(String text) take;
@@ -79,15 +85,15 @@ class LongPasteFormatter extends TextInputFormatter {
   ) {
     final old = oldValue.text;
     final now = newValue.text;
-    if (!isLongPaste(now)) {
-      if (isLongPaste(old)) _before = old;
+    if (!looksAt(now)) {
+      if (looksAt(old)) _before = old;
       return newValue;
     }
     if (now == old || now == _before) return newValue;
     final (from, to) = _placeOf(oldValue, now);
     final end = now.length - (old.length - to);
     final added = now.substring(from, end);
-    if (!isLongPaste(added) || !take(added)) return newValue;
+    if (!looksAt(added) || !take(added)) return newValue;
     return TextEditingValue(
       text: now.replaceRange(from, end, ''),
       selection: TextSelection.collapsed(offset: from),

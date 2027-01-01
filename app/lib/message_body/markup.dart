@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:markdown/markdown.dart' as md;
 
 import '../files/line_link.dart';
+import 'table_text.dart';
 import 'web_link.dart';
 
 /// A message split into the parts that the app draws.
@@ -41,6 +42,13 @@ class ListItem {
   /// numbered questions, so the app never renumbers a list.
   final String? number;
   final List<MessageBlock> blocks;
+}
+
+class TableBlock extends MessageBlock {
+  const TableBlock(this.rows);
+
+  /// The heading and what is below it, each with as many cells.
+  final List<List<List<TextRun>>> rows;
 }
 
 /// Text in one style.
@@ -84,6 +92,9 @@ const _maxLength = 16000;
 const _maxBlocks = 600;
 const _maxRuns = 2000;
 
+/// In all tables of a message together. One can have the most rows and columns.
+const _maxCells = mostColumns * (mostRows + 1);
+
 const _maxDepth = 8;
 
 /// A line that opens more than 20 quotes or lists at once.
@@ -98,24 +109,27 @@ final _absurdNesting = RegExp(
 /// Where Markdown would change or hide what someone typed, this follows the typed
 /// text instead.
 ///
-/// Headings, tables, HTML, images and link definitions are not formatting here and
+/// Headings, HTML, images and link definitions are not formatting here and
 /// stay as typed.
 ///
 /// [emoji] has the names of the server's emoji that count, in small letters. [hasLineLinks]
-/// says whether a [LineLink] can be pressed.
+/// says whether a [LineLink] can be pressed, and [hasTables] whether lines with bars make a
+/// table.
 List<MessageBlock> parseMessage(
   String text, {
   Set<String> emoji = const {},
   bool hasLineLinks = false,
+  bool hasTables = false,
 }) {
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
-      blockSyntaxes: const [
-        md.EmptyBlockSyntax(),
-        md.FencedCodeBlockSyntax(),
-        _QuoteSyntax(),
-        _ListSyntax(),
-        md.ParagraphSyntax(),
+      blockSyntaxes: [
+        const md.EmptyBlockSyntax(),
+        const md.FencedCodeBlockSyntax(),
+        const _QuoteSyntax(),
+        const _ListSyntax(),
+        if (hasTables) const _TableSyntax(),
+        const md.ParagraphSyntax(),
       ],
       inlineSyntaxes: [
         _AsTypedSyntax(),
@@ -137,6 +151,7 @@ List<MessageBlock> parseMessage(
     final blocks = reader.blocks(document.parse(text), 0);
     if (!reader.tooDeep &&
         reader.blockCount <= _maxBlocks &&
+        reader.cellCount <= _maxCells &&
         reader.runCount <= _maxRuns) {
       return blocks;
     }
@@ -145,6 +160,22 @@ List<MessageBlock> parseMessage(
     ParagraphBlock([TextRun(withoutHiddenControls(text))]),
   ];
 }
+
+/// The tables in [blocks], also those in quotes and lists.
+List<TableBlock> tablesIn(List<MessageBlock> blocks) => [
+  for (final block in blocks)
+    ...switch (block) {
+      TableBlock() => [block],
+      QuoteBlock(:final blocks) => tablesIn(blocks),
+      ListBlock(:final items) => [
+        for (final item in items) ...tablesIn(item.blocks),
+      ],
+      ParagraphBlock() || CodeBlock() => const <TableBlock>[],
+    },
+];
+
+/// Whether [text] can have a table at all. Most messages are done with this.
+bool mayHoldTable(String text) => text.contains('|') && text.contains('\n');
 
 final _hiddenControls = RegExp(
   '[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]',
@@ -161,6 +192,7 @@ String withVisibleControls(String code) =>
 
 class _Reader {
   int blockCount = 0;
+  int cellCount = 0;
   int runCount = 0;
   bool tooDeep = false;
 
@@ -191,9 +223,24 @@ class _Reader {
                 ),
             ]),
           );
+        case 'table':
+          result.add(
+            TableBlock([
+              for (final row in children.cast<md.Element>())
+                [
+                  for (final cell in row.children!.cast<md.Element>())
+                    _cell(cell.children ?? const []),
+                ],
+            ]),
+          );
       }
     }
     return result;
+  }
+
+  List<TextRun> _cell(List<md.Node> nodes) {
+    cellCount++;
+    return _paragraph(nodes)?.runs ?? const [];
   }
 
   static CodeBlock _code(md.Element pre) {
@@ -453,6 +500,54 @@ class _ListSyntax extends md.BlockSyntax {
     for (var i = 0; i < lines; i++) {
       parser.advance();
     }
+  }
+}
+
+/// Lines such as `| Name | Points |`, one below the other. The first is the heading.
+///
+/// What is no table, or too large for one, stays as typed.
+class _TableSyntax extends md.BlockSyntax {
+  const _TableSyntax();
+
+  @override
+  RegExp get pattern => throw UnsupportedError('A table is more than a line.');
+
+  @override
+  bool canParse(md.BlockParser parser) =>
+      cellsOf(parser.current.content) != null &&
+      switch (parser.peek(1)) {
+        final next? => cellsOf(next.content) != null,
+        null => false,
+      };
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final typed = <String>[];
+    final rows = <List<String>>[];
+    while (!parser.isDone) {
+      final cells = cellsOf(parser.current.content);
+      if (cells == null) break;
+      typed.add(parser.current.content);
+      rows.add(cells);
+      parser.advance();
+    }
+    if (isBelowHeading(rows[1])) rows.removeAt(1);
+    final width = rows.first.length;
+    if (rows.length < 2 ||
+        rows.length > mostRows + 1 ||
+        width > mostColumns ||
+        rows.any((row) => row.length > width)) {
+      return md.Element('p', [md.UnparsedContent(typed.join('\n'))]);
+    }
+    return md.Element('table', [
+      for (final row in rows)
+        md.Element('row', [
+          for (var at = 0; at < width; at++)
+            md.Element('cell', [
+              md.UnparsedContent(at < row.length ? row[at] : ''),
+            ]),
+        ]),
+    ]);
   }
 }
 

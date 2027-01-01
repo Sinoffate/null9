@@ -104,6 +104,36 @@ void main() {
     return color;
   }
 
+  testWidgets('shows the start of a table as a table', (tester) async {
+    await show(
+      tester,
+      [
+        'Name;Points',
+        for (var row = 1; row <= 30; row++) 'Player $row;"$row,5"',
+      ].join('\r\n'),
+      name: 'points.CSV',
+    );
+    expect(find.text('Name'), findsOneWidget);
+    expect(find.text('Player 10'), findsOneWidget);
+    expect(find.text('10,5'), findsOneWidget);
+    expect(find.text('Player 11'), findsNothing);
+    expect(find.text('Show all 31 lines'), findsOneWidget);
+  });
+
+  testWidgets('shows a small table without more to open', (tester) async {
+    await show(tester, 'a,b\nc,=1+\u202E1', name: 'a.csv');
+    expect(find.text('c'), findsOneWidget);
+    expect(find.text('=1+[U+202E, turns text]1'), findsOneWidget);
+    expect(find.textContaining('Show'), findsNothing);
+  });
+
+  testWidgets('shows lines where a file holds no table', (tester) async {
+    await show(tester, 'a,b\nc', name: 'a.csv');
+    expect(find.text('a,b'), findsOneWidget);
+    await show(tester, 'a,b\nc,d', name: 'a.txt');
+    expect(find.text('a,b'), findsOneWidget);
+  });
+
   testWidgets('shows the first ten lines with numbers', (tester) async {
     await show(tester, _log(3000));
     expect(find.text('game.log'), findsOneWidget);

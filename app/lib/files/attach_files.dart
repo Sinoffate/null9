@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/markup.dart';
+import '../message_body/table_text.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart' show hasLargeText;
 import '../theme/palette.dart';
@@ -13,6 +15,7 @@ import 'file_saver.dart';
 import 'file_settings.dart';
 import 'long_paste.dart';
 import 'outgoing_file.dart';
+import 'pasted_table.dart';
 
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
@@ -59,7 +62,7 @@ class _AttachButtonState extends State<AttachButton> {
       context,
       widget.picker,
       maxFileBytes: maxFileBytes,
-      noRoom: () => files.value.length < filesPerMessage
+      noRoom: () => withTables('', files.value).files.length < filesPerMessage
           ? null
           : 'A message can hold $filesPerMessage files.',
       add: (file) => files.value = [...files.value, file],
@@ -192,12 +195,15 @@ Future<bool> _askAnyway(BuildContext context, String name) async {
 
 /// The files that go with the message someone is writing.
 class AttachedFiles extends StatelessWidget {
-  const AttachedFiles({super.key, required this.files, this.asText});
+  const AttachedFiles({super.key, required this.files, this.asText, this.cut});
 
   final ValueNotifier<List<OutgoingFile>> files;
 
   /// See [PasteChoices.asText].
   final VoidCallback? Function(OutgoingFile file)? asText;
+
+  /// See [PasteChoices.cut].
+  final OutgoingFile? Function(OutgoingFile file)? cut;
 
   void _replace(OutgoingFile file, OutgoingFile? by) => files.value = [
     for (final other in files.value)
@@ -212,7 +218,25 @@ class AttachedFiles extends StatelessWidget {
       spacing: 4,
       children: [
         for (final file in all)
-          if (file.pastedText case final text?)
+          if (file.table case final table? when table.inMessage != null)
+            TableBox(
+              key: ObjectKey(file),
+              table: table,
+              onRemove: () => _replace(file, null),
+              asText: asText?.call(file),
+            )
+          else if (file.table != null)
+            LargeTableBox(
+              key: ObjectKey(file),
+              file: file,
+              onRemove: () => _replace(file, null),
+              onCut: switch (cut?.call(file)) {
+                final less? => () => _replace(file, less),
+                null => null,
+              },
+              asText: asText?.call(file),
+            )
+          else if (file.pastedText case final text?)
             _PasteBox(
               // The same object for as long as only the name changes.
               key: ObjectKey(text),
@@ -395,7 +419,9 @@ class PasteChoices {
   const PasteChoices._({
     required this.formatters,
     required this.asText,
+    required this.cut,
     required this.note,
+    required this.tableNote,
   });
 
   final List<TextInputFormatter> formatters;
@@ -403,12 +429,19 @@ class PasteChoices {
   /// Puts what was pasted back into the message. Answers null if it doesn't fit there.
   final VoidCallback? Function(OutgoingFile file) asText;
 
+  /// A table that is too large, with only as much as a message can show. Null if that doesn't
+  /// help.
+  final OutgoingFile? Function(OutgoingFile file) cut;
+
   /// Offers to make text a file again that was kept as text. Null if there is none.
   final Widget? Function() note;
+
+  /// Says for below the field that its text becomes a table, or offers it. Null if neither.
+  final Widget? Function() tableNote;
 }
 
 /// Has a long text that someone pastes into the field in [builder] go with the message as a
-/// file. It stays text if the file could not be sent.
+/// file, and rows from a spreadsheet as a table. It stays text if the file could not be sent.
 class LongPastes extends StatefulWidget {
   const LongPastes({
     super.key,
@@ -437,19 +470,56 @@ class LongPastes extends StatefulWidget {
 
 class _LongPastesState extends State<LongPastes> {
   late final _choices = PasteChoices._(
-    formatters: [LongPasteFormatter(_take)],
+    formatters: [
+      LongPasteFormatter(_takeTable, looksAt: mayBeTable),
+      LongPasteFormatter(_take),
+    ],
     asText: _asText,
+    cut: (file) => cutTable(file, fits: _fitsBelow),
     note: _note,
+    tableNote: _tableNote,
   );
 
   /// What the person kept as text.
   String? _kept;
 
+  /// The same for a table, with all of the text that it stands in since.
+  ({String pasted, int at, String all})? _keptTable;
+
+  /// Whether [lines] fit into the message below its text and the tables that are there.
+  bool _fitsBelow(String lines) => widget.fits(
+    '${withTables(widget.text.text, widget.files?.value ?? const []).text}\n$lines',
+  );
+
+  bool _takeTable(String pasted) {
+    final TextEditingValue(:text, :selection) = widget.text.value;
+    if (selection.isValid && isInCode(text, selection.start)) return false;
+    return _addTable(pasted);
+  }
+
+  bool _addTable(String pasted) {
+    final LongPastes(:files, :maxFileBytes) = widget;
+    if (files == null || !FileSettings.takesPastes(context)) return false;
+    final rows = pastedRows(pasted);
+    if (rows == null) return false;
+    final file = tableToSend(pasted, rows, fits: _fitsBelow);
+    if (file.table!.inMessage == null &&
+        (maxFileBytes == null ||
+            file.size > maxFileBytes ||
+            withTables('', files.value).files.length >= filesPerMessage)) {
+      return false;
+    }
+    files.value = [...files.value, file];
+    return true;
+  }
+
   bool _take(String pasted) {
     final LongPastes(:files, :maxFileBytes) = widget;
     if (files == null || maxFileBytes == null) return false;
     if (!FileSettings.takesPastes(context)) return false;
-    if (files.value.length >= filesPerMessage) return false;
+    if (withTables('', files.value).files.length >= filesPerMessage) {
+      return false;
+    }
     final file = pastedFile(pasted);
     if (file.size > maxFileBytes) return false;
     files.value = [...files.value, file];
@@ -476,8 +546,29 @@ class _LongPastesState extends State<LongPastes> {
         text: all,
         selection: TextSelection.collapsed(offset: from + pasted.length),
       );
-      _kept = pasted;
+      file.table == null
+          ? _kept = pasted
+          : _keptTable = (pasted: pasted, at: from, all: all);
     };
+  }
+
+  Widget? _tableNote() {
+    final text = widget.text.text;
+    if (_keptTable case final kept? when kept.all == text) {
+      return TableNote(
+        onTable: () {
+          if (!_addTable(kept.pasted)) return;
+          _keptTable = null;
+          widget.text.value = TextEditingValue(
+            text: text.replaceRange(kept.at, kept.at + kept.pasted.length, ''),
+            selection: TextSelection.collapsed(offset: kept.at),
+          );
+        },
+      );
+    }
+    if (!mayHoldTable(text) || !FileSettings.takesPastes(context)) return null;
+    final blocks = parseMessage(text.trim(), hasTables: true);
+    return tablesIn(blocks).isEmpty ? null : const TableNote();
   }
 
   Widget? _note() {

@@ -16,7 +16,11 @@ class MessageCopyDelegate extends StaticSelectionContainerDelegate {
       for (final part in selectables) ?part.getSelectedContent()?.plainText,
     ];
     if (parts.isEmpty) return null;
-    final selected = parts.fold(0, (sum, part) => sum + part.length);
+    // Not by the letters in the parts, because a table puts tabs between its cells.
+    final range = getSelection();
+    final selected = range == null
+        ? 0
+        : (range.endOffset - range.startOffset).abs();
     return SelectedContent(
       plainText: selected == contentLength
           ? typedText()

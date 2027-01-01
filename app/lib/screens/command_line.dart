@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../files/pasted_table.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
@@ -254,7 +255,14 @@ class _CommandLineState extends State<CommandLine> {
   Widget _status(Channel? channel) {
     final palette = context.palette;
     final style = TextStyle(fontSize: 14, color: palette.muted);
-    final over = isCommand(_text.text) ? 0 : tooLong(_text.text.trim());
+    final over = isCommand(_text.text)
+        ? 0
+        : tooLong(
+            withTables(
+              _text.text,
+              _session.timeline?.draftFiles.value ?? const [],
+            ).text,
+          );
     if (over > 0) {
       return Text(
         '$over characters too long to send.',
@@ -396,6 +404,7 @@ class _CommandLineState extends State<CommandLine> {
                         builder: (_, _) => AttachedFiles(
                           files: timeline.draftFiles,
                           asText: pastes.asText,
+                          cut: pastes.cut,
                         ),
                       ),
                     ),
@@ -469,6 +478,18 @@ class _CommandLineState extends State<CommandLine> {
                   _sendButton,
               ],
             ),
+          ),
+          ListenableBuilder(
+            listenable: _text,
+            builder: (_, _) => switch (pastes.tableNote()) {
+              final note? => Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.isPhone ? 14 : 24,
+                ),
+                child: note,
+              ),
+              null => const SizedBox.shrink(),
+            },
           ),
           Padding(
             padding: widget.isPhone

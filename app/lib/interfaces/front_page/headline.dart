@@ -37,6 +37,8 @@ String _wordsOf(List<MessageBlock> blocks, String Function(String id) nameOf) =>
               run.mention ? '@${nameOf(run.text)}' : run.text,
           ].join(),
           CodeBlock(:final code) => code,
+          // Its lines stay as typed here.
+          TableBlock() => '',
           QuoteBlock(:final blocks) => _wordsOf(blocks, nameOf),
           ListBlock(:final items) => [
             for (final item in items) _wordsOf(item.blocks, nameOf),
