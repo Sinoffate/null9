@@ -150,6 +150,7 @@ void main() {
         'manage_channels',
         'delete_channels',
         'arrange_channels',
+        'give_roles',
         'change_channel_permissions',
         'explain_access',
       });

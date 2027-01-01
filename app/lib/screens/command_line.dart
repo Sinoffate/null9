@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
-import '../files/outgoing_file.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
@@ -312,19 +311,14 @@ class _CommandLineState extends State<CommandLine> {
       text: _text,
       maxFileBytes: maxBytes,
       fits: (text) => tooLong(text.trim()) <= 0,
-      builder: (context, formatters, asText) => _line(
-        context,
-        formatters: formatters,
-        asText: asText,
-        maxBytes: maxBytes,
-      ),
+      builder: (context, pastes) =>
+          _line(context, pastes: pastes, maxBytes: maxBytes),
     );
   }
 
   Widget _line(
     BuildContext context, {
-    required List<TextInputFormatter> formatters,
-    required VoidCallback? Function(OutgoingFile file) asText,
+    required PasteChoices pastes,
     required int? maxBytes,
   }) {
     final palette = context.palette;
@@ -360,8 +354,18 @@ class _CommandLineState extends State<CommandLine> {
               padding: EdgeInsets.symmetric(
                 horizontal: widget.isPhone ? 14 : 24,
               ),
-              child: VoiceBar(timeline: timeline, onSent: widget.onSent),
+              child: VoiceBar.of(timeline, onSent: widget.onSent),
             ),
+          ListenableBuilder(
+            listenable: _text,
+            builder: (_, _) => switch (pastes.note()) {
+              final note? => Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                child: note,
+              ),
+              null => const SizedBox.shrink(),
+            },
+          ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
               valueListenable: timeline.draftFiles,
@@ -373,7 +377,7 @@ class _CommandLineState extends State<CommandLine> {
                         listenable: _text,
                         builder: (_, _) => AttachedFiles(
                           files: timeline.draftFiles,
-                          asText: asText,
+                          asText: pastes.asText,
                         ),
                       ),
                     ),
@@ -399,7 +403,7 @@ class _CommandLineState extends State<CommandLine> {
                   ),
                 ),
                 Expanded(
-                  child: _field(channel, formatters, mayWrite: mayWrite),
+                  child: _field(channel, pastes.formatters, mayWrite: mayWrite),
                 ),
                 if (timeline != null &&
                     (maxBytes != null ||
@@ -423,7 +427,10 @@ class _CommandLineState extends State<CommandLine> {
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
-                  RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),
+                  RecordVoiceButton(
+                    draft: timeline.voiceDraft,
+                    maxFileBytes: maxBytes,
+                  ),
                 // On the keyboard of a phone it is hard to find.
                 if (widget.isPhone && _text.text.isEmpty)
                   IconButton(

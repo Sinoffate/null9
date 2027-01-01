@@ -77,6 +77,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pick_ban;
 mod picks;
 mod pins;
 mod place_roles;
@@ -95,6 +96,7 @@ pub mod reports;
 mod role_limits;
 mod roles;
 mod rounds;
+mod secret_roles;
 mod security_keys;
 mod seerr;
 mod servers;
@@ -511,6 +513,27 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/rounds/{round}/bingo/verdict", post(games::judge_bingo))
         .route("/channels/{channel}/rounds/{round}/bingo/judge", put(games::become_judge))
         .route("/channels/{channel}/rounds/{round}/bingo/deal", post(games::deal_again))
+        .route("/channels/{channel}/round/pick-and-ban", post(games::start_pick_ban))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/look", put(games::look))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/choice", put(games::choose))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/decider", put(games::decide))
+        .route("/channels/{channel}/round/secret-roles", post(rounds::start_secret_roles))
+        .route("/channels/{channel}/rounds/{round}/roles", put(rounds::change_roles))
+        .route("/channels/{channel}/rounds/{round}/deal", post(rounds::deal))
+        .route(
+            "/channels/{channel}/rounds/{round}/night",
+            put(rounds::start_night).delete(rounds::end_night),
+        )
+        .route("/channels/{channel}/rounds/{round}/pick", put(rounds::pick))
+        .route(
+            "/channels/{channel}/rounds/{round}/player",
+            put(rounds::join_game).delete(rounds::leave_game),
+        )
+        .route("/channels/{channel}/rounds/{round}/players/{user}", delete(rounds::take_out))
+        .route(
+            "/channels/{channel}/rounds/{round}/players/{user}/out",
+            put(rounds::set_out).delete(rounds::set_in),
+        )
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",
@@ -585,6 +608,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))
         .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/post", delete(planned::remove_post))
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
@@ -614,6 +638,14 @@ fn router(app: App) -> Router {
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
+        .route(
+            "/me/direct/backup",
+            get(direct::show_backup)
+                .put(direct::replace_backup)
+                .delete(direct::delete_backup)
+                .layer(direct::backup_body_limit()),
+        )
+        .route("/me/direct/backup/parts", post(direct::announce_part))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
         .route("/me/direct/devices/{session}/approve", post(direct::approve))
@@ -648,6 +680,10 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route(
+            "/api/v1/me/direct/backup/parts/{part}/content",
+            get(direct::download_part).put(direct::upload_part),
+        )
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route(
             "/api/v1/servers/{server}/sound-packs",

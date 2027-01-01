@@ -74,7 +74,11 @@ class _PersonFieldState extends State<PersonField> {
         takesFocus: false,
       ),
       onPressed: () => _choose((id: member.id, name: member.displayName)),
-      child: Text(isOwn ? '${member.displayName}, you' : member.displayName),
+      child: Text(
+        isOwn ? '${member.displayName}, you' : member.displayName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 
@@ -342,54 +346,51 @@ class _FieldMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return LayoutBuilder(
-      builder: (context, box) => MenuAnchor(
-        controller: controller,
-        onOpen: onOpen,
-        style: MenuStyle(
-          minimumSize: WidgetStatePropertyAll(Size(box.maxWidth, 0)),
-          maximumSize: WidgetStatePropertyAll(
-            Size(box.maxWidth < 260 ? 260 : box.maxWidth, 340),
+    return MenuAnchor(
+      // Otherwise long names run out of the menu.
+      crossAxisUnconstrained: false,
+      controller: controller,
+      onOpen: onOpen,
+      style: const MenuStyle(
+        maximumSize: WidgetStatePropertyAll(Size(320, 340)),
+      ),
+      menuChildren: children,
+      builder: (context, menu, _) => Semantics(
+        label: label,
+        value: value,
+        button: true,
+        enabled: isEnabled,
+        excludeSemantics: true,
+        onTap: !isEnabled
+            ? null
+            : () => menu.isOpen ? menu.close() : menu.open(),
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            minimumSize: const Size(48, 44),
+            textStyle: TextStyle(fontFamily: palette.font, fontSize: 16),
           ),
-        ),
-        menuChildren: children,
-        builder: (context, menu, _) => Semantics(
-          label: label,
-          value: value,
-          button: true,
-          enabled: isEnabled,
-          excludeSemantics: true,
-          onTap: !isEnabled
+          onPressed: !isEnabled
               ? null
               : () => menu.isOpen ? menu.close() : menu.open(),
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              minimumSize: const Size(48, 44),
-              textStyle: TextStyle(fontFamily: palette.font, fontSize: 16),
-            ),
-            onPressed: !isEnabled
-                ? null
-                : () => menu.isOpen ? menu.close() : menu.open(),
-            child: Row(
-              spacing: 8,
-              children: [
-                if (caption case final caption?)
-                  Text(
-                    caption,
-                    style: TextStyle(fontSize: 14, color: palette.muted),
-                  ),
-                ?picture,
-                Expanded(
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          child: Row(
+            spacing: 8,
+            children: [
+              if (caption case final caption?)
+                Text(
+                  caption,
+                  style: TextStyle(fontSize: 14, color: palette.muted),
                 ),
-                const Icon(Icons.expand_more, size: 20),
-              ],
-            ),
+              ?picture,
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Icon(Icons.expand_more, size: 20),
+            ],
           ),
         ),
       ),

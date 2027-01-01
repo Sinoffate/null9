@@ -142,6 +142,7 @@ class CommandPlaces {
     required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    required this.check,
     required this.leave,
     required this.openCall,
     required this.search,
@@ -177,6 +178,9 @@ class CommandPlaces {
   final Future<void> Function()? stopCamera;
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
+
+  /// Finds out why a call sounds bad.
+  final void Function() check;
   final Future<void> Function() leave;
   final void Function() openCall;
   final void Function() search;
@@ -592,6 +596,7 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
     if (to.sleepTimer case final timer?)
       Command.about(
         'sleep',

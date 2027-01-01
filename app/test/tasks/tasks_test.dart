@@ -531,4 +531,40 @@ void main() {
     expect(find.byType(TasksView), findsNothing);
     expect(find.byType(MessageTile), findsNothing);
   });
+
+  testWidgets('on a phone, a call stays in reach while a task is made', (
+    tester,
+  ) async {
+    await opened.open(tester, size: phone);
+    await opened.session.joinCall(opened.session.channelHere('room')!);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('netcode'));
+    await tapOn(tester, find.byTooltip('Add a task'));
+    Finder ofCall(String label) => find.bySemanticsLabel(label).hitTestable();
+    expect(find.text('Make a task'), findsOneWidget);
+    expect(ofCall('Mute'), findsOneWidget);
+    expect(ofCall('Leave call'), findsOneWidget);
+
+    // Also while someone types.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(ofCall('Mute'), findsOneWidget);
+    expect(ofCall('Leave call'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'Try the fix');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Make the task'));
+    expect(opened.api.tasks.all.values.single.title, 'Try the fix');
+  });
+
+  testDesktop('a click beside the window keeps what was typed', (tester) async {
+    opened.api.tasks.add('Try the fix');
+    await openList(tester);
+    await tapOn(tester, find.byTooltip('Add a task'));
+    await tester.enterText(find.byType(TextField).last, 'Something else');
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Something else'), findsOneWidget);
+  });
 }

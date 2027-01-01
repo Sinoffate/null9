@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../screens/call_places.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -22,27 +23,19 @@ Future<Task?> makeTask(
   Session session,
   Channel channel, {
   Message? message,
-}) => _showWindow(
+}) => showCallWindow<Task>(
   context,
-  (_) => _MakeWindow(session: session, channel: channel, message: message),
+  _MakeWindow(session: session, channel: channel, message: message),
+  closesBeside: false,
 );
 
 /// Has the person write another title for [task].
 Future<void> changeTitle(BuildContext context, Session session, Task task) =>
-    _showWindow<void>(
+    showCallWindow<void>(
       context,
-      (_) => _TitleWindow(session: session, task: task),
+      _TitleWindow(session: session, task: task),
+      closesBeside: false,
     );
-
-Future<T?> _showWindow<T>(BuildContext context, WidgetBuilder build) {
-  final isPhone = MediaQuery.sizeOf(context).width < phoneWidth;
-  return showDialog<T>(
-    context: context,
-    builder: (context) => isPhone
-        ? Dialog.fullscreen(child: SafeArea(child: build(context)))
-        : Dialog(child: SizedBox(width: 470, child: build(context))),
-  );
-}
 
 /// The words of the message that a task comes from.
 class TaskSource extends StatelessWidget {
@@ -90,58 +83,6 @@ class TaskSource extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The frame of these windows: a title, what can be filled in, and the buttons.
-class _Window extends StatelessWidget {
-  const _Window({
-    required this.title,
-    required this.children,
-    required this.buttons,
-  });
-
-  final String title;
-  final List<Widget> children;
-  final List<Widget> buttons;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 16, 8),
-        child: Row(
-          children: [
-            Expanded(child: Text(title, style: windowTitle(context))),
-            IconButton(
-              tooltip: 'Close',
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ],
-        ),
-      ),
-      Flexible(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
-          ),
-        ),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
-        child: Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 10,
-          runSpacing: 8,
-          children: buttons,
-        ),
-      ),
-    ],
-  );
 }
 
 class _TitleField extends StatelessWidget {
@@ -253,9 +194,9 @@ class _MakeWindowState extends State<_MakeWindow> {
   Widget build(BuildContext context) {
     final muted = context.palette.muted;
     final seen = 'Everyone who can see ${widget.channel.name} sees the task.';
-    return _Window(
+    return CallWindow(
       title: 'Make a task',
-      buttons: [
+      actions: [
         OutlinedButton(
           onPressed: _isBusy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
@@ -266,51 +207,56 @@ class _MakeWindowState extends State<_MakeWindow> {
         ),
       ],
       children: [
-        if (widget.message case final message?)
-          TaskSource(session: widget.session, message: message),
-        const _Label('What is to be done'),
-        _TitleField(
-          controller: _title,
-          isEnabled: !_isBusy,
-          onChanged: () => setState(() => _problem = null),
-          onDone: () => unawaited(_make()),
-        ),
-        const _Label('Who does it'),
-        PersonField(
-          session: widget.session,
-          channel: widget.channel,
-          person: _person,
-          onChosen: _isBusy
-              ? null
-              : (person) => setState(() => _person = person),
-        ),
-        const _Label('By when'),
-        DayChips(
-          day: _due,
-          onChosen: _isBusy ? null : (day) => setState(() => _due = day),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.info_outline, size: 18, color: muted),
-            Expanded(
-              child: Text(
-                widget.message == null
-                    ? seen
-                    : '$seen If the message is deleted, words taken from it go '
-                          'from the task too.',
-                style: TextStyle(fontSize: 15, height: 1.4, color: muted),
-              ),
+            if (widget.message case final message?)
+              TaskSource(session: widget.session, message: message),
+            const _Label('What is to be done'),
+            _TitleField(
+              controller: _title,
+              isEnabled: !_isBusy,
+              onChanged: () => setState(() => _problem = null),
+              onDone: () => unawaited(_make()),
             ),
+            const _Label('Who does it'),
+            PersonField(
+              session: widget.session,
+              channel: widget.channel,
+              person: _person,
+              onChosen: _isBusy
+                  ? null
+                  : (person) => setState(() => _person = person),
+            ),
+            const _Label('By when'),
+            DayChips(
+              day: _due,
+              onChosen: _isBusy ? null : (day) => setState(() => _due = day),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 10,
+              children: [
+                Icon(Icons.info_outline, size: 18, color: muted),
+                Expanded(
+                  child: Text(
+                    widget.message == null
+                        ? seen
+                        : '$seen If the message is deleted, words taken from it go '
+                              'from the task too.',
+                    style: TextStyle(fontSize: 15, height: 1.4, color: muted),
+                  ),
+                ),
+              ],
+            ),
+            if (_problem case final problem?)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Problem(problem),
+              ),
           ],
         ),
-        if (_problem case final problem?)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Problem(problem),
-          ),
       ],
     );
   }
@@ -397,9 +343,9 @@ class _TitleWindowState extends State<_TitleWindow> {
   Widget build(BuildContext context) {
     final problem = _problem;
     if (_other case final other?) {
-      return _Window(
+      return CallWindow(
         title: 'This task just changed',
-        buttons: [
+        actions: [
           OutlinedButton(
             onPressed: _isBusy ? null : () => Navigator.pop(context),
             child: const Text('Keep how it is now'),
@@ -410,28 +356,33 @@ class _TitleWindowState extends State<_TitleWindow> {
           ),
         ],
         children: [
-          Text(
-            '${other.byName ?? 'Someone'} changed it while you were typing.',
-            style: TextStyle(fontSize: 15, color: context.palette.muted),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${other.byName ?? 'Someone'} changed it while you were typing.',
+                style: TextStyle(fontSize: 15, color: context.palette.muted),
+              ),
+              const SizedBox(height: 10),
+              _version('Now', titleOf(context, other.now), isFramed: false),
+              _version(
+                'Yours',
+                StreamerScope.safeText(context, _written),
+                isFramed: true,
+              ),
+              if (problem != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Problem(problem),
+                ),
+            ],
           ),
-          const SizedBox(height: 10),
-          _version('Now', titleOf(context, other.now), isFramed: false),
-          _version(
-            'Yours',
-            StreamerScope.safeText(context, _written),
-            isFramed: true,
-          ),
-          if (problem != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Problem(problem),
-            ),
         ],
       );
     }
-    return _Window(
+    return CallWindow(
       title: 'Change the task',
-      buttons: [
+      actions: [
         OutlinedButton(
           onPressed: _isBusy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
@@ -444,18 +395,23 @@ class _TitleWindowState extends State<_TitleWindow> {
         ),
       ],
       children: [
-        const _Label('What is to be done'),
-        _TitleField(
-          controller: _title,
-          isEnabled: !_isBusy,
-          onChanged: () => setState(() => _problem = null),
-          onDone: () => unawaited(_save()),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _Label('What is to be done'),
+            _TitleField(
+              controller: _title,
+              isEnabled: !_isBusy,
+              onChanged: () => setState(() => _problem = null),
+              onDone: () => unawaited(_save()),
+            ),
+            if (problem != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Problem(problem),
+              ),
+          ],
         ),
-        if (problem != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Problem(problem),
-          ),
       ],
     );
   }

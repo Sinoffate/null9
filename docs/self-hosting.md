@@ -1,8 +1,9 @@
 # Run your own server
 
 Null9's server runs in Docker, so it works the same on a home machine, a rented
-server or a virtual machine. It includes accounts, text chat and calls. The app is
-not ready yet, so for now this is for testing.
+server or a virtual machine. It includes accounts, text chat and calls. Null9 is
+still in testing, so expect faults. New to this? [Set up your first server](first-server.md) is the
+short way through this page.
 
 ## What you need
 
@@ -608,6 +609,9 @@ NULL9_MAX_FILE_MB=100
 NULL9_MAX_PERSON_FILES_GB=2
 NULL9_MAX_FILES_GB=10
 ```
+
+The locked backup of someone's private messages can take up to 500 MB more, or 1 GB for a moment
+while an app replaces it. It counts in the space for all, not in that for each person.
 
 If another web proxy is in front, it may have an upload limit of its own.
 

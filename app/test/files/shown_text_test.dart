@@ -21,12 +21,40 @@ void main() {
       0x2067, 0x2068, 0x2069, 0x3164, 0xFE00, 0xFE0F, 0xFFA0, 0xFFF9, //
       0x07, 0x08, 0x1B, 0x7F, 0x85, 0x9B, 0xE0041, 0xE0101,
     ]) {
-      expect(linesOf('a${String.fromCharCode(sign)}b'), [
-        'a\uFFFDb',
-      ], reason: sign.toRadixString(16));
+      final code = sign.toRadixString(16).toUpperCase().padLeft(4, '0');
+      expect(
+        linesOf('a${String.fromCharCode(sign)}b')!.single,
+        [startsWith('a[U+$code, '), endsWith(']b')].reduce(allOf),
+        reason: code,
+      );
     }
     // Also at the start of a file, where only the first one says how it is written.
-    expect(linesOf('\uFEFF\uFEFFa'), ['\uFFFDa']);
+    expect(linesOf('\uFEFF\uFEFFa'), ['[U+FEFF, hidden]a']);
+  });
+
+  test('a mark says what the sign does, and where it is', () {
+    final text = read(utf8.encode('plain\na\u202Eb\u200B\u200B\u200Bc'))!;
+    expect(text.lines[1], 'a[U+202E, turns text]b[U+200B, hidden, 3 times]c');
+    expect(text.marksIn(0), isEmpty);
+    expect(
+      [
+        for (final mark in text.marksIn(1))
+          text.lines[1].substring(mark.start, mark.end),
+      ],
+      ['[U+202E, turns text]', '[U+200B, hidden, 3 times]'],
+    );
+  });
+
+  test('a file of nothing but hidden signs stays small', () {
+    final text = read(utf8.encode('\u200B\u200C' * 100000))!;
+    expect(text.lines.single.length, lessThan(400000));
+    expect(text.lines.single, endsWith(hiddenSign));
+    expect(text.marksIn(0), hasLength(5000));
+  });
+
+  test('copies one line the same way', () {
+    final text = read(utf8.encode('a\n\tb\u001B\u202Ec'))!;
+    expect(text.copiedLine(1), '\tbc');
   });
 
   test('leaves letters and emoji of all kinds alone', () {

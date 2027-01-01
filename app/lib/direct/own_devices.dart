@@ -10,6 +10,7 @@ import '../theme/palette.dart';
 import '../two_factor/models.dart';
 import '../two_factor/two_factor_dialogs.dart';
 import 'compare_codes.dart';
+import 'copy_card.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 
@@ -420,6 +421,21 @@ class OwnDevices extends StatelessWidget {
                           color: context.palette.muted,
                         ),
                       ),
+                      if (_mayCopy(direct, device))
+                        TextButton(
+                          // In line with the words above it.
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                          ),
+                          onPressed: () => unawaited(
+                            startCopy(context, direct, device.sessionId),
+                          ),
+                          child: Text(
+                            'Copy your messages to it',
+                            semanticsLabel:
+                                'Copy your messages to ${device.name}',
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -430,6 +446,14 @@ class OwnDevices extends StatelessWidget {
       ),
     );
   }
+
+  /// Nothing can be copied before this device may read anything itself.
+  static bool _mayCopy(DirectMessages direct, OwnDevice device) =>
+      !device.isThis &&
+      device.state == OwnDeviceState.approved &&
+      direct.access == DirectAccess.ready &&
+      direct.chats.isNotEmpty &&
+      direct.copies.every((copy) => copy.sessionId != device.sessionId);
 
   Widget _button(
     BuildContext context,
@@ -575,6 +599,12 @@ class DirectNotes extends StatelessWidget {
             ),
           ],
         ),
+    for (final copy in direct.copies)
+      CopyCard(
+        key: ValueKey(('copy', copy.sessionId, copy.state)),
+        direct: direct,
+        copy: copy,
+      ),
   ];
 }
 

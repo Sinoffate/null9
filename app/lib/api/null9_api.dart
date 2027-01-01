@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
@@ -388,6 +389,9 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
   Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
 
@@ -436,6 +440,14 @@ abstract interface class Null9Api implements FileSource {
     Stream<List<int>> content, {
     required Future<void> stopped,
   });
+
+  /// Opens a private room in which this device hears itself back, for a minute at most.
+  /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
+  /// old for it, or can't do it now.
+  Future<CheckPlace?> startSoundCheck();
+
+  /// Closes that room.
+  Future<void> endSoundCheck();
 
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();

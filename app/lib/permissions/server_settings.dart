@@ -171,19 +171,22 @@ class ServerSettingsView extends StatelessWidget {
                 session: session,
                 roleId: roleId,
               ),
-              ChannelsPlace(:final place, :final subject) => ChannelsPage(
-                session: session,
-                place: place,
-                subject: subject,
-              ),
+              ChannelsPlace(:final place, :final subject, :final held) =>
+                ChannelsPage(
+                  session: session,
+                  place: place,
+                  subject: subject,
+                  held: held,
+                ),
               WhyPlace(:final userId, :final channelId) => WhyPage(
                 session: session,
                 userId: userId,
                 channelId: channelId,
               ),
-              PreviewPlace(:final subject) => PreviewPage(
+              PreviewPlace(:final subject, :final heldIn) => PreviewPage(
                 session: session,
                 subject: subject,
+                heldIn: heldIn,
               ),
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiPage(session: session),

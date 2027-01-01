@@ -100,12 +100,16 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool knowsPlaceRoles = false,
+  String? temporaryRoleId,
 }) => ServerDetails(
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasEvents: hasEvents,
   hasFreeTimes: hasFreeTimes,
+  knowsPlaceRoles: knowsPlaceRoles,
+  temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
   limits: limits,
   hasTournaments: hasTournaments,
@@ -214,6 +218,9 @@ class OpenApp {
   /// opens the app.
   FakeDirect? direct;
   late AppModel app;
+
+  /// Called once the app is there, just before it starts.
+  void Function(AppModel app)? beforeStart;
   final recordingFiles = FakeRecordingFiles();
 
   /// How often the sound that announces a recording played.
@@ -296,9 +303,11 @@ class OpenApp {
         frame: frame,
       ),
     );
+    beforeStart?.call(app);
     await app.start();
     await tester.pumpAndSettle();
-    live.ready({'s1': 100});
+    // There is none while the server can't be reached.
+    if (live.sockets.isNotEmpty) live.ready({'s1': 100});
     await tester.pumpAndSettle();
     addTearDown(app.dispose);
   }

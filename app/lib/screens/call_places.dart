@@ -9,6 +9,7 @@ import '../sleep_timer/sleep_timer.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/in_reach.dart';
 import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
@@ -71,6 +72,9 @@ class CallPlaces extends InheritedWidget {
 }
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
+///
+/// With [keepsCall], the buttons of the call can still be pressed beside it, and only the
+/// window itself closes it.
 Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
@@ -78,6 +82,7 @@ Future<T?> showCallWindow<T>(
 
   /// Whether a click beside it closes it.
   bool closesBeside = true,
+  bool keepsCall = false,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -87,25 +92,30 @@ Future<T?> showCallWindow<T>(
   }
 
   if (replaces) navigator.pop();
+  Widget build(BuildContext _) => CallPlaces(
+    session: places.session,
+    priority: places.priority,
+    recordings: places.recordings,
+    whispers: places.whispers,
+    settings: places.settings,
+    sleepTimer: places.sleepTimer,
+    openCall: () => leave(places.openCall),
+    openVerified: () => leave(places.openVerified),
+    watch: (channelId, userId) => leave(() => places.watch(channelId, userId)),
+    openWatched: () => leave(places.openWatched),
+    openStream: (id) => leave(() => places.openStream(id)),
+    openEvent: (id) => leave(() => places.openEvent(id)),
+    child: window,
+  );
+  if (keepsCall) {
+    return navigator.push(
+      InReachRoute<T>(context: navigator.context, builder: build),
+    );
+  }
   return showDialog<T>(
     context: navigator.context,
     barrierDismissible: closesBeside,
-    builder: (_) => CallPlaces(
-      session: places.session,
-      priority: places.priority,
-      recordings: places.recordings,
-      whispers: places.whispers,
-      settings: places.settings,
-      sleepTimer: places.sleepTimer,
-      openCall: () => leave(places.openCall),
-      openVerified: () => leave(places.openVerified),
-      watch: (channelId, userId) =>
-          leave(() => places.watch(channelId, userId)),
-      openWatched: () => leave(places.openWatched),
-      openStream: (id) => leave(() => places.openStream(id)),
-      openEvent: (id) => leave(() => places.openEvent(id)),
-      child: window,
-    ),
+    builder: build,
   );
 }
 

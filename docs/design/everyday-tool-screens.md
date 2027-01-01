@@ -57,7 +57,7 @@ For [#838](https://github.com/Sinoffate/null9/issues/838).
 
 - **A paste that is too long and may not be a file** stays in the box, with how many characters are too many. "Send" waits until it fits.
 - **Signs that hide or turn text** show as a mark with their number and what they do. "Copy" copies the text without
-  the marks, and leaves these signs in it.
+  the marks. It also leaves out the signs that turn text and those that a terminal acts on, so that pasting it presses no keys.
 - **A link to a line** reads the same for a hidden channel and a deleted message.
 
 ![The paste, the file, all of it and one line on Android](android-paste.png)
@@ -156,9 +156,10 @@ For [#841](https://github.com/Sinoffate/null9/issues/841) and [#842](https://git
 - **On Android** the days stand below each other, and a press marks half an hour. Nothing has to be dragged.
 
 **In the app** a few things differ from the pictures. "From" and "To" are lists of half hours, because the server takes no
-others. The window for the event has its end filled in too. On a phone the buttons at the bottom stand below each other, as in every
-window over a call. "Delete your times", in the menu of the message, takes one's answer back. Until the
-[game night vote](game-night-screens.md#game-night-vote) is built, there are no tabs and the entry is "Find a time" for everyone.
+others. The window for the event has its end filled in too. "Tell people in" starts at "Nobody", because the card in the
+channel already shows the event. On a phone the buttons at the bottom stand below each other, as in every window over a call.
+"Delete your times", in the menu of the message, takes one's answer back. Until the [game night
+vote](game-night-screens.md#game-night-vote) is built, there are no tabs and the entry is "Find a time" for everyone.
 
 **Colors:** the numbers have at least 4.5:1 on each step of blue. A light theme goes from light to dark instead.
 
