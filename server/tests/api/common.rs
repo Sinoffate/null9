@@ -135,6 +135,7 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         own_login: None,
         machine,
         spare: None,
+        time_zone: "UTC".into(),
     }
 }
 

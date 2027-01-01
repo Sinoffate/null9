@@ -89,10 +89,12 @@ mod picks;
 mod picture_words;
 mod pins;
 mod place_roles;
+mod places;
 mod planned;
 mod png;
 mod pokes;
 mod polls;
+mod predictions;
 mod presence;
 mod previews;
 mod priority;
@@ -177,6 +179,7 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     rounds: rounds::Rounds,
+    predictions: predictions::Predictions,
     tables: table::Tables,
     signs: call_signs::Signs,
     lines: call_lines::Lines,
@@ -214,6 +217,7 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             rounds: rounds::Rounds::default(),
+            predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             lines: call_lines::Lines::default(),
@@ -303,6 +307,7 @@ pub async fn serve(
     background.spawn(direct::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
     background.spawn(rounds::watch(app.clone()));
+    background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
@@ -586,6 +591,11 @@ fn router(app: App) -> Router {
             "/channels/{channel}/rounds/{round}/ready",
             put(rounds::say_ready).delete(rounds::take_back),
         )
+        .route("/channels/{channel}/predictions", get(predictions::list).post(predictions::ask))
+        .route("/channels/{channel}/predictions/{prediction}", delete(predictions::call_off))
+        .route("/channels/{channel}/predictions/{prediction}/guess", put(predictions::guess))
+        .route("/channels/{channel}/predictions/{prediction}/close", post(predictions::close))
+        .route("/channels/{channel}/predictions/{prediction}/result", post(predictions::settle))
         .route("/channels/{channel}/table", get(table::get))
         .route("/channels/{channel}/table/rolls", post(table::roll))
         .route(
@@ -663,6 +673,7 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/streams/{stream}/round", get(rounds::get_beside))
         .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
         .route("/servers/{server}/tournaments", get(tournaments::list_all))
         .route(
