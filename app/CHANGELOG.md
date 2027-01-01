@@ -53,6 +53,10 @@ The first version of the app, for testing calls between a few people.
   "Always", which no channel can deny. Press a permission of a role to choose. Before you save,
   Null9 says who loses something and which private channels it opens. The person who runs the
   server has to update it first.
+- Give someone a role in one channel or group only, such as Channel Admin, under "Channel
+  permissions" in the server settings. Null9 says first what they will be able to do there and
+  whom they will rank above. Whoever makes a temporary channel can get such a role in it by
+  itself. The person who runs the server has to update it first.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow

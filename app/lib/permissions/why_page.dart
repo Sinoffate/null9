@@ -44,6 +44,7 @@ class WhyPage extends StatelessWidget {
         Subject.role(everyone.id),
       ),
       'roles' ||
+      'role_held_here' ||
       'administrator' ||
       'never' ||
       'always' when role != null => RolesPlace(role),
@@ -93,6 +94,10 @@ class WhyPage extends StatelessWidget {
       for (final role in session.rolesOf(userId!)) role.name,
       'Everyone',
     ];
+    final onlyHere = [
+      for (final role in session.rolesOnlyIn(Place.channel(channelId), userId!))
+        role.name,
+    ];
     Widget row(PermissionInfo permission, Reason reason) {
       final source = _source(reason, reasons.groupId, channelId);
       final colour = reason.isAllowed ? palette.text : palette.danger;
@@ -103,6 +108,7 @@ class WhyPage extends StatelessWidget {
           reason,
           name: name,
           groupId: reasons.groupId,
+          isHeldInGroup: session.isHeldInGroup(reason, userId!, channelId),
         ),
         keepsBeside: true,
         control: Row(
@@ -165,6 +171,8 @@ class WhyPage extends StatelessWidget {
           '${listed(roles)}.',
           size: 15,
         ),
+        if (onlyHere.isNotEmpty)
+          Muted('Only here: ${listed(onlyHere)}.', size: 15),
       ],
     );
   }
