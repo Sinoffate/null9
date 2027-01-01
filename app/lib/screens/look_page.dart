@@ -19,6 +19,7 @@ import '../theme/look.dart';
 import '../theme/make_theme_picture.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/server_themes.dart';
 import '../theme_sharing/share_theme_dialog.dart';
@@ -646,6 +647,8 @@ class _ThemeCard extends StatelessWidget {
                           children: [
                             swatch(theme.list, 30),
                             swatch(theme.accent, 14),
+                            if (isPicked && SignShapes.hasSecondIn(context))
+                              Icon(Icons.check, size: 18, color: own.text),
                           ],
                         ),
                       ],

@@ -146,6 +146,7 @@ void main() {
               hasDirect: false,
               hasStatuses: false,
               hasControl: false,
+              hasShortCommands: false,
             ),
           ),
         ),

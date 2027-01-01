@@ -7,6 +7,8 @@ import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
+import '../short_commands/short_commands.dart';
+import '../short_commands/short_commands_page.dart';
 import '../soundboard/soundboard_page.dart';
 import '../start/start_settings.dart';
 import '../state/session.dart';
@@ -160,6 +162,13 @@ final directPage = SettingsPage(
   (_, session, _) => DirectPage(session: session),
 );
 
+/// Only for who sees what comes after the next release.
+final shortCommandsPage = SettingsPage(
+  'Short commands',
+  Icons.short_text,
+  (settings, _, _) => ShortCommandsPage(commands: ShortCommands(settings)),
+);
+
 final accountPage = SettingsPage(
   'Account',
   Icons.person_outline,
@@ -202,7 +211,10 @@ final filesPage = SettingsPage(
 /// Every page of the settings under its heading. Add one here to show it. Which page a new
 /// setting joins is in docs/design/where-things-go.md.
 final settingsHeadings = <(String, List<SettingsPage>)>[
-  ('You', [accountPage, statusPage, directPage, verifiedPage]),
+  (
+    'You',
+    [accountPage, statusPage, directPage, verifiedPage, shortCommandsPage],
+  ),
   ('Talking', [soundPage, soundboardPage, whispersPage]),
   (
     'Playing and streaming',
@@ -242,6 +254,7 @@ class SettingsList extends StatelessWidget {
     required this.hasDirect,
     required this.hasStatuses,
     required this.hasControl,
+    required this.hasShortCommands,
     this.selected,
   });
 
@@ -258,6 +271,7 @@ class SettingsList extends StatelessWidget {
   final bool hasDirect;
   final bool hasStatuses;
   final bool hasControl;
+  final bool hasShortCommands;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -270,6 +284,7 @@ class SettingsList extends StatelessWidget {
       (page != streamsPage || hasCardDecoding) &&
       (page != statusPage || hasStatuses) &&
       (page != controlPage || hasControl) &&
+      (page != shortCommandsPage || hasShortCommands) &&
       (page != windowPage || hasTray && !hasStart) &&
       (page != startAndWindowPage || hasTray && hasStart) &&
       (page != startPage || hasStart && !hasTray) &&
