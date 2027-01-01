@@ -16,6 +16,7 @@ use crate::{
     App,
     access::Access,
     activity::Activities,
+    call_lines::Line,
     calls,
     error::Result,
     guests, keys,
@@ -94,6 +95,9 @@ pub struct Present {
     online: BTreeSet<Uuid>,
     /// The people in each voice channel.
     calls: Calls,
+    /// What the people in these calls say that they are doing.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    lines: BTreeMap<Uuid, Line>,
     /// The streams that can be watched now, in the call or not.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     streams: Streams,
@@ -115,6 +119,7 @@ impl Present {
         Self {
             online: self.online.clone(),
             calls: visible(&self.calls, access),
+            lines: visible(&self.lines, access),
             streams: visible(&self.streams, access),
             activities: self.activities.clone(),
             idle: self.idle.clone(),
@@ -449,6 +454,9 @@ async fn find(
                 if let Some(in_call) = people.get_mut(&user) {
                     in_call.break_minutes = Some(minutes);
                 }
+            }
+            if let Some(line) = app.lines.of(channel) {
+                present.lines.insert(channel, line);
             }
             present.calls.insert(channel, people);
         }
