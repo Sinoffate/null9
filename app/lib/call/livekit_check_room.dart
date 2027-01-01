@@ -16,6 +16,8 @@ import 'check_microphone.dart';
 import 'check_room.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
+import 'microphone_trouble.dart';
+import 'microphone_use.dart';
 
 /// The two ends are connections of this device. What goes between them is encrypted with a
 /// key that is made here, for this one sentence, and never leaves this device.
@@ -267,6 +269,9 @@ class LiveKitCheckRoom implements CheckRoom {
           onFrame: (piece) => pieces.add(piece.data),
         ),
     ];
+    final use = MicrophoneUse.shared;
+    final before = MicrophoneUse.trouble.heard;
+    use.isChecking = true;
     _isRecording = true;
     _gate();
     try {
@@ -285,6 +290,8 @@ class LiveKitCheckRoom implements CheckRoom {
     } finally {
       _isRecording = false;
       _gate();
+      // Another check may be going on by now.
+      if (!_isClosed) use.isChecking = false;
       for (final stop in stops) {
         unawaited(stop());
       }
@@ -296,12 +303,14 @@ class LiveKitCheckRoom implements CheckRoom {
         bytes.lengthInBytes ~/ 2,
       ),
       levels: levels,
+      isDistorted: isSentenceDistorted(before, MicrophoneUse.trouble.heard),
     );
   }
 
   @override
   Future<void> close() async {
     if (_isClosed) return;
+    if (_isRecording) MicrophoneUse.shared.isChecking = false;
     _isRecording = false;
     _gate();
     _isClosed = true;
