@@ -1367,6 +1367,14 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       unawaited(subscription.cancel());
     }
     _known.removeListener(_onKnown);
+    for (final chat in [..._chats.values, ..._unsent]) {
+      try {
+        chat.throwVoiceAway();
+      } on Object catch (error) {
+        // It is only in memory. The file still has to be closed and erased.
+        debugPrint('A recording did not end: ${error.runtimeType}');
+      }
+    }
     _retry?.cancel();
     for (final timer in _timers) {
       timer.cancel();

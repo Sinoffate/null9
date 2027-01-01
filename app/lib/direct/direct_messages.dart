@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../files/file_source.dart';
 import '../files/outgoing_file.dart';
 import '../two_factor/models.dart';
+import '../voice_messages/voice_draft.dart';
 
 /// Private conversations, as the screens see them. Keys, storing and sending are behind
 /// this, and `docs/direct-messages.md` says how they work.
@@ -156,6 +157,10 @@ abstract interface class DirectChat implements Listenable {
   String get draft;
   set draft(String text);
   ValueNotifier<List<OutgoingFile>> get draftFiles;
+
+  /// A voice message that is recorded or waits to be sent. Only in memory, and thrown away
+  /// with the end of [DirectMessages].
+  ValueNotifier<VoiceDraft?> get voiceDraft;
 
   /// Why nothing can be sent now, or null if it can. Before [id] is set this can come a
   /// moment after opening, once the devices of the others are known.
