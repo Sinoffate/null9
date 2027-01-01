@@ -166,6 +166,7 @@ pub enum LineKind {
     Commit,
     Message,
     Erased,
+    Ended,
 }
 
 /// One entry of the line, as the server gives it. Times are milliseconds since 1970.
@@ -189,6 +190,7 @@ impl LineEntry {
                 LineKind::Commit => library::EntryKind::Commit,
                 LineKind::Message => library::EntryKind::Message,
                 LineKind::Erased => library::EntryKind::Erased,
+                LineKind::Ended => library::EntryKind::Ended,
             },
             group_id: id(&self.group_id)?,
             epoch: number(self.epoch)?,
@@ -670,6 +672,9 @@ pub enum DeviceStanding {
     /// The same, and only comparing codes helps.
     OnlyCodes,
     Own,
+    /// This person left or was taken out, and is there again. Nothing is sent until the
+    /// person takes them out or lets them stay. Also for a verified device.
+    Returned,
     /// Under the person's own name, and not approved. Nothing is sent.
     OwnUnknown,
 }
@@ -841,6 +846,10 @@ impl MessageStore {
         Ok(self.library()?.accepted(id(&conversation)?, id(&nonce)?, number, sent_at)?)
     }
 
+    pub fn sealed(&self, conversation: String, nonce: String) -> Answer<Option<Vec<u8>>> {
+        Ok(self.library()?.sealed(id(&conversation)?, id(&nonce)?)?)
+    }
+
     pub fn stale(&mut self, conversation: String) -> Answer<()> {
         Ok(self.library()?.stale(id(&conversation)?)?)
     }
@@ -925,6 +934,19 @@ impl MessageStore {
         Ok(StoredPage { entries, has_older: page.has_older })
     }
 
+    /// Messages with files, but no voice messages, the newest first. Fewer than `most` means
+    /// that there are no more.
+    pub fn with_files(
+        &self,
+        conversation: String,
+        before: Option<i64>,
+        most: u32,
+    ) -> Answer<Vec<StoredMessage>> {
+        let before = before.map(number).transpose()?;
+        let found = self.library()?.with_files(id(&conversation)?, before, most)?;
+        Ok(found.into_iter().map(StoredMessage::from).collect())
+    }
+
     pub fn message(&self, conversation: String, message: String) -> Answer<Option<StoredMessage>> {
         let found = self.library()?.message(id(&conversation)?, id(&message)?)?;
         Ok(found.map(StoredMessage::from))
@@ -992,6 +1014,12 @@ impl MessageStore {
         Ok(self.library()?.is_known(all.first().ok_or(MessageError::Refused)?)?)
     }
 
+    /// Whether someone left or was taken out, and nobody has added them since. Then only the
+    /// person may add them again, whatever the server says.
+    pub fn has_left(&self, conversation: String, user_id: String) -> Answer<bool> {
+        Ok(self.library()?.has_left(id(&conversation)?, id(&user_id)?)?)
+    }
+
     pub fn add(&mut self, conversation: String, devices: Vec<OfferedDevice>) -> Answer<()> {
         Ok(self.library()?.add(id(&conversation)?, &offered(devices)?)?)
     }
@@ -1022,6 +1050,7 @@ impl MessageStore {
                     Standing::Unvouched { only_codes: false } => DeviceStanding::Unvouched,
                     Standing::Unvouched { only_codes: true } => DeviceStanding::OnlyCodes,
                     Standing::Own => DeviceStanding::Own,
+                    Standing::Returned => DeviceStanding::Returned,
                     Standing::OwnUnknown => DeviceStanding::OwnUnknown,
                 },
             })

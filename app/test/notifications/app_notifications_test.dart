@@ -82,8 +82,8 @@ void main() {
     'message': messageJson(message, createdAt: DateTime.now()),
   });
 
-  Future<Message> arrive(String body, {String? root}) async {
-    final message = api.post('releases', body, root: root);
+  Future<Message> arrive(String body, {String? root, NewPoll? poll}) async {
+    final message = api.post('releases', body, root: root, poll: poll);
     push(message);
     await pumpEventQueue();
     return message;
@@ -286,6 +286,15 @@ void main() {
     },
   );
 
+  test('a poll that mentions someone is shown by its question', () async {
+    await connect();
+    await arrive(
+      'When, <@ann>?',
+      poll: (answers: ['Now', 'Later'], several: false, minutes: 60),
+    );
+    expect(system.visible.values.single.body, 'When, @Ann?');
+  });
+
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();
     await arrive('nothing special');
@@ -339,6 +348,49 @@ void main() {
     expect(app.session, isNull);
     expect(system.visible, isEmpty);
     expect(notifications.store.isLoaded.value, isFalse);
+  });
+
+  group('a report', () {
+    Future<void> hear(String type) async {
+      live.push({'type': type, 'server_id': 's1', 'is_new': true});
+      await pumpEventQueue();
+    }
+
+    test('is told to whoever handles it and to whoever sent it', () async {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+      await connect();
+      await hear('reports_changed');
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await hear('reports_changed');
+      expect(
+        system.visible.values.single.title,
+        startsWith('There is a new report in '),
+      );
+      await hear('report_handled');
+      expect(system.visible.values.last.title, 'Your report was looked at');
+    });
+
+    test('waits for the next release', () async {
+      isInFront = false;
+      await connect();
+      await hear('reports_changed');
+      await hear('report_handled');
+      expect(system.visible, isEmpty);
+    });
+
+    test('is silent during do not disturb', () async {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await hear('reports_changed');
+      expect(system.visible, isEmpty);
+    });
   });
 
   group('a poke', () {

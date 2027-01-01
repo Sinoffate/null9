@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as in `xml`, but kept off the lock screen, which Android before 16 has no word for. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="io.github.sinoffate.null9.ChooseChannelsActivity"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/voice_widget"
+    android:minWidth="180dp"
+    android:minHeight="100dp"
+    android:minResizeWidth="140dp"
+    android:minResizeHeight="90dp"
+    android:previewLayout="@layout/voice_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen|not_keyguard"
+    android:widgetFeatures="reconfigurable" />
