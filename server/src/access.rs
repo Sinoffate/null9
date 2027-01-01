@@ -65,6 +65,8 @@ struct Held {
     always: Permissions,
     /// Whatever else allows them.
     never: Permissions,
+    /// Those of `permissions` that its people may not give to others.
+    own_only: Permissions,
     #[sqlx(flatten)]
     limits: Limits,
 }
@@ -131,7 +133,7 @@ impl Access {
         }
 
         let roles: Vec<WithHolders> = sqlx::query_as(concat!(
-            "SELECT r.id, r.position, r.permissions, r.always, r.never, ",
+            "SELECT r.id, r.position, r.permissions, r.always, r.never, r.own_only, ",
             limit_columns!(),
             ", ARRAY(SELECT mr.user_id FROM member_roles mr WHERE mr.server_id = r.server_id
                        AND mr.role_id = r.id AND mr.user_id = ANY($2)) AS holders
@@ -170,7 +172,7 @@ impl Access {
     /// What a member would have with only this role, and the one everybody has.
     pub async fn of_role(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Self> {
         let roles: Vec<Held> = sqlx::query_as(concat!(
-            "SELECT id, position, permissions, always, never, ",
+            "SELECT id, position, permissions, always, never, own_only, ",
             limit_columns!(),
             " FROM roles WHERE server_id = $1 AND (position = 0 OR id = $2)",
         ))
@@ -192,7 +194,7 @@ impl Access {
         role_id: Uuid,
     ) -> Result<Self> {
         let role: Held = sqlx::query_as(concat!(
-            "SELECT id, position, permissions, always, never, ",
+            "SELECT id, position, permissions, always, never, own_only, ",
             limit_columns!(),
             " FROM roles WHERE server_id = $1 AND id = $2",
         ))
@@ -327,6 +329,60 @@ impl Access {
             layers.add_role(role.permissions, role.always, role.never);
         }
         held.push(role);
+    }
+
+    /// What they have from roles that all say not to give it to others. One role that lets them
+    /// is enough. Nothing for the owner and administrators.
+    fn kept(&self, place: Option<Uuid>) -> Permissions {
+        if self.from_roles == Permissions::ALL {
+            return Permissions::NONE;
+        }
+        let here = place.and_then(|place| self.held_in.get(&place));
+        let (mut kept, mut free) = (Permissions::NONE, Permissions::NONE);
+        for role in self.roles.iter().chain(here.into_iter().flatten()) {
+            kept = kept | role.own_only;
+            free = free | (role.permissions & !role.own_only);
+        }
+        kept & !free
+    }
+
+    /// What they may allow, deny and take away in roles: what they have in the server, without
+    /// what their roles say not to give to others.
+    pub fn grantable(&self) -> Permissions {
+        self.server & !self.kept(None)
+    }
+
+    /// The same for one channel.
+    pub fn grantable_in(&self, channel_id: Uuid) -> Permissions {
+        self.channel(channel_id) & !self.kept(Some(channel_id))
+    }
+
+    /// The same for a group, where `group` says what they have.
+    pub fn grantable_in_group(&self, group_id: Uuid) -> Permissions {
+        self.group(group_id) & !self.kept(Some(group_id))
+    }
+
+    /// What they may give once a timeout and the like are over, in the server or in one place.
+    pub fn lasting_grantable(&self, place: Option<Uuid>) -> Permissions {
+        let held = place.map_or(self.from_roles, |place| self.lasting_in(place));
+        held & !self.kept(place)
+    }
+
+    /// Whether what is theirs can't be taken away by what a role says.
+    pub fn is_unrestricted(&self) -> bool {
+        self.from_roles == Permissions::ALL
+    }
+
+    /// The ids of the roles that they hold in the server, and of those held only in this place.
+    pub fn role_ids_in(&self, place: Option<Uuid>) -> Vec<Uuid> {
+        let here = place.and_then(|place| self.held_in.get(&place));
+        self.roles.iter().chain(here.into_iter().flatten()).map(|role| role.id).collect()
+    }
+
+    /// Whether a role of theirs says never about this, in the server or in this place.
+    pub fn is_never(&self, place: Option<Uuid>, permission: Permissions) -> bool {
+        let layers = place.map_or(self.no_overrides, |place| self.layers(place));
+        layers.decides(permission) == Some(Settled::Never)
     }
 
     /// The position of the highest role that they hold in the server or in this place.
@@ -738,7 +794,9 @@ pub fn require_grantable(held: Permissions, changed: Permissions) -> Result<()> 
     if held.contains(changed) {
         Ok(())
     } else {
-        Err(Error::Forbidden("You can only change permissions that you have."))
+        Err(Error::Forbidden(
+            "You can only change permissions that you have and may give to others.",
+        ))
     }
 }
 
@@ -961,7 +1019,8 @@ mod tests {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and tables, which came later and are empty at first.
-        let later = crate::MIGRATOR.iter().filter(|m| [44, 49, 79, 83, 105].contains(&m.version));
+        let later =
+            crate::MIGRATOR.iter().filter(|m| [44, 49, 79, 83, 105, 109].contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }

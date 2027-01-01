@@ -93,10 +93,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
       throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
+  SendBytes sendDirect = (method, path, bytes) async =>
+      throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
   @override
   late final DirectApi direct = DirectApi(
     (method, path, {body, query}) =>
         askDirect(method, path, body: body, query: query),
+    (method, path, bytes) => sendDirect(method, path, bytes),
   );
 
   @override
@@ -138,6 +141,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasStreamReactions: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -947,8 +951,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> handOver(String serverId, String userId) async {
-    _check('hand $serverId to $userId');
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('hand $serverId to $userId with $password');
+    _checkProof(proof);
     serverList = [
       for (final server in serverList)
         server.id == serverId

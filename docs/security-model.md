@@ -12,7 +12,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
-| Calls, messages and files between two people who [connect directly](direct-connections.md) (the server's part is built, the app's comes with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -22,6 +22,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Reactions to a stream, and who sends them | Encrypted in transit, never stored or logged | Yes. Other people only see how many there were |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
@@ -99,9 +100,11 @@ Then a stolen password is not enough to sign in.
   right one with a chance of about 1 in 1,000 for each day of trying.
 - That person can use up those tries, and then the owner's codes are refused too. Recovery codes
   still work then, because they are too long to guess and are limited only for each address.
-- Turning it off, or making new recovery codes, takes the password and a code.
-- It does not protect a device that is already signed in. Turning it on offers to sign out the
-  others.
+- Turning it off, or making new recovery codes, takes the password and a code. So does
+  [giving a server away](server-api.md#giving-a-server-away), because that can't be undone. An
+  answer from a key or a card counts for that one server only.
+- For everything else, it does not protect a device that is already signed in. Turning it on offers
+  to sign out the others.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
   logged. After setup, nobody can see the key or the recovery codes again.
 - Someone who controls the server can turn it off for anyone.

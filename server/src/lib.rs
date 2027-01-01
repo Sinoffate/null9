@@ -97,10 +97,12 @@ mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod protection;
 mod quality;
 mod quiz;
 mod reactions;
 pub mod reports;
+mod role_givers;
 mod role_limits;
 mod roles;
 mod rounds;
@@ -117,6 +119,7 @@ mod spacers;
 pub mod spare;
 mod statuses;
 mod stream_follows;
+mod stream_reactions;
 mod streams;
 mod table;
 mod talking;
@@ -159,6 +162,7 @@ pub struct Shared {
     sound_checks: sound_check::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
+    stream_reactions: stream_reactions::StreamReactions,
     pokes: broadcast::Sender<pokes::Poke>,
     rings: direct::Rings,
     signals: broadcast::Sender<direct::Signal>,
@@ -240,6 +244,7 @@ impl App {
             sound_checks: sound_check::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
+            stream_reactions: stream_reactions::StreamReactions::default(),
             pokes: broadcast::Sender::new(256),
             rings: direct::Rings::default(),
             signals: broadcast::Sender::new(256),

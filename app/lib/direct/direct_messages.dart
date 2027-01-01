@@ -44,6 +44,14 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   WhoMayWrite get whoMayWrite;
   Future<void> setWhoMayWrite(WhoMayWrite choice);
 
+  /// Whether this device connects directly to people whom the person accepted, which shows
+  /// them its internet address. Null if this server can't help with that.
+  bool? get connectDirectly;
+
+  /// Whether the person never chose that. Until then nothing connects directly.
+  bool get asksToConnect;
+  Future<void> setConnectDirectly(bool isOn);
+
   /// The person's own devices, this one first.
   List<OwnDevice> get ownDevices;
 

@@ -70,7 +70,9 @@ const EVENTS_ARE_NEEDED: &str = "
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
             ['place_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never,
+                own_only, givers, protect_remove, protect_time_out, protect_mute, protect_move,
+                protect_whisper, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -353,6 +355,12 @@ impl Client {
     pub async fn create_server(&self) -> (String, String) {
         let server = self.post("/servers", json!({ "name": "Test" })).await.ok(201);
         (text(&server["id"]), text(&server["channels"][0]["id"]))
+    }
+
+    /// For an account without a second step.
+    pub async fn give_server(&self, server: &str, to: &str) -> Reply {
+        let body = json!({ "user_id": to, "password": PASSWORD });
+        self.put(&format!("/servers/{server}/owner"), body).await
     }
 
     /// The id of the voice channel that a new server starts with.

@@ -35,10 +35,12 @@ import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
 import '../tournaments/tournaments.dart';
 import '../tasks/channel_tasks.dart';
+import '../two_factor/models.dart' show Proof;
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -46,6 +48,7 @@ import 'closed.dart';
 import 'connection_news.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
+import 'settings.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -133,6 +136,7 @@ class Session extends ChangeNotifier {
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     bool Function()? triesLater,
+    this._settings,
     this.games,
     this._makeDirect,
     Idleness? idleness,
@@ -214,6 +218,20 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final Typing typing;
+
+  final Settings? _settings;
+
+  /// The emoji that people send to streams.
+  late final streamReactions = StreamReactions(
+    send: _live.send,
+    settings: _settings,
+  );
+
+  /// Whether streams in a channel can get reactions, and this person sees what comes after the
+  /// next release.
+  bool hasStreamReactions(String channelId) =>
+      triesLater &&
+      (_details[_serverOf(channelId)]?.hasStreamReactions ?? false);
 
   final bool Function() _triesNext;
 
@@ -973,6 +991,10 @@ class Session extends ChangeNotifier {
   /// The same for the server that a channel is on.
   EmojiList? emojiIn(String channelId) => emojiOf(_serverOf(channelId));
 
+  /// The name of the server that a channel is in, which need not be the open one.
+  String? serverNameOf(String channelId) =>
+      _details[_serverOf(channelId)]?.name;
+
   Future<void> _loadEmoji(String serverId) async {
     _loadEmojiLater.remove(serverId)?.cancel();
     if (!_loadingEmoji.add(serverId)) {
@@ -1328,6 +1350,8 @@ class Session extends ChangeNotifier {
         }
       case LiveTyping():
         typing.onNews(update);
+      case LiveStreamReactions():
+        streamReactions.onNews(update);
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
@@ -2213,8 +2237,13 @@ class Session extends ChangeNotifier {
     return others..sort((a, b) => name(a).compareTo(name(b)));
   }
 
-  Future<void> handOver(String serverId, String userId) async {
-    await api.handOver(serverId, userId);
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) async {
+    await api.handOver(serverId, userId, password, proof: proof);
     if (!_isDisposed) await _load(serverId);
   }
 
@@ -3114,6 +3143,7 @@ class Session extends ChangeNotifier {
     events.dispose();
     emojiPictures.dispose();
     typing.dispose();
+    streamReactions.dispose();
     _friends.dispose();
     _startAgain?.cancel();
     _healthIsOver?.cancel();

@@ -54,7 +54,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
   @override
-  late final DirectApi direct = DirectApi(_ask);
+  late final DirectApi direct = DirectApi(_ask, _send);
 
   @override
   late final ReportApi reports = HttpReportApi(_ask);
@@ -701,8 +701,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> handOver(String serverId, String userId) =>
-      _ask('PUT', '/servers/$serverId/owner', body: {'user_id': userId});
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/owner',
+    body: {'user_id': userId, ..._proven(password, proof)},
+  );
 
   @override
   Future<void> deleteServer(String serverId) =>

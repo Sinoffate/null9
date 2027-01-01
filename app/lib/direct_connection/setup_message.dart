@@ -64,7 +64,13 @@ sealed class SetupMessage {
     return line.startsWith('candidate:') &&
         !line.contains(RegExp(r'[\r\n]')) &&
         fields.length >= 8 &&
-        _isPlain(fields[4]);
+        _isPlain(fields[4]) &&
+        // The address behind it, if it has one.
+        !fields.indexed.any(
+          (one) =>
+              one.$2 == 'raddr' &&
+              !_isPlain(fields.elementAtOrNull(one.$1 + 1) ?? ''),
+        );
   }
 
   static bool _isPlain(String address) =>

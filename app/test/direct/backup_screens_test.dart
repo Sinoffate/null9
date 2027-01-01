@@ -118,6 +118,28 @@ void main() {
     ]);
   });
 
+  testDesktop('the app says so if the code could not be copied', (
+    tester,
+  ) async {
+    var works = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => call.method == 'Clipboard.setData' && !works
+          ? throw PlatformException(code: 'clipboard')
+          : null,
+    );
+    await open(tester, _backup(DirectBackupState.off, asks: true));
+    await tapOn(tester, find.text('Tell me more'));
+    await tapOn(tester, find.text('Show my backup code'));
+    await tapOn(tester, find.text('Copy'));
+    expect(find.text('Copied'), findsNothing);
+    expect(find.textContaining('could not copy'), findsOneWidget);
+    works = true;
+    await tapOn(tester, find.text('Copy'));
+    expect(find.text('Copied'), findsOneWidget);
+    expect(find.textContaining('could not copy'), findsNothing);
+  });
+
   testDesktop('nobody is asked who said not now', (tester) async {
     final it = await open(tester, _backup(DirectBackupState.off, asks: true));
     await tapOn(tester, find.text('Not now'));
