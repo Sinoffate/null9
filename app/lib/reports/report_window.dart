@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../api/host_info.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart' show DirectSession, showBlock;
 import '../files/file_list.dart' show mayBePicture;
 import '../message_body/message_body.dart' show OpenLink, openInBrowser;
 import '../permissions/parts.dart';
 import '../permissions/timeouts.dart' show momentText;
 import '../screens/call_places.dart';
+import '../screens/host_panel.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -66,6 +69,43 @@ class ReportedPerson extends ReportSubject {
   final Channel? call;
 }
 
+/// What someone wrote in private messages. The server never saw it, so the person chooses
+/// which of it to send.
+class ReportedPrivate extends ReportSubject {
+  const ReportedPrivate(this.chat, this.person, {this.message});
+
+  final DirectChat chat;
+  final DirectPerson person;
+
+  /// Chosen at first.
+  final DirectMessage? message;
+
+  @override
+  String get userId => person.id;
+
+  /// What to choose from, oldest first: their latest texts, or those around [message].
+  List<DirectMessage> get texts {
+    final all = [
+      for (final entry in chat.entries)
+        if (entry is DirectMessage &&
+            entry.authorId == person.id &&
+            entry.body.trim().isNotEmpty)
+          entry,
+    ];
+    final at = all.indexWhere((one) => one.id == message?.id);
+    final end = at < 0 ? all.length : (at + 6).clamp(0, all.length);
+    return all.sublist((end - NewReport.mostTexts).clamp(0, end), end);
+  }
+}
+
+String _nameOf(Session session, ReportSubject subject) => switch (subject) {
+  ReportedPrivate(:final chat, :final userId) => session.nameInChat(
+    chat,
+    userId,
+  ),
+  _ => session.nameOf(subject.userId),
+};
+
 /// Lets the person report something, and offers what helps them at once.
 Future<void> showReportWindow(
   BuildContext context,
@@ -91,7 +131,7 @@ Future<void> showReportWindow(
       session: session,
       sent: sent.$1,
       reason: sent.$2,
-      userId: subject.userId,
+      subject: subject,
       openLink: openLink,
     ),
   );
@@ -114,11 +154,49 @@ class _ReportWindow extends StatefulWidget {
 
 class _ReportWindowState extends State<_ReportWindow> {
   /// The person may look at another server while this is open.
-  late final _serverId = widget.session.serverId!;
+  /// Null until the person chooses, if they share several with whoever wrote in private. It
+  /// decides who learns of the report, so nothing is chosen for them.
+  late String? _serverId = _private == null
+      ? widget.session.serverId
+      : _servers.length == 1
+      ? _servers.single.id
+      : null;
   late final _serverName = widget.session.server?.name ?? 'this server';
-  late final _isAboutOwner =
-      widget.session.server?.ownerId == widget.subject.userId;
-  late final _name = widget.session.nameOf(widget.subject.userId);
+  late final _ownerId = widget.session.server?.ownerId;
+  late final _name = _nameOf(widget.session, widget.subject);
+
+  /// Null for what was not written in private messages.
+  late final _private = switch (widget.subject) {
+    final ReportedPrivate subject => subject,
+    _ => null,
+  };
+
+  /// Whose moderators can read a report about private messages. They belong to no server.
+  late final _servers = widget.session.sharedServers(widget.subject.userId);
+  late final _texts = _private?.texts ?? const <DirectMessage>[];
+
+  /// Whether the older ones are there too. At first only the nearest are, so that the
+  /// reasons stay close.
+  bool _showsOlder = false;
+  late final _chosen = {
+    if (_private?.message case final message?)
+      if (_texts.any((one) => one.id == message.id)) message.id,
+  };
+
+  /// What goes out with the report, which is nothing for the reasons of the host.
+  List<String> get _excerpt => [
+    if (!(_reason?.isForHost ?? false))
+      for (final text in _texts)
+        if (_chosen.contains(text.id)) text.body,
+  ];
+
+  bool get _isTooLong =>
+      _excerpt.fold(0, (sum, text) => sum + text.runes.length) >
+      NewReport.mostCharacters;
+
+  bool get _isAboutOwner => _private == null
+      ? _ownerId == widget.subject.userId
+      : _readers == ReportReaders.host;
 
   final _words = TextEditingController();
   ReportReason? _reason;
@@ -130,6 +208,9 @@ class _ReportWindowState extends State<_ReportWindow> {
 
   /// Whether it is about the call, where nothing is kept that could be copied.
   bool _isAboutCall = false;
+
+  /// Whether the help outside is open, where there is no reason to choose.
+  bool _showsHelp = false;
 
   bool _isBusy = false;
   String? _problem;
@@ -148,13 +229,19 @@ class _ReportWindowState extends State<_ReportWindow> {
   }
 
   Future<void> _load() async {
-    setState(() => _loadProblem = null);
+    final serverId = _serverId;
+    setState(() {
+      _loadProblem = null;
+      _readers = null;
+    });
     final api = widget.session.api;
     ReportReaders? readers;
     HostInfo host;
     String? problem;
     try {
-      readers = await api.reports.readers(_serverId, widget.subject.userId);
+      if (serverId != null) {
+        readers = await api.reports.readers(serverId, widget.subject.userId);
+      }
     } on ApiException catch (error) {
       problem = error.problem == ApiProblem.notFound
           ? "This server can't take this report. It may be too old for that, or "
@@ -166,7 +253,8 @@ class _ReportWindowState extends State<_ReportWindow> {
     } on ApiException {
       host = HostInfo.nothing;
     }
-    if (!mounted) return;
+    // The person may have chosen another server meanwhile.
+    if (!mounted || serverId != _serverId) return;
     setState(() {
       _readers = readers;
       _host = host;
@@ -179,13 +267,17 @@ class _ReportWindowState extends State<_ReportWindow> {
       _readers == ReportReaders.host ||
       (_reason?.isForHost ?? false);
 
-  bool get _needsWords => _reason == ReportReason.other || _isAboutCall;
+  bool get _needsWords =>
+      _reason == ReportReason.other ||
+      _isAboutCall ||
+      _private != null && _excerpt.isEmpty;
 
   /// Null while something is missing.
   Future<void> Function()? get _send {
     if (_isBusy ||
         _reason == null ||
         _readers == null ||
+        _isTooLong ||
         _needsWords && _words.text.trim().isEmpty) {
       return null;
     }
@@ -197,13 +289,17 @@ class _ReportWindowState extends State<_ReportWindow> {
       final reason = _reason!;
       try {
         final sent = await widget.session.api.reports.send(
-          _serverId,
+          _serverId!,
           switch (widget.subject) {
             ReportedMessage(:final message) => NewReport.message(message.id),
             ReportedFile(:final file) => NewReport.file(file.id),
             ReportedPerson(:final userId, :final call) => NewReport.person(
               userId,
               channelId: _isAboutCall ? call!.id : null,
+            ),
+            ReportedPrivate(:final userId) => NewReport.privateMessages(
+              userId,
+              excerpt: _excerpt,
             ),
           },
           reason: reason,
@@ -258,7 +354,75 @@ class _ReportWindowState extends State<_ReportWindow> {
               ),
               onChanged: (isOn) => setState(() => _isAboutCall = isOn!),
             ),
+    ReportedPrivate() => _choice(context),
   };
+
+  /// What to send of the private messages, and to which server.
+  Widget _choice(BuildContext context) {
+    final older = _showsOlder
+        ? 0
+        : (_texts.length - _firstShown).clamp(0, _texts.length);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        const Muted('From your private messages'),
+        if (_reason?.isForHost ?? false)
+          Muted(
+            [
+              'No message is sent for this reason, only what you describe.',
+              if (_reason == ReportReason.intimateImage) ...[
+                "Don't save, copy or forward the image. Doing so can be against "
+                    'the law, and spreads it further.',
+                "Don't delete the conversation, because the authorities may "
+                    'need it.',
+              ] else ...[
+                "Don't delete the conversation, because the authorities may "
+                    'need it.',
+                "Don't warn or confront the person. That can put the child at "
+                    'more risk.',
+                'If a child is in danger right now, contact your local '
+                    'emergency number.',
+              ],
+              'Describe what happened below.',
+            ].join(' '),
+          )
+        else if (_texts.isEmpty)
+          Muted('This device has no text from $_name. Describe it below.')
+        else ...[
+          const SectionTitle('Choose what to send'),
+          if (older > 0)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => setState(() => _showsOlder = true),
+                child: const Text('Show older ones'),
+              ),
+            ),
+          for (final text in _texts.skip(older))
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              visualDensity: VisualDensity.compact,
+              value: _chosen.contains(text.id),
+              title: Text(
+                StreamerScope.safeText(context, text.body),
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text('$_name, ${momentText(context, text.at)}'),
+              onChanged: (isOn) => setState(
+                () => isOn! ? _chosen.add(text.id) : _chosen.remove(text.id),
+              ),
+            ),
+          if (_isTooLong)
+            const Problem('That is too much text for one report. Choose less.'),
+        ],
+      ],
+    );
+  }
+
+  static const _firstShown = 8;
 
   static const _dontPass =
       "Not shown here. Don't save it or send it to anyone.";
@@ -314,6 +478,12 @@ class _ReportWindowState extends State<_ReportWindow> {
                 "don't see it in the app. ",
             false,
           ),
+          if (_excerpt.isNotEmpty)
+            (
+              'They read ${_counted(_excerpt.length)} you chose, and that the '
+                  "server can't check private messages. ",
+              false,
+            ),
           if (_isAboutOwner)
             (
               '$_name owns this server. On many servers, the owner also runs '
@@ -327,7 +497,41 @@ class _ReportWindowState extends State<_ReportWindow> {
     }
     final who = _readers == ReportReaders.above
         ? 'People who rank above $_name'
-        : 'Moderators of $_serverName';
+        : 'Moderators of ${_chosenServerName()}';
+    if (_private case final private?) {
+      final count = _excerpt.length;
+      final what = [
+        if (count > 0) '${_counted(count)} you chose',
+        if (count == 0 || _words.text.trim().isNotEmpty) 'your words',
+      ].join(' and ');
+      final isGroup = private.chat.isGroup;
+      // By name, so that nobody takes it for the one who is reported.
+      final readers = _readers == ReportReaders.above
+          ? 'the people who rank above $_name'
+          : 'the moderators';
+      return InfoBox(
+        icon: Icons.people_outline,
+        parts: [
+          (
+            '$who will read $what, and nothing else from this '
+                '${isGroup ? 'group' : 'conversation'}. Because it is about '
+                'private messages, ',
+            false,
+          ),
+          (
+            '$readers will know that it was ${isGroup ? 'one of you' : 'you'}.',
+            true,
+          ),
+          (' $_name is not told.', false),
+          if (count > 0)
+            (
+              "\nThe server can't check private messages, so the report says "
+                  'that.',
+              false,
+            ),
+        ],
+      );
+    }
     return InfoBox(
       icon: Icons.people_outline,
       parts: [
@@ -339,6 +543,60 @@ class _ReportWindowState extends State<_ReportWindow> {
       ],
     );
   }
+
+  String _chosenServerName() => _private == null
+      ? _serverName
+      : _servers.firstWhere((server) => server.id == _serverId).name;
+
+  static String _counted(int count) =>
+      count == 1 ? 'the message' : 'the $count messages';
+
+  /// Whether no server can take the report, because they share none.
+  bool get _hasNoServer => _private != null && _servers.isEmpty;
+
+  /// What helps without a report.
+  Widget _instead(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        Note(
+          text:
+              'You and $_name are on no server together, so nobody can take a '
+              'report. You can contact whoever runs this server yourself.',
+        ),
+        if (_host case final host?) HostPanel(info: host, isOnlyContact: true),
+        if (_showsHelp) ...[
+          ?_outsideHelp(ReportReason.harmToChild, widget.openLink),
+          ?_outsideHelp(ReportReason.intimateImage, widget.openLink),
+        ] else ...[
+          const Text(
+            'Is a child in danger, or was an intimate image shared?',
+            style: TextStyle(fontSize: 16),
+          ),
+          OutlinedButton(
+            onPressed: () => setState(() => _showsHelp = true),
+            child: const Text('Where to get help'),
+          ),
+        ],
+        ListenableBuilder(
+          listenable: widget.session,
+          builder: (context, _) =>
+              widget.session.hasBlocked(widget.subject.userId)
+              ? Muted('$_name is blocked.')
+              : OutlinedButton.icon(
+                  icon: const Icon(Icons.block),
+                  label: Text('Block $_name'),
+                  onPressed: () => unawaited(
+                    showBlock(context, widget.session, _private!.person),
+                  ),
+                ),
+        ),
+      ],
+    ),
+  );
 
   Widget _form(BuildContext context) => Material(
     type: MaterialType.transparency,
@@ -357,16 +615,7 @@ class _ReportWindowState extends State<_ReportWindow> {
           ],
         ),
         ?_outsideHelp(_reason, widget.openLink),
-        if (_loadProblem case final problem?)
-          Note(
-            text: problem,
-            action: OutlinedButton(
-              onPressed: _load,
-              child: const Text('Try again'),
-            ),
-          )
-        else if (_readers != null)
-          _whoReads(context),
+        if (_private == null) ?_readersOrProblem(context),
         LabelledField(
           label: _needsWords
               ? 'What happened?'
@@ -375,10 +624,46 @@ class _ReportWindowState extends State<_ReportWindow> {
           controller: _words,
           lines: 2,
         ),
+        if (_private != null && _servers.length > 1)
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _serverId,
+            decoration: const InputDecoration(
+              labelText: 'Which server should get this report?',
+            ),
+            items: [
+              for (final server in _servers)
+                DropdownMenuItem(
+                  value: server.id,
+                  child: Text(server.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: _isBusy
+                ? null
+                : (id) {
+                    _serverId = id;
+                    unawaited(_load());
+                  },
+          ),
+        // Right above the button, since this tells who sent it.
+        if (_private != null) ?_readersOrProblem(context),
         if (_problem case final problem?) Problem(problem),
       ],
     ),
   );
+
+  Widget? _readersOrProblem(BuildContext context) {
+    if (_loadProblem case final problem?) {
+      return Note(
+        text: problem,
+        action: OutlinedButton(
+          onPressed: _load,
+          child: const Text('Try again'),
+        ),
+      );
+    }
+    return _readers == null ? null : _whoReads(context);
+  }
 
   /// The button to send comes after the text about who reads it and scrolls with it, so
   /// nobody sends a report without having passed that.
@@ -388,10 +673,15 @@ class _ReportWindowState extends State<_ReportWindow> {
       ReportedMessage() => 'Report this message',
       ReportedFile() => 'Report this file',
       ReportedPerson() => 'Report $_name',
+      ReportedPrivate() => 'Report $_name',
     };
     final send = FilledButton(
       onPressed: _send,
-      child: const Text('Send report'),
+      child: Text(switch (_excerpt.length) {
+        0 => 'Send report',
+        1 => 'Send report with 1 message',
+        final count => 'Send report with $count messages',
+      }),
     );
     final size = MediaQuery.sizeOf(context);
     // Asked for here, since a dialog hides it from what is in it.
@@ -462,7 +752,9 @@ class _ReportWindowState extends State<_ReportWindow> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 16,
-                    children: [_form(context), send],
+                    children: _hasNoServer
+                        ? [_instead(context)]
+                        : [_form(context), send],
                   ),
                 ),
               ),
@@ -485,14 +777,17 @@ class _ReportWindowState extends State<_ReportWindow> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 24,
               children: [
-                _form(context),
+                _hasNoServer ? _instead(context) : _form(context),
                 OverflowBar(
                   alignment: MainAxisAlignment.end,
                   overflowAlignment: OverflowBarAlignment.end,
                   spacing: 8,
                   children: [
-                    TextButton(onPressed: close, child: const Text('Cancel')),
-                    send,
+                    TextButton(
+                      onPressed: close,
+                      child: Text(_hasNoServer ? 'Close' : 'Cancel'),
+                    ),
+                    if (!_hasNoServer) send,
                   ],
                 ),
               ],
@@ -739,13 +1034,13 @@ class _SentWindow extends StatelessWidget {
     required this.sent,
     required this.reason,
     required this.openLink,
-    required this.userId,
+    required this.subject,
   });
 
   final Session session;
   final SentReport sent;
   final ReportReason reason;
-  final String userId;
+  final ReportSubject subject;
   final OpenLink openLink;
 
   @override
@@ -753,7 +1048,12 @@ class _SentWindow extends StatelessWidget {
     listenable: session,
     builder: (context, _) {
       final choices = session.whisperChoices;
-      final name = session.nameOf(userId);
+      final userId = subject.userId;
+      final name = _nameOf(session, subject);
+      final person = switch (subject) {
+        ReportedPrivate(:final person) => person,
+        _ => null,
+      };
       final isBlocked = choices?.blocked.contains(userId) ?? false;
       return AlertDialog(
         title: Text(sent.isNew ? 'Report sent' : 'You already reported this'),
@@ -775,16 +1075,29 @@ class _SentWindow extends StatelessWidget {
               ),
               ?_outsideHelp(reason, openLink),
               if (isBlocked)
-                Muted('Pokes and whispers from $name are blocked.')
+                Muted(
+                  person == null
+                      ? 'Pokes and whispers from $name are blocked.'
+                      : '$name is blocked.',
+                )
               else if (choices != null)
                 OutlinedButton.icon(
                   icon: const Icon(Icons.block),
-                  label: Text('Block pokes and whispers from $name'),
+                  label: Text(
+                    person == null
+                        ? 'Block pokes and whispers from $name'
+                        : 'Block $name',
+                  ),
                   onPressed: () => unawaited(
-                    keepWhisperChoice(
-                      context,
-                      () => session.setWhispersBlocked(userId, blocked: true),
-                    ),
+                    person == null
+                        ? keepWhisperChoice(
+                            context,
+                            () => session.setWhispersBlocked(
+                              userId,
+                              blocked: true,
+                            ),
+                          )
+                        : showBlock(context, session, person),
                   ),
                 ),
             ],

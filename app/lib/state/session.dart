@@ -686,8 +686,13 @@ class Session extends ChangeNotifier {
 
   /// The names of the servers that [userId] is on too.
   List<String> serversWith(String userId) => [
+    for (final server in sharedServers(userId)) server.name,
+  ];
+
+  /// The servers that [userId] is on too.
+  List<ServerSummary> sharedServers(String userId) => [
     for (final server in servers)
-      if (_members[server.id]?.containsKey(userId) ?? false) server.name,
+      if (_members[server.id]?.containsKey(userId) ?? false) server,
   ];
 
   /// Null for someone who is not on the server on screen.
