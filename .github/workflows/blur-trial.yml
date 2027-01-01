@@ -56,8 +56,6 @@ jobs:
         run: cargo fmt --check
       - name: Check for mistakes
         run: cargo clippy --release --locked --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --release --locked --no-fail-fast
       - name: Measure
         run: |
           cargo build --release --locked

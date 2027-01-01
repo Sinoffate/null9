@@ -7,10 +7,15 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' as ui;
 
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/widgets.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+// What one person alone sees has no stream of the kit's own making.
+// ignore: implementation_imports
+import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_cameras.dart';
@@ -24,14 +29,68 @@ import 'test_server.dart';
 import 'watch_person.dart';
 
 /// Captures the screen, and says that it is a camera.
-Future<GatedCamera> _screenAsCamera(CameraCaptureOptions options) async {
+Future<GatedCamera> _screenAsCamera(
+  CameraCaptureOptions options,
+  Behind behind,
+) async {
   final sources = await rtc.desktopCapturer.getSources(
     types: [rtc.SourceType.Screen],
   );
   final stream = await LocalTrack.createStream(
     ScreenShareCaptureOptions(sourceId: sources.first.id, maxFrameRate: 30),
   );
-  return GatedCamera(stream, stream.getVideoTracks().first, options);
+  return GatedCamera.guard(stream, options, behind: behind);
+}
+
+/// The room behind the person in these tests: red and green stripes.
+class _Stripes extends StatelessWidget {
+  const _Stripes();
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        end: Alignment(-0.9, -1),
+        colors: [
+          Color(0xFFFF0000),
+          Color(0xFFFF0000),
+          Color(0xFF00FF00),
+          Color(0xFF00FF00),
+        ],
+        stops: [0, 0.5, 0.5, 1],
+        tileMode: TileMode.repeated,
+      ),
+    ),
+  );
+}
+
+enum _Look { clear, teal, other }
+
+/// What a picture of [_Stripes] has become.
+Future<_Look> _lookAt(rtc.MediaStreamTrack track) async {
+  final file = (await track.captureFrame()).asUint8List();
+  final image = (await (await ui.instantiateImageCodec(
+    file,
+  )).getNextFrame()).image;
+  final bytes = (await image.toByteData())!;
+  final count = image.width * image.height;
+  image.dispose();
+  var red = 0, teal = 0;
+  for (var i = 0; i < count; i++) {
+    final (r, g, b) = (
+      bytes.getUint8(i * 4),
+      bytes.getUint8(i * 4 + 1),
+      bytes.getUint8(i * 4 + 2),
+    );
+    if (r > 180 && g < 80) red++;
+    if ((r - 0x1F).abs() < 25 &&
+        (g - 0x5A).abs() < 25 &&
+        (b - 0x5E).abs() < 25) {
+      teal++;
+    }
+  }
+  if (red > count / 20) return _Look.clear;
+  return teal > count / 2 ? _Look.teal : _Look.other;
 }
 
 void main() {
@@ -51,10 +110,13 @@ void main() {
     }
   });
 
-  Future<WatchPerson> inCall() async {
+  Future<WatchPerson> inCall([
+    Future<GatedCamera> Function(CameraCaptureOptions, Behind) openCamera =
+        _screenAsCamera,
+  ]) async {
     final one = await WatchPerson.start(
       await call.person(),
-      cameras: CallCameras(openCamera: _screenAsCamera),
+      cameras: CallCameras(openCamera: openCamera),
     );
     people.add(one);
     await one.join(call.channel);
@@ -80,26 +142,34 @@ void main() {
     WidgetTester tester,
     WatchPerson who, {
     double width = 320,
+    Widget around = const SizedBox(),
   }) async {
     final cameras = who.service.cameras;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Center(
-          child: ListenableBuilder(
-            listenable: cameras,
-            builder: (context, _) => Wrap(
-              children: [
-                for (final camera in cameras.all)
-                  SizedBox(
-                    key: ValueKey(camera.personId),
-                    width: width,
-                    height: width * 9 / 16,
-                    child: cameras.pictureOf(camera.personId),
-                  ),
-              ],
+        child: Stack(
+          alignment: Alignment.center,
+          fit: StackFit.expand,
+          children: [
+            around,
+            Center(
+              child: ListenableBuilder(
+                listenable: cameras,
+                builder: (context, _) => Wrap(
+                  children: [
+                    for (final camera in cameras.all)
+                      SizedBox(
+                        key: ValueKey(camera.personId),
+                        width: width,
+                        height: width * 9 / 16,
+                        child: cameras.pictureOf(camera.personId),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -208,6 +278,107 @@ void main() {
     // On and off again in the same call.
     await turnOn(ann);
     await untilShown(tester, 'ben sees ann once more', () => sees(ben), ben);
+  });
+
+  testWidgets('no clear picture gets past what is behind a person', (
+    tester,
+  ) async {
+    final opened = <GatedCamera>[];
+    final (ann, ben) = (
+      await inCall((options, behind) async {
+        opened.add(await _screenAsCamera(options, behind));
+        return opened.last;
+      }),
+      await inCall(),
+    );
+    final cameras = ann.service.cameras;
+    const device = CameraDevice(id: 'screen', name: 'Screen');
+    const teal = Behind.color(0x1F5A5E);
+    await show(tester, ben, around: const _Stripes());
+
+    /// Looks at many pictures, from the first one on.
+    Future<List<_Look>> watch(rtc.MediaStreamTrack Function() track) async {
+      final looks = <_Look>[];
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        looks.add(await _lookAt(track()));
+      }
+      return looks;
+    }
+
+    rtc.MediaStreamTrack received() =>
+        cameraFor(ben.service.room)!.track!.mediaStreamTrack;
+    Future<void> untilItArrives() => untilShown(
+      tester,
+      'the first picture is there',
+      () async => await count(ben, 'framesDecoded') > 0,
+      ben,
+    );
+
+    final own = await cameras.open(device: device, behind: teal);
+    expect(opened.single.background, isNotNull);
+    await untilShown(
+      tester,
+      'ann sees herself',
+      () => own.hasPicture.value,
+      ben,
+    );
+    expect(
+      await watch(() => opened.single.mediaStreamTrack),
+      everyElement(_Look.teal),
+    );
+    await cameras.turnOn(own);
+    await untilItArrives();
+    expect(await watch(received), everyElement(_Look.teal));
+
+    // What ann tries out stays with her until she says otherwise.
+    final look = await cameras.open(device: device);
+    expect(look.isInUse, isTrue);
+    await untilShown(
+      tester,
+      'ann sees the look',
+      () => look.hasPicture.value,
+      ben,
+    );
+    expect(
+      await _lookAt(
+        MediaStreamTrackNative('camera-look-1', '', 'video', true, ''),
+      ),
+      _Look.clear,
+    );
+    expect(await watch(received), everyElement(_Look.teal));
+    await cameras.turnOn(look);
+    await untilShown(
+      tester,
+      'ben sees the room as it is',
+      () async => await _lookAt(received()) == _Look.clear,
+      ben,
+    );
+
+    // And back to a blur.
+    final blurred = await cameras.open(device: device, behind: Behind.blurred);
+    await untilShown(
+      tester,
+      'ann sees the blur',
+      () => blurred.hasPicture.value,
+      ben,
+    );
+    await cameras.turnOn(blurred);
+    await untilShown(
+      tester,
+      'the room is gone',
+      () async => await _lookAt(received()) == _Look.other,
+      ben,
+    );
+    expect(await watch(received), everyElement(_Look.other));
+    expect(opened, hasLength(1));
+    await cameras.turnOff();
+    await untilShown(
+      tester,
+      'it is off for ben',
+      () => ben.service.cameras.all.isEmpty,
+      ben,
+    );
   });
 
   testWidgets('no other key opens a camera', (tester) async {

@@ -15,6 +15,11 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **Blur what is behind you.** On Windows and Linux, the window "Your camera" has the choice "Behind
+  you": your room as it is, blurred, or one plain color. It happens on your computer, before anything
+  is sent. It is no promise of privacy. Parts of your room, people behind you and what you hold can
+  still show clearly. The plain color hides the most. If your computer can't keep up, others see
+  nothing instead of your room, and Null9 tells you.
 
 ## Chat
 

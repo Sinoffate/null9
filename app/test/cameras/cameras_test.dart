@@ -375,10 +375,33 @@ void main() {
   });
 
   group('What is behind the person', () {
-    setUp(() => cameras().hasBackgrounds = true);
+    setUp(() {
+      it.settings.triesLater = true;
+      cameras().hasBackgrounds = true;
+    });
     Finder chip(String words) => find.widgetWithText(ChoiceChip, words);
     bool isChosen(WidgetTester tester, String words) =>
         tester.widget<ChoiceChip>(chip(words)).selected;
+
+    testDesktop('is for those who try what comes after 0.5.0', (tester) async {
+      it.settings.triesLater = false;
+      await join(tester);
+      await tapOn(tester, button('Camera'));
+      expect(chip('Blurred'), findsNothing);
+      expect(cameras().last!.behind, Behind.asItIs);
+    });
+
+    testDesktop('stays hidden for those who stopped trying that', (
+      tester,
+    ) async {
+      it.settings
+        ..behindMe = BehindMe.blurred
+        ..triesLater = false;
+      await join(tester);
+      await tapOn(tester, button('Camera'));
+      expect(isChosen(tester, 'Blurred'), isTrue);
+      expect(cameras().last!.behind, Behind.blurred);
+    });
 
     testDesktop('is their room until they choose something else', (
       tester,

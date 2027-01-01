@@ -58,8 +58,11 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
 
   // What is behind the person
 
-  /// Whether there is a choice.
-  bool get hasBackgrounds => _cameras.hasBackgrounds;
+  /// Whether there is a choice. Who hid their room keeps it when they no longer try what
+  /// comes after 0.5.0, or the next picture would show the room.
+  late final bool hasBackgrounds =
+      _cameras.hasBackgrounds &&
+      (_settings.triesLater || _settings.behindMe != BehindMe.asItIs);
 
   late BehindMe _behindMe = hasBackgrounds
       ? _settings.behindMe

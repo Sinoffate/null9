@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 # What the app uses. The trial also looks at the other model.
-null9-background-effect = { path = "../../app/packages/camera_background/rust/effect", features = ["square"] }
+null9-background-effect = { version = "0.1.0", path = "../../app/packages/camera_background/rust/effect", features = ["square"] }
 tract-tflite = "0.23.12"
 
 [profile.release]
