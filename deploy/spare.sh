@@ -676,12 +676,14 @@ status() {
         exit 1
     fi
     # As in spare-parts.sh.
-    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL
-        THEN 'SELECT id FROM files WHERE uploaded'
-        ELSE 'SELECT id FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id FROM gifs'
-        END" < /dev/null)
-    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r id; do
-        [ -e "files/${id#"${id%??}"}/$id" ] || echo "$id"
+    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL OR to_regclass('public.report_files') IS NULL
+        THEN 'SELECT right(id::text, 2) || ''/'' || id FROM files WHERE uploaded'
+        ELSE 'SELECT right(id::text, 2) || ''/'' || id FROM files WHERE uploaded AND gif_id IS NULL
+            UNION ALL SELECT right(id::text, 2) || ''/'' || id FROM gifs
+            UNION ALL SELECT DISTINCT ''kept/'' || file_id FROM report_files k WHERE kept
+                AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id AND f.gif_id IS NULL)' END" < /dev/null)
+    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r path; do
+        [ -e "files/$path" ] || echo "$path"
     done | wc -l)
     echo "Shared files that are not here yet: $waiting"
     if follows && [ "$age" -le 60 ]; then
