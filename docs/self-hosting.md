@@ -668,8 +668,9 @@ Good to know:
 - **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
   accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
   off, nobody deletes the old ones but you.
-- **The server knows when a backup or a test fails,** or when none was made for 3 days. The app doesn't show it
-  yet, so look at `./backups.sh status` now and then.
+- **The app tells you when a backup or a test fails,** and when there was no good backup for 3 days. The page "Health"
+  shows the last good ones. Both need [the same as the other warnings](#before-the-machine-runs-full).
+  `./backups.sh status` says it too.
 - If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
   copied within the hour.
 - If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,
@@ -744,9 +745,8 @@ To replace the other keys, delete everything in `deploy/secrets/` but `two-facto
 ### Keep a copy on a second machine
 
 A second machine, the **spare**, can follow your server all the time: accounts, messages, shared
-files and the keys that sign-ins need. If your server breaks, nothing but the last seconds is gone.
-**The spare can't take over yet.** That comes with
-[a later version](https://github.com/Sinoffate/null9/issues/745). Until then it only keeps the copy.
+files and the keys that sign-ins need. If your server breaks, nothing but the last seconds is gone, and
+the spare [takes its place](#let-the-spare-take-over) when you say so. It never does that by itself.
 
 **First, know what you hand over:**
 
@@ -766,8 +766,10 @@ What you need:
 - A private network between the two, such as [Tailscale](https://tailscale.com/) or WireGuard, on the
   machines themselves and not in containers. Two machines in the same home can use their local
   addresses. `spare.sh` refuses public addresses.
-- If your server has a firewall, let the other machine reach its private address on TCP ports 7885 to
-  7887. Never forward these in the router.
+- **A public name of its own for the second machine,** such as `spare.example.org`, and the same open ports
+  as for [your server](#what-you-need). Otherwise nobody can reach it when it takes over.
+- If a machine has a firewall, let the other one reach its private address on TCP ports 7885 to 7888, on
+  both. Never forward these in the router.
 
 #### Add a spare
 
@@ -799,7 +801,8 @@ cd deploy
 ./setup.sh --proxy-port 8480 voice.example.org 203.0.113.9
 ```
 
-Leave out the `docker compose up -d` that `setup.sh` speaks of, and ignore its setup code.
+Leave out the `docker compose up -d` that `setup.sh` speaks of, and ignore its setup code. The next steps start
+what is needed. With `--proxy-port`, point the web proxy for `spare.example.org` at this machine.
 
 **3. On your server,** go to its `deploy` folder and ask for a code. It finds Tailscale by itself. For any
 other private network, add the address that your server has in it, such as `./spare.sh add 10.8.0.1`:
@@ -810,10 +813,11 @@ other private network, add the address that your server has in it, such as `./sp
 
 The first time, the server is away for a few seconds. Leave the window open.
 
-**4. On the second machine,** in its `deploy` folder, run this and paste the code:
+**4. On the second machine,** in its `deploy` folder, run this with its own public name, and paste the code.
+Add its private address too if that is not from Tailscale:
 
 ```sh
-./spare.sh join
+./spare.sh join spare.example.org
 ```
 
 Both machines now show a fingerprint. **Compare them, and type `yes` on your server only if they are the
@@ -835,11 +839,47 @@ minutes. Don't send it to anyone.
 - **Update the spare first,** then your server. On Unraid, do steps 2 to 4 of
   [Update on Unraid](#update-on-unraid) on the spare, with the addresses from above. On other machines, run
   `git pull`, `setup.sh` with those addresses, `docker compose build server` and then
-  `docker compose up -d --force-recreate`. None of that starts a server there. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
+  `docker compose up -d --force-recreate`. The server there goes on waiting. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
   more after you update by hand to this version, so that it also restarts the tunnel.
 - **After a new main version of PostgreSQL,** run `./spare.sh copy` on the spare.
 - **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
-- **If the private address of your server changes,** remove the spare and add it again.
+- **If the private address of your server changes,** remove the spare and add it again. If only that of the
+  spare or its public name does, run `./spare.sh renew 2` on your server and `./spare.sh join` with the new ones
+  on the spare.
+- **If you added a spare before it could take over,** it has to join once more. On the spare, run
+  `docker compose down --volumes` and delete what is in `files`. Update both machines and start again with step 3.
+
+#### Let the spare take over
+
+On the spare, in its `deploy` folder:
+
+```sh
+./spare.sh take-over
+```
+
+- **If your server still runs,** it stops first, and the spare waits until it has everything. Nothing is lost,
+  and people stay signed in. Calls end, and people can join them again a few seconds later. Do this before you
+  repair or replace the machine.
+- **If your server can't be reached,** the command stops and says so. Make sure that it is switched off or has no
+  network, and add `--main-is-off`. The command says how old the copy is, because what was written after that is missing.
+  If that is more than an hour, everyone has to sign in again.
+
+**Is your server only cut off?** Then two run side by side until they can reach each other, and what people wrote on
+the old one is left out. It stops by itself as soon as it hears of the takeover. So pull its plug if you are not sure.
+
+Then:
+
+1. **Let the name of your server lead to this machine,** where you bought the name. The app doesn't look for the
+   spare by itself yet. Run `./spare.sh take-name` after that, so that the machine also gets a certificate for that name.
+   With `--proxy-port`, point your web proxy at it instead.
+2. **When the old machine is back, start it and run `./spare.sh copy` on it.** It serves nobody until then. It shows how
+   much was written there that the other one doesn't have, and asks. Then it copies everything anew and is the spare. Its old
+   database stays in `spare/aside` for 30 days, readable only by root. Private messages are not in it, as in every backup.
+3. **Turn on what you had:** `./backups.sh on` and `./app-updates.sh on`.
+4. **If the old machine won't come back,** shut it out with `./spare.sh remove 1`, which also replaces the keys that it has.
+   `./spare.sh status` shows its number.
+
+To go back to the first machine, run `./spare.sh take-over` there once it follows, and change the name again.
 
 #### Remove a spare
 
@@ -879,8 +919,9 @@ to sign in again.
 LiveKit has to know the machine's real addresses, so the servers use the machine's
 own network. The database has no network at all: only the Null9 server can reach it,
 through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it also has an inner network with
-only a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
-licence, lets in only your spares, and the database lets them do nothing but copy.
+only the two ends of a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
+licence, lets in only your other machines, and the database lets them do nothing but copy. They also reach the Null9 server
+through it, to ask who is in charge.
 The [update helper](#update-from-the-app) runs only if you turn it on.
 So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
 Null9 server that sees only the database of a test. Neither has a network.
@@ -903,5 +944,5 @@ short call with LiveKit's own test tool, and removes it all again. It uses ports
 refuses to run while a Null9 server is set up in that folder or running on the machine.
 The test also needs Python 3, which a server does not.
 
-`deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with two servers on one machine.
+`deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
 Run it as root: `python3 -I deploy/test_spare.py`.
