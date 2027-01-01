@@ -159,7 +159,11 @@ http {{
   }}
 }}""")
         system.keep("server", "nginx", "-c", folder / "nginx.conf")
-        # The router leads port 443 to that one.
+        self.lead()
+
+    @staticmethod
+    def lead():
+        """The router leads port 443 to nginx."""
         run(*inside("router"), "iptables", "-t", "nat", "-I", "PREROUTING", "-d", home.PUBLIC,
             "-p", "tcp", "--dport", "443", "-j", "DNAT", "--to", f"{SERVER}:18443")
 
@@ -333,11 +337,13 @@ def main():
                 show("a new question without it", [brief(one.do("ask")) for _ in range(3)])
 
                 if options.hint:
-                    rogue(system, folder, one)
+                    rogue(system, folder, one, 18443 if options.proxy else 443)
                 other.do("select", channel=channels["text"])
                 one.do("select", channel=channels["text"])
                 mended = now()
                 system.mend()
+                if options.proxy:
+                    server.lead()
                 time.sleep(20)
                 show("20 s after it is back", {
                     "connected": [a.last("connected") for a in apps],
@@ -362,7 +368,7 @@ def main():
                 run("update-ca-certificates", "--fresh")
 
 
-def rogue(system, folder, app):
+def rogue(system, folder, app, port):
     """Another device took the address. What does it get?"""
     for which in ("selfmade", "other"):
         log = folder / f"rogue-{which}.txt"
@@ -377,7 +383,7 @@ def rogue(system, folder, app):
             **brief(done), "tries": tries(app, began), "it got": log.read_text()})
         listening.terminate()
         listening.wait()
-    app.do("home", name=NAME, address=SERVER, port=443)
+    app.do("home", name=NAME, address=SERVER, port=port)
 
 
 if __name__ == "__main__":

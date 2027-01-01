@@ -1,6 +1,6 @@
 name: No internet trial
 
-# Never merged. It tries Null9 at home without the internet, for issue 971.
+# Never merged. Second run. It tries Null9 at home without the internet, for issue 971.
 on:
   push:
     branches: [claude/project-thread-75qg9c]

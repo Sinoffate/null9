@@ -22,6 +22,8 @@ class HomeNetwork {
     String? proxyHost,
     int? proxyPort,
   ) async {
+    // A "wss" address without a port comes here with 0.
+    if (url.port == 0) url = url.replace(port: 443);
     final home = proxyHost == null && url.isScheme('https')
         ? known[url.host]
         : null;
