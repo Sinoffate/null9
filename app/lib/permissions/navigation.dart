@@ -156,13 +156,15 @@ extension Openable on Session {
     }),
     RolesPlace() => _mayAny(const {'manage_roles'}),
     PreviewPlace() => _mayAny(const {'explain_access'}),
-    PeoplePlace() => _mayAny(const {
-      'give_roles',
-      'time_out_members',
-      'kick_members',
-      'ban_members',
-      'view_bans',
-    }),
+    PeoplePlace() =>
+      _mayAny(const {
+            'give_roles',
+            'time_out_members',
+            'kick_members',
+            'ban_members',
+            'view_bans',
+          }) ||
+          (server?.roles.any(mayGive) ?? false),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
