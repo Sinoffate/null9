@@ -281,6 +281,9 @@ pub struct Had {
     joined_at: OffsetDateTime,
     /// Names, the highest first.
     roles: Vec<String>,
+    /// How many roles they held in one channel or group. Not which, because the place may be
+    /// hidden from whoever reads the log.
+    held_in_places: i64,
     invites: u64,
 }
 
@@ -289,6 +292,7 @@ impl Had {
         entry
             .moment("joined_at", self.joined_at)
             .detail("roles", self.roles)
+            .detail_if("held_in_places", (self.held_in_places > 0).then_some(self.held_in_places))
             .detail("invites_deleted", self.invites)
     }
 }
@@ -308,6 +312,13 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    let held_in_places = sqlx::query_scalar(
+        "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_one(&mut *db)
+    .await?;
     let joined_at: Option<OffsetDateTime> = sqlx::query_scalar(
         "DELETE FROM members WHERE server_id = $1 AND user_id = $2 RETURNING joined_at",
     )
@@ -324,5 +335,5 @@ pub async fn remove_member(
     tasks::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
-    Ok(Some(Had { joined_at, roles, invites: invites.rows_affected() }))
+    Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))
 }

@@ -10,6 +10,7 @@ import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -23,6 +24,7 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -334,6 +336,9 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
   Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
 

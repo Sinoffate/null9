@@ -562,7 +562,7 @@ rest for the app.
 | Where | What |
 | --- | --- |
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
-| `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from the locked backup and calls |
+| `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from calls |
 | `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, copying it to another device, sealing files, and the locked backup. It talks to no server |
 | `call-keys/bridge/src/messages.rs` | Lets the app use it. Nothing in the app does so yet |
 

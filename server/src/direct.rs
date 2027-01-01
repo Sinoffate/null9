@@ -62,6 +62,7 @@ macro_rules! is_waited_for {
     };
 }
 
+mod backup;
 mod calls;
 mod conversations;
 mod devices;
@@ -92,6 +93,11 @@ use crate::{
 };
 
 pub use self::{
+    backup::{
+        announce as announce_part, body_limit as backup_body_limit,
+        check_space as check_backup_space, delete as delete_backup, download as download_part,
+        replace as replace_backup, show as show_backup, upload as upload_part,
+    },
     calls::{
         MOST_DEVICES, RIGHTS as CALL_RIGHTS, is_there, join as join_call, may_call,
         share as share_in_call, share_voice as share_voice_in_call, watch as watch_in_call,

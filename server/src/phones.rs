@@ -153,7 +153,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
-                    Ok(Wake::Counters(..)) => false,
+                    Ok(Wake::Counters(..) | Wake::Picks(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
@@ -265,7 +265,9 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.notices.iter().any(|notice| notice.message_id == message.id) {
+        if self.shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || self.shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+        {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -285,11 +287,14 @@ impl Phone {
     /// The same for something that the person did on another device.
     async fn changes(&mut self, change: Personal) -> Result<bool, End> {
         Ok(match change {
-            Personal::ChannelRead { channel_id, .. } => self
-                .shown
-                .notices
-                .iter()
-                .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none()),
+            Personal::ChannelRead { channel_id, .. } => {
+                let shown = &self.shown;
+                shown
+                    .notices
+                    .iter()
+                    .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
+                    || shown.events.iter().any(|n| n.is_of_stream_in(channel_id))
+            }
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }

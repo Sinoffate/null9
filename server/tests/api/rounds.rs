@@ -1,4 +1,4 @@
-//! Ready checks over real connections. How one ends is tested in `src/rounds.rs`.
+//! Ready checks and wheels over real connections. How they end is tested in `src/rounds.rs`.
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -211,4 +211,47 @@ async fn it_takes_two_and_nobody_can_ask_without_end(db: PgPool) {
     }
     // Someone else still can.
     s.ask(&s.cat).await;
+}
+
+#[sqlx::test]
+async fn everyone_sees_the_same_wheel(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let entries = json!([{ "text": "Valheim" }, { "user_id": s.cat.id }, { "text": "Bingo" }]);
+    let wheel = s.path("/wheel");
+    // Nobody outside the call starts one, and nobody outside it is on one.
+    s.ann.post(&wheel, json!({ "entries": entries })).await.ok(409);
+    let with_ann = json!([{ "text": "Valheim" }, { "user_id": s.ann.id }]);
+    s.bob.post(&wheel, json!({ "entries": with_ann })).await.ok(409);
+    s.bob.post(&wheel, json!({ "entries": [{ "text": "Valheim" }] })).await.ok(400);
+
+    let started = s.bob.post(&wheel, json!({ "entries": entries })).await.ok(201);
+    let person = json!({ "text": "cat", "user_id": s.cat.id });
+    assert_eq!(started["entries"], json!([{ "text": "Valheim" }, person, { "text": "Bingo" }]));
+    assert_eq!((&started["kind"], &started["spins"]), (&json!("wheel"), &json!(1)));
+    let chosen = started["chosen"].as_u64().unwrap() as usize;
+    let result = format!("The wheel chose {}", text(&started["entries"][chosen]["text"]));
+    assert_eq!(started["text"], result);
+    for phone in [&mut s.bobs, &mut s.cats] {
+        let told = &phone.wait_for("round_changed").await["round"];
+        assert_eq!((&told["entries"], &told["chosen"]), (&started["entries"], &json!(chosen)));
+        assert!(told["turned_for"].as_u64().unwrap() < 5000, "{told}");
+    }
+    // One thing at a time.
+    s.cat.post(&s.path("/ready-check"), Value::Null).await.ok(409);
+
+    let spin = s.path(&format!("s/{}/spin", text(&started["id"])));
+    s.cat.post(&spin, json!({})).await.ok(403);
+    s.ann.post(&spin, json!({})).await.ok(409);
+    s.bob.post(&spin, json!({})).await.ok(409);
+    loop {
+        let seen = s.cat.get(&s.path("")).await.ok(200);
+        if seen["turned_for"] == 5000 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    s.bob.post(&spin, json!({ "take_out": true })).await.ok(204);
+    let told = &s.cats.wait_for("round_changed").await["round"];
+    assert_eq!(told["taken_out"], json!([started["entries"][chosen]]));
+    assert_eq!((told["entries"].as_array().unwrap().len(), &told["spins"]), (2, &json!(2)));
 }
