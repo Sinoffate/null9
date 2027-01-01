@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../reports/models.dart' show ReportOutcome;
 import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -35,6 +36,7 @@ const _labels = {
   'hidden_in_list': 'Hidden in the people list',
   'position': 'Rank',
   'people': 'People who had it',
+  'held_in_places': 'Held in one place only',
   'permissions': 'Allows',
   'always': 'Always allows',
   'never': 'Never',
@@ -44,9 +46,13 @@ const _labels = {
   'moved': 'Moved to another group',
   'reordered': 'Moved in the list',
   'follows_group': 'Follows its group',
+  'follows_parent': 'Follows the group around it',
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',
+  'form_only': 'New messages need the form',
+  'fields': 'Fields',
+  'fields_changed': 'Fields changed',
   'style': 'Style',
   'text': 'Text',
   'align': 'Alignment',
@@ -55,12 +61,17 @@ const _labels = {
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
   'seerr_address': 'Address of Seerr, for films and series',
+  'temporary_role_id': 'Role for whoever makes a temporary channel',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',
   'max_uses': 'Most uses',
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'code': 'Report',
+  'outcome': 'Outcome',
+  'message_deleted': 'The message was deleted',
+  'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
 };
 
@@ -190,6 +201,9 @@ String _value(
       null => text,
       final time => _exactly(context, time.toLocal()),
     },
+    final String outcome when name == 'outcome' =>
+      ReportOutcome.read(outcome)?.title ?? outcome,
+    final String id when name == 'temporary_role_id' => session.roleName(id),
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),
@@ -216,6 +230,7 @@ const _parts = {
 String _permission(Session session, String name, {required bool isHere}) {
   final rows = permissionGroups(
     hasParts: session.server?.hasPermissionParts ?? false,
+    hasPlaceRoles: session.server?.knowsPlaceRoles ?? false,
   );
   return switch (rows.each.where((p) => p.name == name).firstOrNull) {
     null => name,

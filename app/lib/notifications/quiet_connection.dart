@@ -10,11 +10,16 @@ import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
+import '../tasks/task_news.dart';
 import 'direct_notice.dart';
 import 'phone.dart';
 
 /// Everything to show as notifications, in place of what was there before.
-typedef Notices = ({List<ArrivedMessage> messages, List<DirectNotice> direct});
+typedef Notices = ({
+  List<ArrivedMessage> messages,
+  List<DirectNotice> direct,
+  List<GivenTask> tasks,
+});
 
 /// The connection that a phone keeps while the app is in the background. The server
 /// only sends what to show.
@@ -157,6 +162,10 @@ Notices? readNotices(Json json) => switch (json['notices']) {
       for (final notice in (json['direct'] as List<Object?>? ?? const []))
         _directNotice(notice! as Json),
     ],
+    tasks: [
+      for (final task in (json['tasks'] as List<Object?>? ?? []).cast<Json>())
+        GivenTask.fromJson(task),
+    ],
   ),
   _ => null,
 };
@@ -178,13 +187,15 @@ DirectNotice _directNotice(Json json) => DirectNotice(
 ArrivedMessage _notice(Json json) {
   final rootId = json['thread_root_id'] as String?;
   final names = json['names'] as Json;
+  final isStream = json['is_stream'] as bool? ?? false;
+  final body = json['body'] as String;
   return ArrivedMessage(
     serverId: json['server_id'] as String,
     serverName: json['server_name'] as String,
     channel: Channel(
       id: json['channel_id'] as String,
       name: json['channel_name'] as String,
-      kind: ChannelKind.text,
+      kind: isStream ? ChannelKind.voice : ChannelKind.text,
     ),
     message: Message(
       id: json['message_id'] as String,
@@ -193,11 +204,12 @@ ArrivedMessage _notice(Json json) {
       seq: json['seq'] as int,
       authorId: '',
       authorName: json['author_name'] as String,
-      body: readMentions(json['body'] as String, (id) => names[id] as String?),
+      body: isStream ? body : readMentions(body, (id) => names[id] as String?),
       nonce: '',
       createdAt: DateTime.now(),
+      isStream: isStream,
     ),
-    isMention: rootId == null,
+    isMention: rootId == null && !isStream,
     isFollowedThread: rootId != null,
   );
 }

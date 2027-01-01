@@ -4,19 +4,53 @@ import '../api/models.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'channels_page.dart' show PlaceName;
 import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
+import 'navigation.dart';
 import 'parts.dart';
+import 'place_roles.dart';
 import 'ranks.dart';
 
 /// The channel list as a role or another person sees it, and what they could do
 /// in each channel. It holds nothing that is private to them.
 class PreviewPage extends StatelessWidget {
-  const PreviewPage({super.key, required this.session, required this.subject});
+  const PreviewPage({
+    super.key,
+    required this.session,
+    required this.subject,
+    this.heldIn,
+  });
 
   final Session session;
   final Subject subject;
+
+  /// For a role, as if someone held it only there.
+  final Place? heldIn;
+
+  Widget _where(BuildContext context, Place? chosen) => Align(
+    alignment: Alignment.centerLeft,
+    child: SizedBox(
+      width: 320,
+      child: DropdownButtonFormField<Place?>(
+        key: ValueKey(chosen),
+        initialValue: chosen,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'As if held'),
+        items: [
+          const DropdownMenuItem(
+            value: null,
+            child: Text('In the whole server'),
+          ),
+          for (final place in session.visiblePlaces)
+            DropdownMenuItem(value: place, child: PlaceName(session, place)),
+        ],
+        onChanged: (place) =>
+            ServerNavigation.of(context)(PreviewPlace(subject, heldIn: place)),
+      ),
+    ),
+  );
 
   Widget _channel(BuildContext context, Channel channel, Set<String> may) {
     final can = [
@@ -45,10 +79,20 @@ class PreviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final server = session.server!;
     final name = session.nameOfSubject(subject);
-    final who = subject.isPerson ? name : 'someone with only the role $name';
+    final heldIn = session.visiblePlaces.contains(this.heldIn)
+        ? this.heldIn
+        : null;
+    final who = subject.isPerson
+        ? name
+        : 'someone with only the role $name'
+              '${heldIn == null ? '' : ', only in ${session.whereText(heldIn)},'}';
+    final role = subject.isPerson ? null : session.roleOf(subject.id);
+    final canBeHeldInPlaces =
+        server.knowsPlaceRoles && role != null && !role.isEveryone;
     return Loaded(
-      key: ValueKey(subject),
-      load: () => session.api.permissions.preview(server.id, subject),
+      key: ValueKey((subject, heldIn)),
+      load: () =>
+          session.api.permissions.preview(server.id, subject, heldIn: heldIn),
       version: server.seq,
       builder: (context, preview, _) {
         final seen = preview.channels;
@@ -66,19 +110,19 @@ class PreviewPage extends StatelessWidget {
         ];
         final everywhere = session.wordsFor(preview.permissions, isHere: false);
         final limits = limitsText(preview.limits);
-        final role = subject.isPerson ? null : session.roleOf(subject.id);
         final firm = [
           for (final (what, names) in [
             ('Always, in every channel', role?.always),
             ('Never, whatever else allows it', role?.never),
           ])
-            if (names != null && names.isNotEmpty)
+            if (heldIn == null && names != null && names.isNotEmpty)
               '$what: ${session.wordsFor(names, isHere: false).join(', ')}',
         ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,
           children: [
+            if (canBeHeldInPlaces) _where(context, heldIn),
             Note(
               icon: Icons.visibility_outlined,
               text: [
@@ -88,7 +132,8 @@ class PreviewPage extends StatelessWidget {
             ),
             for (final (title, channels) in [
               ('Channels', shown(null)),
-              for (final group in server.groups) (group.name, shown(group.id)),
+              for (final group in server.groups)
+                (session.pathOf(group), shown(group.id)),
             ])
               if (channels.isNotEmpty)
                 Column(

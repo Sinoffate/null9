@@ -6,6 +6,7 @@ import 'package:null9/read_aloud/read_aloud_settings.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:speech/speech.dart';
 
 import '../direct/fake_direct.dart';
 import '../fake_call_service.dart';
@@ -122,6 +123,20 @@ void main() {
     expect(player.started, hasLength(1));
     player.started.single.end();
     await tester.pump();
+  });
+
+  testWidgets('says why a message was not read', (tester) async {
+    settings.setChoice('read_aloud.on', true);
+    await show(tester);
+    for (final (problem, words) in [
+      (SpeechProblem.failed, 'Try another voice.'),
+      (SpeechProblem.tooSlow, 'It took too long.'),
+    ]) {
+      speech.problem = problem;
+      await reader.tryVoice();
+      await tester.pump();
+      expect(find.textContaining(words), findsOneWidget);
+    }
   });
 
   testWidgets('says when the device has no voice', (tester) async {

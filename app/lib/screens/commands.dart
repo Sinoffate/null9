@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../forms/channel_form.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
 import '../api/null9_api.dart';
@@ -141,6 +142,7 @@ class CommandPlaces {
     required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    required this.check,
     required this.leave,
     required this.openCall,
     required this.search,
@@ -148,10 +150,12 @@ class CommandPlaces {
     required this.streams,
     required this.events,
     required this.people,
+    required this.decisions,
     required this.soundboard,
     required this.sleepTimer,
     required this.settings,
     required this.normal,
+    this.fillIn,
   });
 
   /// Answers whether they went ahead.
@@ -174,6 +178,9 @@ class CommandPlaces {
   final Future<void> Function()? stopCamera;
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
+
+  /// Finds out why a call sounds bad.
+  final void Function() check;
   final Future<void> Function() leave;
   final void Function() openCall;
   final void Function() search;
@@ -181,6 +188,9 @@ class CommandPlaces {
   final void Function() streams;
   final void Function() events;
   final void Function() people;
+
+  /// Null where nothing of decisions is shown.
+  final void Function()? decisions;
   final void Function()? soundboard;
 
   /// Null without the switch for what comes after 0.5.0.
@@ -189,6 +199,9 @@ class CommandPlaces {
 
   /// Goes back to the normal view.
   final void Function() normal;
+
+  /// Opens a form of the channel on screen. Null if it has none.
+  final void Function(FormTitle form)? fillIn;
 }
 
 /// Everything that can be typed now.
@@ -446,6 +459,10 @@ List<Command> commandsFor(
   }
 
   final isSharing = to.stopSharing != null;
+  final forms = switch (session.channel) {
+    final channel? => session.formsOf(channel),
+    null => const <FormTitle>[],
+  };
   return [
     Command.about(
       'join',
@@ -489,6 +506,27 @@ List<Command> commandsFor(
             return _did('Type /close to put ${channel.name} away.');
           },
         ),
+      ),
+
+    if (to.fillIn case final fillIn? when forms.length == 1)
+      Command(
+        'form',
+        'Fill in the form of this channel',
+        () => go(() => fillIn(forms.single), ''),
+      )
+    else if (to.fillIn case final fillIn? when forms.isNotEmpty)
+      Command.about(
+        'form',
+        'name',
+        'Fill in a form of this channel',
+        (typed) => [
+          for (final form in _called(typed, forms, (one) => one.name))
+            Suggestion(
+              '/form ${form.name}',
+              'Fill it in',
+              () => go(() => fillIn(form), ''),
+            ),
+        ],
       ),
     Command('close', 'Close the second channel', () {
       final name = to.besideName;
@@ -558,6 +596,7 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
     if (to.sleepTimer case final timer?)
       Command.about(
         'sleep',
@@ -622,6 +661,12 @@ List<Command> commandsFor(
         return go(to.events, '');
       }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
+    if (to.decisions case final decisions?)
+      Command(
+        'decisions',
+        'See what was decided here',
+        () => go(decisions, ''),
+      ),
     if (session.servers.length > 1)
       Command.about(
         'server',

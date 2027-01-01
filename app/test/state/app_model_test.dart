@@ -12,6 +12,7 @@ import 'package:null9/call/call_key_link.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/run_timer/run.dart';
+import 'package:null9/start/start_choice.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/call_volumes.dart';
 import 'package:null9/state/known_devices.dart';
@@ -681,10 +682,20 @@ void main() {
     });
 
     test('on another device says why the session ended', () async {
+      settings.setStartPlace(
+        'ann',
+        const StartPlace(
+          joins: true,
+          serverId: 's1',
+          channelId: 'workshop',
+          channelName: 'Workshop',
+        ),
+      );
       live.drop(4002);
       await pumpEventQueue();
       expectForgotten();
       expect(app.notice, 'This account was deleted.');
+      expect(settings.startPlaceOf('ann'), isNull);
     });
   });
 }

@@ -361,6 +361,23 @@ async fn the_largest_one_fits_and_a_larger_one_does_not(db: PgPool) {
     assert_eq!(count, 2_000);
 }
 
+/// The app's own tests check that it writes this file, from the answers of a real server.
+#[sqlx::test]
+async fn it_takes_what_the_app_sends(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let from_app: Value =
+        serde_json::from_str(include_str!("files/move_in_from_app.json")).unwrap();
+    // Without this, the app takes it for an older server and offers nothing.
+    assert_eq!(ann.get("/me").await.ok(200)["moves_in"], true);
+    let body = json!({ "name": "Old home", "move_in": from_app });
+    let made = ann.post("/servers", body).await.ok(201);
+    let made = details(&ann, &text(&made["id"])).await;
+    assert_eq!(names(&made, "roles").len(), 4);
+    assert_eq!(names(&made, "groups"), ["Games"]);
+    assert_eq!(names(&made, "channels").len(), 9);
+}
+
 #[sqlx::test]
 async fn it_follows_the_rules_for_always_and_never(db: PgPool) {
     let server = TestServer::start(db.clone()).await;

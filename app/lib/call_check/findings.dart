@@ -24,6 +24,7 @@ enum Trouble {
   noMicrophone,
   silent,
   mutedByModerator,
+  mayNotSpeak,
   muted,
   deafened,
   quiet,
@@ -35,6 +36,20 @@ enum Trouble {
   far,
   badSpeaker,
 }
+
+/// What the check looks at, in this order.
+enum CheckPart {
+  microphone('Microphone'),
+  way('The way to the server'),
+  hearing('What you hear');
+
+  const CheckPart(this.title);
+
+  final String title;
+}
+
+/// [isBad] is null for what was not checked.
+typedef PartResult = ({String words, bool? isBad});
 
 typedef Advice = ({String title, String text, Help? help});
 
@@ -58,6 +73,7 @@ class Findings {
     this.isPhone = false,
     this.isMuted = false,
     this.isMutedByModerator = false,
+    this.maySpeak = true,
     this.isDeafened = false,
   });
 
@@ -82,10 +98,32 @@ class Findings {
   final Network? network;
   final bool isPhone;
 
+  /// Whether their roles let them talk where they are.
+  final bool maySpeak;
+
   /// These three are from before the check, which mutes the person itself.
   final bool isMuted;
   final bool isMutedByModerator;
   final bool isDeafened;
+
+  /// The same, once the person has said what they heard.
+  Findings withHeard(Heard heard) => Findings(
+    isPrivate: isPrivate,
+    isReached: isReached,
+    way: way,
+    upload: upload,
+    voiceKbps: voiceKbps,
+    loudest: loudest,
+    isDistorted: isDistorted,
+    microphone: microphone,
+    heard: heard,
+    network: network,
+    isPhone: isPhone,
+    isMuted: isMuted,
+    isMutedByModerator: isMutedByModerator,
+    maySpeak: maySpeak,
+    isDeafened: isDeafened,
+  );
 
   static const _normalVoice = 108;
 
@@ -121,6 +159,8 @@ class Findings {
           if ((loudest ?? 1) < _silence) Trouble.silent,
           if (isMutedByModerator)
             Trouble.mutedByModerator
+          else if (!maySpeak)
+            Trouble.mayNotSpeak
           else if (isMuted)
             Trouble.muted,
           if (isDeafened) Trouble.deafened,
@@ -157,8 +197,7 @@ class Findings {
   Advice get _allWell {
     final unknown = [
       if (loudest == null) 'your microphone',
-      if (way?.sent.lost == null || way?.received.lost == null)
-        'whether your voice gets lost on the way',
+      if (!_isWayKnown) 'whether your voice gets lost on the way',
       if (upload == null) 'your upload',
       if (heard == null) 'your speaker',
     ];
@@ -216,6 +255,11 @@ class Findings {
       text: '${_worksIfKnown}Ask a moderator to let you talk again.',
       help: null,
     ),
+    Trouble.mayNotSpeak => (
+      title: 'You may not speak in this channel',
+      text: '${_worksIfKnown}Ask whoever runs this server to let you.',
+      help: null,
+    ),
     Trouble.muted => (
       title: 'You are muted in the call',
       text: '${_worksIfKnown}Unmute, so that the others hear you.',
@@ -251,7 +295,7 @@ class Findings {
             Network.wifi => 'Your Wi-Fi',
             Network.mobile => 'Your mobile connection',
             _ => 'Your connection',
-          }} loses ${(100 * (_lost ?? 0)).round()} of 100 packets',
+          }} loses $_lostOf100 of 100 packets',
       text: switch (network) {
         Network.wifi when isPhone =>
           'Go closer to your router, or try mobile data.',
@@ -291,6 +335,52 @@ class Findings {
 
   String get _worksIfKnown =>
       (loudest ?? 0) >= _quiet ? 'Your microphone works. ' : '';
+
+  /// What to say about [part] in a few words.
+  PartResult of(CheckPart part) {
+    final found = troubles;
+    PartResult? first(Map<Trouble, String> words) =>
+        switch (found.where(words.containsKey).firstOrNull) {
+          final trouble? => (words: words[trouble]!, isBad: true),
+          null => null,
+        };
+    PartResult known(bool isKnown) => (
+      words: isKnown ? 'Fine' : 'Not checked',
+      isBad: isKnown ? false : null,
+    );
+    return switch (part) {
+      CheckPart.microphone =>
+        first(const {
+              Trouble.noAccess: 'Not allowed',
+              Trouble.noMicrophone: 'None',
+              Trouble.silent: 'Silent',
+              Trouble.quiet: 'Very quiet',
+              Trouble.distorted: 'Distorted',
+            }) ??
+            known(loudest != null),
+      CheckPart.way =>
+        first({
+              Trouble.unreachable: 'No answer',
+              Trouble.lost: '$_lostOf100 of 100 lost',
+              Trouble.slowUpload: 'Slow upload',
+              Trouble.uneven: 'Uneven',
+              Trouble.far: 'Long',
+            }) ??
+            (_isWayKnown || upload == null
+                ? known(_isWayKnown && upload != null)
+                : (words: 'Partly checked', isBad: null)),
+      CheckPart.hearing => switch (heard) {
+        null => known(false),
+        Heard.well => known(true),
+        Heard.badly => (words: 'Badly', isBad: true),
+        Heard.notAtAll => (words: 'Not heard', isBad: true),
+      },
+    };
+  }
+
+  bool get _isWayKnown => way?.sent.lost != null && way?.received.lost != null;
+
+  int get _lostOf100 => (100 * (_lost ?? 0)).round();
 
   /// The result as text, for someone who wants to send it to a person who helps them.
   String copied({

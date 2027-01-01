@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../live_alerts/live_follows.dart' show liveIcon;
 import '../permissions/parts.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
@@ -86,6 +87,36 @@ class EventPlace extends StatelessWidget {
   }
 }
 
+/// Marks a planned stream among the other events.
+class StreamMark extends StatelessWidget {
+  const StreamMark({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.muted),
+        borderRadius: palette.corners,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Icon(liveIcon, size: 16, color: palette.muted),
+          Flexible(
+            child: Text(
+              'Stream',
+              style: TextStyle(fontSize: 14, color: palette.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Says that an event was called off, and by whom.
 class CalledOff extends StatelessWidget {
   const CalledOff(this.session, this.event, {super.key});
@@ -129,10 +160,17 @@ class EventPeople extends StatelessWidget {
   Widget build(BuildContext context) {
     final people = event.people;
     final style = TextStyle(fontSize: 15, color: context.palette.muted);
-    if (people.isEmpty) return Text(peopleText(0), style: style);
+    final isStream = event.isStream;
+    if (people.isEmpty) {
+      return Text(peopleText(0, isStream: isStream), style: style);
+    }
     final more = people.length - _most;
+    final rest = [
+      if (more > 0) 'and $more more',
+      if (isStream) people.length == 1 ? 'wants to watch' : 'want to watch',
+    ].join(' ');
     return Semantics(
-      label: peopleText(people.length),
+      label: peopleText(people.length, isStream: isStream),
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -143,11 +181,11 @@ class EventPeople extends StatelessWidget {
               message: session.nameOf(id),
               child: PersonPicture(id: id, name: session.nameOf(id), size: 24),
             ),
-          if (more > 0)
+          if (rest.isNotEmpty)
             Flexible(
               child: Padding(
                 padding: const EdgeInsets.only(left: 4),
-                child: Text('and $more more', style: style),
+                child: Text(rest, style: style),
               ),
             ),
         ],
@@ -163,12 +201,21 @@ Future<void> tryWithEvent(
   Session session,
   String serverId,
   Future<void> Function() action,
+) => tryBelow(ScaffoldMessenger.of(context), session, serverId, action);
+
+/// As [tryWithEvent], for what is no longer on screen by then.
+Future<void> tryBelow(
+  ScaffoldMessengerState messenger,
+  Session session,
+  String serverId,
+  Future<void> Function() action,
 ) async {
-  final messenger = ScaffoldMessenger.of(context);
   try {
     await action();
   } on ApiException catch (error) {
-    messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    if (messenger.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
     unawaited(session.events.load(serverId));
   }
 }
@@ -225,6 +272,51 @@ class _ComingButtonState extends State<ComingButton> {
   }
 }
 
+/// Turns the reminder of one event on or off.
+class ReminderSwitch extends StatefulWidget {
+  const ReminderSwitch({
+    super.key,
+    required this.session,
+    required this.event,
+    required this.isOn,
+  });
+
+  final Session session;
+  final PlannedEvent event;
+  final bool isOn;
+
+  @override
+  State<ReminderSwitch> createState() => _ReminderSwitchState();
+}
+
+class _ReminderSwitchState extends State<ReminderSwitch> {
+  bool _isBusy = false;
+
+  Future<void> _set(bool on) async {
+    final session = widget.session;
+    final serverId = session.serverId!;
+    setState(() => _isBusy = true);
+    await tryWithEvent(
+      context,
+      session,
+      serverId,
+      () => session.events.setReminder(serverId, widget.event.id, on: on),
+    );
+    if (mounted) setState(() => _isBusy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text(
+      'Remind me 15 minutes before',
+      style: TextStyle(fontSize: 16),
+    ),
+    value: widget.isOn,
+    onChanged: _isBusy ? null : _set,
+  );
+}
+
 /// Joins the call of an event that runs, and says who is there.
 class JoinEvent extends StatelessWidget {
   const JoinEvent(this.session, this.event, {super.key, required this.onJoin});
@@ -261,10 +353,13 @@ class JoinEvent extends StatelessWidget {
 
 /// What else someone who may change an event can do with it. Shows nothing for others.
 class EventMenu extends StatelessWidget {
-  const EventMenu(this.session, this.event, {super.key});
+  const EventMenu(this.session, this.event, {super.key, this.isPost = false});
 
   final Session session;
   final PlannedEvent event;
+
+  /// Whether it is on the card in a text channel.
+  final bool isPost;
 
   Future<void> _callOff(BuildContext context) {
     final serverId = session.serverId!;
@@ -275,6 +370,11 @@ class EventMenu extends StatelessWidget {
       session,
       title: 'Call off $title?',
       text: switch (others) {
+        0 when event.isStream =>
+          'Nobody has asked to be reminded, so nobody is told.',
+        1 when event.isStream => 'The other person who wants to watch is told.',
+        _ when event.isStream =>
+          'The $others others who want to watch are told.',
         0 => 'Nobody else has said that they come, so nobody is told.',
         1 => 'The other person who comes is told.',
         _ => 'The $others others who come are told.',
@@ -286,21 +386,40 @@ class EventMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!event.mayChange || event.isCalledOff) return const SizedBox.shrink();
+    final mayChange = event.mayChange && !event.isCalledOff;
+    final mayRemove = isPost && (event.post?.mayRemove ?? false);
+    if (!mayChange && !mayRemove) return const SizedBox.shrink();
+    final serverId = session.serverId!;
     return MenuAnchor(
       menuChildren: [
-        MenuRow(
-          icon: Icons.edit_outlined,
-          text: 'Change…',
-          onPressed: () =>
-              unawaited(showPlanWindow(context, session, before: event)),
-        ),
-        MenuRow(
-          icon: Icons.event_busy_outlined,
-          text: 'Call it off…',
-          isHarmful: true,
-          onPressed: () => unawaited(_callOff(context)),
-        ),
+        if (mayChange)
+          MenuRow(
+            icon: Icons.edit_outlined,
+            text: 'Change…',
+            onPressed: () =>
+                unawaited(showPlanWindow(context, session, before: event)),
+          ),
+        if (mayRemove)
+          MenuRow(
+            icon: Icons.close,
+            text: 'Take it out of this channel',
+            onPressed: () => unawaited(
+              tryWithEvent(
+                context,
+                session,
+                serverId,
+                () => session.events.removePost(serverId, event.id),
+              ),
+            ),
+          ),
+        if (mayChange && mayRemove) const MenuLine(),
+        if (mayChange)
+          MenuRow(
+            icon: Icons.event_busy_outlined,
+            text: 'Call it off…',
+            isHarmful: true,
+            onPressed: () => unawaited(_callOff(context)),
+          ),
       ],
       builder: (context, menu, _) => IconButton(
         tooltip: 'More',

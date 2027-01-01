@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
+import '../sounds/sound_player.dart';
 import 'call_access.dart';
 import 'call_cameras.dart';
 import 'call_details.dart';
@@ -17,6 +18,8 @@ import 'call_encryption.dart';
 import 'call_key_link.dart';
 import 'call_room.dart';
 import 'call_service.dart';
+import 'check_microphone.dart';
+import 'check_room.dart';
 import 'card_encoders.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
@@ -24,6 +27,7 @@ import 'join_problem.dart';
 import 'key_agreement.dart';
 import 'kit_share.dart';
 import 'leavers.dart';
+import 'livekit_check_room.dart';
 import 'lost_tracks.dart';
 import 'media_keys.dart';
 import 'microphone_access.dart';
@@ -33,6 +37,7 @@ import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
 import 'people_in_call.dart';
+import 'phone_screen.dart';
 import 'received_cameras.dart';
 import 'received_shares.dart';
 import 'retry.dart';
@@ -97,6 +102,16 @@ class LiveKitCallService implements CallService {
       streaming.keysChanged();
       viewerVoice.keysChanged();
     };
+    if (this.shareSupport.isPhone) {
+      void tellPhone() => PhoneScreen.useMicrophone(
+        // Before that, the person may not have allowed the microphone yet.
+        state.value.phase == CallPhase.inCall ||
+            state.value.phase == CallPhase.reconnecting ||
+            viewerVoice.state.value.isOn,
+      );
+      state.addListener(tellPhone);
+      viewerVoice.state.addListener(tellPhone);
+    }
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
@@ -135,6 +150,10 @@ class LiveKitCallService implements CallService {
     watching: watching,
     source: _VoiceForViewers(this),
   );
+
+  @override
+  late final CheckMicrophone check = _MicrophoneForCheck(this);
+  _Pause? _pause;
 
   /// The program that shares under Wayland, if the app comes with it.
   final String? _sharePart;
@@ -410,7 +429,7 @@ class LiveKitCallService implements CallService {
         _received = ReceivedShares(
           room,
           encryption,
-          isDeafened: () => _isDeafened,
+          isDeafened: () => _hearsNobody,
         );
       }
       _receiveAll(room);
@@ -497,7 +516,8 @@ class LiveKitCallService implements CallService {
         openMicrophone: _openForWhisper,
         access: keys.channel.whisperAccess,
         mayPublish: () => _maySpeak,
-        isHeld: (keyId) => keyId == _whisperKey && !_isWhisperKeyLost,
+        isHeld: (keyId) =>
+            keyId == _whisperKey && !_isWhisperKeyLost && _pause == null,
         onChanged: () {
           if (_room == room) _refresh();
         },
@@ -576,6 +596,7 @@ class LiveKitCallService implements CallService {
     // Leaving must not open a microphone that was muted.
     if (_isMuted && _isInCall) viewerVoice.turnOff();
     final attempt = ++_attempt;
+    _pause = null;
     final devices = [_microphone, _share];
     final room = _room;
     final events = _events;
@@ -900,18 +921,22 @@ class LiveKitCallService implements CallService {
         final problem = await _findProblem(microphoneAccess.ask);
         if (_room == room && _openingFor == null) await _setProblem(problem);
       case MicrophoneProblem.blocked:
-        var isOpen = false;
-        try {
-          isOpen = await microphoneAccess.openSettings();
-        } catch (_) {
-          // Some systems have no such page.
-        }
-        if (!isOpen) {
-          throw const CallException(
-            'Could not open the settings. Look for the microphone in the privacy '
-            'settings of your system.',
-          );
-        }
+        await _openMicrophoneSettings();
+    }
+  }
+
+  Future<void> _openMicrophoneSettings() async {
+    var isOpen = false;
+    try {
+      isOpen = await microphoneAccess.openSettings();
+    } catch (_) {
+      // Some systems have no such page.
+    }
+    if (!isOpen) {
+      throw const CallException(
+        'Could not open the settings. Look for the microphone in the privacy '
+        'settings of your system.',
+      );
     }
   }
 
@@ -1053,6 +1078,12 @@ class LiveKitCallService implements CallService {
 
   @override
   Future<void> setMuted(bool muted) async {
+    if (_pause case final pause?) {
+      pause.opens = !muted;
+      _refresh();
+      if (!muted) pause.onUnmute();
+      return;
+    }
     final track = _microphone;
     if (track == null) {
       final isJoining = _openingFor == _attempt;
@@ -1081,6 +1112,12 @@ class LiveKitCallService implements CallService {
   Future<void> setDeafened(bool deafened) async {
     if (deafened == _isDeafened) return;
     if (_room == null && _openingFor != _attempt) return;
+    if (_pause case final pause?) {
+      _isDeafened = deafened;
+      // Hearing the others again must not open the microphone either.
+      if (deafened) pause.opens = false;
+      return _refresh();
+    }
     if (deafened) _wasMutedBeforeDeafened = _isMuted;
     _isDeafened = deafened;
     await setMuted(
@@ -1157,8 +1194,12 @@ class LiveKitCallService implements CallService {
 
   bool _isReopening = false;
 
+  /// Whether nothing of the others is played.
+  bool get _hearsNobody => _isDeafened || (_pause?.isQuiet ?? false);
+
   bool get _mayTalk =>
       !_isMuted &&
+      _pause == null &&
       _isMicrophoneOpen &&
       // The whole call would hear what is being whispered.
       _whisperKey == null &&
@@ -1368,6 +1409,14 @@ class LiveKitCallService implements CallService {
         ),
       ];
     }
+    if (shareSupport.isPhone) {
+      return [
+        const ShareSource(id: '', name: 'Screen', kind: ShareKind.screen),
+        // Nobody can choose it here. It says that Android offers it.
+        if (await PhoneScreen.canBeOneApp())
+          const ShareSource(id: '', name: 'One app', kind: ShareKind.window),
+      ];
+    }
     try {
       final sources = await rtc.desktopCapturer.getSources(
         types: [
@@ -1495,11 +1544,17 @@ class LiveKitCallService implements CallService {
         ),
         () => _isSending(_share) && _maySendShare,
       );
+      if (track == null) return;
       if (_room != room || _share != null) {
         await track.stop();
         return;
       }
       _share = track;
+      unawaited(
+        track.endedByPhone?.then((end) {
+          if (_share == track) return _endShare(whyScreenEnded(end, 'share'));
+        }),
+      );
       if (_keys == null) {
         _publishing = _publishShare(room, track);
       } else {
@@ -1866,10 +1921,14 @@ class LiveKitCallService implements CallService {
         _shareSource,
       );
     }
+    final source = switch (_shareSource) {
+      final size? when shareSupport.isPhone => sideways(size),
+      final size => size,
+    };
     final wanted = _shareLimits.apply(
       frameRate: _shareFrameRate,
-      sourceHeight: _shareSource?.height,
-      height: _shareLines(_shareSource),
+      sourceHeight: source?.height,
+      height: _shareLines(source),
       mostKbps: _shareKbps,
     );
     if (wanted == _shareEncoding) return;
@@ -2388,7 +2447,7 @@ class LiveKitCallService implements CallService {
     if (publication == null || track == null || !_isOpen(publication)) {
       return const SizedBox.shrink();
     }
-    return VideoTrackRenderer(track, fit: VideoViewFit.contain);
+    return wholePicture(track);
   }
 
   @override
@@ -2470,7 +2529,7 @@ class LiveKitCallService implements CallService {
         GatedScreen() => track == _share && _maySendShare,
         GatedCamera() => cameras.mayOpen(publication),
         LocalTrack() => true,
-        RemoteAudioTrack() => !_isDeafened,
+        RemoteAudioTrack() => !_hearsNobody,
         RemoteVideoTrack() when isCamera(publication) => cameras.mayOpen(
           publication,
         ),
@@ -2561,7 +2620,10 @@ class LiveKitCallService implements CallService {
       phase: phase,
       isMuted: _isMuted,
       isDeafened: _isDeafened,
-      maySpeak: _maySpeak,
+      // The server takes it away for the check too, which is no moderator's doing.
+      maySpeak: _maySpeak || _pause != null,
+      isChecking: _pause != null,
+      opensAfterCheck: _pause?.opens ?? false,
       microphoneProblem: _problem,
       isMicrophoneOpen: _mayTalk && _isSending(_microphone),
       isForMusic: _sound.isForMusic,
@@ -2790,6 +2852,128 @@ class _VoiceForViewers implements VoiceSource {
     final calls = _calls;
     if (!calls._isInCall && !calls.viewerVoice.isOn) calls.noiseRemoval.stop();
     calls._level.follow();
+  }
+}
+
+/// The microphone, as far as a check for bad sound needs it.
+class _MicrophoneForCheck implements CheckMicrophone {
+  _MicrophoneForCheck(this._calls);
+
+  final LiveKitCallService _calls;
+
+  @override
+  int get kbps => _calls._sound.kbps;
+
+  @override
+  CallPause? pause({required void Function() onUnmute}) {
+    final calls = _calls;
+    calls.viewerVoice.turnOff(
+      'Viewers can\'t hear you any more, because you checked your sound.',
+    );
+    if (calls._room == null || calls._openingFor != null) return null;
+    final pause = calls._pause = _Pause(
+      calls,
+      onUnmute,
+      opens: !calls._isMuted && !calls._isDeafened,
+    );
+    // Nothing goes to the call any more when this returns.
+    unawaited(calls._dropMicrophone());
+    return pause;
+  }
+
+  @override
+  Future<MicrophoneProblem?> ask() =>
+      _calls._findProblem(_calls.microphoneAccess.ask);
+
+  @override
+  Future<void> openSettings() => _calls._openMicrophoneSettings();
+
+  @override
+  CheckRoom makeRoom() => LiveKitCheckRoom(this);
+
+  @override
+  SoundPlayer get player => SoundPlayer.forJoinSounds();
+
+  @override
+  Future<GatedMicrophone> open(
+    bool Function() isAllowed, {
+    required bool isSent,
+    AudioDevice? device,
+  }) async {
+    final calls = _calls;
+    calls.noiseRemoval.start();
+    final chosen =
+        device ??
+        calls._microphoneInUse ??
+        await calls.systemMicrophone.toOpen();
+    if (!isSent) {
+      return GatedMicrophone.openForMessage(
+        isAllowed,
+        builtInNoiseRemoval: calls.noiseRemoval.isBuiltIn,
+        deviceId: chosen?.id,
+      );
+    }
+    final microphone = await calls.openMicrophone(
+      isAllowed,
+      builtInNoiseRemoval: calls.noiseRemoval.isBuiltIn,
+    );
+    // Opening one makes the library go back to the first device.
+    if (chosen != null) {
+      try {
+        await rtc.Helper.selectAudioInput(chosen.id);
+        microphone.deviceId = chosen.id;
+      } catch (_) {
+        await microphone.stop();
+        rethrow;
+      }
+    }
+    return microphone;
+  }
+
+  @override
+  void closed() {
+    final calls = _calls;
+    if (!calls._isInCall && !calls.viewerVoice.isOn) calls.noiseRemoval.stop();
+  }
+}
+
+class _Pause implements CallPause {
+  _Pause(this._calls, this.onUnmute, {required this.opens});
+
+  final LiveKitCallService _calls;
+  final void Function() onUnmute;
+
+  /// Whether the microphone opens when this ends.
+  bool opens;
+
+  bool get isQuiet => _isQuiet;
+  bool _isQuiet = false;
+
+  @override
+  set isQuiet(bool isQuiet) {
+    _isQuiet = isQuiet;
+    _calls._refresh();
+  }
+
+  /// The server looks at who may speak once a second.
+  static const _longestWait = Duration(seconds: 5);
+
+  @override
+  Future<void> end({required bool opensAgain}) async {
+    if (!opensAgain) opens = false;
+    _isQuiet = false;
+    if (_calls._pause == this) _calls._refresh();
+    final waiting = Stopwatch()..start();
+    while (_calls._pause == this &&
+        opens &&
+        !_calls._maySpeak &&
+        waiting.elapsed < _longestWait) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (_calls._pause != this) return;
+    _calls._pause = null;
+    if (!opens || !_calls._maySpeak) return _calls._refresh();
+    await _calls.setMuted(false);
   }
 }
 

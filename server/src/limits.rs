@@ -56,6 +56,9 @@ pub struct Limits {
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
+    own_login: Bucket<IpAddr>,
+    own_login_finish: Bucket<IpAddr>,
+    logout_messages: Bucket<IpAddr>,
     password: Bucket<Uuid>,
     take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
@@ -69,6 +72,7 @@ pub struct Limits {
     tasks: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
@@ -98,12 +102,16 @@ pub struct Limits {
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
+    knocks: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
     direct_commits: Bucket<Uuid>,
     /// From the first person, for the devices of the second.
     key_packages: Bucket<(Uuid, Uuid)>,
     new_key_packages: Bucket<Uuid>,
+    rings: Bucket<Uuid>,
+    /// From this person, in this conversation.
+    rings_in_one: Bucket<(Uuid, Uuid)>,
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     signals: Bucket<Uuid>,
@@ -124,6 +132,10 @@ impl Default for Limits {
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
+            own_login: Bucket::new(20.0, 20.0 / 3600.0),
+            own_login_finish: Bucket::new(20.0, 1.0 / 60.0),
+            // One for each session that ends, all from the login service.
+            logout_messages: Bucket::new(200.0, 2.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
             take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
@@ -140,6 +152,7 @@ impl Default for Limits {
             tasks: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
@@ -171,6 +184,7 @@ impl Default for Limits {
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
+            knocks: Bucket::new(3.0, 1.0 / 60.0),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
             conversations: Bucket::new(20.0, 1.0 / 300.0),
@@ -178,6 +192,8 @@ impl Default for Limits {
             direct_commits: Bucket::new(200.0, 1.0),
             key_packages: Bucket::new(10.0, 1.0 / 3600.0),
             new_key_packages: Bucket::new(20.0, 0.1),
+            rings: Bucket::new(10.0, 1.0 / 60.0),
+            rings_in_one: Bucket::new(5.0, 1.0 / 60.0),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             // Each address that a device finds can be one.
             signals: Bucket::new(60.0, 2.0),
@@ -222,6 +238,24 @@ impl Limits {
     /// For reading what is open to everyone.
     pub fn stranger(&self, address: IpAddr) -> Result<()> {
         self.strangers.take(network(address))
+    }
+
+    /// For starting a sign-in in the browser.
+    pub fn own_login(&self, address: IpAddr) -> Result<()> {
+        self.own_login.take(network(address))
+    }
+
+    /// For what an app hands in after it, with codes and names that can be wrong.
+    pub fn own_login_finish(&self, address: IpAddr) -> Result<()> {
+        self.own_login_finish.take(network(address))
+    }
+
+    pub fn own_login_finished(&self, address: IpAddr) {
+        self.own_login_finish.give_back(&network(address));
+    }
+
+    pub fn logout_message(&self, address: IpAddr) -> Result<()> {
+        self.logout_messages.take(network(address))
     }
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {
@@ -301,6 +335,11 @@ impl Limits {
         self.typing.take(session)
     }
 
+    /// For the emoji that float over a stream.
+    pub fn stream_reaction(&self, user: Uuid) -> Result<()> {
+        self.stream_reactions.take(user)
+    }
+
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
     }
@@ -356,6 +395,12 @@ impl Limits {
         self.temporary_channels.take(user)
     }
 
+    /// For a private call, which rings on every device of the others.
+    pub fn ring(&self, user: Uuid, conversation: Uuid) -> Result<()> {
+        self.rings_in_one.take((user, conversation))?;
+        self.rings.take(user)
+    }
+
     pub fn move_in(&self, user: Uuid) -> Result<()> {
         self.move_ins.take(user)
     }
@@ -385,6 +430,11 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    /// Everyone in the call hears a sound.
+    pub fn knock(&self, user: Uuid) -> Result<()> {
+        self.knocks.take(user)
     }
 
     /// For starting something in a call. Everyone there hears a sound.

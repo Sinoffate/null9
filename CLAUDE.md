@@ -61,6 +61,10 @@ tests/front-window/desktop.sh gnome
 (cd tests/jam/homes && build/jam-homes-test && python3 try.py build/jam-homes)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
+# After a change in tests/blur/. Set up score/ first, as its README says.
+(cd tests/blur && cargo fmt --check && cargo clippy --release --locked --all-targets -- -D warnings \
+  && cargo test --release --locked && cargo deny check)
+(cd tests/blur/score && .venv/bin/python -m unittest)
 ```
 
 For changes in `server/`, run these there. The tests need `DATABASE_URL` to name a
@@ -87,10 +91,16 @@ For changes in `app/packages/soundboard/rust/`, `app/packages/speech/rust/`,
 `app/packages/call_recorder/rust/` or `app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
 need no database.
 
+For changes in `app/packages/voice_effects/rust/`, run the first three there, also with
+`--release`. It uses no other crates.
+
 For changes in `tests/extensions/`, run the same four there, also with `--release`. They need
 no database.
 
 For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
+
+For changes in `app/words_part/`, run the same four there, with `--release` for clippy and the
+tests. They need no database, but CMake and a C++ compiler, and download Tesseract.
 
 For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
 They need no database, but clang 21 or newer and a LiveKit server, as its README says.

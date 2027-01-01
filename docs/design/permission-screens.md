@@ -110,11 +110,14 @@ New, [#461](https://github.com/Sinoffate/null9/issues/461).
 - Before the role is given, the window says what the person will also be able to do here, and
   whom they will rank above. It names only what can be set for a channel. If the role allows
   more than that, it adds "The rest of this role does not count here".
-- The person's page under "People" has two lists: "Roles in the whole server" and "Roles in
-  one place", each of those with its channel or group. The usual sentence about channels the
-  viewer can't see comes with it.
-- In the menu of a person, the line under the name adds the role held in that channel. The
-  color of a name comes only from roles in the whole server, so nobody seems to change from
+- "Roles" in the menu of a person opens two lists: "Roles in the whole server" and "Roles in
+  one place", each of those with its channel or group and a button to take it away. The usual
+  sentence about channels the viewer can't see comes with it. The list under "People" names
+  both kinds.
+- In the menu of a person in a call, a line under the name shows the role held in that channel,
+  and "Give a role in Lounge" gives one there. So someone with a role only in that channel can
+  hand out roles without opening the settings.
+- The color of a name comes only from roles in the whole server, so nobody seems to change from
   one channel to the next.
 - "Make a role" also offers Channel Admin, Operator and Voice as a start. The "Server" page
   gets "Role for whoever makes a temporary channel", which starts at "None".
@@ -124,6 +127,11 @@ New, [#461](https://github.com/Sinoffate/null9/issues/461).
 | Who holds which role here | Roles held in this place, or in the group it follows |
 | What the role will give, and the rank | A trial run on the server |
 | Roles that can be given here | The viewer's rank here, and what they may give |
+
+- Taking a role away also tries it first, and says what the person can no longer do.
+- What the app offers in a channel goes by the ranks there, such as muting someone or moving
+  them. Moving someone takes the higher rank in both channels.
+- An older server shows none of this.
 
 ## Making a channel
 

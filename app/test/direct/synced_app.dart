@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/frb_generated.dart';
@@ -59,6 +61,34 @@ class DeviceApi extends FakeNull9Api {
 
   @override
   Map<String, List<int>> get contents => _server.files;
+
+  /// What happens while a file is on its way.
+  void Function()? onFile;
+
+  @override
+  Future<void> uploadFile(
+    String fileId,
+    int size,
+    Stream<List<int>> content,
+  ) async {
+    onFile?.call();
+    if (!_device.isOnline) throw ApiException.offline;
+    await super.uploadFile(fileId, size, content);
+  }
+
+  @override
+  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+    onFile?.call();
+    if (!_device.isOnline) throw ApiException.offline;
+    return super.readFile(fileId, limit: limit);
+  }
+
+  @override
+  Future<void> cancelFile(String fileId) async {
+    if (!_device.isOnline) throw ApiException.offline;
+    await super.cancelFile(fileId);
+    _server.files.remove(fileId);
+  }
 
   @override
   Future<String> sessionId() async => _device.sessionId;
@@ -137,7 +167,7 @@ class DirectApp {
   final Account account;
   final ServerDevice device;
   final Disk disk;
-  late final FakeNull9Api api;
+  late final DeviceApi api;
   late final KnownDevices knownDevices;
   late final SyncedDirect direct;
   final _reconnections = StreamController<void>.broadcast();

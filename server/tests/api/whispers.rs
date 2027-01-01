@@ -341,6 +341,37 @@ async fn someone_missing_looks_the_same_whatever_the_reason(db: PgPool) {
     dans.accept().await;
 }
 
+/// A role can say whose whispers its people hear. The speaker is not told about it.
+#[sqlx::test]
+async fn a_role_says_who_may_whisper_to_its_people(db: PgPool) {
+    let (_media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let (lounge, other) = (ann.voice_channel(&id).await, make_voice(&ann, &id, "other").await);
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let friend = ann.give_role(&id, &cat, json!([])).await;
+    let quiet = ann.give_role(&id, &cat, json!([])).await;
+    let path = format!("/servers/{id}/roles/{quiet}");
+    ann.patch(&path, json!({ "protection": { "whisper": [friend] } })).await.ok(200);
+
+    let mut bobs = Whisperer::new(&bob, &lounge).await;
+    let mut cats = Whisperer::new(&cat, &other).await;
+    bobs.start(&other, json!({ "people": [cat.id] })).await;
+    cats.assert_nothing_new().await;
+    // With the named role he reaches her, in the same group.
+    let held = format!("/servers/{id}/members/{}/roles/{friend}", bob.id);
+    ann.put(&held, Value::Null).await.ok(204);
+    cats.accept().await;
+    bobs.let_in().await;
+    bobs.commit().await;
+    cats.welcome().await;
+    // And no longer without it.
+    ann.delete(&held).await.ok(204);
+    cats.hear_of("whisper_ended").await;
+}
+
 #[sqlx::test]
 async fn listeners_never_hear_of_another_channel(db: PgPool) {
     let server = TestServer::start(db).await;

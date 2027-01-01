@@ -234,11 +234,15 @@ is on purpose.
   any other device is in the own group. The new device takes one only from a device that its person approved and hasn't
   revoked. Both forget the key as soon as it was used.
 - A copy says nothing about whose a device is. Each device goes on by what it saw itself.
+- **It says who left a group,** and so does the locked backup. So the new device keeps out [whoever left](#in-the-code) too. What it
+  saw itself counts more than the copy.
 - The server never fills in history, and couldn't.
 - **Without another device,** the [locked backup](#the-locked-backup) brings older messages back. Without that too, they are
   gone. The app says this before signing out of the last device.
 
-Copying is a part of its own and can be built after the rest.
+The app does this in `app/lib/direct/history_copies.dart`. The new device reads every line first, so that a welcome
+from before the copy isn't passed over. A conversation that ended before the new device was there is only in
+the copy. The app shows it as closed, with the people who wrote in it.
 
 ### The locked backup
 
@@ -289,7 +293,7 @@ the time of the newest message that came back, so the person can notice.
 | How far someone has read, for their other devices and phone notices. It tells nobody else | |
 | Who has a locked backup, about how large it is, and when it changed | The code, and what is in it |
 | Who blocked whom, and who may write to someone | |
-| Who called whom, when and for how long, as in channels | What was said |
+| Who called whom, when and for how long, as in channels. It keeps only missed calls, until each device has stored them and for 30 days at most | What was said |
 
 **Private means the content, not who writes to whom.** The person who runs the server can see all of the left side. The app says so where a
 conversation starts, in one sentence, and in full one press away. The guide for hosts says it too.
@@ -464,10 +468,11 @@ For the build in [#484](https://github.com/Sinoffate/null9/issues/484), reviewed
   part in the call.
 - Sharing, watching, cameras and the sign for recording work as in a channel. Where their rules ask
   for a permission in the channel, being in the conversation takes its place.
-- **Ringing:** 45 seconds, on every approved device of everyone else in the conversation. It stops everywhere when someone
-  answers, declines or the caller gives up. Do not disturb, and requests that are not accepted yet,
-  don't ring: the caller sees "No answer". After that, the server stores that a call was missed, until the devices
-  have fetched it.
+- **Ringing:** 45 seconds, on every device of everyone else in the conversation. It stops everywhere when someone
+  answers, on their own devices when someone declines, and when the caller gives up. After that, the server stores that a
+  call was missed, until the devices have fetched it.
+- **These don't ring:** "Do not disturb", a muted conversation, a request that is not accepted yet, and a call from
+  someone blocked in a group. The caller sees "No answer". The last two aren't stored as missed either.
 - On a phone in the background, the call comes over the quiet connection at once, without the
   usual 3 seconds. A locked phone shows "Incoming call" without a name, unless names were allowed.
 
@@ -595,7 +600,9 @@ What the library decides where this page leaves it open:
   the group for that, also when the person deletes the rest. Another app of theirs could do it all the same. So a device that comes
   into a new group looks for people who had left before. If it finds one, it holds back everything, even if their device is
   verified, until its person takes them out or lets them stay. It doesn't take them out by itself, because after a gap it can't know
-  whether a member added them again. Until then, another new group leaves them out too.
+  whether a member added them again. Until then, another new group leaves them out too. A device that learns from a copy or the
+  backup that someone in the group had left does the same. If its person let them stay on the other device, it asks once more,
+  because a copy doesn't bring such answers along.
 - **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
   look as if the server held something back.
 - **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error

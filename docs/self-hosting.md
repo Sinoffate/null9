@@ -1,8 +1,9 @@
 # Run your own server
 
 Null9's server runs in Docker, so it works the same on a home machine, a rented
-server or a virtual machine. It includes accounts, text chat and calls. The app is
-not ready yet, so for now this is for testing.
+server or a virtual machine. It includes accounts, text chat and calls. Null9 is
+still in testing, so expect faults. New to this? [Set up your first server](first-server.md) is the
+short way through this page.
 
 ## What you need
 
@@ -428,6 +429,10 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 | See how the nightly backups do | `./backups.sh status`. See [Back up every night](#back-up-every-night) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
+To find out why something failed, search the logs for the number that belongs to the request,
+such as with `docker compose logs server | grep <number>`. [Debug logs](debug-logs.md) says what the
+server writes down, and what it never does.
+
 ### Check that it keeps running
 
 About a minute after installing or updating, run `docker compose ps -a`. All four, `server`,
@@ -610,6 +615,95 @@ then run `docker compose up -d`:
 NULL9_GUESTS=off
 ```
 
+### Sign in with your own login service
+
+If your group has one login for everything, with [Authentik](https://goauthentik.io/), [Authelia](https://www.authelia.com/) or
+[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **The app doesn't have this yet,** so until
+[it does](https://github.com/Sinoffate/null9/issues/760), setting it up changes nothing for anyone. [The design](own-login.md) says how it works.
+
+**Before you start:**
+
+- **To remove someone, remove them in Null9 too.** With Authentik and Keycloak, disabling them there is enough within an hour. **With Authelia alone,
+  they can stay in for up to a day.**
+- **Whoever controls your login service can sign in to Null9 as anyone who uses it.** Protect it at least as well as Null9.
+- An account that uses it has no Null9 password any more. One account that can create servers always keeps its password, for the day
+  your login service is broken. Give it a long one.
+- Other services such as these may work too. The test in step 4 tells.
+
+**1. Add Null9 at your login service,** as a client with a secret ("confidential"), with the code flow and PKCE (S256). In these addresses, put your own
+domain, and add the port if yours isn't 443:
+
+| What | Value |
+| --- | --- |
+| Where it sends people back to (redirect URI) | `https://voice.example.org/api/v1/own-login/back` |
+| Back-channel logout | `https://voice.example.org/api/v1/own-login/logout` |
+| Scopes | `openid` and `offline_access`, and no others |
+
+And, depending on the service:
+
+- **Authentik:** choose a signing key. Allow the grant types `authorization_code` and `refresh_token`. Set the logout method to "Back-channel". Taking away someone's access to
+  the application is not enough to put them out. Disable or delete them.
+- **Keycloak:** turn on "Backchannel logout session required" and "Backchannel logout revoke offline sessions". Take `profile` and `email` off the client's default scopes.
+- **Authelia:** it has no logout messages. Null9 stays off without the third line below, because Authelia would let people in for good who were removed. If your people are in a file, also set `watch: true` for it.
+
+  ```yaml
+  identity_providers:
+    oidc:
+      lifespans:
+        custom:
+          null9: {refresh_token: 30d}
+      clients:
+        - client_id: null9
+          client_name: Null9
+          client_secret: "the hash of the secret, as Authelia's guide says"
+          access_token_signed_response_alg: RS256
+          lifespan: null9
+          require_pkce: true
+          pkce_challenge_method: S256
+          redirect_uris: ["https://voice.example.org/api/v1/own-login/back"]
+          scopes: [openid, offline_access]
+          grant_types: [authorization_code, refresh_token]
+          response_types: [code]
+  ```
+
+**2. Put the client secret into `deploy/secrets/login-client-secret`,** alone in that file. Run `setup.sh` first if the file isn't there.
+
+**3. Add this to `deploy/settings.env`,** then run `docker compose up -d --force-recreate server`:
+
+```sh
+NULL9_LOGIN_SERVICE=https://login.example.org
+NULL9_LOGIN_CLIENT_ID=null9
+```
+
+- The first is the **issuer**, exactly as your service writes it, also with a `/` at the end if there is one. Authentik calls it "OpenID Configuration Issuer", and Keycloak's looks
+  like `https://login.example.org/realms/home`.
+- `NULL9_LOGIN_NEW_PEOPLE=everyone` lets anyone who can sign in there make a Null9 account without an invite.
+- If your login service has a certificate from an authority of your own, put the certificate **of that authority** into `deploy/secrets/login-ca.pem`. One that the service
+  signed for itself often can't be used.
+
+**4. Test it.** Make a person at your login service who is only for this test. Then run this, and do what it says. It takes about 3 minutes:
+
+```sh
+docker compose exec server /null9-server test-own-login
+```
+
+It goes through a sign-in, a renewal and two fresh sign-ins. Then you disable the test person, and it checks that they really are out. **Null9 uses your login service only after
+all of that worked.** If something is missing, it says what.
+
+**If your login service is broken,** people who are signed in stay in for a day. After that their devices wait until it works again. If someone has to get in without it, give them a password. That also ends the tie to the
+login service:
+
+```sh
+docker compose exec -T server /null9-server reset-password theirname
+```
+
+**If you change to another login service,** or its address changes, do steps 1 to 4 for the new one. Then run this, which signs out everyone who used the old one and shows a code for each of them.
+Give each person their own code. It works once, for 7 days:
+
+```sh
+docker compose exec server /null9-server untie-all
+```
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
@@ -752,10 +846,11 @@ that matter. Accounts that were deleted since are back as well: delete them agai
 The keys in `deploy/secrets/` are not in the backup. Keep a copy of `secrets/two-factor-key`,
 apart from the backup: without it, people with two-factor sign-in need a recovery code to get
 in. To move to another machine, put it in `deploy/secrets/` there before you start the server.
-Losing the others is harmless, because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
+Losing the others is harmless, because `setup.sh` makes new ones. Only the secret of your [login service](#sign-in-with-your-own-login-service),
+if you use one, has to be put in again. Anyone who has them can join any call as anyone,
 though call encryption is designed to keep the sound from them.
 
-To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, then run `setup.sh` and
+To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret` and `login-ca.pem`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
 ### Keep a copy on a second machine
@@ -858,6 +953,11 @@ minutes. Don't send it to anyone.
   `docker compose up -d --force-recreate`. The server there goes on waiting. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
   more after you update by hand to this version, so that it also restarts the tunnel.
 - **After a new main version of PostgreSQL,** run `./spare.sh copy` on the spare.
+- **If you use your own [login service](#sign-in-with-your-own-login-service),** the spare gets its secret when it joins. Copy the lines with `NULL9_LOGIN` from
+  `deploy/settings.env` to the same file on the spare yourself, and `deploy/secrets/login-ca.pem` if you filled it. At the login service, also allow
+  the address to send people back to with the public name of the spare, such as `https://spare.example.org/api/v1/own-login/back`. Without that,
+  nobody can sign in with it after a takeover. If the service takes only one address for back-channel logout, change that one after a takeover.
+  Until then, someone who is removed there is out within an hour and not at once.
 - **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
 - **If the private address of your server changes,** remove the spare and add it again. If only that of the
   spare or its public name does, run `./spare.sh renew 2` on your server and `./spare.sh join` with the new ones
@@ -911,6 +1011,9 @@ to sign in again.
 - **Save the new `secrets/two-factor-key`** as you did with the first one. Keep the old one with the backups you
   made before, because they need it.
 - **Other spares need the new keys.** The command says what to run.
+- **If you use your own [login service](#sign-in-with-your-own-login-service),** the old machine can still ask it as Null9. There, make a new client secret for Null9, end all its sign-ins,
+  and take out the spare's address. Put the new secret into `deploy/secrets/login-client-secret` on your server and run `docker compose up -d --force-recreate server`. Then run `./spare.sh renew` for each spare that stays.
+  Everyone who uses the login service signs in again.
 - **The copy is still on the old machine.** Erase it there, in its `deploy` folder:
 
   ```sh

@@ -12,6 +12,7 @@ import 'event_clock.dart';
 import 'event_parts.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
+import 'stream_plans.dart';
 
 /// Everything about one event, and who comes.
 class EventPage extends StatelessWidget {
@@ -90,9 +91,14 @@ class EventPage extends StatelessWidget {
         ],
       ),
       gap,
-      Align(
-        alignment: Alignment.centerLeft,
-        child: EventPlace(session, event, style: text),
+      Wrap(
+        spacing: 12,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (event.isStream) const StreamMark(),
+          EventPlace(session, event, style: text),
+        ],
       ),
       if (event.words.isNotEmpty) ...[
         gap,
@@ -104,16 +110,24 @@ class EventPage extends StatelessWidget {
       gap,
       if (event.isCalledOff)
         CalledOff(session, event)
+      else if (event.isStream)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: RemindButton(session, event),
+        )
       else ...[
         if (isRunning)
           JoinEvent(session, event, onJoin: onJoin)
         else
           ComingButton(session, event),
         if (event.reminder case final reminder? when !isRunning)
-          _ReminderSwitch(session: session, event: event, isOn: reminder),
+          ReminderSwitch(session: session, event: event, isOn: reminder),
       ],
       const SizedBox(height: 20),
-      PageHeading(peopleText(event.people.length), size: 16),
+      PageHeading(
+        peopleText(event.people.length, isStream: event.isStream),
+        size: 16,
+      ),
       const SizedBox(height: 6),
       for (final id in event.people)
         Padding(
@@ -153,47 +167,4 @@ class EventPage extends StatelessWidget {
       ],
     ];
   }
-}
-
-class _ReminderSwitch extends StatefulWidget {
-  const _ReminderSwitch({
-    required this.session,
-    required this.event,
-    required this.isOn,
-  });
-
-  final Session session;
-  final PlannedEvent event;
-  final bool isOn;
-
-  @override
-  State<_ReminderSwitch> createState() => _ReminderSwitchState();
-}
-
-class _ReminderSwitchState extends State<_ReminderSwitch> {
-  bool _isBusy = false;
-
-  Future<void> _set(bool on) async {
-    final session = widget.session;
-    final serverId = session.serverId!;
-    setState(() => _isBusy = true);
-    await tryWithEvent(
-      context,
-      session,
-      serverId,
-      () => session.events.setReminder(serverId, widget.event.id, on: on),
-    );
-    if (mounted) setState(() => _isBusy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) => SwitchListTile(
-    contentPadding: EdgeInsets.zero,
-    title: const Text(
-      'Remind me 15 minutes before',
-      style: TextStyle(fontSize: 16),
-    ),
-    value: widget.isOn,
-    onChanged: _isBusy ? null : _set,
-  );
 }

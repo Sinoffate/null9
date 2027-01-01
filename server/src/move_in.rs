@@ -166,7 +166,7 @@ impl Checked {
             Maker { server_id, everyone, roles, entries, apart: vec![], overrides: vec![] };
         maker.rows(db, None, &wanted.rows).await?;
         for group in &wanted.groups {
-            let id = channels::insert_group(db, server_id, &group.name).await?;
+            let id = channels::insert_group(db, server_id, None, &group.name).await?;
             maker.entries.push(channels::group_created(id, &group.name));
             maker.plan(Place::Group(id), &group.overrides);
             maker.rows(db, Some(id), &group.rows).await?;
@@ -315,7 +315,7 @@ impl MoveIn {
         roles::make_room(db, access.server_id, count).await?;
         let (mut ids, mut entries) = (Vec::new(), Vec::new());
         for (role, position) in self.roles.iter().zip((1..=count).rev()) {
-            require_grantable(access.server, role.permissions)?;
+            require_grantable(access.grantable(), role.permissions)?;
             let nothing = (Permissions::NONE, &Limits::NONE);
             require_settable(&access.limits, nothing, (role.permissions, &Limits::NONE))?;
             let role = roles::insert(
