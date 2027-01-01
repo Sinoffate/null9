@@ -379,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         calls: _session.calls,
         settings: widget.settings,
         player: widget.app.soundPlayer,
-        speakerId: () => _session.voice.settings.speakerId,
+        speakerId: () => _session.voice.speakerForStreams,
         files: widget.app.soundFiles,
       );
     }
@@ -608,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await widget.app.soundPlayer?.play(switch (news) {
       WhisperNews.heard => whisperSound(),
       WhisperNews.nobodyHears => nobodyHearsSound(),
-    }, speakerId: choices.speakerId);
+    }, speakerId: _session.voice.speakerForSounds);
   }
 
   /// Tells someone who does not look at Null9.

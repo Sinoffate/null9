@@ -68,6 +68,9 @@ class _Encryption extends Fake implements CallEncryption {
   final working = <Track>{};
 
   @override
+  void Function(TrackPublication publication, String? codec)? onUnreadable;
+
+  @override
   MediaKeys receiveWith(
     String name, {
     required String sender,

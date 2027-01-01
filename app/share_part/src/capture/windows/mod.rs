@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
-use super::{Picture, Show, Wanted, number_of};
+use super::{Picture, Ruled, Show, Wanted, number_of};
 use crate::cover::Mark;
 use crate::previews::{LONGEST, Previews, Small, fit};
 use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
@@ -190,8 +190,8 @@ struct Taker<'a> {
     rebuilder: (Format, Rebuilder),
     /// The same for the smaller of two sizes.
     light_rebuilder: (Format, Rebuilder),
-    /// Set once the encoder made something of a newer format that can't go on.
-    is_only_h264: bool,
+    /// What the encoder made of these can't go on.
+    ruled: Ruled,
     wanted: Wanted,
     has_started: bool,
     /// Whether a picture came since this was last cleared.
@@ -251,7 +251,7 @@ impl Taker<'_> {
         // It leaves out what would not be encrypted, such as the name of the encoder.
         let frame = rebuilder.1.rebuild(data).ok().flatten();
         if frame.is_none() && format != Format::H264 {
-            self.is_only_h264 = true;
+            self.ruled.out(format);
         }
         let size = (raw.encoded_width.try_into().ok()?, raw.encoded_height.try_into().ok()?);
         let mark = Mark { turn: raw.turn, is_cover: raw.is_cover };
@@ -318,7 +318,7 @@ impl super::Source for super::Desktop {
             previews,
             rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
             light_rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
-            is_only_h264: false,
+            ruled: Ruled::default(),
             wanted: Wanted::first(settings),
             has_started: false,
             has_new: false,
@@ -329,9 +329,7 @@ impl super::Source for super::Desktop {
         let mut next = Instant::now();
         loop {
             let mut wanted = taker.wanted.clone();
-            if taker.is_only_h264 {
-                wanted.format = Format::H264;
-            }
+            wanted.format = taker.ruled.instead_of(wanted.format);
             taker.wanted.clear_key_frames();
             // The caller makes them from plain pictures.
             let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };

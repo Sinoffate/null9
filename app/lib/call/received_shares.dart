@@ -7,6 +7,8 @@ import 'call_encryption.dart';
 import 'incoming_tracks.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
+import 'share_support.dart';
+import 'stream_speaker.dart';
 import 'watch_agreement.dart';
 
 /// Receives shares.
@@ -33,7 +35,9 @@ abstract interface class ShareConnection implements ShareReceiver {
 /// for: not a share that nobody opened, and not the voices.
 class ReceivedShares implements ShareReceiver {
   /// Sound stays off while [_isDeafened].
-  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never});
+  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never}) {
+    _encryption.onUnreadable = _unreadable;
+  }
 
   static bool _never() => false;
 
@@ -57,6 +61,7 @@ class ReceivedShares implements ShareReceiver {
       if (wanted.contains(key) && received.group == key.$1.group) continue;
       _open.remove(key);
       _encryption.stopReceiving(received.name);
+      received.forgetPlayed();
     }
     for (final (watch, track) in wanted) {
       _ask(watch, track);
@@ -108,6 +113,7 @@ class ReceivedShares implements ShareReceiver {
         track,
       );
     }
+    before?.forgetPlayed();
     _open[(watch, track)] = _Received(group, name, person, publication);
     unawaited(publication.subscribe());
   }
@@ -123,6 +129,19 @@ class ReceivedShares implements ShareReceiver {
   void askAgain() {
     for (final received in _open.values) {
       unawaited(received.publication.subscribe());
+    }
+  }
+
+  /// Someone who can't play a newer format gets H.264 instead, with everyone else who
+  /// watches.
+  void _unreadable(TrackPublication publication, String? codec) {
+    final format = ShareFormat.newer
+        .where((one) => codec?.toLowerCase() == 'video/${one.name}')
+        .firstOrNull;
+    if (format == null) return;
+    for (final MapEntry(key: (watch, _), value: received)
+        in _open.entries.toList()) {
+      if (received.publication == publication) watch.cannotPlay(format);
     }
   }
 
@@ -175,11 +194,23 @@ class ReceivedShares implements ShareReceiver {
       if (track == WatchTrack.picture || media == null) continue;
       final played = (media.id, watch.volume);
       if (played == received.played) continue;
+      if (media.id != received.played?.$1) received.forgetPlayed();
       received.played = played;
-      rtc.Helper.setVolume(watch.volume, media).onError((_, _) {
-        // It is too new, or gone. The next look tries again.
-        if (received.played == played) received.played = null;
-      });
+      // The sharer's voice stays with the other voices.
+      (track == WatchTrack.sound
+              ? StreamSpeaker.shared.play(media, watch.volume)
+              : rtc.Helper.setVolume(watch.volume, media))
+          .onError((_, _) {
+            // It is too new, or gone. The next look tries again.
+            if (received.played == played) received.played = null;
+          });
+    }
+  }
+
+  /// Call this when the connection closes. The speaker for streams would keep the tracks.
+  void forgetPlayed() {
+    for (final received in _open.values) {
+      received.forgetPlayed();
     }
   }
 
@@ -245,4 +276,9 @@ class _Received {
 
   /// The track that has its volume, and which.
   (String?, double)? played;
+
+  /// It has ended, or another track takes its place.
+  void forgetPlayed() {
+    if (played?.$1 case final id?) StreamSpeaker.shared.forget(id).ignore();
+  }
 }

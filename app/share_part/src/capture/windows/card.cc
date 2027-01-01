@@ -349,7 +349,7 @@ struct Null9Capture {
     Close();
     to_nv12_.reset();
     if (++failures_ == kMostFailures && format_ != kH264) {
-      is_only_h264_ = true;
+      is_ruled_out_[format_] = true;
       failures_ = 0;
     }
     is_on_card_ = failures_ < kMostFailures;
@@ -358,7 +358,7 @@ struct Null9Capture {
   // Makes sure that there is an encoder for this. False if none works.
   bool Prepare(const Null9Wanted& wanted) {
     const Size size = Fit(size_.width, size_.height, wanted.height);
-    const Null9Format format = is_only_h264_ ? kH264 : wanted.format;
+    const Null9Format format = is_ruled_out_[wanted.format] ? kH264 : wanted.format;
     const hw_share::Wanted makes = {size.width, size.height, wanted.frame_rate, wanted.kbps,
                                     FormatOf(format)};
     const bool is_key_due = std::exchange(is_key_due_, false);
@@ -369,10 +369,11 @@ struct Null9Capture {
     // Some cards have room for few at once.
     Close();
     if (!to_nv12_) to_nv12_ = std::make_unique<hw_share::ToNv12>(device_.Get());
+    if (format != format_) failures_ = 0;
     if (Find(format, makes)) return true;
     if (format == kH264) return false;
     // It would only look again for every change of the size.
-    is_only_h264_ = true;
+    is_ruled_out_[format] = true;
     return Find(kH264, makes);
   }
 
@@ -445,8 +446,8 @@ struct Null9Capture {
   // What encodes, and as what. It is the same for both.
   Null9Encoder which_ = kProcessor;
   Null9Format format_ = kH264;
-  // Once this is set, it makes nothing newer.
-  bool is_only_h264_ = false;
+  // The formats that did not work, by their number. H.264 takes their place.
+  bool is_ruled_out_[3] = {};
 };
 
 // No exception may leave these functions, because Rust can't catch it.

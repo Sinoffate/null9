@@ -25,7 +25,7 @@ Only the app can start this, for one track at a time. Nothing in the app does ye
 
 `other_device.patch` adds the other device's sound to what the echo removal is shown, never to what
 WebRTC plays, sends or records. As long as the app hands over nothing, everything passes as it did
-before. Nothing in the app does yet.
+before. The app does it [for streams on a speaker of their own](../second_device/README.md).
 
 Opus comes from Chromium's `third_party/opus`, at the commit that
 [webrtc-build.yml](../../../.github/workflows/webrtc-build.yml) names. That copy has the build file

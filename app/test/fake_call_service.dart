@@ -15,6 +15,7 @@ import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/viewer_voice.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/call/stream_speaker.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 
@@ -311,7 +312,7 @@ class FakeCallService implements CallService {
   int? sharedKbps;
   bool? isSharedWithSound;
   EncoderChoice? sharedEncoder;
-  List<ShareEncoder> encoders = const [];
+  CardFormats encoders = const {};
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -320,6 +321,10 @@ class FakeCallService implements CallService {
 
   /// The code to compare with someone, by the id of their connection.
   final personCodes = <String, String>{};
+  List<AudioDevice> speakerList = const [
+    AudioDevice(id: 's1', name: 'Desk speakers'),
+    AudioDevice(id: 's2', name: 'Headset speakers'),
+  ];
   List<AudioDevice> microphoneList = const [
     AudioDevice(id: 'm1', name: 'Desk microphone'),
     AudioDevice(id: 'm2', name: 'Headset microphone'),
@@ -696,16 +701,29 @@ class FakeCallService implements CallService {
   bool systemMovesMicrophone = false;
 
   @override
-  Future<List<AudioDevice>> speakers() async => const [
-    AudioDevice(id: 's1', name: 'Desk speakers'),
-    AudioDevice(id: 's2', name: 'Headset speakers'),
-  ];
+  Future<List<AudioDevice>> speakers() async => speakerList;
 
   @override
   Future<void> useMicrophone(AudioDevice device) async => microphone = device;
 
   @override
   Future<void> useSpeaker(AudioDevice device) async => speaker = device;
+
+  @override
+  bool canSplitSpeakers = true;
+
+  AudioDevice? streamSpeaker;
+  StreamSpeakerState streamSpeakerState = (
+    status: StreamSpeakerStatus.playing,
+    late: const Duration(milliseconds: 60),
+  );
+
+  @override
+  Future<void> useStreamSpeaker(AudioDevice? device) async =>
+      streamSpeaker = device;
+
+  @override
+  Future<StreamSpeakerState> lookAtStreamSpeaker() async => streamSpeakerState;
 
   @override
   Future<List<ShareSource>> shareSources() async => [
@@ -715,7 +733,7 @@ class FakeCallService implements CallService {
   ];
 
   @override
-  Future<List<ShareEncoder>> shareEncoders() async => encoders;
+  Future<CardFormats> shareEncoders() async => encoders;
 
   @override
   Future<void> startShare(

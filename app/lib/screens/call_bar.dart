@@ -146,6 +146,7 @@ Future<void> pickShare(
       offersStream: session.calls.shareSupport.streams,
       startsWithSound: sharesSound(settings),
       maySendSound: session.callChannel?.may('share_sound') ?? true,
+      offersFormats: session.triesLater,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
