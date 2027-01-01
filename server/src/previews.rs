@@ -45,7 +45,7 @@ pub struct Explanation {
 
 #[derive(Serialize)]
 pub struct Explained {
-    /// Set when the overrides are those of the channel's group.
+    /// The group whose overrides these are, if they are not the channel's own.
     group_id: Option<Uuid>,
     permissions: Vec<Explanation>,
     /// Those of their roles, which are the same in every channel.
@@ -74,12 +74,7 @@ pub async fn explain(
     let person = Access::load(&mut tx, access.server_id, user_id).await?;
     let everyone = roles::everyone(&mut tx, access.server_id).await?;
     let overrides = overrides::in_force(&mut tx, channel_id).await?;
-    let group_id = sqlx::query_scalar(
-        "SELECT CASE WHEN follows_group THEN group_id END FROM channels WHERE id = $1",
-    )
-    .bind(channel_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let group_id = overrides::followed_group(&mut tx, channel_id).await?;
 
     let permissions = Permissions::CHANNEL
         .each()
@@ -90,6 +85,7 @@ pub async fn explain(
                 Reason::Administrator(roles) => ("administrator", roles),
                 Reason::CannotView => ("cannot_view", vec![]),
                 Reason::Timeout => ("timeout", vec![]),
+                Reason::Lockdown => ("lockdown", vec![]),
                 Reason::Muted => ("mute", vec![]),
                 Reason::CameraStopped => ("camera_stop", vec![]),
                 Reason::Removed => ("removal", vec![]),
@@ -213,7 +209,7 @@ async fn snapshot(app: &App) -> Result<Transaction<'static, Postgres>> {
 pub struct Trial {
     /// Answer with what the change would do, and save nothing.
     #[serde(default)]
-    dry_run: bool,
+    pub dry_run: bool,
     /// The `check` from an earlier trial run. Save only if it would still do the same.
     expect: Option<String>,
 }
@@ -222,7 +218,7 @@ pub struct Trial {
 #[derive(Serialize)]
 pub struct Effect {
     channels: Vec<Uuid>,
-    /// Channels in the same group with overrides of their own.
+    /// Channels in the same group, or in a group in it, that the change does not reach.
     unchanged_channels: Vec<Uuid>,
     people: Vec<Person>,
     /// Whether more people are affected than are listed.
@@ -247,18 +243,32 @@ pub async fn finish(
     after: &Settings,
     place: Place,
 ) -> Result<Response> {
-    if trial.dry_run || trial.expect.is_some() {
-        let effect = effect(&mut tx, access, before, after, place).await?;
-        if trial.dry_run {
-            tx.rollback().await?;
-            return Ok(Json(effect).into_response());
-        }
-        if trial.expect.is_some_and(|expected| expected != effect.check) {
-            return Err(Error::Conflict("This would now do something else. Look again first."));
-        }
+    if let Some(effect) = tried(&mut tx, access, trial, before, after, place).await? {
+        tx.rollback().await?;
+        return Ok(Json(effect).into_response());
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// For a trial run, what the change did. Then it must be undone. Fails when the change would
+/// not do what the caller expects.
+pub async fn tried(
+    db: &mut PgConnection,
+    access: &Access,
+    trial: Trial,
+    before: &Settings,
+    after: &Settings,
+    place: Place,
+) -> Result<Option<Effect>> {
+    if !trial.dry_run && trial.expect.is_none() {
+        return Ok(None);
+    }
+    let effect = effect(db, access, before, after, place).await?;
+    if !trial.dry_run && trial.expect.is_some_and(|expected| expected != effect.check) {
+        return Err(Error::Conflict("This would now do something else. Look again first."));
+    }
+    Ok(trial.dry_run.then_some(effect))
 }
 
 /// Like `Trial`, for a change to a role.
@@ -347,7 +357,9 @@ async fn effect(
         Place::Channel(id) => (vec![id], vec![]),
         Place::Group(id) => {
             let all: Vec<(Uuid, bool)> = sqlx::query_as(
-                "SELECT id, follows_group FROM channels WHERE group_id = $1 ORDER BY id",
+                "SELECT c.id, c.follows_group AND (g.id = $1 OR g.follows_parent)
+                 FROM channels c JOIN channel_groups g ON g.id = c.group_id
+                 WHERE g.id = $1 OR g.parent_id = $1 ORDER BY c.id",
             )
             .bind(id)
             .fetch_all(&mut *db)

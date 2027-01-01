@@ -26,6 +26,10 @@ services:
       NULL9_TWO_FACTOR_KEY_FILE: /run/secrets/two-factor-key
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
+      # Where a login service sends people back to, if settings.env names one.
+      NULL9_ADDRESS: https://${NULL9_DOMAIN:?run setup.sh first}:${NULL9_HTTPS_PORT:-443}
+      NULL9_LOGIN_CLIENT_SECRET_FILE: /run/secrets/login-client-secret
+      NULL9_LOGIN_CA_FILE: /run/secrets/login-ca.pem
       NULL9_FILES_DIR: /files
       # Docker keeps this folder next to the database, so it shows how full that disk is.
       NULL9_DATABASE_DISK: /run/postgresql
@@ -49,6 +53,8 @@ services:
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/setup-code, target: /run/secrets/setup-code, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/two-factor-key, target: /run/secrets/two-factor-key, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/login-client-secret, target: /run/secrets/login-client-secret, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/login-ca.pem, target: /run/secrets/login-ca.pem, read_only: true, bind: *existing}
     depends_on:
       database: {condition: service_healthy}
     read_only: true

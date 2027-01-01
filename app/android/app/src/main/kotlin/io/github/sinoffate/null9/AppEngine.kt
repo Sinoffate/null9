@@ -52,6 +52,7 @@ object AppEngine {
         share = madeShare
         background = BackgroundChannel(context, messenger)
         links = LinkChannel(messenger)
+        ClipboardChannel(context, messenger)
         starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)

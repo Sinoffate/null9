@@ -81,7 +81,7 @@ List<ChannelSection> channelSections(ServerDetails server) {
 }
 
 /// The channels and spacers of the server on screen, voice first. Groups come last, each
-/// under its own name.
+/// under its own name, with the groups in it.
 class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
@@ -475,6 +475,12 @@ class _ChannelListState extends State<ChannelList> {
         ),
     ];
 
+    /// What is new in there would not be seen otherwise.
+    void open(ChannelKind kind, Group? group) {
+      final closedName = _closedName(server.id, kind, group);
+      if (_isClosed(closedName)) widget.settings.setChoice(closedName, null);
+    }
+
     MenuAction spacerMaker(
       String text,
       ChannelKind kind,
@@ -482,9 +488,7 @@ class _ChannelListState extends State<ChannelList> {
       String? after, {
       String? spoken,
     }) => MenuAction(Icons.horizontal_rule, text, spoken: spoken, () {
-      // It would not be seen otherwise.
-      final closedName = _closedName(server.id, kind, group);
-      if (_isClosed(closedName)) widget.settings.setChoice(closedName, null);
+      open(kind, group);
       unawaited(
         showNewSpacer(
           context,
@@ -541,13 +545,33 @@ class _ChannelListState extends State<ChannelList> {
       String? after,
     }) => [
       [
-        if (group != null && mayArrange(group))
+        if (group != null && mayArrange(group)) ...[
           ...arrangers(Place.group(group.id), group.name),
+          if (groupsFor(server, group).isNotEmpty)
+            MenuAction(
+              Icons.drive_file_move_outline,
+              'Move to a group',
+              spoken: 'Move ${group.name} to a group',
+              () => _arrange((it) => it.chooseParent(group)),
+            ),
+        ],
       ],
       [
         ...makers(group),
         if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
-        if (mayArrange(null))
+        if (group != null &&
+            group.parentId == null &&
+            server.hasInnerGroups &&
+            mayArrange(group))
+          MenuAction(
+            Icons.create_new_folder_outlined,
+            'Make a group in ${group.name}',
+            () {
+              open(kind, group);
+              unawaited(makeGroup(context, session, parent: group));
+            },
+          ),
+        if (group?.parentId == null && mayArrange(null))
           MenuAction(
             Icons.create_new_folder_outlined,
             'Make a group',
@@ -649,6 +673,7 @@ class _ChannelListState extends State<ChannelList> {
       required Widget child,
       bool isLast = false,
       bool hasName = true,
+      Group? group,
     }) => ArrangeItem(
       key: ValueKey(item),
       drag: _drag,
@@ -657,6 +682,7 @@ class _ChannelListState extends State<ChannelList> {
       name: name,
       place: _renamed == item ? null : place,
       isLast: isLast,
+      outerId: group?.parentId,
       child: place != null && _renamed == place
           ? _NameField(
               name: name,
@@ -677,6 +703,7 @@ class _ChannelListState extends State<ChannelList> {
       required VoidCallback? onTap,
     }) => SectionHeading(
       text,
+      spoken: group == null ? null : session.pathOf(group),
       isClosed: isClosed,
       inCalls: hidden.fold(
         0,
@@ -727,6 +754,7 @@ class _ChannelListState extends State<ChannelList> {
     }) => item(
       Place.channel(channel.id),
       groupId: channel.groupId,
+      group: group,
       name: channel.name,
       place: channel.may('arrange_channels') && channel.temporary == null
           ? Place.channel(channel.id)
@@ -877,6 +905,7 @@ class _ChannelListState extends State<ChannelList> {
       return item(
         place,
         groupId: spacer.groupId,
+        group: group,
         name: isHeading
             ? spacer.text
             : spacer.style == SpacerStyle.line
@@ -898,14 +927,15 @@ class _ChannelListState extends State<ChannelList> {
       );
     }
 
-    List<Widget> section(ChannelSection section) {
-      final (:title, :kind, :group, channels: _) = section;
+    List<Widget> section(String title, ChannelKind kind, Group? group) {
+      final inner = [if (group != null) ...server.groupsIn(group.id)];
       final all = group == null
           ? server.rowsOf(kind, null)
           : rowsIn(server, group.id);
       final rows = mayArrange(group) ? all : withoutDoubles(all);
       final closedName = _closedName(server.id, kind, group);
-      final isClosed = rows.isNotEmpty && _isClosed(closedName);
+      final isEmpty = rows.isEmpty && inner.isEmpty;
+      final isClosed = !isEmpty && _isClosed(closedName);
       // What this person looks at or takes part in never goes away.
       bool stays(ListRow row) =>
           row is Channel &&
@@ -914,6 +944,9 @@ class _ChannelListState extends State<ChannelList> {
               widget.showSelection && row.id == session.channel?.id ||
               _renamed == Place.channel(row.id));
       final shown = isClosed ? rows.where(stays).toList() : rows;
+      final innerRows = [
+        for (final group in inner) (group, rowsIn(server, group.id)),
+      ];
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
       final channelWays = makers(group);
@@ -929,10 +962,10 @@ class _ChannelListState extends State<ChannelList> {
         isClosed: isClosed,
         hidden: [
           if (isClosed)
-            for (final row in rows)
+            for (final row in [...rows, ...innerRows.expand((it) => it.$2)])
               if (row is Channel && !stays(row)) row,
         ],
-        onTap: rows.isEmpty
+        onTap: isEmpty
             ? null
             : () =>
                   widget.settings.setChoice(closedName, isClosed ? null : true),
@@ -942,6 +975,7 @@ class _ChannelListState extends State<ChannelList> {
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
+            group: group,
             name: title,
             isLast: shown.isEmpty,
             place: group == null || !mayArrange(group)
@@ -979,10 +1013,11 @@ class _ChannelListState extends State<ChannelList> {
               ),
             ),
           )
-        else if (rows.isNotEmpty)
+        else if (!isEmpty)
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
+            group: group,
             name: title,
             isLast: shown.isEmpty,
             place: null,
@@ -993,6 +1028,13 @@ class _ChannelListState extends State<ChannelList> {
             channelRow(row, group, isLast: row == shown.last)
           else if (row is ChannelSpacer)
             spacerRow(row, group, isLast: row == shown.last),
+        for (final (group, rows) in innerRows)
+          if (!isClosed)
+            ...section(group.name, ChannelKind.voice, group)
+          else
+            for (final row in rows)
+              if (row is Channel && stays(row))
+                channelRow(row, group, isLast: true),
       ];
     }
 
@@ -1106,8 +1148,11 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ?widget.above,
-        ...channelSections(server).expand(section),
-        SizedBox(height: palette.headingTop),
+        ...section('Voice', ChannelKind.voice, null),
+        ...section('Text', ChannelKind.text, null),
+        for (final group in server.groupsIn(null))
+          ...section(group.name, ChannelKind.voice, group),
+        ArrangeEnd(drag: _drag, height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
             icon: Icons.settings_outlined,
@@ -1161,6 +1206,7 @@ class SectionHeading extends StatelessWidget {
   const SectionHeading(
     this.text, {
     super.key,
+    this.spoken,
     required this.isClosed,
     required this.onTap,
     this.inCalls = 0,
@@ -1171,6 +1217,9 @@ class SectionHeading extends StatelessWidget {
   });
 
   final String text;
+
+  /// For screen readers, if [text] alone leaves something out.
+  final String? spoken;
   final bool isClosed;
 
   /// Null if there is nothing to close.
@@ -1237,7 +1286,7 @@ class SectionHeading extends StatelessWidget {
         button: onTap != null,
         expanded: onTap == null ? null : !isClosed,
         label: [
-          text,
+          spoken ?? text,
           if (inCalls > 0) '$inCalls in calls',
           if (mentions > 0) '$mentions mentions',
           if (unread > 0) '$unread unread',

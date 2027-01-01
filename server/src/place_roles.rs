@@ -2,7 +2,8 @@
 //! for roles and before the exception for the person, and give only what can be set for a
 //! channel. `access` works that out.
 //!
-//! A channel that follows its group also uses the roles held in the group.
+//! A channel that follows its group also uses the roles held in the group. So does a group that
+//! follows the group around it, and then also the channels that follow it.
 
 use std::collections::HashMap;
 
@@ -50,15 +51,16 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// What a channel uses: its own, and that of the group it follows.
+    /// What a channel uses: its own, and that of the groups it follows.
     pub async fn of_channel(db: &mut PgConnection, channel_id: Uuid) -> Result<Self> {
         let overrides = overrides::in_force(db, channel_id).await?;
         Ok(Self { overrides, roles: in_force(db, channel_id).await? })
     }
 
+    /// The same for a group.
     pub async fn of_group(db: &mut PgConnection, group_id: Uuid) -> Result<Self> {
-        let overrides = overrides::stored(db, group_id).await?;
-        Ok(Self { overrides, roles: stored(db, group_id).await? })
+        let overrides = overrides::in_force_in_group(db, group_id).await?;
+        Ok(Self { overrides, roles: in_force_in_group(db, group_id).await? })
     }
 }
 
@@ -68,7 +70,10 @@ async fn in_force(db: &mut PgConnection, channel_id: Uuid) -> Result<Vec<HeldHer
         "SELECT DISTINCT p.user_id, p.role_id, r.permissions, r.always, r.never
          FROM place_roles p JOIN roles r ON r.id = p.role_id
          WHERE p.channel_id = $1
-             OR p.group_id = (SELECT group_id FROM channels WHERE id = $1 AND follows_group)",
+             OR p.group_id IN (
+                 SELECT unnest(ARRAY[g.id, CASE WHEN g.follows_parent THEN g.parent_id END])
+                 FROM channels c JOIN channel_groups g ON g.id = c.group_id
+                 WHERE c.id = $1 AND c.follows_group)",
     )
     .bind(channel_id)
     .fetch_all(db)
@@ -76,14 +81,15 @@ async fn in_force(db: &mut PgConnection, channel_id: Uuid) -> Result<Vec<HeldHer
     Ok(held)
 }
 
-/// `place` is the id of a channel or group.
-async fn stored(db: &mut PgConnection, place: Uuid) -> Result<Vec<HeldHere>> {
+/// Those that count in a group itself, each once.
+async fn in_force_in_group(db: &mut PgConnection, group_id: Uuid) -> Result<Vec<HeldHere>> {
     let held = sqlx::query_as(
-        "SELECT p.user_id, p.role_id, r.permissions, r.always, r.never
+        "SELECT DISTINCT p.user_id, p.role_id, r.permissions, r.always, r.never
          FROM place_roles p JOIN roles r ON r.id = p.role_id
-         WHERE p.channel_id = $1 OR p.group_id = $1",
+         WHERE p.group_id = $1
+             OR p.group_id = (SELECT parent_id FROM channel_groups WHERE id = $1 AND follows_parent)",
     )
-    .bind(place)
+    .bind(group_id)
     .fetch_all(db)
     .await?;
     Ok(held)
@@ -111,8 +117,11 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let visible = access.visible_channels(&mut db).await?;
     let followed: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT group_id FROM channels
-         WHERE id = ANY($1) AND follows_group AND group_id IS NOT NULL",
+        "SELECT g.id FROM channels c JOIN channel_groups g ON g.id = c.group_id
+         WHERE c.id = ANY($1) AND c.follows_group
+         UNION
+         SELECT g.parent_id FROM channels c JOIN channel_groups g ON g.id = c.group_id
+         WHERE c.id = ANY($1) AND c.follows_group AND g.follows_parent",
     )
     .bind(&visible)
     .fetch_all(&mut *db)
@@ -298,16 +307,19 @@ pub async fn require_everywhere_held(
     places.into_iter().try_for_each(|place| require_grantable(access.lasting_in(place), changed))
 }
 
-/// For a channel that begins to use the settings of a group: drops the roles held only in the
-/// channel. The caller must be allowed to give or take each role that this comes down to.
+/// For a channel or group that begins to use the settings of a group: drops the roles held only
+/// in `place`. The caller must be allowed to give or take each role that this comes down to.
 pub async fn follow(
     db: &mut PgConnection,
     access: &Access,
-    channel_id: Uuid,
+    place: Place,
     group_id: Uuid,
 ) -> Result<()> {
-    let old = in_force(db, channel_id).await?;
-    let new = stored(db, group_id).await?;
+    let old = match place {
+        Place::Channel(id) => in_force(db, id).await?,
+        Place::Group(id) => in_force_in_group(db, id).await?,
+    };
+    let new = in_force_in_group(db, group_id).await?;
     let lacks = |list: &[HeldHere], held: &HeldHere| {
         !list.iter().any(|h| (h.user_id, h.role_id) == (held.user_id, held.role_id))
     };
@@ -315,8 +327,8 @@ pub async fn follow(
     for held in gone.chain(new.iter().filter(|held| lacks(&old, held))) {
         let role = roles::find(db, access.server_id, held.role_id).await?;
         access
-            .require_in(channel_id, Permissions::GIVE_ROLES)
-            .and_then(|()| require_control(access, channel_id, &role))
+            .require_in(place.id(), Permissions::GIVE_ROLES)
+            .and_then(|()| require_control(access, place.id(), &role))
             .map_err(|error| match error {
                 // Says which one it was, because following a group can change many at once.
                 Error::Forbidden(message) => Error::Blocked {
@@ -327,8 +339,10 @@ pub async fn follow(
                 error => error,
             })?;
     }
-    sqlx::query("DELETE FROM place_roles WHERE channel_id = $1")
+    let (channel_id, group_id) = place.ids();
+    sqlx::query("DELETE FROM place_roles WHERE channel_id = $1 OR group_id = $2")
         .bind(channel_id)
+        .bind(group_id)
         .execute(db)
         .await?;
     Ok(())
@@ -340,10 +354,26 @@ pub async fn copy_from_group(db: &mut PgConnection, channels: &[Uuid]) -> Result
     sqlx::query(
         "INSERT INTO place_roles (server_id, channel_id, user_id, role_id)
          SELECT p.server_id, c.id, p.user_id, p.role_id
-         FROM channels c JOIN place_roles p ON p.group_id = c.group_id
+         FROM channels c JOIN channel_groups g ON g.id = c.group_id
+         JOIN place_roles p
+             ON p.group_id = g.id OR (g.follows_parent AND p.group_id = g.parent_id)
          WHERE c.id = ANY($1) AND c.follows_group ON CONFLICT DO NOTHING",
     )
     .bind(channels)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The same for groups that follow the group around them.
+pub async fn copy_from_parent(db: &mut PgConnection, groups: &[Uuid]) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO place_roles (server_id, group_id, user_id, role_id)
+         SELECT p.server_id, g.id, p.user_id, p.role_id
+         FROM channel_groups g JOIN place_roles p ON p.group_id = g.parent_id
+         WHERE g.id = ANY($1) AND g.follows_parent ON CONFLICT DO NOTHING",
+    )
+    .bind(groups)
     .execute(db)
     .await?;
     Ok(())

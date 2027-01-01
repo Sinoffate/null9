@@ -234,6 +234,27 @@ A press on a heading closes the channels below it, and another one opens them. "
   which stays closed. Adding a spacer opens the group, so that it can be seen.
 - **Screen readers** read a heading as a button that is expanded or collapsed, with what is new.
 
+### Groups in groups
+
+![Two groups, Discord and TeamSpeak, each with a channel and two groups in it](desktop-inner-groups.png)
+
+A group can hold other groups, for example one for each place that people moved in from. They stand
+below its channels, a little to the right. Nothing changes on a server until someone makes one.
+
+- **One level deep.** More levels would leave no room for names in the list, above all on a phone.
+- **Making one:** "Make a group in Discord" in the menu of the outer group. It follows the
+  permissions of that group until someone changes that.
+- **Moving one:** drag it by its heading to right below another heading or between the groups there.
+  For an empty group, that is the middle of its heading. The line starts further right when the group
+  would go inside. Below all groups is a place to make it the last one.
+  "Move to a group" in its menu does the same without a mouse. Moving asks about permissions the way
+  it does for a channel.
+- **Closing** the outer group closes everything in it, and its heading counts all that is new
+  there. The inner ones keep their own choice for when it opens again.
+- **Deleting** a group keeps its channels. They go to the group around it, or out of every group.
+  Nobody gains or loses access.
+- An older server has no groups in groups, and the app then leaves these entries out.
+
 ### Spacers
 
 ![Lines and headings between the channels](desktop-spacers.png)
