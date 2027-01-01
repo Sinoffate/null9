@@ -202,7 +202,7 @@ The page has five parts, from the top. None of them grows into another.
 | Part | What it holds |
 | --- | --- |
 | **Title** | The name, the line of what is going on, "Kept here" and the settings |
-| **One row of signs** | Timer, run timer, whose turn, who picks next, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
+| **One row of signs** | Who directs the streams, timer, run timer, whose turn, who picks next, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
 | **One large thing** | A share, a camera, watching together, a whiteboard, a game, the wheel, a pull request or a terminal. Others that are open stand as small tiles, as with several shared screens |
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
@@ -212,14 +212,14 @@ calls](everyday-call-screens.md#rules-for-these-screens).
 
 | Button | What it opens |
 | --- | --- |
-| **Microphone** | The choice of microphone, and a voice effect |
+| **Microphone** | The choice of microphone, [night voice](fourth-calls-and-streams-screens.md#night-voice), and a voice effect |
 | **Speaker** | The choice of speaker, how loud the mood and the music are, and "Place people around you" |
 | **Activities** | What people do together, [below](#activities) |
-| **Share,** in the call panel | A screen or window, a terminal, a pull request. The window also has the camera in the picture, who is told, and a counter or run timer on the stream |
+| **Share,** in the call panel | A screen or window, a terminal, a pull request. The window also has [a part of the screen](fourth-calls-and-streams-screens.md#a-part-of-your-screen), the camera in the picture, who is told, and a counter or run timer on the stream |
 | **More,** in the call panel | Raise hand, be right back, sleep timer. Type to talk, soundboard. "Talk to a few", with step aside and whispers. Priority speaker. Record |
 | **The ping,** in the call panel | The details of the connection, and "Find out why it sounds bad" |
 
-- **One's own share** has the pause card and the zoom beside "Stop", and hotkeys for both.
+- **One's own share** has the pause card, the zoom and, for a part of the screen, "Move the frame" beside "Stop", and hotkeys for the first two.
 - **"Take the call with you"** is a question on the other device, where the call panel would be.
 - **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the
   tooltip and for screen readers. "Dice and turns" opens in that panel.
@@ -241,9 +241,10 @@ the call panel.
 | Spin a wheel | Small games | Whiteboard |
 | Split into teams | Secret roles | Music |
 | Timer | Prediction | Counter |
-| Run timer | Pick and ban | |
+| Run timer | Pick and ban | Direct the streams |
 
-- **A new thing to do in a call** goes here, and nowhere else.
+- **A new thing to do in a call** goes here, and nowhere else. All three groups are full now, so the next one joins an entry that exists.
+- **"Direct the streams"** is for the one who [directs](fourth-calls-and-streams-screens.md#director). Following is in the row of signs, and then above the picture.
 - **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
   both ways to play it, and bingo.
 - **Someone who streams without a call** has the same button beside the preview of their own stream, with only prediction,
@@ -270,8 +271,8 @@ The pages stand under four headings, and new features join a page that exists.
 | --- | --- | --- |
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, car mode, and "Find out why it sounds bad" for when there is no call |
-| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: easier reading, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
+| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
+| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
