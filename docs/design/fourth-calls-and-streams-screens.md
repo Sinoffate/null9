@@ -250,7 +250,7 @@ it. Night voice, the frame, the camera window and the settings open in the norma
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not answered yet.
+These points came up while drawing. `planner` agreed to all of them, and `security-engineer` has not answered yet.
 
 1. **Night voice survives a move to another channel,** and ends only when the person leaves voice.
 2. **Someone who turned noise removal off keeps it off** with night voice.
@@ -260,7 +260,7 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 6. **Directing takes two steps,** and the director never learns how many people follow.
 7. **Only the sound of the large stream is heard while following.**
 8. **Null9 doesn't try to join later** if it couldn't at the start.
-9. **After an update nothing is joined.** The plan says that the call from before counts, but Null9 restarts for an update only outside a call.
+9. **After an update nothing is joined.** Null9 restarts for an update only outside a call.
 10. **A program has to be added by hand,** and playing sounds starts off for it.
 
 Open for whoever builds it: how a key reaches the command without standing in the list of running programs, which other users of a Linux computer can read.
