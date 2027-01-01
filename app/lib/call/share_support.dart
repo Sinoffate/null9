@@ -48,6 +48,7 @@ class ShareSupport {
     this.sound = false,
     this.streams = false,
     this.encodesOnCard = false,
+    this.isPhone = false,
   });
 
   /// Works it out from the operating system and its environment variables. With
@@ -85,6 +86,13 @@ class ShareSupport {
           streams: hasSharePart,
           encodesOnCard: isWayland && hasSharePart,
         );
+      case 'android':
+        return const ShareSupport(
+          screens: true,
+          windows: false,
+          desktopAsks: true,
+          isPhone: true,
+        );
       default:
         return const ShareSupport(screens: false, windows: false);
     }
@@ -107,6 +115,10 @@ class ShareSupport {
 
   /// Whether a share can use the encoder of the graphics card, if there is one.
   final bool encodesOnCard;
+
+  /// Whether this is a phone. It asks what to show only once the share starts, and can be
+  /// turned meanwhile.
+  final bool isPhone;
 }
 
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1
@@ -126,6 +138,11 @@ int? parseFrameRate(String text) {
 
 /// The width and height of a picture.
 typedef PictureSize = ({int width, int height});
+
+/// [size] as if a phone was held sideways. Limits count the lines of screens that are wider
+/// than high, and a phone held upright shows just as much.
+PictureSize sideways(PictureSize size) =>
+    (width: max(size.width, size.height), height: min(size.width, size.height));
 
 /// How many lines a picture of the size [source] may have to fit into [width] and
 /// [height]. It keeps its shape, so a picture of another shape gets fewer lines. Null means

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:speech/speech.dart';
 
 import '../call/call_service.dart';
+import '../direct/direct_messages.dart';
 import '../sounds/join_sounds.dart' show louder;
 import '../sounds/sound_player.dart';
 import '../state/app_model.dart';
@@ -14,6 +15,7 @@ import 'read_aloud_choices.dart';
 import 'spoken_text.dart';
 
 /// Reads new messages in the channels that a person picked to them, one after the other.
+/// Private messages only if they chose that too, and never in streamer mode.
 ///
 /// The voice is made on this device and goes to the speaker, as [SoundPlayer] does it. It is
 /// never handed to a call, a share, a stream or a recording.
@@ -26,6 +28,7 @@ class ReadAloud extends ChangeNotifier {
   }) : choices = ReadAloudChoices(_app.settings) {
     _app.addListener(_onApp);
     _app.settings.addListener(_onSettings);
+    _app.streamerMode.addListener(_onSettings);
     _calls.state.addListener(_onCall);
     _onApp();
   }
@@ -52,18 +55,23 @@ class ReadAloud extends ChangeNotifier {
   /// A name is not said again for this long, if the same person goes on.
   static const _sameTalk = Duration(seconds: 30);
 
-  /// Making the sound of one message takes about a second at most.
+  /// Making the sound of one message takes about a second at most, but the first one after a
+  /// start can take longer. What is late is left out, and the next one finds the voice ready.
   static const _longestWork = Duration(seconds: 15);
 
   Session? _session;
   List<StreamSubscription<void>> _listening = const [];
-  final _waiting = <ArrivedMessage>[];
+
+  /// Private conversations, while they are read.
+  DirectMessages? _direct;
+  StreamSubscription<void>? _listeningDirect;
+  final _waiting = <_News>[];
   _Reading? _reading;
   bool _isRunning = false;
   bool _isDisposed = false;
 
   /// Who was read last, and when that ended.
-  ({String channelId, String authorId, DateTime at})? _last;
+  ({String placeId, String authorId, DateTime at})? _last;
 
   /// Since when nobody else has talked. Null while someone does.
   DateTime? _quietSince = DateTime(0);
@@ -91,19 +99,47 @@ class ReadAloud extends ChangeNotifier {
     _listening = [
       if (session != null) ...[
         session.arrivals.listen(_onArrival),
-        session.deletions.listen(
-          (id) => _drop((arrival) => arrival.message.id == id),
-        ),
+        session.deletions.listen((id) => _drop((news) => news.messageId == id)),
         session.lostChannels.listen(
-          (id) => _drop((arrival) => arrival.channel.id == id),
+          (id) => _drop((news) => news.placeId == id),
         ),
       ],
     ];
+    _useDirect();
   }
 
+  /// Follows private conversations only while they may be read.
+  void _useDirect() {
+    final reads =
+        choices.isOn && choices.readsPrivate && !_app.streamerMode.isOn;
+    final direct = reads ? _session?.direct : null;
+    if (direct == _direct) return;
+    unawaited(_listeningDirect?.cancel());
+    _direct?.removeListener(_onChats);
+    _direct = direct;
+    _listeningDirect = direct?.arrivals.listen(_onDirectArrival);
+    direct?.addListener(_onChats);
+    _drop((news) => news.chat != null);
+  }
+
+  /// Forgets what came from conversations that are gone or may not be read any more.
+  void _onChats() {
+    final chats = _direct?.chats ?? const [];
+    _drop(
+      (news) =>
+          news.chat != null &&
+          !(chats.contains(news.chat) && _mayRead(news.chat!)),
+    );
+  }
+
+  /// Someone new could write anything, so a request is not read before it is accepted.
+  static bool _mayRead(DirectChat chat) =>
+      chat.state == DirectState.open && chat.notifies;
+
   void _onSettings() {
+    _useDirect();
     if (!choices.isOn) return stop();
-    _drop((arrival) => !choices.reads(arrival.channel.id));
+    _drop((news) => news.chat == null && !choices.reads(news.placeId));
   }
 
   void _onCall() {
@@ -125,38 +161,83 @@ class ReadAloud extends ChangeNotifier {
   }
 
   void _onArrival(ArrivedMessage arrival) {
+    final ArrivedMessage(:channel, :message) = arrival;
     if (!choices.isOn ||
-        !choices.reads(arrival.channel.id) ||
+        !choices.reads(channel.id) ||
         // A thread's replies are not in the channel's own list.
-        arrival.message.threadRootId != null ||
-        // They asked for silence.
-        _calls.state.value.isDeafened ||
-        _isOld(arrival) ||
-        // The server repeats messages after a new connection.
-        _waiting.any((other) => other.message.id == arrival.message.id) ||
-        !_isNews(arrival)) {
+        message.threadRootId != null) {
       return;
     }
-    _waiting.add(arrival);
+    _add(
+      _News(
+        placeId: channel.id,
+        place: spokenName(channel.name),
+        messageId: message.id,
+        number: message.seq,
+        authorId: message.authorId,
+        author: spokenName(message.authorName),
+        body: spokenText(
+          message.words,
+          (id) => _session?.nameOf(id, serverId: arrival.serverId),
+        ),
+        files: message.files.length,
+        at: message.createdAt,
+      ),
+    );
+  }
+
+  void _onDirectArrival(DirectArrival arrival) {
+    final DirectArrival(:chat, :message) = arrival;
+    final session = _session!;
+    if (!_mayRead(chat) ||
+        (session.whisperChoices?.blocked.contains(message.authorId) ?? false)) {
+      return;
+    }
+    String? nameOf(String id) =>
+        chat.others.where((one) => one.id == id).firstOrNull?.name ??
+        session.currentNameOf(id);
+    final name = spokenName(chat.name);
+    _add(
+      _News(
+        placeId: 'private ${chat.key}',
+        place: !chat.isGroup
+            ? 'private'
+            : name.isEmpty
+            ? 'a private group'
+            : 'the private group $name',
+        chat: chat,
+        messageId: message.id,
+        number: message.number,
+        authorId: message.authorId,
+        author: spokenName(nameOf(message.authorId) ?? 'Someone'),
+        body: spokenText(message.body, nameOf),
+        files: message.files.length,
+        at: message.at,
+      ),
+    );
+  }
+
+  void _add(_News news) {
+    // They asked for silence.
+    if (_calls.state.value.isDeafened ||
+        _isOld(news) ||
+        // The server repeats messages after a new connection.
+        news.number <= (_newest[news.placeId] ?? 0)) {
+      return;
+    }
+    _newest[news.placeId] = news.number;
+    _waiting.add(news);
     if (!_isRunning) unawaited(_run());
   }
 
-  /// The newest message that was taken, by channel.
+  /// The newest message that was taken, by channel or conversation.
   final _newest = <String, int>{};
 
-  bool _isNews(ArrivedMessage arrival) {
-    final seq = arrival.message.seq;
-    if (seq <= (_newest[arrival.channel.id] ?? 0)) return false;
-    _newest[arrival.channel.id] = seq;
-    return true;
-  }
+  bool _isOld(_News news) => _now().difference(news.at) > fresh;
 
-  bool _isOld(ArrivedMessage arrival) =>
-      _now().difference(arrival.message.createdAt) > fresh;
-
-  void _drop(bool Function(ArrivedMessage arrival) test) {
+  void _drop(bool Function(_News news) test) {
     _waiting.removeWhere(test);
-    if (_reading case final reading? when reading.arrivals.any(test)) {
+    if (_reading case final reading? when reading.news.any(test)) {
       reading.end();
       _tell();
     }
@@ -221,31 +302,27 @@ class ReadAloud extends ChangeNotifier {
           await _change.future;
         }
         if (_waiting.isEmpty) break;
-        final (arrivals, text) = _next();
+        final (all, text) = _next();
         if (text == null) continue;
-        final reading = _begin(arrivals);
+        final reading = _begin(all);
         try {
           await _speak(reading, text);
         } finally {
           _finish(reading);
         }
         if (_problem == SpeechProblem.noVoice) _waiting.clear();
-        final last = arrivals.last;
-        _last = arrivals.length > 1
+        final last = all.last;
+        _last = all.length > 1
             ? null
-            : (
-                channelId: last.channel.id,
-                authorId: last.message.authorId,
-                at: _now(),
-              );
+            : (placeId: last.placeId, authorId: last.authorId, at: _now());
       }
     } finally {
       _isRunning = false;
     }
   }
 
-  _Reading _begin(List<ArrivedMessage> arrivals) {
-    final reading = _reading = _Reading(arrivals);
+  _Reading _begin(List<_News> news) {
+    final reading = _reading = _Reading(news);
     if (!_isDisposed) notifyListeners();
     return reading;
   }
@@ -258,48 +335,44 @@ class ReadAloud extends ChangeNotifier {
   }
 
   /// Takes what comes next, and says what to read for it. Null if that is nothing.
-  (List<ArrivedMessage>, String?) _next() {
+  (List<_News>, String?) _next() {
     final old = _waiting.where(_isOld).length;
     if (_waiting.length > mostWaiting || old > 0) {
       final all = [..._waiting];
       _waiting.clear();
-      final channels = {for (final one in all) one.channel.id};
-      final place = channels.length == 1
-          ? spokenName(all.first.channel.name)
-          : '${channels.length} channels';
+      final places = {for (final news in all) news.placeId};
+      final many = all.length == 1
+          ? 'A new message'
+          : '${all.length} new messages';
+      final first = all.first;
+      if (places.length == 1) return (all, '$many in ${first.place}');
       return (
         all,
-        all.length == 1
-            ? 'A new message in $place'
-            : '${all.length} new messages in $place',
+        all.every((news) => news.chat == null)
+            ? '$many in ${places.length} channels'
+            : '$many in ${places.length} places',
       );
     }
-    final arrival = _waiting.removeAt(0);
-    return ([arrival], _textOf(arrival));
+    final news = _waiting.removeAt(0);
+    return ([news], _textOf(news));
   }
 
-  String? _textOf(ArrivedMessage arrival) {
-    final message = arrival.message;
-    final body = spokenText(
-      message.body,
-      (id) => _session?.nameOf(id, serverId: arrival.serverId),
-    );
-    final files = message.files.length;
-    final sent = switch (files) {
+  String? _textOf(_News news) {
+    final body = news.body;
+    final sent = switch (news.files) {
       0 => null,
       1 => 'sent a file',
-      _ => 'sent $files files',
+      final files => 'sent $files files',
     };
     if (body.isEmpty && sent == null) return null;
-    final author = spokenName(message.authorName);
     final last = _last;
     final goesOn =
         last != null &&
-        last.channelId == arrival.channel.id &&
-        last.authorId == message.authorId &&
+        last.placeId == news.placeId &&
+        last.authorId == news.authorId &&
         _now().difference(last.at) < _sameTalk;
     if (goesOn) return body.isEmpty ? 'Also $sent' : body;
-    final who = '$author in ${spokenName(arrival.channel.name)}';
+    final who = '${news.author} in ${news.place}';
     if (body.isEmpty) return '$who $sent';
     return sent == null ? '$who: $body' : '$who $sent: $body';
   }
@@ -313,11 +386,15 @@ class ReadAloud extends ChangeNotifier {
       _setProblem(null);
     } on Object catch (error) {
       // The error could quote the text, so it goes nowhere.
-      _setProblem(error is SpeechProblem ? error : SpeechProblem.failed);
+      _setProblem(switch (error) {
+        SpeechProblem() => error,
+        TimeoutException() => SpeechProblem.tooSlow,
+        _ => SpeechProblem.failed,
+      });
       return;
     }
     // Trying the voice is asked for, so it doesn't wait.
-    final waits = reading.arrivals.isNotEmpty;
+    final waits = reading.news.isNotEmpty;
     var at = 0;
     while (at < sound.length && !reading.isOver) {
       if (waits) await _untilQuiet(() => reading.isOver);
@@ -348,28 +425,61 @@ class ReadAloud extends ChangeNotifier {
     _isDisposed = true;
     _app.removeListener(_onApp);
     _app.settings.removeListener(_onSettings);
+    _app.streamerMode.removeListener(_onSettings);
     _calls.state.removeListener(_onCall);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
     }
+    unawaited(_listeningDirect?.cancel());
+    _direct?.removeListener(_onChats);
     stop();
     super.dispose();
   }
 }
 
+/// A message that arrived, in the words that a voice says.
+class _News {
+  const _News({
+    required this.placeId,
+    required this.place,
+    required this.messageId,
+    required this.number,
+    required this.authorId,
+    required this.author,
+    required this.body,
+    required this.files,
+    required this.at,
+    this.chat,
+  });
+
+  /// The channel or conversation.
+  final String placeId;
+  final String place;
+
+  /// Null in a channel.
+  final DirectChat? chat;
+  final String messageId;
+  final int number;
+  final String authorId;
+  final String author;
+  final String body;
+  final int files;
+  final DateTime at;
+}
+
 /// What the voice says now.
 class _Reading {
-  _Reading(this.arrivals);
+  _Reading(this.news);
 
   /// Empty for the sentence that tries the voice.
-  final List<ArrivedMessage> arrivals;
+  final List<_News> news;
   SoundPlayback? playback;
   bool isOver = false;
   bool isInterrupted = false;
 
   /// Goes on later.
   void interrupt() {
-    if (arrivals.isEmpty) return;
+    if (news.isEmpty) return;
     isInterrupted = true;
     playback?.stop();
   }

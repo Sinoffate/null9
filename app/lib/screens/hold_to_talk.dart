@@ -6,6 +6,7 @@ import '../call/call_service.dart';
 import '../theme/palette.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import 'parts.dart' show hasLargeText;
 
 /// The large button that opens the microphone, on a device without keys to hold. Nothing
 /// if the microphone opens when the person speaks.
@@ -15,10 +16,14 @@ class TalkButton extends StatelessWidget {
     required this.voice,
     required this.state,
     required this.refusal,
+    this.height = 88,
   });
 
   final VoiceInput voice;
   final CallState state;
+
+  /// How high it is at least. Under 88 its words are smaller too.
+  final double height;
 
   /// Why this person may not talk, or null if they may.
   final String? refusal;
@@ -39,6 +44,7 @@ class TalkButton extends StatelessWidget {
         // Holding a button is hard with a screen reader.
         pressesOnce:
             settings.pressesOnce || MediaQuery.accessibleNavigationOf(context),
+        height: height,
       );
     },
   );
@@ -81,12 +87,14 @@ class _TalkButton extends StatefulWidget {
     required this.state,
     required this.refusal,
     required this.pressesOnce,
+    required this.height,
   });
 
   final VoiceInput voice;
   final CallState state;
   final String? refusal;
   final bool pressesOnce;
+  final double height;
 
   bool get canTalk => refusal == null && state.phase == CallPhase.inCall;
 
@@ -185,6 +193,24 @@ class _TalkButtonState extends State<_TalkButton> {
     }
   }
 
+  /// Above the keyboard, large words get smaller rather than take a second line. Why a person
+  /// can't talk can be long, so that only gets a little smaller.
+  Widget _words(String words, TextStyle style) {
+    final isTight = widget.height < 60 && hasLargeText(context);
+    final isReason = words == widget.refusal;
+    final text = Text(
+      words,
+      textAlign: TextAlign.center,
+      style: style,
+      textScaler: isTight && isReason
+          ? MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3)
+          : null,
+    );
+    return isTight && !isReason
+        ? FittedBox(fit: BoxFit.scaleDown, child: text)
+        : text;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -194,10 +220,21 @@ class _TalkButtonState extends State<_TalkButton> {
     final text = widget.refusal ?? (isOpen ? _open : _closed);
     final front = canTalk ? palette.onAccent : palette.text;
     final radius = BorderRadius.circular(isOpen ? 48 : 20);
+    final height = widget.height;
+    final (inset, size) = height < 60
+        ? (0.0, 15.0)
+        : height < 88
+        ? (8.0, 17.0)
+        : (16.0, 20.0);
+    final words = TextStyle(
+      fontSize: size,
+      fontWeight: FontWeight.bold,
+      color: front,
+    );
     final face = Container(
-      constraints: const BoxConstraints(minHeight: 88),
+      constraints: BoxConstraints(minHeight: height),
       // The border of the usual look takes the other 4.
-      padding: EdgeInsets.all(canTalk ? 16 : 20),
+      padding: EdgeInsets.all(canTalk ? inset : inset + 4),
       decoration: canTalk
           ? BoxDecoration(
               color: palette.accent,
@@ -229,16 +266,7 @@ class _TalkButtonState extends State<_TalkButton> {
             child: IndexedStack(
               alignment: Alignment.center,
               children: [
-                for (final each in [text, _closed, _open])
-                  Text(
-                    each,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: front,
-                    ),
-                  ),
+                for (final each in [text, _closed, _open]) _words(each, words),
               ],
             ),
           ),

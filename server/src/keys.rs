@@ -27,7 +27,7 @@ use uuid::Uuid;
 use self::{
     call::{Call, Device, Saved},
     recording::Recordings,
-    watch::{Answer, Start, Watching},
+    watch::{Answer, Audience, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
         Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
@@ -37,14 +37,18 @@ use self::{
 use crate::{
     App,
     access::Access,
+    direct,
     error::{Error, Result},
-    guests,
+    guests, knocks,
     limits::Limits,
     permissions::Permissions,
-    streams,
+    protection, rounds, streams,
 };
 
-pub use self::{group::ServerKey, wire::Bytes};
+pub use self::{
+    group::ServerKey,
+    wire::{Bytes, Room},
+};
 
 /// Messages that may wait for one slow app before it has to connect again.
 const QUEUE: usize = 256;
@@ -55,7 +59,7 @@ type Loaded = Arc<tokio::sync::Mutex<Option<Call>>>;
 #[derive(Default)]
 pub struct Calls {
     pub server: Option<Arc<ServerKey>>,
-    calls: Mutex<HashMap<Uuid, Loaded>>,
+    calls: Mutex<HashMap<Room, Loaded>>,
     lines: Mutex<HashMap<u64, Outgoing>>,
     /// The people in each call who have to go, but who still have its keys.
     removing: Mutex<HashMap<Uuid, HashSet<Uuid>>>,
@@ -82,7 +86,7 @@ pub struct Line {
     device: Device,
     is_guest: bool,
     /// The calls it has said something about.
-    calls: HashSet<Uuid>,
+    calls: HashSet<Room>,
 }
 
 impl Calls {
@@ -134,10 +138,31 @@ impl Calls {
         self.whispers.as_ref().is_some_and(|all| lock(all).is_in_call(device, channel_id))
     }
 
+    /// The user and session of every device in that call.
+    pub fn devices_in(&self, channel_id: Uuid) -> Vec<(Uuid, Uuid)> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        places.unwrap_or_default().keys().map(|device| (device.user, device.session)).collect()
+    }
+
     /// Everyone with a device in that call.
     pub fn people_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
         let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
         places.unwrap_or_default().keys().map(|device| device.user).collect()
+    }
+
+    /// The same without the guests, for what only people with an account do together.
+    pub fn accounts_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        let places = places.unwrap_or_default().into_iter();
+        places.filter(|(_, place)| !place.guest).map(|(device, _)| device.user).collect()
+    }
+
+    /// Only those who have a device there whose app is connected at this moment. A lost
+    /// connection keeps its place in the call for a while.
+    pub fn connected_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        let places = places.unwrap_or_default().into_iter();
+        places.filter(|(_, place)| place.line.is_some()).map(|(device, _)| device.user).collect()
     }
 
     /// True if this device is in the group of that call, and not only on its way in.
@@ -167,6 +192,11 @@ impl Calls {
     /// The channel, stream, user and watch group of every stream.
     pub fn running_streams(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).running()).unwrap_or_default()
+    }
+
+    /// Who sees the picture of this stream now. `None` while nothing of it is shared.
+    pub fn audience(&self, stream_id: Uuid) -> Option<Audience> {
+        lock(self.watching.as_ref()?).audience(stream_id)
     }
 
     /// Ends what is shared of these streams.
@@ -216,9 +246,9 @@ impl Calls {
         Some(done)
     }
 
-    fn send(&self, line: u64, channel_id: Uuid, say: Say) {
+    fn send(&self, line: u64, room: Room, say: Say) {
         if say.is_for_guests() || !self.is_guest(line) {
-            self.send_any(line, &ToApp { channel_id, say });
+            self.send_any(line, &ToApp { room, say });
         }
     }
 
@@ -234,8 +264,15 @@ impl Calls {
         }
     }
 
-    fn call(&self, channel_id: Uuid) -> Loaded {
-        Arc::clone(lock(&self.calls).entry(channel_id).or_default())
+    fn call(&self, room: Room) -> Loaded {
+        Arc::clone(lock(&self.calls).entry(room).or_default())
+    }
+
+    /// Does something while nobody joins or leaves that call.
+    pub async fn hold<T>(&self, room: Room, work: impl Future<Output = T>) -> T {
+        let call = self.call(room);
+        let _held = call.lock().await;
+        work.await
     }
 
     /// Forgets calls that are over, unless someone is just using them.
@@ -257,9 +294,9 @@ pub async fn receive(app: &App, line: &mut Line, text: &str) {
         Ok(message) => message,
         Err(_) => return receive_whisper(app, line, text).await,
     };
-    let (channel_id, about) = (message.channel_id, message.ask.name());
+    let (room, about) = (message.room, message.ask.name());
     if let Err(code) = handle(app, line, message).await {
-        app.keys.send(line.id, channel_id, Say::CallRefused { about, code });
+        app.keys.send(line.id, room, Say::CallRefused { about, code });
     }
 }
 
@@ -267,11 +304,11 @@ pub async fn receive(app: &App, line: &mut Line, text: &str) {
 /// server did not know it.
 pub async fn receive_from_guest(app: &App, line: &mut Line, text: &str) {
     if let Ok(message) = serde_json::from_str::<FromApp>(text) {
-        let (channel_id, about) = (message.channel_id, message.ask.name());
+        let (room, about) = (message.room, message.ask.name());
         if message.ask.is_for_guests()
             && let Err(code) = handle(app, line, message).await
         {
-            app.keys.send(line.id, channel_id, Say::CallRefused { about, code });
+            app.keys.send(line.id, room, Say::CallRefused { about, code });
         }
     } else if let Ok(message) = serde_json::from_str::<WatchFromApp>(text) {
         let (group_id, about) = (message.group_id, message.ask.name());
@@ -322,20 +359,22 @@ fn refuse_broken(app: &App, line: &Line, text: &str) {
         return app.keys.send_any(line.id, &WhisperToApp { group_id, say });
     }
     let about = Ask::TYPES.into_iter().find(|name| message["type"] == *name);
-    let channel_id = message["channel_id"].as_str().and_then(|id| id.parse().ok());
-    if let (Some(about), Some(channel_id)) = (about, channel_id) {
-        app.keys.send(line.id, channel_id, Say::CallRefused { about, code: Code::Invalid });
+    let id = |field: &str| message[field].as_str().and_then(|id| id.parse().ok());
+    let room = id("channel_id").map(Room::Channel);
+    let room = room.or_else(|| id("conversation_id").map(Room::Conversation));
+    if let (Some(about), Some(room)) = (about, room) {
+        app.keys.send(line.id, room, Say::CallRefused { about, code: Code::Invalid });
     }
 }
 
 async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code> {
-    let FromApp { channel_id, ask } = message;
+    let FromApp { room, ask } = message;
     let (from, device) = (line.id, line.device);
     check_pace(&app.limits, device.session, &ask)?;
     let Some(server) = &app.keys.server else { return Err(Code::Unavailable) };
 
     if let Ask::CallRecordStop { recording_id } = ask {
-        app.keys.stop_recording(line, channel_id, recording_id);
+        app.keys.stop_recording(line, room, recording_id);
         return Ok(());
     }
 
@@ -343,15 +382,15 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     if let Ask::CallLeave = ask {
         // Not for a call that this connection never used. Otherwise made-up ids would give
         // the server ever more calls to look after.
-        if !line.calls.contains(&channel_id) {
+        if !line.calls.contains(&room) {
             return Err(Code::NotInCall);
         }
     } else {
-        let allowed = permitted(app, channel_id, &[device]).await.map_err(unavailable)?;
+        let allowed = permitted(app, room, &[device]).await.map_err(unavailable)?;
         if !allowed.is_some_and(|allowed| allowed.contains(&device)) {
             if let Ask::CallResume { .. } = ask {
                 let ended = Say::CallEnded { group_id: None, reason: Reason::Removed };
-                app.keys.send(from, channel_id, ended);
+                app.keys.send(from, room, ended);
                 return Ok(());
             }
             return Err(Code::Forbidden);
@@ -361,36 +400,39 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     let mut shown = Vec::new();
     match ask {
         Ask::CallRecord { recording_id } => {
-            let allowed =
-                recording::is_allowed(app, channel_id, device).await.map_err(unavailable)?;
+            let allowed = recording::is_allowed(app, room, device).await.map_err(unavailable)?;
             if !allowed {
-                app.keys.stop_recording(line, channel_id, recording_id);
+                app.keys.stop_recording(line, room, recording_id);
                 return Err(Code::Forbidden);
             }
             if !app.keys.is_recording(recording_id) {
                 // Everyone in the call hears a sound.
                 app.limits.call_change(device.session).map_err(|_| Code::SlowDown)?;
             }
-            return app.keys.record(line, channel_id, recording_id);
+            return app.keys.record(line, room, recording_id);
         }
         Ask::CallRecordSeen { recording_id } => {
-            return app.keys.saw_recording(line, channel_id, recording_id);
+            return app.keys.saw_recording(line, room, recording_id);
         }
-        Ask::CallJoin { .. } => shown = app.keys.show_recordings(line, channel_id, true),
-        Ask::CallResume { .. } => shown = app.keys.show_recordings(line, channel_id, false),
+        Ask::CallJoin { .. } => shown = app.keys.show_recordings(line, room, true),
+        Ask::CallResume { .. } => shown = app.keys.show_recordings(line, room, false),
         _ => {}
     }
 
-    let call = app.keys.call(channel_id);
+    let call = app.keys.call(room);
     let mut call = call.lock().await;
     let now = Instant::now();
-    let current = open(&app.db, &mut call, channel_id, server, now).await.map_err(unavailable)?;
+    let current = open(&app.db, &mut call, room, server, now).await.map_err(unavailable)?;
     match ask {
-        Ask::CallLeave => line.calls.remove(&channel_id),
-        _ => line.calls.insert(channel_id),
+        Ask::CallLeave => line.calls.remove(&room),
+        _ => line.calls.insert(room),
     };
     if line.is_guest {
         current.note_guest(device.user);
+    }
+    let is_joining = matches!(ask, Ask::CallJoin { .. });
+    if let (Room::Conversation(id), true) = (room, is_joining) {
+        direct::check_pace(app, device.user, id).map_err(|_| Code::SlowDown)?;
     }
     let done = match ask {
         Ask::CallJoin { key_package } => current.join(from, device, key_package, now),
@@ -413,8 +455,11 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
         // Handled above.
         Ask::CallRecord { .. } | Ask::CallRecordStop { .. } | Ask::CallRecordSeen { .. } => Ok(()),
     };
-    finish(app, &mut call, channel_id).await;
-    app.keys.correct_recordings(line, channel_id, &shown);
+    if let (Room::Conversation(id), true, true) = (room, is_joining, done.is_ok()) {
+        direct::start_ringing(app, id, device.user).await;
+    }
+    finish(app, &mut call, room).await;
+    app.keys.correct_recordings(line, room, &shown);
     done
 }
 
@@ -494,8 +539,8 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
     }
     let keys = &app.keys;
     let done = match ask {
-        WatchAsk::WatchStart { channel_id, group_info, without, stream_id, outside } => {
-            let rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
+        WatchAsk::WatchStart { room, group_info, without, stream_id, outside } => {
+            let rights = find_rights(app, room, &[device]).await.map_err(unavailable)?;
             let own = rights.and_then(|rights| rights.of(device));
             if !own.is_some_and(|own| own.contains(to_share(stream_id.is_some()))) {
                 return Err(Code::Forbidden);
@@ -504,14 +549,14 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
                 return Err(Code::Invalid);
             }
             if let Some(id) = stream_id
-                && !streams::is_running(&app.db, id, (device.user, device.session), channel_id)
+                && !streams::is_running(&app.db, id, (device.user, device.session), room.id())
                     .await
                     .map_err(unavailable)?
             {
                 return Err(Code::Forbidden);
             }
             let info = &group_info;
-            let new = Start { group_id, channel_id, info, taken_out: without, stream_id, outside };
+            let new = Start { group_id, room, info, taken_out: without, stream_id, outside };
             keys.watch(|all| all.start(from, device, new, now))
         }
         WatchAsk::WatchAsk { key_package } => {
@@ -549,16 +594,16 @@ async fn ask_to_watch(
     key_package: Bytes,
 ) -> Result<(), Code> {
     let device = line.device;
-    let channel_id = app.keys.watch(|all| all.channel_of(group_id)).ok_or(Code::Unavailable)?;
+    let room = app.keys.watch(|all| all.room_of(group_id)).ok_or(Code::Unavailable)?;
     let mut rights = None;
     if line.is_guest
-        && !channel_id.is_some_and(|id| app.keys.is_in_call((device.user, device.session), id))
+        && !room.is_some_and(|room| app.keys.is_in_call((device.user, device.session), room.id()))
     {
         // They may watch only as someone in the call, whom everyone sees there.
         return Err(Code::NotInCall);
     }
-    if let Some(channel_id) = channel_id {
-        rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
+    if let Some(room) = room {
+        rights = find_rights(app, room, &[device]).await.map_err(unavailable)?;
     }
     let own = rights.as_ref().and_then(|rights| rights.of(device));
     let own = own.filter(|own| own.contains(Permissions::VIEW_CHANNEL));
@@ -566,7 +611,7 @@ async fn ask_to_watch(
         (Some(rights), Some(own)) if own.contains(Permissions::CONNECT) => {
             let (from, limit, now) = (line.id, rights.max_viewers, Instant::now());
             let ask = |all: &mut Watching| {
-                all.channel_of(group_id)?;
+                all.room_of(group_id)?;
                 Some(all.ask(from, device, group_id, key_package, limit, now))
             };
             match app.keys.watch(ask).flatten() {
@@ -595,7 +640,7 @@ async fn check_watching(app: &App) -> Result<()> {
     for question in questions {
         let mut devices = question.viewers;
         devices.push(question.sharer);
-        let rights = match find_rights(app, question.channel_id, &devices).await {
+        let rights = match find_rights(app, question.room, &devices).await {
             Ok(rights) => rights,
             Err(error) => {
                 // Try all of them, even when one fails.
@@ -668,7 +713,8 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
                     empty.insert(Access::find(&mut db, server, speaker.user).await?)
                 }
             };
-            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id));
+            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id))
+                && !app.rounds.mutes_anywhere(speaker.user, Instant::now());
             (!may).then_some(WhisperEnd::Removed)
         } else {
             Some(WhisperEnd::Removed)
@@ -676,6 +722,16 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         answers.groups.insert(question.group_id, refused);
     }
     find_willing(&mut db, questions, &mut answers).await?;
+    for question in questions {
+        let Some(server) = servers.get(&question.channel_id) else { continue };
+        let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
+        // Like those who don't accept it, so that the speaker is not told who they are.
+        let people: Vec<Uuid> = question.people.iter().copied().collect();
+        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        for listener in out {
+            answers.accepts.remove(&(question.group_id, listener));
+        }
+    }
     Ok(answers)
 }
 
@@ -710,6 +766,7 @@ async fn find_willing(
     for question in questions {
         let pairs = question.people.iter().map(|listener| (*listener, question.speaker.user));
         let accepts = pairs.filter(|pair| willing.contains(&pair.0) && !blocked.contains(pair));
+        let accepts = accepts.map(|(listener, _)| (question.group_id, listener));
         answers.accepts.extend(accepts);
     }
     Ok(())
@@ -735,16 +792,19 @@ fn unavailable(error: Error) -> Code {
 async fn open<'a>(
     db: &PgPool,
     call: &'a mut Option<Call>,
-    channel_id: Uuid,
+    room: Room,
     server: &Arc<ServerKey>,
     now: Instant,
 ) -> Result<&'a mut Call> {
     if call.is_none() {
+        let query = match room {
+            Room::Channel(_) => "SELECT state FROM call_groups WHERE channel_id = $1",
+            Room::Conversation(_) => {
+                "SELECT state FROM direct_call_groups WHERE conversation_id = $1"
+            }
+        };
         let saved: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT state FROM call_groups WHERE channel_id = $1")
-                .bind(channel_id)
-                .fetch_optional(db)
-                .await?;
+            sqlx::query_scalar(query).bind(room.id()).fetch_optional(db).await?;
         let server = Arc::clone(server);
         *call = Some(match saved.map(|saved| serde_json::from_slice::<Saved>(&saved)) {
             None => Call::new(server),
@@ -761,11 +821,11 @@ async fn open<'a>(
 
 /// Stores what changed, and only then tells the apps. Otherwise a restart could bring
 /// back a group that everyone else has already left behind.
-async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
+async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     let Some(current) = call else { return };
     let saved = match current.take_unsaved() {
         None => Ok(()),
-        Some(state) => save(&app.db, channel_id, state).await,
+        Some(state) => save(&app.db, room, state).await,
     };
     let outbox = current.take_outbox();
     if let Err(error) = saved {
@@ -779,47 +839,74 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
         return;
     }
     for (line, say) in outbox {
-        app.keys.send(line, channel_id, say);
+        app.keys.send(line, room, say);
     }
-    app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
-    app.keys.follow_call(channel_id);
-    app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
-    app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
-    app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
-    app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
+    let id = room.id();
+    app.keys.whisper(|all| all.set_call(id, current.places(), Instant::now()));
+    app.keys.follow_call(room);
+    let people = app.keys.people_in(id);
+    app.priority.keep_only(id, |device| app.keys.is_in_call(device, id));
+    rounds::follow(app, id, &HashSet::new());
+    app.tables.follow(id, &people, Instant::now());
+    app.signs.keep_only(id, &people);
+    app.lines.keep_only(id, &people);
+    knocks::update(app, id, &people);
+    if let Room::Conversation(id) = room {
+        direct::follow_call(app, id, &people).await;
+    }
+    app.keys.watch(|all| all.set_call(id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
-        lock(&app.keys.removing).remove(&channel_id);
+        lock(&app.keys.removing).remove(&id);
     } else {
-        lock(&app.keys.removing).insert(channel_id, removing);
+        lock(&app.keys.removing).insert(id, removing);
     }
 }
 
-async fn save(db: &PgPool, channel_id: Uuid, state: Option<Saved>) -> Result<()> {
-    let query = match state {
-        None => sqlx::query("DELETE FROM call_groups WHERE channel_id = $1").bind(channel_id),
-        Some(state) => sqlx::query(
+async fn save(db: &PgPool, room: Room, state: Option<Saved>) -> Result<()> {
+    let (delete, insert) = match room {
+        Room::Channel(_) => (
+            "DELETE FROM call_groups WHERE channel_id = $1",
             "INSERT INTO call_groups (channel_id, state) VALUES ($1, $2)
              ON CONFLICT (channel_id) DO UPDATE SET state = $2",
-        )
-        .bind(channel_id)
-        .bind(serde_json::to_vec(&state).map_err(|e| Error::Internal(e.to_string()))?),
+        ),
+        Room::Conversation(_) => (
+            "DELETE FROM direct_call_groups WHERE conversation_id = $1",
+            "INSERT INTO direct_call_groups (conversation_id, state) VALUES ($1, $2)
+             ON CONFLICT (conversation_id) DO UPDATE SET state = $2",
+        ),
+    };
+    let query = match state {
+        None => sqlx::query(delete).bind(room.id()),
+        Some(state) => sqlx::query(insert)
+            .bind(room.id())
+            .bind(serde_json::to_vec(&state).map_err(|e| Error::Internal(e.to_string()))?),
     };
     query.execute(db).await?;
     Ok(())
 }
 
+/// Every call that was saved.
+async fn saved(db: &PgPool) -> Result<Vec<Room>> {
+    let channels: Vec<Uuid> =
+        sqlx::query_scalar("SELECT channel_id FROM call_groups").fetch_all(db).await?;
+    let conversations: Vec<Uuid> =
+        sqlx::query_scalar("SELECT conversation_id FROM direct_call_groups").fetch_all(db).await?;
+    let channels = channels.into_iter().map(Room::Channel);
+    Ok(channels.chain(conversations.into_iter().map(Room::Conversation)).collect())
+}
+
 pub async fn disconnect(app: &App, line: Line) {
     lock(&app.keys.lines).remove(&line.id);
     app.keys.end_recordings_on(line.id);
-    for channel_id in line.calls {
+    for room in line.calls {
         // One that is gone from the list is over.
-        let Some(call) = lock(&app.keys.calls).get(&channel_id).cloned() else { continue };
+        let Some(call) = lock(&app.keys.calls).get(&room).cloned() else { continue };
         let mut call = call.lock().await;
         if let Some(current) = call.as_mut() {
             current.disconnected(line.id, Instant::now());
         }
-        finish(app, &mut call, channel_id).await;
+        finish(app, &mut call, room).await;
     }
     app.keys.whisper(|all| all.disconnected(line.id, Instant::now()));
     app.keys.watch(|all| all.disconnected(line.id, Instant::now()));
@@ -835,23 +922,26 @@ pub async fn watch(app: App) {
         ticks.tick().await;
         if !looked {
             // Calls from before the restart.
-            match sqlx::query_scalar("SELECT channel_id FROM call_groups").fetch_all(&app.db).await
-            {
-                Ok(ids) => {
+            let found = async {
+                direct::stop_all_ringing(&app.db).await?;
+                saved(&app.db).await
+            };
+            match found.await {
+                Ok(rooms) => {
                     looked = true;
-                    for id in ids {
-                        app.keys.call(id);
+                    for room in rooms {
+                        app.keys.call(room);
                     }
                 }
-                Err(error) => tracing::warn!(%error, "could not look for saved calls"),
+                Err(error) => tracing::warn!(?error, "could not look for saved calls"),
             }
         }
-        let calls: Vec<(Uuid, Loaded)> =
-            lock(&app.keys.calls).iter().map(|(id, call)| (*id, Arc::clone(call))).collect();
+        let calls: Vec<(Room, Loaded)> =
+            lock(&app.keys.calls).iter().map(|(room, call)| (*room, Arc::clone(call))).collect();
         let mut all_read = looked;
-        for (channel_id, call) in calls {
+        for (room, call) in calls {
             let mut call = call.lock().await;
-            if let Err(error) = tick(&app, &server, &mut call, channel_id).await {
+            if let Err(error) = tick(&app, &server, &mut call, room).await {
                 all_read = false;
                 tracing::warn!(?error, "could not check a call, trying again");
             }
@@ -878,37 +968,46 @@ async fn tick(
     app: &App,
     server: &Arc<ServerKey>,
     call: &mut Option<Call>,
-    channel_id: Uuid,
+    room: Room,
 ) -> Result<()> {
     let now = Instant::now();
-    let current = open(&app.db, call, channel_id, server, now).await?;
-    match permitted(app, channel_id, &current.devices()).await? {
-        Some(allowed) => current.keep_only(&allowed, now),
+    let current = open(&app.db, call, room, server, now).await?;
+    knocks::end_refused(app, room.id()).await?;
+    let mut rights = find_rights(app, room, &current.devices()).await?;
+    if let Some(rights) = &mut rights {
+        let has_host = current.connected().any(|device| rights.is_host(*device));
+        if app.knocks.end_without_host(room.id(), has_host, now) {
+            rights.visitors.clear();
+        }
+    }
+    match rights {
+        Some(rights) => current.keep_only(&rights.in_call(), now),
         None => current.end(Reason::ChannelDeleted),
     }
-    finish(app, call, channel_id).await;
+    if let Room::Conversation(id) = room {
+        direct::check_ringing(app, id).await?;
+    }
+    finish(app, call, room).await;
     Ok(())
 }
 
 /// Which of these devices may be in the call at this moment. `None` if there is no such
-/// voice channel.
-async fn permitted(
-    app: &App,
-    channel_id: Uuid,
-    devices: &[Device],
-) -> Result<Option<HashSet<Device>>> {
-    let rights = find_rights(app, channel_id, devices).await?;
-    Ok(rights.map(|rights| {
-        let devices = rights.devices.into_iter();
-        devices.filter(|(_, own)| own.contains(Permissions::CONNECT)).map(|(d, _)| d).collect()
-    }))
+/// voice channel or conversation.
+async fn permitted(app: &App, room: Room, devices: &[Device]) -> Result<Option<HashSet<Device>>> {
+    let rights = find_rights(app, room, devices).await?;
+    Ok(rights.map(|rights| rights.in_call()))
 }
 
-/// What some devices may do in one voice channel at this moment.
+/// What some devices may do in one call at this moment.
 struct Rights {
     /// Those that are signed in, and whose owner is a member of the server. Those of guests too,
     /// while their pass lasts.
     devices: HashMap<Device, Permissions>,
+    /// Those that may be in the call only because someone let them in. This counts for the
+    /// call and nothing else.
+    visitors: HashSet<Device>,
+    /// Those with a guest pass, who are no hosts to a visitor.
+    guests: HashSet<Device>,
     max_viewers: usize,
 }
 
@@ -916,19 +1015,39 @@ impl Rights {
     fn of(&self, device: Device) -> Option<Permissions> {
         self.devices.get(&device).copied()
     }
+
+    /// Whether its owner belongs in the call without anyone's help.
+    fn is_host(&self, device: Device) -> bool {
+        !self.guests.contains(&device) && self.may_connect(device)
+    }
+
+    fn may_connect(&self, device: Device) -> bool {
+        self.of(device).is_some_and(|own| own.contains(Permissions::CONNECT))
+    }
+
+    /// Those that may be in the call.
+    fn in_call(&self) -> HashSet<Device> {
+        let own = self.devices.keys().copied().filter(|device| self.may_connect(*device));
+        own.chain(self.visitors.iter().copied()).collect()
+    }
 }
 
-/// `None` if there is no such voice channel.
-async fn find_rights(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<Option<Rights>> {
+/// `None` if there is no such voice channel or conversation.
+async fn find_rights(app: &App, room: Room, devices: &[Device]) -> Result<Option<Rights>> {
     let mut db = app.db.acquire().await?;
-    let found: Option<(Uuid, i32)> = sqlx::query_as(
-        "SELECT s.id, s.max_viewers FROM channels c JOIN servers s ON s.id = c.server_id
+    let channel_id = match room {
+        Room::Channel(id) => id,
+        Room::Conversation(id) => return find_private_rights(&mut db, id, devices).await,
+    };
+    let found: Option<(Uuid, i32, bool)> = sqlx::query_as(
+        "SELECT s.id, s.max_viewers, c.allows_visitors FROM channels c
+         JOIN servers s ON s.id = c.server_id
          WHERE c.id = $1 AND c.kind = 'voice'",
     )
     .bind(channel_id)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((server_id, max_viewers)) = found else { return Ok(None) };
+    let Some((server_id, max_viewers, allows_visitors)) = found else { return Ok(None) };
     let sessions: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
@@ -940,19 +1059,49 @@ async fn find_rights(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<
     let others: Vec<Uuid> =
         devices.iter().map(|d| d.session).filter(|session| !known.contains(session)).collect();
     let mut devices = HashMap::new();
+    let mut visitors = HashSet::new();
+    let mut with_pass = HashSet::new();
     for ((user, session), guest) in guests::rights(app, &mut db, &others).await? {
-        devices.insert(Device { user, session }, guest.in_channel(channel_id));
+        let device = Device { user, session };
+        devices.insert(device, guest.in_channel(channel_id));
+        with_pass.insert(device);
     }
     for (user, session) in sessions {
         if let Entry::Vacant(empty) = people.entry(user) {
             let access = Access::find(&mut db, server_id, user).await?;
-            empty.insert(access.map(|access| access.channel(channel_id)));
+            let is_let_in = allows_visitors && app.knocks.is_visitor(channel_id, user);
+            empty.insert(access.map(|access| {
+                (access.channel(channel_id), access.may_be_in_call(channel_id, is_let_in))
+            }));
         }
-        if let Some(own) = people[&user] {
-            devices.insert(Device { user, session }, own);
+        if let Some((own, may_be_in_call)) = people[&user] {
+            let device = Device { user, session };
+            devices.insert(device, own);
+            if may_be_in_call && !own.contains(Permissions::CONNECT) {
+                visitors.insert(device);
+            }
         }
     }
-    Ok(Some(Rights { devices, max_viewers: max_viewers.try_into().unwrap_or(0) }))
+    let max_viewers = max_viewers.try_into().unwrap_or(0);
+    Ok(Some(Rights { devices, visitors, guests: with_pass, max_viewers }))
+}
+
+/// The same in a private conversation, where everyone may do the same.
+async fn find_private_rights(
+    db: &mut PgConnection,
+    id: Uuid,
+    devices: &[Device],
+) -> Result<Option<Rights>> {
+    if !direct::is_there(db, id).await? {
+        return Ok(None);
+    }
+    let asked: Vec<_> = devices.iter().map(|device| (id, device.session)).collect();
+    let members = direct::may_call(db, &asked).await?;
+    let may = |device: &&Device| members.contains(&(id, device.user, device.session));
+    let devices = devices.iter().filter(may).map(|d| (*d, direct::CALL_RIGHTS)).collect();
+    // Nobody knocks there, and nobody comes with a pass.
+    let (visitors, guests) = (HashSet::new(), HashSet::new());
+    Ok(Some(Rights { devices, visitors, guests, max_viewers: direct::MOST_DEVICES }))
 }
 
 #[cfg(test)]
@@ -978,13 +1127,17 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
             domain: None,
             guests: true,
-            machine: crate::health::Machine::real(None, None, None),
+            own_login: None,
+            machine: crate::health::Machine::real(None, None, None, None),
+            spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
@@ -996,7 +1149,7 @@ mod tests {
         }
         assert!(line.calls.is_empty() && lock(&app.keys.calls).is_empty());
         // Nor does one that has been forgotten since come back.
-        line.calls.insert(Uuid::new_v4());
+        line.calls.insert(Room::Channel(Uuid::new_v4()));
         disconnect(&app, line).await;
         assert!(lock(&app.keys.calls).is_empty());
     }

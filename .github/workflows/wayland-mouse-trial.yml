@@ -1,0 +1,57 @@
+name: Wayland mouse trial
+
+on:
+  pull_request:
+    paths: ["tests/wayland_mouse/**", ".github/workflows/wayland-mouse-trial.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/wayland_mouse/**", ".github/workflows/wayland-mouse-trial.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: wayland-mouse-trial-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: tests/wayland_mouse
+
+jobs:
+  desktops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["26.04", "24.04"]
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # KWin shares a screen only with a graphics device, and this machine has none. Linux can
+      # make one up.
+      - name: Make a graphics device
+        run: |
+          sudo modprobe vgem || {
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          }
+          uname -r; ls -l /dev/dri
+      - name: Build
+        run: docker build --quiet --build-arg UBUNTU="$UBUNTU" --tag trial .
+      - name: KDE
+        # Without a screen, Plasma 5 shares windows but no picture of a whole screen.
+        run: ./in_container.sh kde ${{ matrix.ubuntu == '24.04' && '--kind window' || '' }}
+      - name: GNOME
+        if: ${{ !cancelled() }}
+        run: ./in_container.sh gnome
+      - name: sway
+        if: ${{ !cancelled() }}
+        run: ./in_container.sh sway

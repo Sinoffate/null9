@@ -234,12 +234,14 @@ They get an issue once the whiteboard is built, and need nothing before that.
 ## Tournaments
 
 For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
-[pull request 678](https://github.com/Sinoffate/null9/pull/678).
+[pull request 678](https://github.com/Sinoffate/null9/pull/678), and the app part in
+[pull request 808](https://github.com/Sinoffate/null9/pull/808).
 
 ![The tournaments of a server, and the button Plan](desktop-tournament-plan.png)
 
 - **The tab** shows the tournaments of all channels that the person can see. Those that run come first, with the
-  person's own next match in yellow. Then the finished ones, with who won.
+  person's own next match in yellow. Then the finished ones, with who won. The tabs stand below the title of the
+  page. On a phone they are hidden while a tournament is open, because it has its own way back to the list.
 - **"Plan"** replaces "Plan an event" and has one entry for each thing that the person may plan. With only one,
   it opens that window at once. A tournament needs only the permission to write in a channel.
 - The tab is there once there is a tournament, or if the person may start one.
@@ -262,14 +264,16 @@ For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
 ![A bracket with seven people](desktop-tournament.png)
 
 - **At the top** stands what the person can do now, with its button. For someone without a match, it
-  is "Next: Orrin against Dax", or "Vee won" at the end.
+  is "Next: Orrin against Dax", or "Vee won" at the end. Whoever runs it has "Enter the result" for that next
+  match too.
 - **A yellow border** means that a match can be played now. A tick, bold letters and the score show who won, so
   that no color is needed.
 - **Names of rounds,** from the end: "Final", "Semifinals", "Quarterfinals", then "Round of 16" and "First
   round".
 - **With 32** the bracket is larger than the window. It opens at the person's own match, or at the
   next one, and moves by dragging and scrolling. The names of the rounds stay at the top.
-- **A press on a match** opens it. A press on a name shows the person or the people in the team.
+- **A press on a match** opens it, also on a name in it. For those who can't enter its result, the window shows
+  who is in each team.
 - **"More"** has "Take me out", and for whoever runs it "Players can enter results" and "Delete the
   tournament…". Deleting asks first.
 - **Taking oneself out** asks first and says what happens: "Your matches and results stay, without your
@@ -290,13 +294,15 @@ For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
 - **Too late:** once the next match has a result, the window names that match.
 - **Two results at once:** the second person reads what the first one entered.
 - **"You play Vee now"** comes once for each match, when both sides are known. "Show" opens the
-  bracket. In a table, where many matches can be played at any time, it comes only for the first one.
-- **On a locked phone** it says only "Your match can be played", without names, unless the person turned on "Show
+  bracket. In a table, where many matches can be played at any time, it comes only for the first one. In the app
+  it stands above the page, so that it never covers the buttons of a call, and goes after 30 seconds.
+- **On a locked phone** it says only "News about a tournament", without names, unless the person turned on "Show
   names on the lock screen".
 - **In [streamer mode](main-screens.md#streamer-mode)** both this and "It is your turn" are held back as
   notifications. The sign in the call, the call panel and the bracket still show them.
-- **The message in the channel** changes with the tournament later on. At first it is a plain message with a
-  link, "Rocket League cup has started", and older apps show that too.
+- **The message in the channel** changes with the tournament later on. At first it is a plain message,
+  "Rocket League cup has started. It is in Events, under Tournaments.", and older apps show that too. It has no
+  link, because the app opens no links to its own pages yet.
 
 ### Everyone plays everyone
 
@@ -318,7 +324,7 @@ For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
 | The server, there already | One tournament with its entries, matches and results, live, and who may do what |
 | | A refusal when the result has changed since, or the next match has one |
 | | One list for all channels of a server that the person can see, with who won, how many matches were played, and the person's own next match |
-| Later | A message in the channel that follows the tournament. Until then the app posts a plain message with a link when one starts |
+| Later | A message in the channel that follows the tournament. Until then the app posts a plain message when one starts |
 | | The notification for a match on phones that only have the quiet connection. Reminders for [events](https://github.com/Sinoffate/null9/issues/552) need the same, so it is built once for both |
 
 ## In the other interfaces

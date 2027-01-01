@@ -69,6 +69,7 @@ class _NewChatState extends State<_NewChat> {
           label: 'Name of the group, if you like',
           hint: listed(_chosen.map(_nameOf)),
           controller: _name,
+          longest: longestGroupName,
           onSubmitted: _start,
         ),
         Text(
