@@ -954,6 +954,34 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/channels/$channelId/decisions',
+      query: {'limit': '100', 'before': ?before?.toString()},
+    ),
+    DecisionPage.fromJson,
+  );
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/decision',
+      body: {'line': line, 'replaces': replaces},
+    ),
+    Decision.fromJson,
+  );
+
+  @override
+  Future<void> removeDecision(String decisionId) =>
+      _ask('DELETE', '/decisions/$decisionId');
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 

@@ -27,6 +27,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
   copy it. Press a line number to copy a link that leads others to that line. Long lines go on to the
   side, or below each other with "Break long lines". Ctrl+G goes to a line by its number.
+- **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
+  one line what was decided. The channel lists its decisions behind the pin at its top, and each one
+  leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
 
 ## Game nights
 

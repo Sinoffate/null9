@@ -383,6 +383,52 @@ void main() {
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
   });
 
+  test('marks messages as decided, lists them and takes them off', () async {
+    const mark = {
+      'id': 'd1',
+      'line': 'Fridays',
+      'marked_by': 'u2',
+      'marked_by_name': 'Ben',
+      'replaced_by': null,
+    };
+    final decision = {
+      ...mark,
+      'seq': 12,
+      'marked_at': '2026-12-27T10:00:00Z',
+      'replaces': 'd0',
+      'message': {..._message, 'decision': mark},
+    };
+    answer = (request, _) => reply(request, 200, decision);
+    final made = await api.decide('m1', line: 'Fridays', replaces: 'd0');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/decision'),
+    );
+    expect(requests.last.$3, {'line': 'Fridays', 'replaces': 'd0'});
+    expect((made.id, made.seq, made.replaces), ('d1', 12, 'd0'));
+    expect(made.message!.decision!.markedByName, 'Ben');
+
+    answer = (request, _) => reply(request, 200, {
+      'decisions': [
+        {...decision, 'message': null, 'line': '', 'replaced_by': 'd2'},
+      ],
+      'has_more': true,
+    });
+    final page = await api.decisions('c1', before: 20);
+    expect(requests.last.$2, startsWith('/api/v1/channels/c1/decisions?'));
+    expect(requests.last.$2, contains('before=20'));
+    final [listed] = page.decisions;
+    expect(page.hasMore, isTrue);
+    expect((listed.message, listed.mark.replacedBy), (null, 'd2'));
+
+    answer = (request, _) => reply(request, 204, null);
+    await api.removeDecision('d1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/decisions/d1'),
+    );
+  });
+
   test('sends a poll, votes in it, lists the votes and ends it', () async {
     final poll = {
       'question': 'When?',
