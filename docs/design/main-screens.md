@@ -559,6 +559,7 @@ then has one sentence with what is wrong, what to do and a button that leads the
 - "Copy the result" copies text without names, addresses or the names of devices.
 - It doesn't say yet that a voice is distorted.
 
+Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
 Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
 [voice-settings.md](../voice-settings.md#when-a-check-calls-a-voice-too-quiet).
 
