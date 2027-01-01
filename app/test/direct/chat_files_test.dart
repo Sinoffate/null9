@@ -122,15 +122,29 @@ void main() {
     await _openFiles(tester);
     expect(find.textContaining('No files here yet'), findsOneWidget);
     chat.change(() => chat.entries = [_with(1, 'map.pdf')]);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
     final list = find.byKey(const ValueKey('chat-files'));
     Finder map() => find.descendant(of: list, matching: find.text('map.pdf'));
     expect(map(), findsOneWidget);
     chat.change(() => chat.entries = []);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
     expect(map(), findsNothing);
+  });
+
+  testDesktop('many changes at once read the files once', (tester) async {
+    final (_, chat) = await openChat(tester, entries: [_with(1, 'map.pdf')]);
+    await _openFiles(tester);
+    final before = chat.fileReads;
+    for (var n = 0; n < 20; n++) {
+      chat.change(() {});
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    // One page, and the empty one after it.
+    expect(chat.fileReads - before, lessThanOrEqualTo(2));
+    expect(chat.fileReads, greaterThan(before));
   });
 
   testDesktop('files of a blocked person stay out', (tester) async {

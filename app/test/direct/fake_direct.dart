@@ -264,6 +264,9 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   late List<DirectDevice> devices;
   final codes = <String, DirectCode>{};
 
+  /// How often the files were read.
+  int fileReads = 0;
+
   void change(void Function() how) {
     how();
     notifyListeners();
@@ -291,14 +294,17 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   Future<void> loadTo(String id) async => direct.log.add('load to $id');
 
   @override
-  Future<List<DirectMessage>> messagesWithFiles({int? before}) async => [
-    for (final entry in entries.reversed)
-      if (entry is DirectMessage &&
-          entry.files.isNotEmpty &&
-          entry.voiceLength == null &&
-          (before == null || entry.number < before))
-        entry,
-  ].take(50).toList();
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) async {
+    fileReads++;
+    return [
+      for (final entry in entries.reversed)
+        if (entry is DirectMessage &&
+            entry.files.isNotEmpty &&
+            entry.voiceLength == null &&
+            (before == null || entry.number < before))
+          entry,
+    ].take(50).toList();
+  }
 
   @override
   void send(
