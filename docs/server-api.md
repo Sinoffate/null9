@@ -2420,8 +2420,8 @@ and the server never uses it.
 - `settings` holds a JSON value for each name. `PATCH` changes those it names and leaves the
   others. `null` means that a setting is back to normal, and `GET` returns that too, so that
   another device does not bring back its old value. The server remembers the last 200 of those.
-- A name has up to 100 letters, digits, dots, hyphens and underscores, and a value up to 4 KB. There
-  can be 1,000 settings with 256 KB in all, and more get `409`. Changes are limited to 30
+- A name has up to 100 letters, digits, dots, hyphens and underscores, and a value up to 32 KB. There
+  can be 1,000 settings with 1.5 MB in all, and more get `409`. Changes are limited to 30
   at once, then one every 2 seconds.
 - `settings_changed` tells every device of the person, also the one that made the change. Load them
   again then, and after a lost connection. The last change to arrive counts.

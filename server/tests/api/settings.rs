@@ -61,21 +61,29 @@ async fn all_devices_of_a_person_get_a_change_and_nobody_else(db: PgPool) {
 
 #[sqlx::test]
 async fn there_is_a_limit_to_what_is_kept(db: PgPool) {
-    let server = TestServer::start(db).await;
+    let server = TestServer::start(db.clone()).await;
     let ann = server.admin("ann").await;
     for name in ["", "a b", "é", "a/b", &"x".repeat(101)] {
         change(&ann, json!({ "fine": 1, name: 1 }), 400).await;
     }
-    change(&ann, json!({ "x": "y".repeat(4095) }), 400).await;
+    change(&ann, json!({ "x": "y".repeat(32 * 1024 - 1) }), 400).await;
     ann.patch("/me/settings", json!({ "settings": [] })).await.ok(400);
     assert_eq!(settings(&ann).await, json!({}));
 
     // The size of all of them together.
-    let large = json!("y".repeat(4000));
-    for n in 0..5 {
-        change(&ann, many(13, &format!("large{n}."), large.clone()), 204).await;
-    }
-    change(&ann, json!({ "one.more": large }), 409).await;
+    // A message of 8,000 signs that take three bytes each.
+    let large = json!("語".repeat(8000));
+    // Put there directly, because changes are slowed down.
+    sqlx::query(
+        "INSERT INTO settings (user_id, name, value)
+         SELECT id, 'large' || n, $1 FROM users, generate_series(1, 64) AS n",
+    )
+    .bind(large.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    change(&ann, json!({ "one.more": large }), 204).await;
+    change(&ann, json!({ "too.much": large }), 409).await;
     assert_eq!(settings(&ann).await.as_object().unwrap().len(), 65);
 
     // How many there are.

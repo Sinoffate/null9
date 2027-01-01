@@ -18,9 +18,11 @@ use crate::{
 type State = axum::extract::State<App>;
 
 const NAME_BYTES: usize = 100;
-const VALUE_BYTES: usize = 4 * 1024;
+/// Enough for a text as long as a message.
+const VALUE_BYTES: usize = 32 * 1024;
 const MOST: i64 = 1000;
-const MOST_BYTES: i64 = 256 * 1024;
+/// Enough for 50 such texts in any language.
+const MOST_BYTES: i64 = 1536 * 1024;
 /// How many settings that are back to normal to remember, so that a device that was away for
 /// a while still hears of them.
 const MOST_NORMAL: i64 = 200;
