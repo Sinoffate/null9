@@ -8,9 +8,11 @@ import '../call/watching.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
+import '../stream_log/summary_parts.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'call_bar.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
@@ -111,6 +113,12 @@ class _StreamPageState extends State<StreamPage> {
         title: '${isMine ? 'You' : name} stopped streaming',
         text: 'The chat stays open. You can find it later under Ended streams.',
         buttons: [
+          if (isMine)
+            HowItWentButton(
+              log: session.streamLog,
+              streamId: stream.id,
+              title: streamTitle(stream),
+            ),
           OutlinedButton(
             onPressed: widget.onList,
             child: const Text('Back to streams'),
@@ -269,7 +277,7 @@ class _StreamPageState extends State<StreamPage> {
               : () => widget.settings.setChoice(_side, false);
           if (box.maxWidth < 640) {
             // What the chat needs at least, with its tabs and its field.
-            final least = 60 + MediaQuery.textScalerOf(context).scale(170);
+            final least = 60 + ReadingScope.room(context, 170);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

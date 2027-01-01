@@ -25,6 +25,9 @@ enum Tone {
   /// The same upside down.
   depart('Someone leaves', [587, 784, 587], minVolume: 0),
 
+  /// Someone else raised a hand. Two high notes, the second one just above.
+  hand('Raised hand', [880, 988], minVolume: 0),
+
   /// Asks whether someone is still there. It knocks twice first, unlike all others.
   stillThere('Still there?', [523, 523, 659]);
 

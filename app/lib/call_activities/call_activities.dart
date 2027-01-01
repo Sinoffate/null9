@@ -111,7 +111,7 @@ List<Widget> _entries(
 /// The same as a sheet from the bottom, for a phone. The buttons of the call stay below it.
 Future<void> showActivities(BuildContext context, Session session) {
   final phone = CallPlaces.of(context).sheet;
-  if (phone != null && phone.hasPlace) {
+  if (phone.hasPlace) {
     return phone.show(
       _ActivitiesSheet(session: session, starter: context, close: phone.close),
     );

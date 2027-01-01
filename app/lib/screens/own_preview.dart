@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../call/call_service.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
+import '../stream_reactions/floating_reactions.dart';
 import '../stream_windows/stream_source.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
@@ -18,16 +19,35 @@ bool isPreviewShown(Settings settings) =>
 void showPreview(Settings settings, {required bool isShown}) =>
     settings.setChoice(_shown, isShown ? true : null);
 
-Widget? _previewOf(CallService calls) =>
-    calls.streaming.state.value.isOn ? calls.streaming.preview : calls.preview;
+Widget? _previewOf(Session session, {bool hasControls = false}) {
+  final calls = session.calls;
+  final preview = calls.streaming.state.value.isOn
+      ? calls.streaming.preview
+      : calls.preview;
+  if (preview == null) return null;
+  return ValueListenableBuilder(
+    valueListenable: calls.watching.state,
+    builder: (context, state, child) => ReactionsOver(
+      session: session,
+      channelId: state.own?.channelId ?? '',
+      streamId: state.own?.streamId,
+      hasControls: hasControls,
+      child: child!,
+    ),
+    child: preview,
+  );
+}
 
 /// What this person shares or streams, as a window of its own shows it. The controls stay in
 /// the call panel.
 class OwnShareSource implements StreamSource {
-  OwnShareSource(this._calls)
-    : changes = Listenable.merge([_calls.state, _calls.streaming.state]);
+  OwnShareSource(this._session)
+    : changes = Listenable.merge([
+        _session.calls.state,
+        _session.calls.streaming.state,
+      ]);
 
-  final CallService _calls;
+  final Session _session;
 
   @override
   Object get id => 'own share';
@@ -41,9 +61,10 @@ class OwnShareSource implements StreamSource {
   String? get waiting => null;
   @override
   StreamEnd? get end =>
-      _previewOf(_calls) == null ? const StreamEnd.now() : null;
+      _previewOf(_session) == null ? const StreamEnd.now() : null;
   @override
-  Widget picture() => _previewOf(_calls) ?? const SizedBox.shrink();
+  Widget picture() =>
+      _previewOf(_session, hasControls: true) ?? const SizedBox.shrink();
   @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => const [];
   @override
@@ -54,9 +75,9 @@ class OwnShareSource implements StreamSource {
 /// captured. Nothing where that is not possible, such as for a stream from OBS, which shows it
 /// itself.
 class OwnPreview extends StatefulWidget {
-  const OwnPreview({super.key, required this.calls});
+  const OwnPreview({super.key, required this.session});
 
-  final CallService calls;
+  final Session session;
 
   @override
   State<OwnPreview> createState() => _OwnPreviewState();
@@ -65,7 +86,7 @@ class OwnPreview extends StatefulWidget {
 class _OwnPreviewState extends State<OwnPreview> {
   late final AppLifecycleListener _lifecycle;
   late var _isAppHidden = _isHidden(WidgetsBinding.instance.lifecycleState);
-  late final _source = OwnShareSource(widget.calls);
+  late final _source = OwnShareSource(widget.session);
 
   static bool _isHidden(AppLifecycleState? state) =>
       state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
@@ -103,7 +124,7 @@ class _OwnPreviewState extends State<OwnPreview> {
     return ListenableBuilder(
       listenable: Listenable.merge([settings, _source.changes]),
       builder: (context, _) {
-        final preview = _previewOf(widget.calls);
+        final preview = _previewOf(widget.session);
         if (preview == null) return const SizedBox.shrink();
         final palette = context.palette;
         final isElsewhere = windows?.isOpen(_source) ?? false;

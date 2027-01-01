@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
 import '../call_activities/call_activities.dart';
@@ -24,6 +26,7 @@ import '../stream_windows/stream_source.dart';
 import '../tabletop/call_table.dart';
 import '../tabletop/table_parts.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
@@ -32,6 +35,7 @@ import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
+import 'one_hand.dart';
 import 'parts.dart';
 import 'person_in_call.dart';
 import 'watch_parts.dart';
@@ -74,6 +78,7 @@ class VoiceView extends StatelessWidget {
     listenable: Listenable.merge([
       session.calls.state,
       session.calls.cameras,
+      session.signs,
       recordings,
       table,
     ]),
@@ -432,22 +437,6 @@ class _InCallState extends State<_InCall> {
         )
       : StreamPicture(source: CallShareSource(session.calls, share));
 
-  /// The devices and details of the call in one line, for when no button to talk is below.
-  Widget _below(List<Widget> about) => Row(
-    crossAxisAlignment: CrossAxisAlignment.end,
-    children: [
-      Expanded(
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: about.reversed.toList(),
-        ),
-      ),
-      if (!isPhone) ActivitiesButton(session: session),
-    ],
-  );
-
   Widget _person(CallPerson person, {bool isTile = false}) => _Person(
     key: ValueKey(person.id),
     session: session,
@@ -477,13 +466,20 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
+    // For one thumb, the button to talk is in the panel of the call.
+    final isTalkBelow =
+        isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
     final about = [
-      if (isPhone && state.phase == CallPhase.inCall) const _PhoneCamera(),
+      if (isPhone && state.phase == CallPhase.inCall) ...const [
+        _PhoneCamera(),
+        _PhoneShare(),
+      ],
       if (isPhone && state.phase == CallPhase.inCall)
         CallDetailsButton(
           connection: calls.connection,
           colour: palette.muted,
           warning: palette.warning,
+          onCheck: () => showSoundCheck(context, session),
         ),
       Wrap(
         spacing: 12,
@@ -501,107 +497,139 @@ class _InCallState extends State<_InCall> {
             onPicked: (device) =>
                 voice.change(voice.settings.withSpeaker(device.id)),
           ),
+          if (session.signs.isOffered)
+            SignButtons(session: session, isPhone: isPhone),
         ],
       ),
+      if (isTalkBelow && voice.usesButton) TalkModeSwitch(voice: voice),
     ];
+    // Large words, or ones with more space, leave some of the page to the people.
+    Widget below(BoxConstraints page) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: ReadingScope.isRoomy(context) || hasLargeText(context)
+            ? page.maxHeight * 0.35
+            : double.infinity,
+      ),
+      child: SingleChildScrollView(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: about.reversed.toList(),
+              ),
+            ),
+            if (!isPhone) ActivitiesButton(session: session),
+          ],
+        ),
+      ),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
-        children: [
-          if (state.isForMusic) const _ForMusic(),
-          if (isJoining)
-            const CallMessage(
-              isError: false,
-              title: 'Checking encryption',
-              text:
-                  'Your microphone is off and you hear nothing until this is '
-                  'done. It usually takes a moment.',
-            ),
-          if (state.phase == CallPhase.reconnecting)
-            const Note(
-              text:
-                  'Reconnecting. Sound and sharing start again by themselves '
-                  'once encryption is checked.',
-            ),
-          if (state.phase == CallPhase.inCall && !maySpeak)
-            Note(
-              icon: Icons.mic_off_outlined,
-              text:
-                  '${session.muteReason(channel)}. You can still listen'
-                  '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
-                  '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
-            ),
-          if (widget.table case final table?
-              when table.isOn && table.turns.current != null)
-            TurnSign(table: table, onOpen: widget.onTable),
-          if (cameras.isNotEmpty) ...[
-            Expanded(child: _cameraRoom(context, cameras, above: blocked)),
-            _below(about),
-          ] else if (voice.usesButton) ...[
-            for (final share in state.shares)
-              Expanded(flex: 3, child: _picture(share)),
-            Expanded(
-              child: ListView(
-                children: [
-                  ?blocked,
-                  if (isJoining)
-                    ..._waitingFor(context)
-                  else
-                    for (final person in state.people) _person(person),
-                  CallLimits(session: session, channel: channel),
-                  // The button to talk needs the room below the list.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 12,
-                      children: [
-                        ...about,
-                        if (!isPhone) ActivitiesButton(session: session),
-                        if (hasLargeText(context)) TalkModeSwitch(voice: voice),
-                      ],
-                    ),
-                  ),
-                ],
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            if (state.isForMusic) const _ForMusic(),
+            if (isJoining)
+              const CallMessage(
+                isError: false,
+                title: 'Checking encryption',
+                text:
+                    'Your microphone is off and you hear nothing until this is '
+                    'done. It usually takes a moment.',
               ),
-            ),
-          ] else ...[
-            Expanded(
-              child: isJoining
-                  ? ListView(children: _waitingFor(context))
-                  : _CallRoom(
-                      people: state.people.length,
-                      pictures: [
-                        for (final share in state.shares) _picture(share),
-                      ],
-                      above: blocked,
-                      below: CallLimits(session: session, channel: channel),
-                      person: (index, {required isTile}) =>
-                          _person(state.people[index], isTile: isTile),
-                    ),
-            ),
-            _below(about),
-          ],
-          if (voice.usesButton) ...[
-            TalkButton(
-              voice: voice,
-              state: state,
-              refusal: isJoining
-                  ? 'You can talk once this is done'
-                  : maySpeak
-                  ? null
-                  : session.muteReason(channel),
-            ),
-            if (!hasLargeText(context))
-              Padding(
-                // So that a thumb does not hit it by accident.
-                padding: const EdgeInsets.only(top: 4),
-                child: Center(child: TalkModeSwitch(voice: voice)),
+            if (state.phase == CallPhase.reconnecting)
+              const Note(
+                text:
+                    'Reconnecting. Sound and sharing start again by themselves '
+                    'once encryption is checked.',
               ),
+            if (state.phase == CallPhase.inCall && !maySpeak)
+              Note(
+                icon: Icons.mic_off_outlined,
+                text:
+                    '${session.muteReason(channel)}. You can still listen'
+                    '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
+                    '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
+              ),
+            if (!isJoining && session.signs.hands.isNotEmpty)
+              HandsUp(session: session, channel: channel),
+            if (widget.table case final table?
+                when table.isOn && table.turns.current != null)
+              TurnSign(table: table, onOpen: widget.onTable),
+            if (cameras.isNotEmpty) ...[
+              Expanded(child: _cameraRoom(context, cameras, above: blocked)),
+              below(box),
+            ] else if (voice.usesButton) ...[
+              for (final share in state.shares)
+                Expanded(flex: 3, child: _picture(share)),
+              Expanded(
+                child: ListView(
+                  children: [
+                    ?blocked,
+                    if (isJoining)
+                      ..._waitingFor(context)
+                    else
+                      for (final person in state.people) _person(person),
+                    CallLimits(session: session, channel: channel),
+                    // The button to talk needs the room below the list.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          ...about,
+                          if (!isPhone) ActivitiesButton(session: session),
+                          if (hasLargeText(context) && !isTalkBelow)
+                            TalkModeSwitch(voice: voice),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              Expanded(
+                child: isJoining
+                    ? ListView(children: _waitingFor(context))
+                    : _CallRoom(
+                        people: state.people.length,
+                        pictures: [
+                          for (final share in state.shares) _picture(share),
+                        ],
+                        above: blocked,
+                        below: CallLimits(session: session, channel: channel),
+                        person: (index, {required isTile}) =>
+                            _person(state.people[index], isTile: isTile),
+                      ),
+              ),
+              below(box),
+            ],
+            if (voice.usesButton && !isTalkBelow) ...[
+              TalkButton(
+                voice: voice,
+                state: state,
+                refusal: isJoining
+                    ? 'You can talk once this is done'
+                    : maySpeak
+                    ? null
+                    : session.muteReason(channel),
+              ),
+              if (!hasLargeText(context))
+                Padding(
+                  // So that a thumb does not hit it by accident.
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Center(child: TalkModeSwitch(voice: voice)),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -628,6 +656,39 @@ class _PhoneCamera extends StatelessWidget {
       onPressed: open,
       icon: const Icon(Icons.videocam_outlined),
       label: Text(session.cameraRefusal ?? 'Camera'),
+    );
+  }
+}
+
+/// Shares the screen of a phone, on the page of the call. Elsewhere the call bar does that.
+class _PhoneShare extends StatelessWidget {
+  const _PhoneShare();
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    final CallPlaces(:session, :settings, :priority) = places;
+    return ListenableBuilder(
+      listenable: Listenable.merge([session, session.calls.state, settings]),
+      builder: (context, _) {
+        final actions = CallActions(context, session, settings, priority);
+        if (!actions.canShareHere) return const SizedBox.shrink();
+        if (actions.stopSharing case final stop?) {
+          return FilledButton.icon(
+            onPressed: stop,
+            icon: const Icon(Icons.stop_screen_share_outlined),
+            label: const Text('Stop sharing'),
+          );
+        }
+        if (!(session.callChannel?.may('share_screen') ?? false)) {
+          return const SizedBox.shrink();
+        }
+        return OutlinedButton.icon(
+          onPressed: actions.share,
+          icon: const Icon(Icons.monitor),
+          label: const Text('Share your screen'),
+        );
+      },
     );
   }
 }
@@ -726,7 +787,7 @@ class _CallRoom extends StatelessWidget {
         );
       }
       final perRow = max(1, width ~/ _besideWidth);
-      final rowHeight = 40 + MediaQuery.textScalerOf(context).scale(20);
+      final rowHeight = 40 + ReadingScope.room(context, 20);
       final belowHeight = min(height / 3, (people / perRow).ceil() * rowHeight);
       final isBeside =
           _pictureWidth(width - _besideWidth - _gap, height, pictures.length) >

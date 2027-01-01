@@ -5,6 +5,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
 import 'package:null9/screens/voice_view.dart';
+import 'package:null9/state/settings.dart';
 import 'package:null9/tabletop/dice.dart';
 import 'package:null9/tabletop/roll_card.dart';
 import 'package:null9/tabletop/table_panel.dart';
@@ -122,6 +123,25 @@ void main() {
       expect(find.byType(VoiceView), findsNothing);
       await tapOn(tester, find.byTooltip('Close dice and turns'));
       expect(find.byType(VoiceView), findsOneWidget);
+    });
+
+    testDesktop('makes room for what is kept in a channel, and comes back', (
+      tester,
+    ) async {
+      it.settings.triesNext = true;
+      it.api.serverList = [serverWith(hasPins: true)];
+      await join(tester);
+      await open(tester);
+      it.session.selectChannel('netcode');
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.byTooltip('Kept here'));
+      expect(panel, findsNothing);
+      await tapOn(tester, find.byTooltip('Close what is kept here'));
+      expect(panel, findsOneWidget);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      it.session.selectChannel('room');
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
     });
 
     testDesktop('goes when the call ends', (tester) async {
@@ -545,6 +565,16 @@ void main() {
       await tapOn(tester, find.text('Activities'));
       await tapOn(tester, find.text('Dice and turns'));
     }
+
+    testWidgets('opens with one thumb, and says whose turn it is', (
+      tester,
+    ) async {
+      it.settings.callThumb = CallThumb.right;
+      await openOnPhone(tester);
+      expect(panel, findsOneWidget);
+      await hearTable(tester, turns: _list.at('b'));
+      expect(find.text('It is your turn'), findsOneWidget);
+    });
 
     testWidgets('has a page with two tabs, and remembers the last', (
       tester,

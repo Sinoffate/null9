@@ -69,9 +69,12 @@ class MenuRow extends StatelessWidget {
 
 /// Says at the top of a menu who or what it is about.
 class MenuHeading extends StatelessWidget {
-  const MenuHeading(this.text, {super.key, this.leading});
+  const MenuHeading(this.text, {super.key, this.leading, this.detail});
 
   final String text;
+
+  /// A smaller line below it.
+  final String? detail;
   final Widget? leading;
 
   @override
@@ -85,15 +88,29 @@ class MenuHeading extends StatelessWidget {
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 240),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: context.palette.text,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: context.palette.text,
+                  ),
+                ),
+                if (detail case final detail?)
+                  Text(
+                    detail,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: context.palette.muted,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

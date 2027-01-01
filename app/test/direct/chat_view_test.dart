@@ -66,6 +66,61 @@ void main() {
     );
   });
 
+  group('before the first direct connection', () {
+    Future<(OpenApp, FakeChat)> open(
+      WidgetTester tester, {
+      List<DirectEntry>? entries,
+      bool isGroup = false,
+    }) async {
+      final opened = await openChat(
+        tester,
+        isGroup: isGroup,
+        entries: entries ?? [wrote(tess, 'Hi')],
+      );
+      opened.$1.direct!.change(() => opened.$1.direct!.asksToConnect = true);
+      await tester.pumpAndSettle();
+      return opened;
+    }
+
+    final question = find.text('Connect directly to Tess?');
+
+    testDesktop('the app asks, and says what the other one sees', (
+      tester,
+    ) async {
+      final (it, _) = await open(tester);
+      expect(question, findsOneWidget);
+      expect(
+        find.textContaining('Tess will be able to see your internet address'),
+        findsOneWidget,
+      );
+      // Writing goes on beside it, and keeps what was started.
+      await tester.enterText(composer('Tess'), 'Half a');
+      await tapOn(tester, find.text('Connect directly'));
+      expect(it.direct!.connectDirectly, isTrue);
+      expect(question, findsNothing);
+      expect(find.text('Half a'), findsOneWidget);
+    });
+
+    testDesktop('no is an answer too', (tester) async {
+      final (it, _) = await open(tester);
+      await tapOn(tester, find.text('Always use the server'));
+      expect(it.direct!.connectDirectly, isFalse);
+      expect(question, findsNothing);
+    });
+
+    testDesktop('it does not ask before the other one answered', (
+      tester,
+    ) async {
+      await open(tester, entries: [wrote(null, 'Hello?')]);
+      expect(question, findsNothing);
+    });
+
+    testDesktop('it does not ask in a group', (tester) async {
+      await open(tester, isGroup: true);
+      expect(find.textContaining('Connect directly'), findsNothing);
+    });
+  });
+
   testDesktop('Enter sends what was written', (tester) async {
     final (it, chat) = await openChat(tester);
     await tester.enterText(composer('Tess'), '  Take mine.  ');
