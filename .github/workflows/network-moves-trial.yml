@@ -64,10 +64,11 @@ jobs:
       matrix:
         device: [phone]
         how:
-          - "--moves 5"
-          - "--moves 5 --prefer"
-          - "--moves 5 --at-once --prefer"
-          - "--moves 5 --at-once --prefer --whispers"
+          - "--moves 6 --at-once --prefer"
+          - "--moves 6 --at-once --prefer --receiving 500"
+          - "--moves 6 --at-once --prefer --unwritable 500"
+          - "--moves 6 --at-once --prefer --receiving 500 --unwritable 500"
+          - "--moves 6 --at-once --receiving 500 --unwritable 500 --prefer --whispers"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

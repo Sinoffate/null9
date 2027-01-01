@@ -19,20 +19,31 @@ class CallNetwork(messenger: BinaryMessenger) {
     init {
         MethodChannel(messenger, "null9/call_network").setMethodCallHandler { call, result ->
             when (call.method) {
-                "prefer" -> result.success(prefer(KINDS[call.arguments as String?]))
+                "prefer" -> result.success(
+                    prefer(
+                        KINDS[call.argument<String>("kind")],
+                        call.argument<Int>("receiving"),
+                        call.argument<Int>("unwritable"),
+                    ),
+                )
                 else -> result.notImplemented()
             }
         }
     }
 
     /** How many connections took it. */
-    private fun prefer(kind: AdapterType?): Int = try {
+    private fun prefer(kind: AdapterType?, receiving: Int?, unwritable: Int?): Int = try {
         val calls = part(checkNotNull(FlutterWebRTCPlugin.sharedSingleton), "methodCallHandler")
         val observers = part(calls, "mPeerConnectionObservers") as Map<*, *>
         observers.values.filterNotNull().count { observer ->
             val connection = part(observer, "peerConnection") as PeerConnection
             val configuration = part(observer, "configuration") as RTCConfiguration
             configuration.networkPreference = kind ?: AdapterType.UNKNOWN
+            if (receiving != null) configuration.iceConnectionReceivingTimeout = receiving
+            if (unwritable != null) {
+                configuration.iceUnwritableTimeMs = unwritable
+                configuration.iceUnwritableMinChecks = 2
+            }
             connection.setConfiguration(configuration)
         }
     } catch (_: ReflectiveOperationException) {
