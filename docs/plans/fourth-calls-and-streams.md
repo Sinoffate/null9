@@ -21,10 +21,10 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 - **What it does:** a switch in the call for people who talk softly because others sleep. Null9 makes their voice louder before it is sent.
 - **Automatic volume alone isn't enough.** It evens out part of the difference: in our [measurements](https://github.com/Sinoffate/null9/pull/817), a voice
   that was 20 dB quieter still came out 12 to 15 dB quieter.
-- **What else has to change while it is on:** noise removal is set to gentle, because strong removal takes a very quiet voice for noise. Voice activation opens at a
+- **What else has to change while it is on:** noise removal is set to gentle, because strong removal takes a very quiet voice for noise. Who had turned it off keeps it off. Voice activation opens at a
   quieter sound. Loud moments are held back at once, so that a laugh doesn't hurt anyone's ears.
 - **It can't tell a soft voice from a fan.** With a noisy room, others hear more of the room, and the app says so.
-- **It only holds for this call,** so that nobody is far too loud the next day.
+- **It only holds until the person leaves voice,** also when they move to another channel, so that nobody is far too loud the next day.
 - **Nothing new opens the microphone,** and nobody is told. The server learns nothing.
 - **Done when:** recorded soft voices arrive within 6 dB of a normal one, a shout arrives no louder than without it, and someone tried it with a real microphone.
 - **Left out:** changing how a whisper sounds, and turning it on by the clock.
@@ -81,7 +81,7 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 - **What it does:** a choice for each device: open where Null9 opens today, open a certain channel, or join your usual voice channel.
 - **Joining is always muted,** also if the person's microphone is usually open when they join. They open it themselves.
 - **Others see you at once.** The choice says so: "People see you in the channel as soon as Null9 starts."
-- **Only when the person starts Null9.** Opening it from a notification or the widget goes where that leads. After an update that restarts the app, the call that was there counts.
+- **Only when the person starts Null9.** Opening it from a notification or the widget goes where that leads. After an update nothing is joined. Null9 restarts for one only outside a call.
 - **It never takes a call away.** If the person is in a call on another device, it only shows the channel.
 - **If it can't join,** because the channel is gone, full or closed to them, Null9 opens the server and says why, once.
 - **The server learns nothing new.** The choice stays on the device.
