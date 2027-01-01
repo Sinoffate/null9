@@ -245,10 +245,14 @@ forget() {
 SET client_min_messages = error;
 UPDATE machines SET removed_at = now() WHERE number = :number AND removed_at IS NULL;
 SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles WHERE rolname = 'null9_copy_' || :number \gexec
-SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'machine_' || :number AND active;
-SELECT pg_terminate_backend(pid) FROM pg_stat_replication WHERE usename = 'null9_copy_' || :number;
-SELECT pg_sleep(0.5);
+-- spare-beat drops places that belong to no spare, and two can't drop the same one at once. It
+-- reads this list first, so it waits here.
+BEGIN;
+LOCK TABLE machines;
+SELECT pg_terminate_backend(active_pid, 10000) FROM pg_replication_slots WHERE slot_name = 'machine_' || :number AND active;
+SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_replication WHERE usename = 'null9_copy_' || :number;
 SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'machine_' || :number;
+COMMIT;
 SELECT format('DROP ROLE IF EXISTS %I', 'null9_copy_' || :number) \gexec
 EOF
 }
