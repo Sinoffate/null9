@@ -595,7 +595,7 @@ class LiveUpdates {
       if (attempt != _attempt) return;
     }
     _socket = null;
-    _waitThenRetry();
+    tryLater();
   }
 
   void _end() {
@@ -603,13 +603,15 @@ class LiveUpdates {
     onSignedOut();
   }
 
-  void _waitThenRetry() {
+  /// Connects again after a while, which grows with each failure.
+  void tryLater() {
     final seconds = min(_longestWait, 1 << min(_failures++, 5));
     // Spread out, so that a restarted server is not asked by everyone at once.
     final wait = Duration(
       milliseconds: seconds * 1000 - _random.nextInt(seconds * 250),
     );
     status.value = LiveStatus(retryAt: DateTime.now().add(wait));
+    _retry?.cancel();
     _retry = Timer(wait, start);
   }
 }

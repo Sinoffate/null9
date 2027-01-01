@@ -2214,9 +2214,11 @@ class Session extends ChangeNotifier {
     } on ApiException catch (error) {
       // The server already told [_onRefused].
       if (error.isSignedOut) return true;
-      if (error.problem == ApiProblem.resting) return false;
-      _onRefused(ApiProblem.signedOut);
-      return true;
+      // Without an answer, it may only be a pause. The next connection asks again.
+      if (error.problem != ApiProblem.resting && !_isDisposed && !_isPaused) {
+        _live.tryLater();
+      }
+      return false;
     }
     // It goes on already. Not at once, in case the server doesn't know what it wants.
     if (!_isDisposed && !_isPaused) {

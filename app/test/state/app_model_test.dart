@@ -688,6 +688,7 @@ void main() {
       );
       expect(app.session, session);
       // The next connection is refused, because the account is gone.
+      api.failure = null;
       api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();

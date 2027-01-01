@@ -126,6 +126,40 @@ void main() {
     });
   }
 
+  for (final closes in [true, false]) {
+    final how = closes ? 'a 4003' : 'a 401 at the opening';
+    testWidgets('no network right after $how ends nothing', (tester) async {
+      await open(tester);
+      final session = app.session!;
+      api
+        ..ended = ApiProblem.resting
+        ..failure = ApiException.offline;
+      if (closes) {
+        live.drop(4003);
+      } else {
+        live.failure = const ApiException(ApiProblem.signedOut, 'No.');
+        live.drop();
+        await tester.pump(const Duration(seconds: 2));
+      }
+      await tester.pump();
+      expect(app.session, same(session));
+      expect(session.isResting, isFalse);
+      expect(store.saved!.token, 'token');
+
+      // The next question gets its answer.
+      api.failure = null;
+      live.failure = const ApiException(ApiProblem.signedOut, 'No.');
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(session.isResting, isTrue);
+      live.failure = null;
+      api.ended = null;
+      await tester.pump(const Duration(seconds: 31));
+      expect(session.isResting, isFalse);
+      expect(app.session, same(session));
+    });
+  }
+
   testWidgets('a paused session can also end', (tester) async {
     await open(tester);
     await pause(tester);
