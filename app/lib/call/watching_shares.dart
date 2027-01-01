@@ -10,6 +10,7 @@ import 'call_key_link.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
 import 'share_preview.dart' show wholePicture;
+import 'share_support.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
 import 'watch_allowance.dart';
@@ -248,6 +249,13 @@ class WatchingShares implements Watching, WatchHost {
       _server?.sharesOf(channelId, userId) ?? const [];
   @override
   CallDevice newDevice() => _device!.forCall();
+
+  /// One that failed stays out until the app starts again.
+  @override
+  Set<ShareFormat> playableFormats = ShareFormat.playedHere;
+  @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
   @override
   void send(Map<String, Object?> message) => _server?.send(message);
   @override
@@ -450,6 +458,9 @@ class WatchingShares implements Watching, WatchHost {
   /// What the shares of a channel come over while we are not in its call.
   @visibleForTesting
   ShareConnection? connectionTo(String channelId) => _alone[channelId];
+
+  @visibleForTesting
+  List<Watch> get watches => _agreement?.watches ?? const [];
 
   void _changed() {
     onKeysChanged?.call();

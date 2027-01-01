@@ -228,6 +228,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'forbidden' => ApiProblem.forbidden,
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
+          'slow_mode' => ApiProblem.slowMode,
           'conflict' => ApiProblem.conflict,
           'answer_changed' => ApiProblem.answerChanged,
           'form_changed' => ApiProblem.formChanged,
@@ -247,6 +248,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
         secondStep: _secondStepIn(error),
+        waitSeconds: switch (error['wait_seconds']) {
+          final int seconds => seconds,
+          _ => null,
+        },
         fields: _fieldsIn(error),
       );
     }

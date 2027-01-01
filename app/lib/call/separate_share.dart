@@ -31,6 +31,10 @@ class SeparateShare {
 
   static const _tryAgainAfter = Duration(seconds: 1);
 
+  /// How long everyone who watches must be able to play the chosen format before the share
+  /// goes back to it. Each change is a short break for all of them.
+  static const _changeBackAfter = Duration(seconds: 30);
+
   /// How long to try to connect before the share ends.
   static const _longestBreak = Duration(seconds: 30);
 
@@ -56,6 +60,11 @@ class SeparateShare {
   PartLimits? _limits;
   Timer? _nextTry;
   Timer? _giveUp;
+
+  /// What the person chose, and what we last asked the program for.
+  ShareFormat _wish = ShareFormat.h264;
+  ShareFormat _format = ShareFormat.h264;
+  Timer? _changeBack;
   bool _isStopping = false;
   bool _isSending = false;
   bool _isStream = false;
@@ -75,6 +84,12 @@ class SeparateShare {
 
   /// What encodes the pictures now. Null for a stream, which OBS encodes.
   ShareEncoder? get encoder => _isStream ? null : _part.encoder;
+
+  /// What the pictures go out as. Null for a stream, and unless the person chose a newer
+  /// format.
+  FormatInUse? get format => _isStream || _wish == ShareFormat.h264
+      ? null
+      : (now: _part.format, wish: _wish, isForViewers: _format != _wish);
 
   /// Whether pictures go out, encrypted. The program has seen that itself.
   bool get isEncrypted {
@@ -99,6 +114,7 @@ class SeparateShare {
     bool withSound = false,
   }) async {
     _limits = limits;
+    _wish = _format = encoder?.format ?? ShareFormat.h264;
     return _begin(
       await _part.choose(
         name,
@@ -177,6 +193,29 @@ class SeparateShare {
     unawaited(_part.hold(isHeld: isHeld));
   }
 
+  /// Everyone who watches can play the newer formats in [playable]. While they can't play the
+  /// one that the person chose, the picture goes out as H.264.
+  void fitViewers(Set<ShareFormat> playable) {
+    if (_wish == ShareFormat.h264 || _size == null || _isStopping) return;
+    if (!playable.contains(_wish)) {
+      _changeBack?.cancel();
+      _changeBack = null;
+      _changeFormat(ShareFormat.h264);
+    } else if (_format != _wish) {
+      _changeBack ??= Timer(_changeBackAfter, () {
+        _changeBack = null;
+        _changeFormat(_wish);
+      });
+    }
+  }
+
+  void _changeFormat(ShareFormat format) {
+    if (format == _format || _isStopping) return;
+    _format = format;
+    unawaited(_part.changeFormat(format));
+    _onChanged();
+  }
+
   void limit(PartLimits limits) {
     if (limits == _limits) return;
     _limits = limits;
@@ -187,6 +226,7 @@ class SeparateShare {
   Future<void> stop() {
     if (_isStopping) return ended;
     _isStopping = true;
+    _changeBack?.cancel();
     _stopTrying();
     unawaited(_part.stop());
     return ended;
@@ -281,6 +321,7 @@ class SeparateShare {
   void _onEnd(ShareEnd end) {
     _isStopping = true;
     _isSending = false;
+    _changeBack?.cancel();
     _stopTrying();
     _keys?.takeBack(_part);
     _ended.complete(switch (end) {

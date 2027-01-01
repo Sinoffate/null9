@@ -20,6 +20,7 @@ class FakeCheckRoom implements CheckRoom {
   /// Ends the recording with an error.
   late final failure = Completer<CheckFailure>();
   List<double> levels = List.filled(20, 0.3);
+  bool isDistorted = false;
 
   @override
   CallDetails? way = const CallDetails(
@@ -49,7 +50,7 @@ class FakeCheckRoom implements CheckRoom {
       Future.delayed(length, () => null),
     ]);
     if (failed != null) throw CheckRoomException(failed);
-    return (sound: Int16List(48000), levels: levels);
+    return (sound: Int16List(48000), levels: levels, isDistorted: isDistorted);
   }
 
   @override

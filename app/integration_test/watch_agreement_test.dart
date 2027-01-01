@@ -16,6 +16,7 @@ import 'package:null9/call/key_agreement.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 
 import 'plain_connection.dart';
@@ -139,6 +140,11 @@ class _Person implements WatchHost {
   ];
   @override
   CallDevice newDevice() => device.forCall();
+  @override
+  Set<ShareFormat> playableFormats = const {};
+  @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
   @override
   void send(Map<String, Object?> message) => server.send(message);
 }

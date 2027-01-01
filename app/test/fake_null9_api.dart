@@ -1481,6 +1481,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
                     kind: one.kind,
                     groupId: one.groupId,
                     permissions: one.permissions,
+                    slowModeSeconds: one.slowModeSeconds,
+                    slowModeWait: one.slowModeWait,
                     isFormOnly: isFormOnly ?? one.isFormOnly,
                     forms: [
                       for (final form in formsIn[channelId] ?? <ChannelForm>[])

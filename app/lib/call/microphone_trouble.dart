@@ -177,3 +177,16 @@ class TroubleWatch {
     _found = trouble;
   }
 }
+
+/// Whether the tops of a voice were cut off while it said one sentence. That is too short for
+/// [TroubleWatch], so more of it has to be cut off. What was heard [before] it is null if
+/// the app had never listened closer, and [after] it also where the app can't.
+///
+/// The numbers were tried with recordings, see `docs/voice-settings.md`.
+bool isSentenceDistorted(Heard? before, Heard? after) {
+  if (after == null) return false;
+  final loud = after.loud - (before?.loud ?? 0);
+  final flat = after.flat - (before?.flat ?? 0);
+  // A second of loud sound, in pieces of 20 ms.
+  return loud >= 50 && flat >= 0.04 * loud;
+}

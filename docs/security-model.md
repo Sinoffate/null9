@@ -390,6 +390,8 @@ own microphone, on their device.
 - Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
   else learns of the hint.
 - It never opens the microphone or changes how loud it is.
+- The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
+  does so also when the hint is switched off, because the person started the check.
 
 ## Text files
 
@@ -451,6 +453,18 @@ A person can have Null9 join their usual voice channel when they start it. It is
   have left by then.
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
+
+## Short commands
+
+The texts that a person saves under a word of their own stay in the settings file of this device. The server
+is not told of them, and learns only what the person sends. The file is not encrypted, so the app
+says to keep no passwords there. Signing out keeps them, like themes.
+
+- **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
+  messages and mentions count then.
+- **Streamer mode covers them,** on their page and in the list that `/` opens.
+- **A private message can't be saved as one** from its menu, because short commands are meant to go
+  through the server to the person's other devices later, and the host could read them there.
 
 ## The app's debug log
 
@@ -545,6 +559,14 @@ pictures go through the same keys and the same gate as those of a computer. In a
 viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
+
+## Watching a share
+
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
+AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device. The
+server passes it on to the app of the person who shares and to nobody else. It keeps it in
+memory only until that person's app has let the viewer in, and never writes it down. It passes
+on only names that it knows, and refuses a list of more than 8.
 
 ## Hearing oneself back
 

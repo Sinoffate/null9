@@ -1,7 +1,7 @@
 # Better chats, easier starts, and a server that goes on
 
 Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day. What is built says so in its section.**
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built.
 
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |
@@ -30,8 +30,10 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **Saving one** works from the menu of your own message or in the settings, under "You". Typing `/` shows yours below Null9's own commands.
 - **Null9's own commands win.** A word that Null9 uses can't be taken. If a later version brings a command with the same word, yours stays and gets a mark that asks for a new word.
 - **A place for the cursor:** one mark in the text says where you go on typing, such as after "Hello".
-- **On all your devices,** through the [settings that they share](../security-model.md#settings-on-all-devices). So the host could read them, and the app says to keep no passwords there.
+- **On all your devices,** through the [settings that they share](../security-model.md#settings-on-all-devices). So the host could read them, and the app says to keep no passwords there. **Not yet:**
+  they stay on one device until [settings are shared](https://github.com/Sinoffate/null9/pull/556).
 - **Up to 50,** each as long as a message. In a channel the usual rules count, so a text can't mention anyone whom you couldn't mention yourself.
+- **From the menu of a private message** nothing can be saved, because the host could read it then.
 - **Left out:** commands that everyone on a server shares, and ones that do something, such as giving a role.
 
 ## What was changed
