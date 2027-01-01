@@ -77,6 +77,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pick_ban;
 mod picks;
 mod pins;
 mod place_roles;
@@ -511,6 +512,10 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/rounds/{round}/bingo/verdict", post(games::judge_bingo))
         .route("/channels/{channel}/rounds/{round}/bingo/judge", put(games::become_judge))
         .route("/channels/{channel}/rounds/{round}/bingo/deal", post(games::deal_again))
+        .route("/channels/{channel}/round/pick-and-ban", post(games::start_pick_ban))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/look", put(games::look))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/choice", put(games::choose))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/decider", put(games::decide))
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",

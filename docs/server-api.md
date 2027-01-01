@@ -2463,8 +2463,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are five kinds: the
-ready check, the wheel, four in a row, the quiz and bingo. The app does not use them yet.
+A round is something short that the people in one call do together. There are six kinds: the
+ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2484,6 +2484,8 @@ ready check, the wheel, four in a row, the quiz and bingo. The app does not use 
 | `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
 | `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
 | `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
+| `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
+| `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2510,7 +2512,7 @@ ready check, the wheel, four in a row, the quiz and bingo. The app does not use 
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `finished` after all questions of a quiz, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
   account were left in a ready check, or nobody at a wheel or in a game,
   or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
@@ -2661,6 +2663,59 @@ How it goes on:
 - **Whoever runs the server can read the list and the cards.** An app says so before the cards are dealt.
 
 People who only watch a stream can't take part yet.
+
+#### Pick and ban
+
+Two teams take turns to ban and pick names, such as those of maps:
+
+```json
+{
+  "names": ["Old Harbor", "Glassworks", "Cold Storage"],
+  "teams": [
+    { "people": ["<user id>", "<user id>"], "decides": "<user id>" },
+    { "people": ["<user id>"], "decides": "<user id>" }
+  ],
+  "order": [
+    { "what": "ban", "team": "begins" },
+    { "what": "pick", "team": "follows" }
+  ],
+  "has_last": true,
+  "step_seconds": 30
+}
+```
+
+- **It takes 2 to 200 `names`** of up to 60 characters. The same name twice is a `409`, whatever the
+  capitals. The app keeps lists of names and offers the usual orders. The server knows none.
+- **Everyone in a team** has an account and is in the call. Nobody is there twice. One person in each team
+  `decides`, and needs `send_messages` too. Everyone else in the call watches.
+- **The order** has a `ban` or a `pick` for each step. The server tosses a coin for which team
+  `begins`, and the first step is always theirs. With `has_last`, the steps must leave exactly one name, and that
+  one is played too. Without it, there must be a pick, and names can be left over.
+- **A step** takes 10 to 300 seconds. The first one starts 5 seconds after the coin.
+
+The round then has `names`, `has_last` and `step_seconds` as they were sent, and also:
+
+| Field | Meaning |
+| --- | --- |
+| `steps` | `what`, and the `team` as 0 or 1. Once it is done, the `name` by its place in `names`, and `by` with the id of the person. Without `by`, the time was up and chance decided |
+| `current` | The step that is next, or `null` at the end |
+| `seconds_left` | What is left for this step. It stands still while `waits` is there |
+| `starts_in` | Seconds until the first step. Rounded down, so a choice can come up to a second too early at 0 |
+| `waits` | For how many seconds the time still stands still at most, or `null` |
+| `looks_at` | The name that is about to be chosen. Only the team whose turn it is gets it, and `null` goes to everyone else |
+| `teams` | `people`, `decides`, and `free_in`: while whoever decides is gone, the seconds until a teammate can take over |
+| `last` | At the end, the name that was left, if `has_last` |
+
+- **`PUT …/pick-and-ban/choice`** with `{ "step": 3, "name": 2 }` settles a name for good. `step` is the one that the
+  person had in front of them, so a second press doesn't count for the next step. It is a `409` when it is not their turn, the name is gone
+  or the time was up, and a `403` for someone who doesn't decide.
+- **`PUT …/look`** takes the same, or `null` as `name`. The other team gets a `round_changed` in which nothing is new.
+- **When the time is up,** the server takes one of the names that are left, each with the same chance.
+- **When whoever decides leaves the call** during their turn, the time stops for up to a minute in
+  each step. If they are not back by then, the step starts over with its full time. Once they
+  were gone for a minute, a teammate can take over with `PUT …/decider`.
+- **After the last step** the round comes once more with `ended` as `finished`. The server keeps nothing, so
+  an app that wants to post the result sends it as a normal message.
 
 ### Dice and turns
 
