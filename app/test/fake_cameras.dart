@@ -1,3 +1,4 @@
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
@@ -38,6 +39,42 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   @override
   Future<List<CameraDevice>> devices() async => found;
 
+  @override
+  bool hasBackgrounds = false;
+
+  /// The one that is on.
+  @override
+  CameraDevice? device;
+  Behind behind = Behind.asItIs;
+
+  BackgroundState _background = BackgroundState.runs;
+  @override
+  BackgroundState get background => _background;
+  set background(BackgroundState state) {
+    _background = state;
+    all = [
+      for (final camera in _all)
+        camera.isMine
+            ? CallCamera(
+                personId: camera.personId,
+                isMine: true,
+                sign: state == BackgroundState.runs
+                    ? CameraSign.shown
+                    : CameraSign.heldBack,
+              )
+            : camera,
+    ];
+  }
+
+  /// How the background does in a camera that opens now.
+  BackgroundState opening = BackgroundState.runs;
+
+  @override
+  void tryBackgroundAgain() {
+    done.add('again');
+    background = BackgroundState.starting;
+  }
+
   /// What was done, in order.
   final done = <String>[];
   CallException? problem;
@@ -54,17 +91,27 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   Future<CameraPreview> open({
     CameraDevice? device,
     CameraQuality quality = CameraQuality.normal,
+    Behind behind = Behind.asItIs,
   }) async {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (problem case final problem?) throw problem;
-    done.add('open ${device?.id} ${quality.name}');
-    return last = FakePreview(this, device)..hasPicture.value = !isBlank;
+    final isInUse = hasBackgrounds && isOn && device == this.device;
+    done.add('${isInUse ? 'look at' : 'open'} ${device?.id} ${quality.name}');
+    return last = FakePreview(
+      this,
+      device,
+      behind: behind,
+      isInUse: isInUse,
+      background: hasBackgrounds ? ValueNotifier(opening) : null,
+    )..hasPicture.value = !isBlank;
   }
 
   @override
   Future<void> turnOn(CameraPreview preview) async {
     done.add('on');
     (preview as FakePreview).isSent = true;
+    device = preview.device;
+    behind = preview.behind;
     all = [
       const CallCamera(personId: 'me', isMine: true, sign: CameraSign.shown),
       ..._all.where((camera) => !camera.isMine),
@@ -118,13 +165,31 @@ class FakeCameras extends ChangeNotifier implements Cameras {
 }
 
 class FakePreview implements CameraPreview {
-  FakePreview(this._cameras, this.device);
+  FakePreview(
+    this._cameras,
+    this.device, {
+    required this.behind,
+    required this.isInUse,
+    required this.background,
+  });
 
   final FakeCameras _cameras;
   bool isSent = false;
 
   @override
   final CameraDevice? device;
+  @override
+  Behind behind;
+  @override
+  final bool isInUse;
+  @override
+  final ValueNotifier<BackgroundState>? background;
+  @override
+  void tryBackgroundAgain() {
+    _cameras.done.add('preview again');
+    background!.value = BackgroundState.starting;
+  }
+
   @override
   bool isMirrored = true;
   @override

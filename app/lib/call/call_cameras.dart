@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+// The kit makes streams only for what it opened itself.
+// ignore: implementation_imports
+import 'package:flutter_webrtc/src/native/media_stream_impl.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import 'call_encryption.dart';
@@ -44,12 +48,20 @@ class CallCameras extends ChangeNotifier
     implements Cameras {
   CallCameras({
     this.openCamera = GatedCamera.open,
+    this.hasBackgrounds = false,
     this._stopsOffScreen = false,
   }) {
     if (_stopsOffScreen) WidgetsBinding.instance.addObserver(this);
   }
 
-  final Future<GatedCamera> Function(CameraCaptureOptions options) openCamera;
+  final Future<GatedCamera> Function(
+    CameraCaptureOptions options,
+    Behind behind,
+  )
+  openCamera;
+
+  @override
+  final bool hasBackgrounds;
 
   /// Whether the camera goes off when the app leaves the screen, as on a phone.
   final bool _stopsOffScreen;
@@ -113,6 +125,16 @@ class CallCameras extends ChangeNotifier
   bool get isOn => _own != null;
 
   @override
+  CameraDevice? get device => _own?.device;
+
+  @override
+  BackgroundState get background =>
+      _own?.background?.value ?? BackgroundState.runs;
+
+  @override
+  void tryBackgroundAgain() => _own?.tryBackgroundAgain();
+
+  @override
   CameraEnd? get ended => _ended;
 
   @override
@@ -133,13 +155,18 @@ class CallCameras extends ChangeNotifier
     }
     final own = _own;
     _received?.update(_clock.elapsed);
+    final now = background;
     final isSending =
         own != null &&
         call != null &&
         call.encryption.hasKeys &&
         _isSending(own.track);
     _isOverdue = _overdue.update([
-      if (own != null && !isSending && (call?.isConnected() ?? false)) '',
+      if (own != null &&
+          !isSending &&
+          now == BackgroundState.runs &&
+          (call?.isConnected() ?? false))
+        '',
     ], _clock.elapsed).isNotEmpty;
     final all = [
       if (own != null && call != null)
@@ -148,6 +175,8 @@ class CallCameras extends ChangeNotifier
           isMine: true,
           sign: !call.isConnected()
               ? CameraSign.reconnecting
+              : now != BackgroundState.runs
+              ? CameraSign.heldBack
               : isSending
               ? CameraSign.shown
               : _isOverdue
@@ -167,12 +196,14 @@ class CallCameras extends ChangeNotifier
     if (listEquals(all, _all) &&
         listEquals(tracks, _tracks) &&
         may == _couldUse &&
+        now == _backgroundBefore &&
         _ended == _endedBefore) {
       return;
     }
     _all = List.unmodifiable(all);
     _tracks = tracks;
     _couldUse = may;
+    _backgroundBefore = now;
     _endedBefore = _ended;
     notifyListeners();
   }
@@ -180,6 +211,7 @@ class CallCameras extends ChangeNotifier
   // What the listeners know.
   List<Object?> _tracks = const [];
   bool _couldUse = false;
+  BackgroundState _backgroundBefore = BackgroundState.runs;
   CameraEnd? _endedBefore;
 
   bool _isSending(LocalTrack track) {
@@ -216,9 +248,10 @@ class CallCameras extends ChangeNotifier
     final own = _own;
     final sender = own?.track.sender;
     if (own == null || sender == null) return;
-    num? frames;
+    num? frames = own.track.background?.seen;
     try {
-      frames =
+      // Nothing is sent while the background doesn't run, and the camera works all the same.
+      frames ??=
           (await sender.getStats())
                   .where((report) => report.type == 'media-source')
                   .firstOrNull
@@ -240,6 +273,13 @@ class CallCameras extends ChangeNotifier
     if (track != null && track == _own?.track) {
       _end(mayUse ? CameraEnd.stopped : CameraEnd.notAllowed);
     }
+  }
+
+  /// Our own camera is muted while what is behind the person doesn't run. Otherwise it was
+  /// the media server.
+  void onMuted(Track? track) {
+    if (track is GatedCamera && !track.isMutedByOthers) return;
+    lost(track);
   }
 
   void onHeld(TrackPublication publication, {required bool isHeld}) {
@@ -285,7 +325,14 @@ class CallCameras extends ChangeNotifier
   Future<CameraPreview> open({
     CameraDevice? device,
     CameraQuality quality = CameraQuality.normal,
+    Behind behind = Behind.asItIs,
   }) async {
+    // Many systems open a camera only once.
+    if (_own case final own? when device != null && device == own.device) {
+      if (own.track.background case final background?) {
+        return _look(own, background, behind);
+      }
+    }
     final wanted = quality.within(maxHeight);
     final GatedCamera track;
     try {
@@ -296,6 +343,7 @@ class CallCameras extends ChangeNotifier
             dimensions: VideoDimensions(wanted.width, wanted.height),
           ),
         ),
+        behind,
       );
     } catch (error) {
       final problem = isCameraBlocked(error)
@@ -324,10 +372,38 @@ class CallCameras extends ChangeNotifier
     return own;
   }
 
+  Future<CameraPreview> _look(
+    _OwnCamera own,
+    CameraBackground background,
+    Behind behind,
+  ) async {
+    const problem = CameraException(
+      'Could not show the camera.',
+      CameraProblem.noPicture,
+    );
+    final look = background.look(behind);
+    if (look == null) throw problem;
+    final shown = _Look(own, look);
+    try {
+      await shown.start();
+    } catch (_) {
+      await shown.close();
+      throw problem;
+    }
+    return shown;
+  }
+
   @override
   Future<void> turnOn(CameraPreview preview) async {
-    final own = preview as _OwnCamera;
     final call = _call;
+    if (preview is _Look) {
+      final mayGoOn = call != null && mayUse && _own == preview.own;
+      if (mayGoOn) preview.look.use();
+      await preview.close();
+      if (mayGoOn) return;
+      throw const CallException('Your camera is off by now. Turn it on again.');
+    }
+    final own = preview as _OwnCamera;
     if (call == null || !mayUse) {
       await own.close();
       throw const CallException('You may not use a camera here.');
@@ -341,6 +417,7 @@ class CallCameras extends ChangeNotifier
     final before = _own;
     _own = own;
     _ended = null;
+    own.background?.addListener(() => _onBackground(own));
     _change();
     Object? problem;
     await _inTurn(() async {
@@ -358,6 +435,34 @@ class CallCameras extends ChangeNotifier
     _ended = null;
     _change();
     throw const CallException('Could not turn on the camera. Try again.');
+  }
+
+  void _onBackground(_OwnCamera own) {
+    if (_own != own) return;
+    unawaited(_hold(own));
+    _change();
+  }
+
+  /// Tells the others that there is no picture, and when there is one again. The guard holds
+  /// the pictures back by itself, and doesn't wait for this.
+  Future<void> _hold(_OwnCamera own) async {
+    bool isWrong() =>
+        _own == own &&
+        own.isPublished &&
+        own.track.muted != (background != BackgroundState.runs);
+    if (own.isTelling) return;
+    own.isTelling = true;
+    try {
+      while (isWrong()) {
+        own.track.muted
+            ? await own.track.unmuteByPerson()
+            : await own.track.muteByPerson();
+      }
+    } catch (_) {
+      // The connection is being rebuilt. The next change tells them.
+    } finally {
+      own.isTelling = false;
+    }
   }
 
   Future<void> _publish(CameraCall call, _OwnCamera own) async {
@@ -382,6 +487,8 @@ class CallCameras extends ChangeNotifier
     if (codec != 'vp8' || call.room.roomOptions.dynacast) {
       throw StateError('The media server wants another codec.');
     }
+    own.isPublished = true;
+    unawaited(_hold(own));
   }
 
   /// How to send a camera: in two or three sizes, so that nobody receives more than they
@@ -509,8 +616,37 @@ class CallCameras extends ChangeNotifier
   }
 }
 
+/// A picture of this person's camera on their own screen.
+abstract class _Shown implements CameraPreview {
+  final _renderer = rtc.RTCVideoRenderer();
+
+  rtc.MediaStream get _stream;
+
+  @override
+  final hasPicture = ValueNotifier(false);
+
+  Future<void> start() async {
+    await _renderer.initialize();
+    _renderer
+      ..onResize = _look
+      ..onFirstFrameRendered = _look
+      ..srcObject = _stream;
+  }
+
+  void _look() => hasPicture.value = _renderer.videoWidth > 0;
+
+  @override
+  Widget get picture => rtc.RTCVideoView(_renderer, mirror: isMirrored);
+
+  void _letGo() {
+    _renderer.onResize = _renderer.onFirstFrameRendered = null;
+    _renderer.srcObject = null;
+    _renderer.dispose().ignore();
+  }
+}
+
 /// This person's camera, from the moment that they see it.
-class _OwnCamera implements CameraPreview {
+class _OwnCamera extends _Shown {
   _OwnCamera(this.track, this.device, this.quality, {required this._onClosed});
 
   final GatedCamera track;
@@ -519,38 +655,41 @@ class _OwnCamera implements CameraPreview {
   final CameraQuality quality;
   final void Function(_OwnCamera own) _onClosed;
 
-  final _renderer = rtc.RTCVideoRenderer();
-
   /// Whether it is for others too.
   bool isSent = false;
+  bool isPublished = false;
   bool _isBack = false;
+
+  /// Whether the others are being told that the picture comes or goes.
+  bool isTelling = false;
 
   num? frames;
   int quietLooks = 0;
 
   @override
-  final hasPicture = ValueNotifier(false);
+  rtc.MediaStream get _stream => track.mediaStream;
 
   /// What the camera really gives, which can be less than what we asked for.
   VideoDimensions get size => _renderer.videoWidth > 0
       ? VideoDimensions(_renderer.videoWidth, _renderer.videoHeight)
       : VideoDimensions(quality.width, quality.height);
 
-  Future<void> start() async {
-    await _renderer.initialize();
-    _renderer
-      ..onResize = _look
-      ..onFirstFrameRendered = _look
-      ..srcObject = track.mediaStream;
-  }
-
-  void _look() => hasPicture.value = _renderer.videoWidth > 0;
-
   @override
   bool get isMirrored => !_isBack;
 
   @override
-  Widget get picture => rtc.RTCVideoView(_renderer, mirror: isMirrored);
+  bool get isInUse => false;
+
+  @override
+  Behind get behind => track.background?.behind ?? Behind.asItIs;
+  @override
+  set behind(Behind behind) => track.background?.behind = behind;
+
+  @override
+  ValueListenable<BackgroundState>? get background => track.background?.state;
+
+  @override
+  void tryBackgroundAgain() => track.background?.again();
 
   @override
   Future<void> turnAround() async {
@@ -571,9 +710,53 @@ class _OwnCamera implements CameraPreview {
   Future<void> _stop() async {
     _onClosed(this);
     await track.stop();
-    _renderer.onResize = _renderer.onFirstFrameRendered = null;
-    _renderer.srcObject = null;
-    _renderer.dispose().ignore();
+    _letGo();
+  }
+}
+
+/// The camera that is on, as this person alone sees it, to change what is behind them.
+class _Look extends _Shown {
+  _Look(this.own, this.look)
+    : _stream = MediaStreamNative(look.streamId, 'local');
+
+  final _OwnCamera own;
+  final CameraLook look;
+  @override
+  final rtc.MediaStream _stream;
+  bool _isClosed = false;
+
+  @override
+  CameraDevice? get device => own.device;
+  @override
+  bool get isMirrored => own.isMirrored;
+  @override
+  bool get isInUse => true;
+
+  @override
+  Behind get behind => look.behind;
+  @override
+  set behind(Behind behind) => look.behind = behind;
+
+  @override
+  ValueListenable<BackgroundState> get background => look.state;
+
+  @override
+  void tryBackgroundAgain() => look.again();
+
+  @override
+  Future<void> turnAround() async {}
+
+  @override
+  Future<void> close() async {
+    if (_isClosed) return;
+    _isClosed = true;
+    look.end();
+    _letGo();
+    try {
+      await _stream.dispose();
+    } catch (_) {
+      // It carries nothing any more.
+    }
   }
 }
 
@@ -649,4 +832,7 @@ class _PictureState extends State<_Picture> {
 }
 
 /// The cameras of this computer or phone.
-CallCameras camerasHere() => CallCameras(stopsOffScreen: Platform.isAndroid);
+CallCameras camerasHere() => CallCameras(
+  hasBackgrounds: CameraBackground.isSupported,
+  stopsOffScreen: Platform.isAndroid,
+);

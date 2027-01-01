@@ -68,6 +68,9 @@ class ReceivedCameras {
         if (people.contains(person.identity))
           for (final publication in person.videoTrackPublications)
             if (isCamera(publication) &&
+                // It is on, but sends nothing now. So it looks as if it was off, and its
+                // last picture doesn't stay.
+                !publication.muted &&
                 publication.encryptionType != EncryptionType.kNone)
               person.identity: publication,
     };

@@ -2266,6 +2266,7 @@ class Session extends ChangeNotifier {
       cameras.isOn,
       cameras.mayUse,
       cameras.ended,
+      cameras.background,
       cameras.all
           .where((camera) => camera.sign == CameraSign.problem)
           .map((camera) => camera.personId)

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../call/camera_access.dart';
 import '../call/cameras.dart';
 import '../screens/encryption_sign.dart' show CheckingRing;
 import '../state/settings.dart';
+import '../permissions/role_colour.dart' show ColourSwatch;
 import '../theme/palette.dart';
 import '../ui/device_watch.dart';
 import 'camera_choices.dart';
@@ -16,6 +18,7 @@ import 'camera_choices.dart';
 class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
   OwnCamera(this._cameras, this._settings) {
     WidgetsBinding.instance.addObserver(this);
+    _cameras.addListener(_onCameras);
     _watch = DeviceWatch(_cameras.devices, _onDevices, onLook: _onLook);
   }
 
@@ -43,8 +46,65 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
 
   CameraProblem? get problem => _problem;
   Widget? get picture => hasPicture ? _preview!.picture : null;
-  bool get hasPicture => _preview?.hasPicture.value ?? false;
+
+  /// Not one from before, while what is behind the person doesn't run.
+  bool get hasPicture =>
+      background == BackgroundState.runs &&
+      (_preview?.hasPicture.value ?? false);
   bool get isMirrored => _preview?.isMirrored ?? true;
+
+  /// Whether others see this camera already. They go on seeing it as before.
+  bool get isInUse => _preview?.isInUse ?? false;
+
+  // What is behind the person
+
+  /// Whether there is a choice.
+  bool get hasBackgrounds => _cameras.hasBackgrounds;
+
+  late BehindMe _behindMe = hasBackgrounds
+      ? _settings.behindMe
+      : BehindMe.asItIs;
+  BehindMe get behindMe => _behindMe;
+  late BehindColour _behindColour = _settings.behindColour;
+  BehindColour get behindColour => _behindColour;
+
+  /// How it does in the picture here.
+  BackgroundState get background =>
+      _preview?.background?.value ?? BackgroundState.runs;
+
+  Behind get _behind => switch (_behindMe) {
+    BehindMe.asItIs => Behind.asItIs,
+    BehindMe.blurred => Behind.blurred,
+    BehindMe.oneColour => Behind.color(_behindColour.rgb),
+  };
+
+  void chooseBehind(BehindMe behind, [BehindColour? colour]) {
+    _behindMe = behind;
+    _behindColour = colour ?? _behindColour;
+    final preview = _preview;
+    // While others see something else, it counts once they see this.
+    if (!isInUse) _remember();
+    if (preview != null && preview.background == null) {
+      open();
+    } else {
+      preview?.behind = _behind;
+    }
+    notifyListeners();
+  }
+
+  void _remember() => _settings
+    ..behindMe = _behindMe
+    ..behindColour = _behindColour;
+
+  void tryBackgroundAgain() {
+    _preview?.tryBackgroundAgain();
+    notifyListeners();
+  }
+
+  /// A look at the camera that is on ends with it.
+  void _onCameras() {
+    if (isInUse && !_cameras.isOn) open();
+  }
 
   void _onDevices() {
     if (_wasTaken) return;
@@ -58,10 +118,13 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
       final usual =
           devices.where((one) => one.id == _settings.cameraId).firstOrNull ??
           devices.firstOrNull;
-      // To change it, begin with another. Many systems open a camera only once.
-      _chosen = _cameras.isOn
-          ? devices.where((one) => one != usual).firstOrNull ?? usual
-          : usual;
+      // To change it, begin with the one that is on if that can be looked at, and else with
+      // another. Many systems open a camera only once.
+      _chosen = !_cameras.isOn
+          ? usual
+          : (hasBackgrounds ? _cameras.device : null) ??
+                devices.where((one) => one != usual).firstOrNull ??
+                usual;
     }
     _chosen != before ? open() : _openAgain();
     notifyListeners();
@@ -128,6 +191,7 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
         preview = await _cameras.open(
           device: _chosen,
           quality: _settings.cameraQuality,
+          behind: _behind,
         );
       } on CameraException catch (error) {
         problem = error.problem;
@@ -138,12 +202,19 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
         await preview?.close();
         continue;
       }
+      // The person can have chosen something else meanwhile.
+      if (preview != null && preview.behind != _behind) {
+        preview.behind = _behind;
+      }
       preview?.hasPicture.addListener(_onPicture);
+      preview?.background?.addListener(_onPicture);
       _preview = preview;
       _patience?.cancel();
       if (preview != null) {
         _patience = Timer(const Duration(seconds: 5), () {
           if (_preview != preview || hasPicture) return;
+          // Then the camera does work.
+          if (background case .tooSlow || .stopped) return;
           _problem = CameraProblem.noPicture;
           notifyListeners();
         });
@@ -157,15 +228,21 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
     final preview = _preview;
     if (preview == null) return;
     _preview = null;
-    preview.hasPicture.removeListener(_onPicture);
+    _forget(preview);
     if (!_isDisposed) notifyListeners();
     await preview.close();
+  }
+
+  void _forget(CameraPreview preview) {
+    preview.hasPicture.removeListener(_onPicture);
+    preview.background?.removeListener(_onPicture);
   }
 
   /// Hands over the camera to be sent. Null if there is none.
   CameraPreview? take() {
     final preview = _preview;
-    preview?.hasPicture.removeListener(_onPicture);
+    if (preview != null) _forget(preview);
+    if (isInUse) _remember();
     _preview = null;
     _wasTaken = preview != null;
     return preview;
@@ -198,6 +275,7 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _isDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    _cameras.removeListener(_onCameras);
     _watch.dispose();
     _patience?.cancel();
     unawaited(_drop());
@@ -273,7 +351,8 @@ class OwnCameraView extends StatelessWidget {
               icon: const Icon(Icons.cameraswitch_outlined),
               label: const Text('Turn around'),
             )
-          else
+          else ...[
+            if (camera.hasBackgrounds) BehindYou(camera: camera),
             InputDecorator(
               decoration: const InputDecoration(labelText: 'Camera'),
               child: DropdownButtonHideUnderline(
@@ -301,6 +380,7 @@ class OwnCameraView extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       );
     },
@@ -321,8 +401,28 @@ class _Instead extends StatelessWidget {
       onPressed: camera.open,
       child: const Text('Try again'),
     );
+    final leaveIt = camera.isInUse
+        ? 'Others still see you as before.'
+        : 'Show your room as it is, or leave the camera off.';
+    final tryAgain = OutlinedButton.icon(
+      onPressed: camera.tryBackgroundAgain,
+      icon: const Icon(Icons.repeat),
+      label: const Text('Try again'),
+    );
+    final name = nameOfBehind(camera.behindMe);
     final (title, text, button) = switch (camera.problem) {
-      null => (null, 'Starting your camera', null),
+      null => switch (camera.background) {
+        .runs => (null, 'Starting your camera', null),
+        .starting => (
+          'Starting the $name',
+          camera.isInUse
+              ? 'Others still see you as before.'
+              : 'Nobody sees you yet.',
+          null,
+        ),
+        .tooSlow => ('This computer is too slow for it', leaveIt, tryAgain),
+        .stopped => ('The $name has stopped', leaveIt, tryAgain),
+      },
       CameraProblem.noPicture => (
         'No picture from this camera',
         isAndroid
@@ -353,6 +453,9 @@ class _Instead extends StatelessWidget {
         null,
       ),
     };
+    final isStarting =
+        camera.problem == null &&
+        (camera.background == .runs || camera.background == .starting);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -362,10 +465,18 @@ class _Instead extends StatelessWidget {
           child: Column(
             spacing: 8,
             children: [
-              if (title == null)
+              if (isStarting)
                 CheckingRing(colour: palette.muted, size: 24)
-              else ...[
-                Icon(Icons.videocam_off_outlined, color: palette.muted),
+              else
+                Icon(
+                  camera.problem == null
+                      ? Icons.warning_amber_rounded
+                      : Icons.videocam_off_outlined,
+                  color: camera.problem == null
+                      ? palette.danger
+                      : palette.muted,
+                ),
+              if (title != null)
                 Text(
                   title,
                   textAlign: TextAlign.center,
@@ -374,7 +485,6 @@ class _Instead extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-              ],
               Text(
                 text,
                 textAlign: TextAlign.center,
@@ -385,6 +495,72 @@ class _Instead extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// What the app calls it in the middle of a sentence.
+String nameOfBehind(BehindMe behind) =>
+    behind == BehindMe.oneColour ? 'plain color' : 'blur';
+
+/// The choice of what others see behind this person, and what it can't do.
+class BehindYou extends StatelessWidget {
+  const BehindYou({super.key, required this.camera});
+
+  final OwnCamera camera;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = TextStyle(fontSize: 15, color: context.palette.muted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Semantics(
+          header: true,
+          child: const Text('Behind you', style: TextStyle(fontSize: 15)),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (behind, words) in const [
+              (BehindMe.asItIs, 'As it is'),
+              (BehindMe.blurred, 'Blurred'),
+              (BehindMe.oneColour, 'One color'),
+            ])
+              ChoiceChip(
+                label: Text(words),
+                selected: camera.behindMe == behind,
+                onSelected: (_) => camera.chooseBehind(behind),
+              ),
+          ],
+        ),
+        if (camera.behindMe == BehindMe.oneColour)
+          Wrap(
+            children: [
+              for (final colour in BehindColour.values)
+                ColourSwatch(
+                  name: colour.words,
+                  colour: Color(0xFF000000 | colour.rgb),
+                  isPicked: camera.behindColour == colour,
+                  onTap: () => camera.chooseBehind(BehindMe.oneColour, colour),
+                ),
+            ],
+          ),
+        Semantics(
+          liveRegion: true,
+          child: Text(switch (camera.behindMe) {
+            BehindMe.asItIs => 'Everyone in the call sees your room.',
+            BehindMe.blurred =>
+              'What you hold and people behind you can still show clearly, and '
+                  'so can parts of your room.',
+            BehindMe.oneColour =>
+              'Hides the most. What you hold and people behind you can still '
+                  'show, and so can parts of your room.',
+          }, style: muted),
+        ),
+      ],
     );
   }
 }
