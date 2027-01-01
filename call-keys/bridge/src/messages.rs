@@ -928,6 +928,19 @@ impl MessageStore {
         Ok(StoredPage { entries, has_older: page.has_older })
     }
 
+    /// Messages with files, but no voice messages, the newest first. Fewer than `most` means
+    /// that there are no more.
+    pub fn with_files(
+        &self,
+        conversation: String,
+        before: Option<i64>,
+        most: u32,
+    ) -> Answer<Vec<StoredMessage>> {
+        let before = before.map(number).transpose()?;
+        let found = self.library()?.with_files(id(&conversation)?, before, most)?;
+        Ok(found.into_iter().map(StoredMessage::from).collect())
+    }
+
     pub fn message(&self, conversation: String, message: String) -> Answer<Option<StoredMessage>> {
         let found = self.library()?.message(id(&conversation)?, id(&message)?)?;
         Ok(found.map(StoredMessage::from))

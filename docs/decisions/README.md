@@ -35,3 +35,4 @@ decision, and what follows from it.
 | [0026](0026-evening-server-trusted-by-fingerprint.md) | Trust an evening's server by the fingerprint in its invite | Proposed |
 | [0027](0027-move-as-a-planned-takeover.md) | Move a server as a planned takeover, in a file for one machine | Proposed |
 | [0028](0028-look-at-a-copy-through-the-real-server.md) | Look at a copy only through the real server | Proposed |
+| [0030](0030-step-in-with-a-way-back.md) | Let a picked member step in, slowly and with a way back | Proposed |
