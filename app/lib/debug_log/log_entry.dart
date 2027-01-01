@@ -161,6 +161,7 @@ final class SafeText {
     'leave',
     'let-in',
     'limits',
+    'line',
     'live',
     'lockdown',
     'log',

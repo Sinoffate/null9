@@ -834,6 +834,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
+    app.lines.keep_only(id, &people);
     knocks::update(app, id, &people);
     if let Room::Conversation(id) = room {
         direct::follow_call(app, id, &people).await;
