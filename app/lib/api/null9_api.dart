@@ -370,6 +370,9 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
   Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
 

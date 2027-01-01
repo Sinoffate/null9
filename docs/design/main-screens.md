@@ -1043,6 +1043,32 @@ over other apps, because that takes a permission to draw over everything.
 
 ![The campfire on a phone, during a call](android-campfire.png)
 
+### Arcade hall
+
+![A hall of lit machines, the one of the call with people at both sides](desktop-arcade.png)
+
+- Each voice channel is a machine. The one of the call stands in front, with its people at both
+  sides, and the others are in rows behind it. The whole hall scrolls.
+- Only "Join" joins a call. Clicks on a machine or a person never do. The glass says how many
+  people are there and who records.
+- Someone who shares a screen has it on the glass of their machine. It plays there once this
+  person watches it, and never by itself. A share outside of their call is on a screen on the
+  wall, in front of all machines, also when it comes from another server.
+- The machine of the call stays in front, with its people, while another server is open.
+- The account decides what each person wears, so it is the same for everybody. This person has a
+  white shirt with a yellow stripe. A click on someone else opens the usual menu.
+- Whoever talks has a sign of sound waves and an open mouth. Mutes, recordings and warnings have
+  the usual signs. In a full call the places go as on the old radio.
+- Text channels are signs on the wall. Those with something new are lit and get a place first.
+- The usual panel about the call and the four buttons stand below the hall. The buttons stay in
+  place when someone shares a screen.
+- Lamps go round the machine of the call, and whoever talks stands on their toes. Both only move
+  while someone in the call talks, as the fish of the dive.
+- On a phone the people stand in front of their machine, and the signs slide sideways above.
+- The machines can't be played. Nothing in the hall is from a real game.
+
+![The arcade hall on a phone, during a call](android-arcade.png)
+
 ### Role-playing game
 
 ![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
@@ -1230,6 +1256,41 @@ least eight letters fit, because the tag has their number. The sign of a warning
 little height is left, the monitors are only names at the top, and the street scrolls.
 
 ![Power lines on a phone, during a call](android-power-lines.png)
+
+### Starship bridge
+
+![The bridge of a starship with four made-up creatures at their desks, and a shared screen on the main screen](desktop-starship-bridge.png)
+
+- Voice channels are the decks of a ship. "Join" on a deck is the only way to join a call, and the
+  deck says first who records. "Look" stands there where a person may not join. The number of a
+  deck is only its place in the list, so a screen reader leaves it out.
+- Everyone in this person's call sits at a desk on the bridge. This person has the red chair. The
+  look of a creature comes only from the account's id. Whoever talks has the sign of sound waves and
+  lights on the desk that move. Mutes, recordings and warnings have the usual signs.
+- They stay there while another server is open, as in every interface with people. Their menu then
+  has only the volume, because the rest of it would act on the server on screen.
+- The desks are as large as the window lets them be. In a full call the places go as on the old
+  radio. A long name is cut on a desk, and is whole when pointed at, for a screen reader and in
+  the menu of the person.
+- What this person watches is on the main screen, with the same picture, checks, questions and
+  buttons as the [usual page](#watching-a-shared-screen). "Watch" is the only way to start, and
+  several screens are in a menu, which also leads to all of them side by side. Without anything to
+  watch, there are stars.
+- Text channels are the log. Amber means something new. The log can be closed for a larger bridge.
+- Mute, deafen and leave stay where they are when someone shares or a warning appears. What is
+  shared has a card between them and the panel about the call, or above both in a narrow window.
+- Stars and lights move only while someone in the call talks, as the fish of the dive.
+
+On a phone the log, the bridge and the decks are below each other. Held sideways during a call, the
+bridge comes first, and the log is one row that slides sideways.
+
+![The starship bridge on a phone, during a call](android-starship-bridge.png)
+
+![The starship bridge on a phone held sideways](android-starship-bridge-sideways.png)
+
+The main screen is `app/lib/interfaces/scene_screen.dart`, and any interface can have one. It asks
+for a stream only through `InterfaceHost.watch`. `CallDock.holdsButtonsStill` keeps the buttons in
+their place.
 
 ## When something is missing or wrong
 

@@ -255,6 +255,7 @@ void main() {
 
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);
+    await findOnLook(tester, find.textContaining('easy to read'));
     expect(find.textContaining('easy to read'), findsOneWidget);
     settings.look = Look.standard.copyWith(text: Look.standard.background);
     await tester.pumpAndSettle();

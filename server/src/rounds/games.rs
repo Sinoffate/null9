@@ -1,5 +1,5 @@
-//! The small games in a call, as kinds of rounds. Their rules are in `four.rs`, `quiz.rs` and
-//! `bingo.rs`.
+//! The small games in a call, as kinds of rounds. Their rules are in `four.rs`, `quiz.rs`,
+//! `bingo.rs` and `pick_ban.rs`.
 
 use sqlx::PgConnection;
 
@@ -241,6 +241,72 @@ async fn bingo(
     let now = Instant::now();
     app.rounds.play(place, now, |kind| match kind {
         Kind::Bingo(bingo) => change(bingo, now),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tosses the coin at once.
+pub async fn start_pick_ban(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(new): Json<pick_ban::New>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "pick and ban", |people, now| {
+        Ok(Kind::PickAndBan(PickBan::start(new, &people, pick_ban::toss_coin(), now)?))
+    })
+    .await
+}
+
+/// A name, by its place in the list, for the step that the person had in front of them.
+#[derive(Deserialize)]
+pub struct Choice<Name> {
+    step: usize,
+    name: Name,
+}
+
+/// Shows the own team what someone is about to choose.
+pub async fn look(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Choice { step, name }): Json<Choice<Option<usize>>>,
+) -> Result<StatusCode> {
+    app.limits.round_look(caller.user_id)?;
+    pick_ban(&app, &caller, place, |game, now| game.look(caller.user_id, step, name, now)).await
+}
+
+pub async fn choose(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Choice { step, name }): Json<Choice<usize>>,
+) -> Result<StatusCode> {
+    app.limits.round_answer(caller.user_id)?;
+    pick_ban(&app, &caller, place, |game, now| {
+        game.choose(caller.user_id, step, name, now).map(|()| true)
+    })
+    .await
+}
+
+/// Takes over from a teammate who is gone.
+pub async fn decide(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    app.limits.round_answer(caller.user_id)?;
+    pick_ban(&app, &caller, place, |game, now| game.decide(caller.user_id, now).map(|()| true))
+        .await
+}
+
+async fn pick_ban(
+    app: &App,
+    caller: &Caller,
+    Path(place): Place,
+    change: impl FnOnce(&mut PickBan, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::PickAndBan(game) => change(game, now),
         _ => Err(OVER),
     })?;
     Ok(StatusCode::NO_CONTENT)

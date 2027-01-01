@@ -57,7 +57,7 @@ For [#838](https://github.com/Sinoffate/null9/issues/838).
 
 - **A paste that is too long and may not be a file** stays in the box, with how many characters are too many. "Send" waits until it fits.
 - **Signs that hide or turn text** show as a mark with their number and what they do. "Copy" copies the text without
-  the marks, and leaves these signs in it.
+  the marks. It also leaves out the signs that turn text and those that a terminal acts on, so that pasting it presses no keys.
 - **A link to a line** reads the same for a hidden channel and a deleted message.
 
 ![The paste, the file, all of it and one line on Android](android-paste.png)

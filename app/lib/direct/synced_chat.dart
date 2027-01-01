@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -8,6 +9,8 @@ import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import '../files/outgoing_file.dart';
 import '../random_id.dart';
+import '../voice_messages/voice_draft.dart';
+import '../voice_messages/voice_file.dart';
 import 'direct_messages.dart';
 import 'line_sync.dart';
 import 'synced_direct.dart';
@@ -387,6 +390,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   String draft = '';
   @override
   final draftFiles = ValueNotifier<List<OutgoingFile>>([]);
+  @override
+  final voiceDraft = ValueNotifier<VoiceDraft?>(null);
 
   @override
   void send(
@@ -508,6 +513,12 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         body: one.body.isEmpty ? null : one.body,
         replyTo: one.replyTo,
         files: [for (final file in one.files) one.sealed[file]!],
+        voiceMs: switch (one.files) {
+          [final file] when one.body.isEmpty => claimedLength(
+            SharedFile(id: '', name: file.name, size: file.size),
+          )?.inMilliseconds,
+          _ => null,
+        },
       ),
       now: nowMs(),
     );
@@ -521,6 +532,10 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     _unwritten.addAll(other._unwritten);
     other._unwritten.clear();
     if (draft.isEmpty) draft = other.draft;
+    if (voiceDraft.value == null) {
+      voiceDraft.value = other.voiceDraft.value;
+      other.voiceDraft.value = null;
+    }
     other.wasDropped();
   }
 
@@ -637,7 +652,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   void markRead() {
     final (id, stored) = (line?.id, _stored);
     if (id == null || stored == null || stored.unread == 0) return;
-    _direct.readUpTo(id, stored.number);
+    // In one that only came with a copy, this device has read nothing itself.
+    _direct.readUpTo(id, max(stored.number, _newestShown));
   }
 
   // Who is in it.
@@ -718,6 +734,14 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     await _direct.store.empty(conversation: _there.id);
     await refresh();
   });
+
+  /// Ends what is recorded here.
+  void throwVoiceAway() {
+    final thrown = voiceDraft.value;
+    voiceDraft.value = null;
+    thrown?.stop();
+    thrown?.dispose();
+  }
 
   /// It is gone from this device too.
   void wasDropped() {
