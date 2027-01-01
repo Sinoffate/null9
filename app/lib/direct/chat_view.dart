@@ -81,7 +81,11 @@ class _ChatViewState extends State<ChatView> {
   void _onChange() {
     final before = _holdBefore;
     final now = _holdBefore = _chat.hold;
-    if (before is! HoldNewDevice || now != null || !mounted) return;
+    if (before is! HoldNewDevice && before is! HoldReturned ||
+        now != null ||
+        !mounted) {
+      return;
+    }
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -219,10 +223,7 @@ class _ChatViewState extends State<ChatView> {
           iconColor: palette.muted,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           minimumSize: const Size(48, 28),
-          textStyle: const TextStyle(
-            fontFamily: Palette.textFont,
-            fontSize: 15,
-          ),
+          textStyle: TextStyle(fontFamily: palette.buttonFont, fontSize: 15),
         ),
         onPressed: () => unawaited(showWhoCanRead(context, _session, _chat)),
         icon: const Icon(Icons.lock_outline, size: 16),

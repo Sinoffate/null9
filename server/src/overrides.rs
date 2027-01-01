@@ -22,6 +22,7 @@ use crate::{
     layers::Layer,
     log::Entry,
     permissions::{Permissions, Rules},
+    place_roles::{self, Settings},
     previews::{self, Trial},
     roles, temporary,
 };
@@ -42,6 +43,26 @@ impl Place {
         match self {
             Place::Channel(id) => (Some(id), None),
             Place::Group(id) => (None, Some(id)),
+        }
+    }
+
+    /// Fails with `NotFound` when it is not in this server.
+    pub async fn require_in(self, db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+        let id = match self {
+            Place::Group(id) => return require_group(db, server_id, id).await,
+            Place::Channel(id) => id,
+        };
+        sqlx::query_scalar::<_, i32>("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2")
+            .bind(id)
+            .bind(server_id)
+            .fetch_one(db)
+            .await?;
+        Ok(())
+    }
+
+    pub fn id(self) -> Uuid {
+        match self {
+            Place::Channel(id) | Place::Group(id) => id,
         }
     }
 }
@@ -236,13 +257,7 @@ impl Change {
         // Seeing the settings there takes as much as listing them.
         let source = match (from.channel_id, from.group_id) {
             (Some(id), None) => {
-                sqlx::query_scalar::<_, i32>(
-                    "SELECT 1 FROM channels WHERE id = $1 AND server_id = $2",
-                )
-                .bind(id)
-                .bind(access.server_id)
-                .fetch_one(&mut *db)
-                .await?;
+                Place::Channel(id).require_in(db, access.server_id).await?;
                 access.require_in(id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
                 in_force(db, id).await?
             }
@@ -291,14 +306,14 @@ async fn set_in_channel(
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
     temporary::keep_following(&mut tx, channel_id).await?;
-    let before = in_force(&mut tx, channel_id).await?;
+    let before = Settings::of_channel(&mut tx, channel_id).await?;
     stop_following(&mut tx, &[channel_id]).await?;
     let held = access.channel(channel_id);
-    for change in change.list(&mut tx, &access, &before).await? {
+    for change in change.list(&mut tx, &access, &before.overrides).await? {
         write(&mut tx, &access, Place::Channel(channel_id), held, &change).await?;
     }
     events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
-    let after = in_force(&mut tx, channel_id).await?;
+    let after = Settings::of_channel(&mut tx, channel_id).await?;
     previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
 }
 
@@ -314,13 +329,13 @@ async fn set_in_group(
     let access = lock(&mut tx, server_id, caller).await?;
     require_group(&mut tx, server_id, group_id).await?;
     access.require_in(group_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
-    let before = stored(&mut tx, group_id).await?;
+    let before = Settings::of_group(&mut tx, group_id).await?;
     let held = access.group(group_id);
-    for change in change.list(&mut tx, &access, &before).await? {
+    for change in change.list(&mut tx, &access, &before.overrides).await? {
         write(&mut tx, &access, Place::Group(group_id), held, &change).await?;
     }
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
-    let after = stored(&mut tx, group_id).await?;
+    let after = Settings::of_group(&mut tx, group_id).await?;
     previews::finish(tx, &access, trial, &before, &after, Place::Group(group_id)).await
 }
 
@@ -385,7 +400,7 @@ pub async fn write(
         }
     }
     let old = old.unwrap_or_default();
-    require_change(db, access, held, subject, old, new).await?;
+    require_change(db, access, place, held, subject, old, new).await?;
 
     sqlx::query(
         "DELETE FROM overrides
@@ -452,11 +467,12 @@ pub async fn insert_fresh(
 ) -> Result<Vec<Entry>> {
     // The rank of a role counts the same everywhere, so it is looked up once.
     let mut ranked = HashSet::new();
-    for Fresh { role_id, rules, .. } in &all {
+    for Fresh { place, role_id, rules } in &all {
         require_possible(*rules)?;
         let subject = Subject::Role(*role_id);
         if ranked.insert(*role_id) {
-            require_change(db, access, access.server, subject, Rules::default(), *rules).await?;
+            let (old, held) = (Rules::default(), access.server);
+            require_change(db, access, *place, held, subject, old, *rules).await?;
         } else {
             require_grantable(access.server, rules.allow | rules.deny)
                 .map_err(|error| blocked(error, subject))?;
@@ -488,12 +504,13 @@ pub async fn insert_fresh(
 async fn require_change(
     db: &mut PgConnection,
     access: &Access,
+    place: Place,
     held: Permissions,
     subject: Subject,
     old: Rules,
     new: Rules,
 ) -> Result<()> {
-    let checked = check_change(db, access, held, subject, old, new).await;
+    let checked = check_change(db, access, place, held, subject, old, new).await;
     checked.map_err(|error| blocked(error, subject))
 }
 
@@ -512,6 +529,7 @@ fn blocked(error: Error, subject: Subject) -> Error {
 async fn check_change(
     db: &mut PgConnection,
     access: &Access,
+    place: Place,
     held: Permissions,
     subject: Subject,
     old: Rules,
@@ -519,7 +537,8 @@ async fn check_change(
 ) -> Result<()> {
     match subject {
         Subject::Role(id) => {
-            access.require_above(roles::find(db, access.server_id, id).await?.position)?;
+            let position = roles::find(db, access.server_id, id).await?.position;
+            access.require_above_in(place.id(), position)?;
         }
         Subject::Person(id) if id == access.user_id => {
             // Someone who became the owner may tidy up what was set for them before.
@@ -527,12 +546,13 @@ async fn check_change(
                 return Err(Error::Forbidden("You cannot change an exception for yourself."));
             }
         }
-        Subject::Person(id) => access.require_above_member(db, id).await?,
+        Subject::Person(id) => access.require_above_member_in(db, place, id).await?,
     }
     require_grantable(held, (old.allow ^ new.allow) | (old.deny ^ new.deny))
 }
 
-/// Drops a channel's own overrides, so that it uses those of `group_id`. The caller
+/// Drops a channel's own overrides, and the roles held only there, so that it uses those of
+/// `group_id`. The caller
 /// must be allowed to make each change that this comes down to. Whoever calls this
 /// also stores the channel's new group.
 pub async fn follow(
@@ -549,15 +569,17 @@ pub async fn follow(
         let before = old.get(&subject).copied().unwrap_or_default();
         let after = new.get(&subject).copied().unwrap_or_default();
         if before != after {
-            require_change(db, access, held, subject, before, after).await?;
+            let place = Place::Channel(channel_id);
+            require_change(db, access, place, held, subject, before, after).await?;
         }
     }
+    place_roles::follow(db, access, channel_id, group_id).await?;
     sqlx::query("DELETE FROM overrides WHERE channel_id = $1").bind(channel_id).execute(db).await?;
     Ok(())
 }
 
-/// Gives each of these channels that follows its group a copy of the group's overrides
-/// instead. This changes nothing about who may do what, so it needs no check.
+/// Gives each of these channels that follows its group a copy of the group's overrides, and of
+/// the roles held there, instead. This changes nothing about who may do what, so it needs no check.
 pub async fn stop_following(db: &mut PgConnection, channels: &[Uuid]) -> Result<()> {
     sqlx::query(
         "INSERT INTO overrides (server_id, channel_id, role_id, user_id, allow, deny)
@@ -568,6 +590,7 @@ pub async fn stop_following(db: &mut PgConnection, channels: &[Uuid]) -> Result<
     .bind(channels)
     .execute(&mut *db)
     .await?;
+    place_roles::copy_from_group(db, channels).await?;
     sqlx::query("UPDATE channels SET follows_group = false WHERE id = ANY($1)")
         .bind(channels)
         .execute(db)

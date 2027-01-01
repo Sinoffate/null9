@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
@@ -25,6 +26,7 @@ import '../sleep_timer/sleep_window.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -105,10 +107,16 @@ Future<void> pickShare(
   Session session,
   Settings settings,
 ) async {
+  final tellsFollowers = LiveFollowsScope.isOffered(context);
+  final aboutFollowers = aboutTellingOfShare(
+    session.callChannel?.name ?? 'the channel',
+  );
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      tellsFollowers: tellsFollowers ? false : null,
+      aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
       limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
@@ -121,6 +129,7 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
+  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -130,6 +139,10 @@ Future<void> pickShare(
         password: StreamPassword(SystemSecret.streamPassword(settings)),
         kbps: choice.maxKbps,
         limitsInWords: limitsInWords(session.screenLimits, isStream: true),
+        tellsFollowers: tellsFollowers ? choice.tellsFollowers : null,
+        aboutFollowers: aboutFollowers,
+        onTellsFollowers: (tells) =>
+            session.streams.tellsFollowersOfShare = tells,
       ),
     );
   }
@@ -670,6 +683,15 @@ class CallBar extends StatelessWidget {
         final seen = isSeen && !isPhone
             ? opens(SeenSign(session: session))
             : null;
+        final height = MediaQuery.sizeOf(context).height;
+        // Words with more space need more room than is there.
+        final isRoomy = ReadingScope.isRoomy(context);
+        final sign = EncryptionSign(
+          state: state,
+          onTap: () => showWhoIsHere(context),
+        );
+        // It never scrolls out of sight.
+        final isSignFixed = isRoomy && !isTitleAbove;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -704,10 +726,7 @@ class CallBar extends StatelessWidget {
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                EncryptionSign(
-                  state: state,
-                  onTap: () => showWhoIsHere(context),
-                ),
+                if (!isSignFixed) sign,
                 if (isShort)
                   CallDetailsButton(
                     connection: calls.connection,
@@ -730,9 +749,16 @@ class CallBar extends StatelessWidget {
             if (isLarge && !isPhone) ?more,
           ],
         );
-        final recorded = recordings.isShown
-            ? RecordingPanel(recordings: recordings)
-            : null;
+        final recorded = !recordings.isShown
+            ? null
+            : isRoomy
+            ? ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height * 0.18),
+                child: SingleChildScrollView(
+                  child: RecordingPanel(recordings: recordings),
+                ),
+              )
+            : RecordingPanel(recordings: recordings);
         final watched = calls.watching.state.value.watched;
         final next = _nextShare(channel);
         // Only what is there, because each one takes room.
@@ -758,18 +784,68 @@ class CallBar extends StatelessWidget {
               !isTyping &&
               !isLarge &&
               MediaQuery.sizeOf(context).width >= 640;
+          // Beside the buttons, such words would get one to a line.
+          final isSignAbove = isRoomy && !isLong;
+          final signs = [
+            if (isRoomy && !isTyping) ?sleeps,
+            if (!isTyping && !isLong)
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: isIn ? microphone : name),
+                  ?more,
+                ],
+              ),
+            WhoSign(checks: session.codeChecks),
+            cameraProblems,
+            if (isSeen && !hasButtons) SeenSign(session: session),
+            if (isIn &&
+                isTyping &&
+                (!maySpeak ||
+                    state.microphoneProblem != null ||
+                    MicrophoneSign.isSilent(state)))
+              microphone,
+            if (isIn) opens(HeardByViewers(session: session)),
+            ArrivalNews(checks: session.codeChecks),
+            if (!isTyping)
+              Wrap(
+                spacing: 16,
+                children: [?music, ?whisperReady, ?prioritySign],
+              ),
+          ];
+          // Above the keyboard, the rest shares a small part of the screen.
+          final isOneScroll = isRoomy && isTyping;
+          Widget scrolled(double part, List<Widget> children) => ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: height * part),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          );
           return _CallPanel(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (isLastMinute) sleepNews,
-                ?recorded,
-                if (!isTyping) ?sleeps,
+                if (isOneScroll) ...[
+                  sign,
+                  scrolled(0.2, [
+                    if (isLastMinute) sleepNews,
+                    ?recorded,
+                    ...signs,
+                  ]),
+                ] else ...[
+                  if (isLastMinute) sleepNews,
+                  ?recorded,
+                  if (!isTyping && !isRoomy) ?sleeps,
+                ],
                 if (!isTyping)
                   ...shares
                 else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
+                if (isSignAbove && !isOneScroll) sign,
                 Row(
                   spacing: isLong ? 12 : 4,
                   children: [
@@ -778,12 +854,7 @@ class CallBar extends StatelessWidget {
                         spacing: 16,
                         children: [
                           if (isLong) Flexible(child: name),
-                          Flexible(
-                            child: EncryptionSign(
-                              state: state,
-                              onTap: () => showWhoIsHere(context),
-                            ),
-                          ),
+                          if (!isSignAbove) Flexible(child: sign),
                           if (isLong) Flexible(child: microphone),
                         ],
                       ),
@@ -793,30 +864,10 @@ class CallBar extends StatelessWidget {
                       SizedBox(width: 48, child: button),
                   ],
                 ),
-                if (!isTyping && !isLong)
-                  Row(
-                    spacing: 8,
-                    children: [
-                      Expanded(child: isIn ? microphone : name),
-                      ?more,
-                    ],
-                  ),
-                WhoSign(checks: session.codeChecks),
-                cameraProblems,
-                if (isSeen && !hasButtons) SeenSign(session: session),
-                if (isIn &&
-                    isTyping &&
-                    (!maySpeak ||
-                        state.microphoneProblem != null ||
-                        MicrophoneSign.isSilent(state)))
-                  microphone,
-                if (isIn) opens(HeardByViewers(session: session)),
-                ArrivalNews(checks: session.codeChecks),
-                if (!isTyping)
-                  Wrap(
-                    spacing: 16,
-                    children: [?music, ?whisperReady, ?prioritySign],
-                  ),
+                if (!isRoomy)
+                  ...signs
+                else if (!isOneScroll)
+                  scrolled(0.2, signs),
               ],
             ),
           );
@@ -828,9 +879,25 @@ class CallBar extends StatelessWidget {
         final panels = [
           if (whispers case final whispers? when whispers.held != null)
             WhisperPanel(whispers: whispers, session: session),
-          ?recorded,
+          // Never out of sight.
+          if (!isRoomy) ?recorded,
           ...shares,
         ];
+        final roomyPart = switch ((isPhone, recorded == null)) {
+          (true, true) => 0.22,
+          (true, false) => 0.18,
+          (false, true) => 0.45,
+          (false, false) => 0.32,
+        };
+        // How high everything but the buttons may be together, where little fits.
+        final isSideways = !isPhone && height < 480;
+        final scrolled = isRoomy && !isSideways
+            ? height * roomyPart
+            : isLarge && !isPhone && !isRoomy
+            ? max(80.0, height * 0.4)
+            : isSideways
+            ? max(80.0, height - (sends.isEmpty ? 230 : 290))
+            : null;
         return _CallPanel(
           padding: const EdgeInsets.all(14),
           // Beside the buttons, large text would get one word to a line.
@@ -873,30 +940,12 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    if (isPhone) ...[
-                      if (isLastMinute) sleepNews,
-                      // The channel above needs some of the screen too.
+                    if (isSignFixed) sign,
+                    if (isRoomy) ?recorded,
+                    if (scrolled case final height?)
+                      // The buttons stay in view, and the rest scrolls.
                       ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(context).height * 0.22,
-                        ),
-                        child: SingleChildScrollView(child: about),
-                      ),
-                      ...panels,
-                    ] else if (isLarge ||
-                        MediaQuery.sizeOf(context).height < 480)
-                      // Large text, or a phone held sideways. The buttons stay in view,
-                      // and the rest scrolls.
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: max(
-                            80,
-                            isLarge
-                                ? MediaQuery.sizeOf(context).height * 0.4
-                                : MediaQuery.sizeOf(context).height -
-                                      (sends.isEmpty ? 230 : 290),
-                          ),
-                        ),
+                        constraints: BoxConstraints(maxHeight: height),
                         child: MoreBelow(
                           background: palette.bar,
                           builder: (scroll) => SingleChildScrollView(
@@ -913,7 +962,17 @@ class CallBar extends StatelessWidget {
                           ),
                         ),
                       )
-                    else ...[
+                    else if (isPhone) ...[
+                      if (isLastMinute) sleepNews,
+                      // The channel above needs some of the screen too.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.22,
+                        ),
+                        child: SingleChildScrollView(child: about),
+                      ),
+                      ...panels,
+                    ] else ...[
                       if (isLastMinute) sleepNews,
                       // The channels above need some of the window too.
                       ConstrainedBox(

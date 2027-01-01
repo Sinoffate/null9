@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/files/file_source.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
@@ -11,6 +12,8 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/direct/direct_api.dart';
+import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -42,7 +45,6 @@ class FakePoll {
   final List<List<String>> votes;
 }
 
-/// A Null9 server in memory, as one person sees it.
 class FakeDecision {
   FakeDecision({
     required this.seq,
@@ -74,7 +76,8 @@ class FakeDecision {
   );
 }
 
-class FakeNull9Api implements Null9Api {
+/// A Null9 server in memory, as one person sees it.
+class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   String? token;
   @override
@@ -82,6 +85,15 @@ class FakeNull9Api implements Null9Api {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+
+  /// A server that is older than private messages, unless a test says otherwise.
+  Ask askDirect = (method, path, {body, query}) async =>
+      throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
+  @override
+  late final DirectApi direct = DirectApi(
+    (method, path, {body, query}) =>
+        askDirect(method, path, body: body, query: query),
+  );
 
   @override
   late final FakeTournamentApi tournaments = FakeTournamentApi(this);
@@ -1032,8 +1044,11 @@ class FakeNull9Api implements Null9Api {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) async {
-    _check('stream $title in $channelId');
+    _check(
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+    );
     final message = Message(
       id: 'stream-$nonce',
       channelId: channelId,
@@ -1592,6 +1607,12 @@ class FakeNull9Api implements Null9Api {
     required Future<void> stopped,
   }) async {}
 
+  @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final all = await readFile(fileId, limit: 1 << 40);
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
+
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
 
@@ -1863,6 +1884,12 @@ class FakeNull9Api implements Null9Api {
   Future<void> muteChannel(String channelId, bool on) async {
     _check('mute $channelId $on');
     notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
+  Future<void> followStreams(String userId, bool on) async {
+    _check('follow streams of $userId $on');
+    notifications = notifications.withStreamFollow(userId, on);
   }
 
   @override

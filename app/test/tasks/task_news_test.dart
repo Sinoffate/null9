@@ -62,7 +62,7 @@ void main() {
       device: device,
       system: system,
       phone: phone,
-      connectQuiet: (_, _) => quiet.connect(),
+      connectQuiet: (_, _, {required withStreams}) => quiet.connect(),
       isInFront: () => isInFront,
     );
     final (mine, model) = (notifications, app);

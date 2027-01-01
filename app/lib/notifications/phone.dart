@@ -146,6 +146,7 @@ class AndroidPhone implements Phone, SystemNotices {
       'alerts': notice.alerts,
       'isPrivate': notice.isPrivate,
       'lockedTitle': notice.lockedTitle,
+      'lockedBody': notice.lockedBody,
       'isSilent': notice.isSilent,
       'actionIds': [for (final action in actions) action.id],
       'actionLabels': [for (final action in actions) action.label],

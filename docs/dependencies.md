@@ -10,7 +10,9 @@ would warn us.
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
-| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md). Not part of what we ship |
+| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md) and the two programs of [playing from two homes](../tests/jam/homes/README.md). Not part of the app |
+| miniaudio | 0.11.26 | Public domain, or MIT No Attribution | [CVE-2026-150624](https://vuldb.com/cve/CVE-2026-150624) in its WAV reader, which we leave out of the build | Speaks to the sound card in [playing from two homes](../tests/jam/homes/README.md), because we need its shortest blocks on Windows and Linux. Reads no files there. Not part of the app |
+| OpenSSL | 3.5.10 on Windows, Ubuntu 22.04's 3.0 on Linux | Apache 2.0 | None found for 3.5.10, OpenSSL's newest of that series on 2026-12-31. Ubuntu patches its own | Seals the direct connection in [playing from two homes](../tests/jam/homes/README.md), through libdatachannel. Not part of the app |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
@@ -59,6 +61,7 @@ would warn us.
 | path | 1.9.1 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Puts the names of folders together for recordings. The Flutter kit already uses it |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
+| OpenDyslexic Regular and Bold | 0.990, from the [author's repository](https://github.com/antijingoist/opendyslexic) at `1824da5c`, 2026-12-31 | SIL OFL 1.1 | Not applicable | For people who prefer it. Shipped unchanged, because its licence reserves the name. A test checks the hashes. Read only when someone chooses it |
 | Limelight and Josefin Sans | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the old radio. Shipped whole, because their licences reserve the names for unchanged files. Read only when that interface is chosen |
 | Baloo 2 | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the dive. `scripts/interface_fonts.py` checks its hash and cuts it down to Latin letters, which its licence allows under the same name. Read only when that interface is chosen |
 | Grandstander | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the campfire. `scripts/interface_fonts.py` checks its hash and cuts it down to Latin letters, which its licence allows under the same name. Read only when that interface is chosen |

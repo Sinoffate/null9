@@ -7,6 +7,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 
+import '../direct/fake_direct.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
@@ -35,6 +36,7 @@ void main() {
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
+      makeDirect: (_) => FakeDirect(),
       settings: settings,
     );
     reader = ReadAloud(app: app, maker: speech, player: player);
@@ -89,6 +91,21 @@ void main() {
     await tester.pump();
     await tester.tap(channel);
     expect(reader.choices.reads('releases'), isFalse);
+  });
+
+  testWidgets('asks about private messages apart, once the app has them', (
+    tester,
+  ) async {
+    settings.setChoice('read_aloud.on', true);
+    await show(tester);
+    final choice = find.text('Read private messages too');
+    expect(choice, findsNothing);
+    settings.triesNext = true;
+    await tester.pumpAndSettle();
+    expect(reader.choices.readsPrivate, isFalse);
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    expect(reader.choices.readsPrivate, isTrue);
   });
 
   testWidgets('lets people choose and try a voice', (tester) async {

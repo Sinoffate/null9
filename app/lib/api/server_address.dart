@@ -50,7 +50,9 @@ class ServerAddress {
   Uri get invitePage => _base.replace(path: '/invite');
 
   Uri get live => _socket('/live');
-  Uri get liveNotifications => _socket('/me/notifications/live');
+  Uri liveNotifications({required bool withStreams}) =>
+      _socket('/me/notifications/live')
+          .replace(query: withStreams ? 'streams=true' : null);
 
   Uri _socket(String path) =>
       api(path).replace(scheme: _isPlain ? 'ws' : 'wss');
@@ -75,6 +77,9 @@ class ServerAddress {
 
   /// As a browser would call the server.
   String get origin => _base.origin;
+
+  /// Its host, and its port if that is not the usual one.
+  String get authority => _base.authority;
 
   bool get _isPlain => _base.scheme == 'http';
 
