@@ -33,13 +33,14 @@ For [#957](https://github.com/Sinoffate/null9/issues/957).
 - **Whoever comes in is asked** with "I'm in" and "Not now". In the app that is a question in the call panel, above the buttons. When something else is in
   front, it is a notification. Nobody is moved or unmuted.
 
-![Before it starts, asked to join, the order, nobody waits, the signs, after a round, pressed twice, the notification, no answer, not now, sitting out, someone left, the whole team, not on the list, outside of the call, failed, no connection, ending it, and from an ask for players](desktop-waiting-states.png)
+![Before it starts, asked to join, the order, nobody waits, the signs, after a round, pressed twice, the notification, no answer, not now, sitting out, someone left, the whole team, not on the list, without the permission, outside of the call, failed, no connection, ending it, and from an ask for players](desktop-waiting-states.png)
 
 - **Everyone joins by themselves.** The first who join play, and the others wait in the order in which they joined.
 - **"Not now"** holds until the person presses "I'm back". Their place stays.
-- **While someone hasn't answered,** anyone who plays can take the next person instead.
+- **While someone hasn't answered,** anyone who plays can take the next person instead. That also works when they said yes and then left the call.
 - **Two presses at the same moment** count once. The second person reads who was first.
 - **In the call, but not on the list:** the list can be read, and "Put me on it" is there. "Round over" is not.
+- **Taking part needs the permission to write in the channel.** "Not now" and leaving the list never do.
 
 | From | What |
 | --- | --- |
@@ -138,7 +139,7 @@ These points came up while drawing. They are proposals by `ux-engineer`, and the
 
 1. **Starting a waiting list puts only the starter on it.** The others get a question in the call panel.
 2. **If fewer wait than should change,** only that many change. If nobody waits, the round counts and nobody changes.
-3. **Someone who left the call** is passed over, and has the place again when they come back before the list is deleted.
+3. **Someone who left the call** is passed over, and has the place again when they come back within 10 minutes. After that they are off the list.
 4. **Anyone on the list can end it.**
 5. **A shared number can go past its goal,** and the goal stays open until its last day.
 6. **Nobody sees who added how much,** because that would be a ranking.
