@@ -477,6 +477,10 @@ pub async fn with_proof(
         None
     };
     let mut tx = app.db.begin().await?;
+    // Before the account, as everywhere, or two changes could wait for each other.
+    if let Some(server_id) = purpose.server() {
+        events::lock_server(&mut tx, server_id).await?;
+    }
     let unchanged: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM users WHERE id = $1 AND password_hash = $2 AND NOT being_deleted
          FOR NO KEY UPDATE",

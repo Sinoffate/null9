@@ -250,6 +250,7 @@ const OTHERS: &str = "
     reports: id code server_id for_host kind username rank_role_id channel_id was_open
         message_id file_id sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
     roles: id server_id name position permissions always never color hidden_in_list
+        own_only givers protect_remove protect_time_out protect_mute protect_move protect_whisper
         limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
@@ -264,7 +265,7 @@ const OTHERS: &str = "
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
-    streams: message_id channel_id session_id ended_at
+    streams: message_id channel_id session_id ended_at may_be_planned
     takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
@@ -822,7 +823,7 @@ async fn an_owner_and_the_last_administrator_cannot_go(db: PgPool) {
     assert!(text(&refused["error"]["message"]).contains("you own"), "{refused}");
     ann.get(&format!("/servers/{id}")).await.ok(200);
 
-    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(204);
+    ann.give_server(&id, &bob.id).await.ok(204);
     delete(&ann).await;
     assert_eq!(bob.get(&format!("/servers/{id}")).await.ok(200)["owner_id"], json!(bob.id));
 }

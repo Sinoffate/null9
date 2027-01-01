@@ -1,6 +1,6 @@
 //! Channel groups that share permissions, and exceptions for one person.
 
-use crate::common::{Client, TestServer, text};
+use crate::common::{Client, PASSWORD, TestServer, text};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::{PgPool, raw_sql};
@@ -468,6 +468,7 @@ async fn a_change_applies_to_the_very_next_live_message(db: PgPool) {
 
     let held = format!("/servers/{id}/members/{}/roles/{role}", bob.id);
     let owner = format!("/servers/{id}/owner");
+    let to = |person: &Client| json!({ "user_id": person.id, "password": PASSWORD });
     let (channel, nothing) = (format!("/channels/{tested}"), json!({}));
     let see_all = json!({ "permissions": ["view_channel", "send_messages"] });
     let see_none = json!({ "permissions": ["send_messages"] });
@@ -477,8 +478,8 @@ async fn a_change_applies_to_the_very_next_live_message(db: PgPool) {
         (&ann, Method::DELETE, held.clone(), Value::Null, false),
         (&ann, Method::PUT, held, Value::Null, true),
         (&ann, Method::PUT, format!("{in_group}/overrides/members/{}", bob.id), hide(), false),
-        (&ann, Method::PUT, owner.clone(), json!({ "user_id": bob.id }), true),
-        (&bob, Method::PUT, owner, json!({ "user_id": ann.id }), false),
+        (&ann, Method::PUT, owner.clone(), to(&bob), true),
+        (&bob, Method::PUT, owner, to(&ann), false),
         (&ann, Method::PUT, format!("{channel}/overrides/members/{}", bob.id), nothing, true),
         (&ann, Method::PUT, format!("{channel}/overrides/{role}"), hide(), false),
         (&ann, Method::DELETE, format!("/servers/{id}/roles/{role}"), Value::Null, false),

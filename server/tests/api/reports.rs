@@ -118,6 +118,7 @@ impl Scene {
             guests: true,
             machine: Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         App::new(self.server.db.clone(), config)
     }
@@ -220,8 +221,7 @@ async fn a_report_about_a_moderator_goes_only_to_those_above(db: PgPool) {
     s.mia.delete(&format!("/servers/{}/members/{}", s.id, s.mia.id)).await.ok(204);
     assert_eq!(s.codes(&s.mo).await, [on_dan]);
     // Someone who becomes the owner can't read the one about them, and it isn't lost.
-    let owner = json!({ "user_id": s.mo.id });
-    s.ann.put(&format!("/servers/{}/owner", s.id), owner).await.ok(204);
+    s.ann.give_server(&s.id, &s.mo.id).await.ok(204);
     assert!(!s.codes(&s.mo).await.contains(&on_mo));
     assert!(host::list(&db).await.unwrap().contains(&on_mo));
 }
@@ -313,7 +313,7 @@ async fn a_report_to_the_host_outlives_what_it_is_about(db: PgPool) {
     assert_eq!(ordinary["files"], json!([]));
 
     // Deleting the server doesn't help its owner either.
-    s.ann.delete(&format!("/servers/{}", s.id)).await.ok(204);
+    s.ann.delete_server(&s.id).await.ok(204);
     let app = s.on_the_machine();
     for (code, content) in [(&kept, "first"), (&also_kept, "second")] {
         let shown = host::read(&db, code).await.unwrap();

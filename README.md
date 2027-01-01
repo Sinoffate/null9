@@ -40,6 +40,7 @@ it on beyond what GitHub's terms allow.
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
 | How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
+| What moves in from Discord or TeamSpeak | [Moving in](docs/moving-in.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
@@ -47,6 +48,7 @@ it on beyond what GitHub's terms allow.
 | How to go from nothing to a server with friends on it | [Set up your first server](docs/first-server.md) |
 | Everything about running a server | [Self-hosting](docs/self-hosting.md) |
 | Everything about installing, updating and removing the app | [Installing](docs/installing.md) |
+| How scripts and button boxes can control the app | [Controlling Null9 from other programs](docs/control-from-programs.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Where each feature has its place in the app, and how much fits there | [Where things go](docs/design/where-things-go.md) |

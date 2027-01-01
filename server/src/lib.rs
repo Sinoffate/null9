@@ -38,6 +38,7 @@ mod batches;
 mod bingo;
 mod brackets;
 mod buzzer;
+mod call_lines;
 mod call_signs;
 mod calls;
 mod cameras;
@@ -62,6 +63,7 @@ mod free_times;
 mod friends;
 mod guests;
 pub mod health;
+mod home_screen;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -88,18 +90,22 @@ mod picks;
 mod picture_words;
 mod pins;
 mod place_roles;
+mod places;
 mod planned;
 mod png;
 mod pokes;
 mod polls;
+mod predictions;
 mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod protection;
 mod quality;
 mod quiz;
 mod reactions;
 pub mod reports;
+mod role_givers;
 mod role_limits;
 mod roles;
 mod rounds;
@@ -116,6 +122,7 @@ mod spacers;
 pub mod spare;
 mod statuses;
 mod stream_follows;
+mod stream_reactions;
 mod streams;
 mod table;
 mod talking;
@@ -158,6 +165,7 @@ pub struct Shared {
     sound_checks: sound_check::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
+    stream_reactions: stream_reactions::StreamReactions,
     pokes: broadcast::Sender<pokes::Poke>,
     rings: direct::Rings,
     signals: broadcast::Sender<direct::Signal>,
@@ -172,8 +180,10 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     rounds: rounds::Rounds,
+    predictions: predictions::Predictions,
     tables: table::Tables,
     signs: call_signs::Signs,
+    lines: call_lines::Lines,
     knocks: knocks::Knocks,
     knock_news: broadcast::Sender<knocks::Told>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -208,8 +218,10 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             rounds: rounds::Rounds::default(),
+            predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
+            lines: call_lines::Lines::default(),
             knocks: knocks::Knocks::default(),
             knock_news: broadcast::Sender::new(256),
             presence: watch::Sender::default(),
@@ -237,6 +249,7 @@ impl App {
             sound_checks: sound_check::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
+            stream_reactions: stream_reactions::StreamReactions::default(),
             pokes: broadcast::Sender::new(256),
             rings: direct::Rings::default(),
             signals: broadcast::Sender::new(256),
@@ -295,6 +308,7 @@ pub async fn serve(
     background.spawn(direct::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
     background.spawn(rounds::watch(app.clone()));
+    background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
@@ -415,8 +429,9 @@ fn router(app: App) -> Router {
         )
         .route(
             "/servers/{server}",
-            get(servers::get).patch(servers::update).delete(servers::delete),
+            get(servers::get).patch(servers::update).delete(servers::delete_without_proof),
         )
+        .route("/servers/{server}/delete", post(servers::delete))
         .route("/servers/{server}/owner", put(servers::change_owner))
         .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
@@ -578,6 +593,11 @@ fn router(app: App) -> Router {
             "/channels/{channel}/rounds/{round}/ready",
             put(rounds::say_ready).delete(rounds::take_back),
         )
+        .route("/channels/{channel}/predictions", get(predictions::list).post(predictions::ask))
+        .route("/channels/{channel}/predictions/{prediction}", delete(predictions::call_off))
+        .route("/channels/{channel}/predictions/{prediction}/guess", put(predictions::guess))
+        .route("/channels/{channel}/predictions/{prediction}/close", post(predictions::close))
+        .route("/channels/{channel}/predictions/{prediction}/result", post(predictions::settle))
         .route("/channels/{channel}/table", get(table::get))
         .route("/channels/{channel}/table/rolls", post(table::roll))
         .route(
@@ -590,6 +610,7 @@ fn router(app: App) -> Router {
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
         )
+        .route("/channels/{channel}/call/line", put(call_lines::write).delete(call_lines::remove))
         .route("/channels/{channel}/call/knock", put(knocks::knock).delete(knocks::take_back))
         .route("/channels/{channel}/call/knocks", get(knocks::list))
         .route("/channels/{channel}/call/knocks/{user}/let-in", post(knocks::let_in))
@@ -654,6 +675,7 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/streams/{stream}/round", get(rounds::get_beside))
         .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
         .route("/servers/{server}/tournaments", get(tournaments::list_all))
         .route(

@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -10,6 +10,7 @@ use crate::{
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    challenges::Purpose,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
@@ -24,6 +25,7 @@ use crate::{
     seerr,
     spacers::Spacer,
     text, threads,
+    two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
@@ -118,6 +120,8 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Always true, as above. Such servers pass on reactions to streams.
+    has_stream_reactions: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
@@ -142,6 +146,8 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for predictions.
+    has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
     /// Where idle people's apps move to, or null when this is off.
@@ -180,6 +186,9 @@ pub struct Update {
 #[derive(Deserialize)]
 pub struct NewOwner {
     user_id: Uuid,
+    /// Empty from apps that are older than this question.
+    #[serde(flatten)]
+    who: Change,
 }
 
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
@@ -289,6 +298,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_stream_reactions: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
@@ -301,6 +311,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_decisions: true,
         has_dice: true,
         has_counters: true,
+        has_predictions: true,
         has_picks: true,
         away,
         lockdown,
@@ -455,10 +466,16 @@ pub async fn update(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    events::lock_server(&mut tx, id).await?;
-    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+/// This takes every channel, message and file with it, so it asks who is there, as giving the
+/// server away does.
+pub async fn delete(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Change>,
+) -> Result<StatusCode> {
+    let purpose = Purpose::DeleteServer { session_id: caller.session_id, server_id: id };
+    let mut tx = owner_with_proof(&app, caller, id, body, purpose).await?;
     reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
@@ -467,16 +484,51 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// How apps deleted a server before it took the password. Deletes nothing.
+pub async fn delete_without_proof(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    require_owner_now(&app, caller, id).await?;
+    invalid("Update Null9 to delete a server. It now asks for your password.")
+}
+
+async fn require_owner_now(app: &App, caller: Caller, id: Uuid) -> Result<()> {
+    let mut db = app.db.acquire().await?;
+    require_owner(&Access::load(&mut db, id, caller.user_id).await?)
+}
+
+/// Starts a change that only the owner may make, and only with proof that it is them. Locks
+/// the server that `purpose` names, which has to be this one.
+async fn owner_with_proof(
+    app: &App,
+    caller: Caller,
+    id: Uuid,
+    body: Change,
+    purpose: Purpose,
+) -> Result<Transaction<'static, Postgres>> {
+    require_owner_now(app, caller, id).await?;
+    let (mut tx, _) = two_factor::with_proof(app, caller, body, purpose).await?;
+    // Again, because someone else may own it by now.
+    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    Ok(tx)
+}
+
+/// Whoever gives a server away can't take it back, so this takes the password again, and the
+/// second step of an account that has one. A stolen sign-in alone is not enough.
 pub async fn change_owner(
     app: State,
     caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<NewOwner>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    events::lock_server(&mut tx, id).await?;
-    let access = Access::load(&mut tx, id, caller.user_id).await?;
-    require_owner(&access)?;
+    require_owner_now(&app, caller, id).await?;
+    if body.who.password.is_none() && body.who.fresh_sign_in.is_none() {
+        return invalid("Update Null9 to hand over a server. It now asks for your password.");
+    }
+    let purpose = Purpose::GiveServer { session_id: caller.session_id, server_id: id };
+    let mut tx = owner_with_proof(&app, caller, id, body.who, purpose).await?;
     set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

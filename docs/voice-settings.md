@@ -224,6 +224,9 @@ unmutes, opening by voice does not need the level either.
   the code for other ways to get or open a microphone.
 - In a real call on Linux on 2026-12-30, a word said at the moment of unmuting, or of pressing
   the talk key, arrived as early and as loud as without resting.
+- The networks can leave the processor in a state that slows some other sums on the same
+  thread, so we tidy up after each piece of sound. On one Intel server processor, 480 sines,
+  powers and logarithms after a resting piece took 228 µs before that and 9 µs after.
 - Right after waking, the noise that is left sounds a little different, most of all next to a
   vacuum cleaner. One person compared five pairs of recordings without knowing which was
   which: two sounded the same, two better with resting, and one worse.
@@ -258,6 +261,93 @@ their microphone is closed, and nothing about [whispers](whisper-keys.md).
 - It shows about a quarter of a second later than in the call, at most, plus the network.
 - An app from before this says nothing about itself, so its person never shows as talking to
   people outside.
+
+## Even voices
+
+"Even out voices" under Voice and sound brings loud and quiet people closer to the same volume,
+in `app/lib/call/even_voices.dart`. It starts switched off. It works only on the listener's own
+device: it uses the measurements of [who is talking](#who-is-talking) and changes the volume of
+each voice, so nobody else hears a difference or is told.
+
+- Someone counts after they talked for a second. What they said more than about 8 seconds of
+  talking ago fades.
+- Nobody becomes more than twice as loud, or less than half as loud: 6 dB each way.
+- It moves by 2 dB for each second that the person talks, and never while they are silent, so
+  background noise doesn't come up in a pause.
+- It compares people with each other. With only one other person in the call, it does nothing.
+- The volume that the listener set for a person counts on top. So does the lower volume while a
+  priority speaker talks. The volume is divided out of what is measured, so
+  turning someone down does not turn them up again.
+- Whispers, soundboards, the sound of shares and channels for music stay as they are. A recording
+  of the call has the voices as its maker heard them.
+
+Measured in a call on Linux on 2026-12-30, with three copies of the app and voices made by a
+program:
+
+| Moment | Loud person | Quiet person |
+| --- | --- | --- |
+| Switched off | -3.2 dB | -15.1 dB |
+| 10 seconds after switching on | -9.0 dB | -9.0 dB |
+| The loud person's slider at half | -14.7 dB | -9.0 dB |
+| Switched off again | -3.2 dB | -15.0 dB |
+| Switched on in a channel for music | -3.2 dB | -15.0 dB |
+
+A whisper of the quiet person stayed at -15.1 dB meanwhile, and their soundboard was the same
+with and without it. No real group has listened yet.
+
+## Trouble with the microphone
+
+The app tells someone once in a call when others hear them badly, in
+`app/lib/call/microphone_trouble.dart`. It is on until they switch off "Tell me about trouble
+with my microphone". The hint names the trouble and leads to the settings. It never changes the
+microphone by itself.
+
+- **A closed or muted microphone is never listened to for this.** The track of the microphone
+  itself says when it opens and before it closes, whoever closes it, and the part that listens
+  forgets its last sounds then. A measurement counts only if the microphone was open all the time
+  since the one before.
+- Nothing about it is sent, saved or logged. Only three counts leave the part that listens, in
+  `app/packages/voice_cleaner/rust/src/listener.rs`: loud pieces, pieces with cut off tops, and
+  pieces that sound like a voice.
+- **Too quiet:** at least 20 seconds of sound with an average below -23 dB, after the media
+  library made it louder. A third of it has to sound like a voice, so that typing doesn't count.
+- **Distorted:** at least 10 seconds of loud sound, with cut off tops in 2% of it. Such a sound is
+  near its peak at least half of the time, and has more than one tone, unlike a whistle.
+- In a channel for music it says nothing.
+
+The numbers come from recordings of 30 people, the ones of the
+[noise tests](../tests/noise/README.md), on 2026-12-30. They went through the sound processing
+of WebRTC on its own, and then through our part. Half of the distorted ones, and all of the
+normal ones, had someone else talking in the call every other 5 seconds:
+
+| Recording | Noticed |
+| --- | --- |
+| 6.8 hours of normal, loud, angry, laughing and singing voices, for "distorted" | 0 of 30 people. The most cut off tops were 0.27% |
+| Turned up until it is cut off, by 6 dB | 0 of 40 |
+| By 12 dB | 27 of 40 |
+| By 18 dB | 40 of 40, after 18 seconds in the middle |
+| By 24 and 36 dB | 80 of 80, after 15 seconds |
+| Speech at -26, -32 and -38 dB, for "too quiet", 1.5 hours | 0 of 180 |
+| At -44 dB | 17 of 60 |
+| At -50 dB | 60 of 60 |
+
+The first way to notice cut off tops looked for their sharp edges. It worked until someone else
+in the call had talked. From then on, echo removal rounds the edges off.
+
+In calls on Linux, after others had talked, two of two people turned up by 21 dB were noticed as
+distorted within 16 seconds. At -50 dB, one of two people was noticed as too quiet within 32
+seconds. The other was still just above the limit then, because the media library makes quiet
+voices louder over time. A voice made by a program was noticed in both cases, and never in 40
+seconds while muted. No real microphone was tried.
+
+- **Echo is left out.** WebRTC's own removal already takes the echo of a loudspeaker down by
+  about 50 dB. What is left could only be found by comparing the microphone with what the call
+  plays. When the removal missed an echo, the two were alike by 0.39 to 0.86, where 1 is the
+  same. But when people watched the same film in two rooms, they were alike by up to 0.63. So an
+  alert would blame people who watch something together.
+- Android can't listen closer, so it only tells who is too quiet, by the level alone.
+- When someone is so quiet that the strong noise removal takes them for noise, nothing is left
+  to measure, and there is no hint.
 
 ## When a check calls a voice too quiet
 
@@ -473,5 +563,25 @@ Three things decide this:
   left people without incoming sound for 10 seconds.
 
 A call also goes on while the Null9 server is away, because the media server carries the
-sound. Not measured yet: Windows, Android, and a move from Wi-Fi to mobile data. Where UDP is
-blocked from the start, sound took 13 seconds to return after a 10-second cut.
+sound. Not measured yet: a cut like this on Windows and Android. Where UDP is blocked from the
+start, sound took 13 seconds to return after a 10-second cut.
+
+## When the network changes
+
+Moving from Wi-Fi to mobile data, or back, keeps the call and its security code. Sound returns by itself,
+but not at once. Measured on 2027-01-01 on a Linux computer and an Android emulator, with both networks
+there, as the middle of five moves:
+
+| Move | Others hear them | They hear others |
+| --- | --- | --- |
+| Computer, to mobile data | After 2.0 s | After 7.0 s |
+| Computer, to Wi-Fi | After 0.7 s | After 6.0 s |
+| Phone, to mobile data | After 3.7 s | After 0.5 s |
+| Phone, to Wi-Fi | After less than 0.6 s | After 10.5 s |
+
+After 5 seconds without any network, voice was back 0.1 to 1.8 seconds after the new one worked, and 4.2
+seconds at most. Messages can take more than 25 seconds.
+
+[The test](../tests/networks/README.md) has the numbers for streams and whispers, what connecting again at
+once would bring, and steps for trying it with a real phone. Making this faster is
+[#953](https://github.com/Sinoffate/null9/issues/953).

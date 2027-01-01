@@ -59,6 +59,8 @@ tests/front-window/desktop.sh gnome
 (cd tests/jam && PYTHONPATH=../media ../media/.venv/bin/python -m unittest)
 # After a change in tests/jam/homes/. Build it first, as its README says.
 (cd tests/jam/homes && build/jam-homes-test && python3 try.py build/jam-homes)
+# After a change in tests/networks/. The whole test is in its README.
+(cd tests/networks && python3 -m unittest)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 # After a change in tests/blur/. Set up score/ first, as its README says.

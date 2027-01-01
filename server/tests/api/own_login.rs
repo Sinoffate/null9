@@ -92,7 +92,11 @@ impl Scene {
         let secret = uuid::Uuid::new_v4().to_string();
         let mut body = more;
         body["secret_hash"] = json!(hash(&secret));
-        body["aim"] = json!(aim);
+        // Some are for one server, as in "give_server:<its id>".
+        body["aim"] = match aim.and_then(|aim| aim.split_once(':')) {
+            Some((kind, id)) => json!({ kind: id }),
+            None => json!(aim),
+        };
         let path = if aim.is_some() { "/me/own-login/attempts" } else { "/own-login/attempts" };
         // Other people start from other addresses.
         body["back"] = json!({ "port": 40_000 });
@@ -418,6 +422,11 @@ async fn the_page_says_what_the_press_does(db: PgPool) {
         ("change_second_step", "Change the second step of the Null9 account ann?"),
         ("update_server", "Update this Null9 server as ann?"),
         ("start_over", "Start over with the private messages of the Null9 account ann?"),
+        (
+            &*format!("give_server:{}", s.id),
+            "Give a server of the Null9 account ann to someone else?",
+        ),
+        (&*format!("delete_server:{}", s.id), "Delete a server of the Null9 account ann?"),
     ] {
         assert_eq!(look(&ann, Some(aim)).await, title);
     }
@@ -778,6 +787,63 @@ async fn a_tied_account_can_do_every_serious_step(db: PgPool) {
         let is_gone = ann.get("/me").await.status == 401;
         assert_eq!(is_gone, aim == "delete_account", "{path}");
     }
+}
+
+#[sqlx::test]
+async fn a_tied_owner_gives_away_only_the_server_they_signed_in_for(db: PgPool) {
+    let s = Scene::start(db).await;
+    let ann = s.tied("ann").await;
+    let (one, (two, _)) = (s.id.clone(), s.host.create_server().await);
+    let bob = s.server.join(&s.host, &one, "bob").await;
+    for person in [&ann, &bob] {
+        let invite = json!({ "code": s.host.invite(&two).await });
+        person.post("/invites/accept", invite).await.ok(200);
+    }
+    for id in [&one, &two] {
+        s.host.give_server(id, &ann.id).await.ok(204);
+    }
+    let give = async |id: &str, mut body: Value| {
+        body["user_id"] = json!(bob.id);
+        ann.put(&format!("/servers/{id}/owner"), body).await
+    };
+    // Apps from before send neither.
+    give(&one, json!({})).await.ok(400);
+    assert_eq!(
+        code(give(&one, json!({ "password": PASSWORD })).await, 403),
+        "fresh_sign_in_needed"
+    );
+    let proof = s.fresh(&ann, "update_server", "ann").await;
+    assert_eq!(code(give(&one, proof).await, 403), "sign_in_over");
+    let aim = format!("give_server:{one}");
+    let proof = s.fresh(&ann, &aim, "ann").await;
+    assert_eq!(code(give(&two, proof.clone()).await, 403), "sign_in_over");
+    give(&one, proof.clone()).await.ok(204);
+    assert_eq!(code(give(&two, proof).await, 403), "sign_in_over");
+    assert_eq!(ann.get(&format!("/servers/{one}")).await.ok(200)["owner_id"], json!(bob.id));
+    assert_eq!(ann.get(&format!("/servers/{two}")).await.ok(200)["owner_id"], json!(ann.id));
+}
+
+#[sqlx::test]
+async fn a_tied_owner_deletes_only_the_server_they_signed_in_for(db: PgPool) {
+    let s = Scene::start(db).await;
+    let ann = s.tied("ann").await;
+    let (one, (two, _)) = (s.id.clone(), s.host.create_server().await);
+    let invite = json!({ "code": s.host.invite(&two).await });
+    ann.post("/invites/accept", invite).await.ok(200);
+    for id in [&one, &two] {
+        s.host.give_server(id, &ann.id).await.ok(204);
+    }
+    let delete =
+        async |id: &str, body: Value| ann.post(&format!("/servers/{id}/delete"), body).await;
+    assert_eq!(code(ann.delete_server(&one).await, 403), "fresh_sign_in_needed");
+    // Giving the same server away is another step.
+    let proof = s.fresh(&ann, &format!("give_server:{one}"), "ann").await;
+    assert_eq!(code(delete(&one, proof).await, 403), "sign_in_over");
+    let proof = s.fresh(&ann, &format!("delete_server:{one}"), "ann").await;
+    assert_eq!(code(delete(&two, proof.clone()).await, 403), "sign_in_over");
+    delete(&one, proof).await.ok(204);
+    ann.get(&format!("/servers/{one}")).await.ok(404);
+    ann.get(&format!("/servers/{two}")).await.ok(200);
 }
 
 /// The second step in Null9 is asked after the login service, for everything.

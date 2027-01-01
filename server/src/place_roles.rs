@@ -27,6 +27,7 @@ use crate::{
     overrides::{self, Override, Place},
     permissions::Permissions,
     previews::{self, RoleTrial},
+    role_givers,
     roles::{self, Role},
 };
 
@@ -198,10 +199,17 @@ async fn change(
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     place.require_in(&mut tx, server_id).await?;
-    access.require_in(place.id(), Permissions::GIVE_ROLES)?;
+    access.require_in(place.id(), Permissions::VIEW_CHANNEL)?;
     let role = roles::find(&mut tx, server_id, role_id).await?;
     if role.position == 0 {
         return invalid("Everyone already has that role.");
+    }
+    if access.require_in(place.id(), Permissions::GIVE_ROLES).is_err() {
+        // Then they need to be named for it, and can still give only what they have here.
+        role_givers::require_named(&access, &role, Some(place.id()), Some(user_id))?;
+        if !give {
+            access.require_above_member_in(&mut tx, place, user_id).await?;
+        }
     }
     require_control(&access, place.id(), &role)?;
     let person = Access::load(&mut tx, server_id, user_id).await?;
@@ -230,12 +238,14 @@ async fn change(
             // Those that the caller sees without the change, so that trying one shows no others.
             let channels = access.visible_channels(&mut tx).await?;
             tx.rollback().await?;
-            return Ok(Json(previews::role_effect(&before, &after, &channels)).into_response());
+            return Ok(
+                Json(previews::role_effect(&before, &after, &channels, None)).into_response()
+            );
         }
     }
     if trial.dry_run {
         tx.rollback().await?;
-        return Ok(Json(previews::role_effect(&before, &before, &[])).into_response());
+        return Ok(Json(previews::role_effect(&before, &before, &[], None)).into_response());
     }
     if changed {
         let action = if give { "role_given" } else { "role_taken" };
@@ -285,7 +295,7 @@ async fn insert(
 fn require_control(access: &Access, place: Uuid, role: &Role) -> Result<()> {
     access.require_above_in(place, role.position)?;
     let says = (role.permissions | role.never) & Permissions::CHANNEL;
-    require_grantable(access.channel(place), says)?;
+    require_grantable(access.grantable_in(place), says)?;
     access.require_always_in(place, role.always)
 }
 
@@ -304,7 +314,9 @@ pub async fn require_everywhere_held(
     .fetch_all(db)
     .await?;
     let changed = changed & Permissions::CHANNEL;
-    places.into_iter().try_for_each(|place| require_grantable(access.lasting_in(place), changed))
+    places
+        .into_iter()
+        .try_for_each(|place| require_grantable(access.lasting_grantable(Some(place)), changed))
 }
 
 /// For a channel or group that begins to use the settings of a group: drops the roles held only

@@ -596,6 +596,31 @@ impl Change<'_> {
         Ok(false)
     }
 
+    /// The sealed bytes of a message that waits here, for whoever did not get them directly.
+    pub fn sealed(&self, id: Uuid, nonce: Uuid) -> Result<Option<Vec<u8>>> {
+        let found: Option<Option<Vec<u8>>> = self
+            .db
+            .query_row(
+                "SELECT data FROM outbox
+                 WHERE conversation = ?1 AND nonce = ?2 AND what = 'message'",
+                [id, nonce],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.flatten())
+    }
+
+    /// The place of this message has ended, so it is sealed again and gets another one. It
+    /// keeps its id and its count, for those who have it already.
+    pub fn send_again(&self, id: Uuid, nonce: Option<Uuid>) -> Result<()> {
+        self.db.execute(
+            "UPDATE outbox SET data = NULL, epoch = NULL
+             WHERE conversation = ?1 AND nonce = ?2 AND what = 'message'",
+            params![id, nonce],
+        )?;
+        Ok(())
+    }
+
     fn drop_made(&self, conversation: &Conversation, nonce: Uuid) -> Result<()> {
         self.db.execute("DELETE FROM outbox WHERE nonce = ?1", [nonce])?;
         self.drop_commit(conversation)

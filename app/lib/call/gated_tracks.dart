@@ -87,7 +87,7 @@ mixin _Gated on LocalTrack {
 }
 
 /// The track of a [GatedMicrophone]. Whoever opens it, the noise remover is awake before,
-/// and rests only after it has closed.
+/// and rests only after it has closed. What listens for trouble hears it only while it is open.
 class _MicrophoneTrack extends rtc.MediaStreamTrack {
   _MicrophoneTrack(this._track, this._use);
 
@@ -104,7 +104,9 @@ class _MicrophoneTrack extends rtc.MediaStreamTrack {
     if (isOpen && !_isStopped) {
       _use.add(this);
       _track.enabled = true;
+      _use.opened(this);
     } else {
+      _use.closing(this);
       _track.enabled = false;
       _use.remove(this);
     }
@@ -125,6 +127,7 @@ class _MicrophoneTrack extends rtc.MediaStreamTrack {
 
   void _close() {
     _isStopped = true;
+    _use.closing(this);
     if (_track.enabled) _track.enabled = false;
     _use.remove(this);
   }

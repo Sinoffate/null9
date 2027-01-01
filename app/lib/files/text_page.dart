@@ -13,6 +13,7 @@ import '../screens/menu_parts.dart';
 import '../screens/parts.dart' show hasLargeText, phoneWidth, windowTitle;
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../ui/phone_sheet.dart';
 import 'file_list.dart' show sizeText;
 import 'file_source.dart';
 import 'line_link.dart';
@@ -78,13 +79,18 @@ class _TextWindowState extends State<_TextWindow> {
         child: SizedBox(width: 1000, height: 900, child: page),
       );
     }
+    final sheet = CallPlaces.maybeOf(context)?.sheet;
     return Dialog.fullscreen(
       backgroundColor: palette.panel,
       child: SafeArea(
         child: Column(
           children: [
-            Expanded(child: page),
-            if (CallPlaces.maybeOf(context) != null)
+            Expanded(
+              child: sheet == null
+                  ? page
+                  : PhoneSheetPlace(sheet: sheet, child: page),
+            ),
+            if (sheet != null)
               CallBarBelow(
                 isTyping: MediaQuery.viewInsetsOf(context).bottom > 0,
                 isLow: size.height < 480,

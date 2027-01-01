@@ -174,6 +174,9 @@ enum Aim {
     ChangeSecondStep,
     UpdateServer,
     StartOver,
+    /// With the id of that server, as the next one.
+    GiveServer(Uuid),
+    DeleteServer(Uuid),
 }
 
 impl Aim {
@@ -184,6 +187,10 @@ impl Aim {
             Aim::ChangeSecondStep => Purpose::Change(session),
             Aim::UpdateServer => Purpose::Update(session),
             Aim::StartOver => Purpose::StartOver(session),
+            Aim::GiveServer(server_id) => Purpose::GiveServer { session_id: session, server_id },
+            Aim::DeleteServer(server_id) => {
+                Purpose::DeleteServer { session_id: session, server_id }
+            }
         }
     }
 }

@@ -98,7 +98,7 @@ For 30 days after the change, the server itself refuses these, for the new owner
 | Refused | Where |
 | --- | --- |
 | Kicking or banning the old owner | In `members::remove_member`, which all ways to remove someone use. Only leaving oneself and deleting one's own account go on |
-| Deleting the server | `DELETE /servers/{server}` |
+| Deleting the server | `POST /servers/{server}/delete` |
 | Giving it to anyone but the old owner | In the one function that changes the owner |
 | Picking a stand-in of one's own | Where one is picked |
 
@@ -129,7 +129,7 @@ For 30 days after the change, the server itself refuses these, for the new owner
 - **The stand-in's:** the thief needs the password and the second step, and the owner to be away for the whole wait. Then the real stand-in, the owner and the administrators have 14 days to notice. Afterwards the old owner can still take it back.
 - **Only a device of the stand-in's:** that isn't enough, because each step asks for the password and the second step.
 - **The owner's, with the password:** the thief owns the server already. They can keep the stand-in away by being there, and after a change they could take the server back. The stand-in is no cure for that. The host is, with the two commands below.
-- **Only a device of the owner's:** the thief can keep the count at zero or remove the stand-in, and the log shows it. They can't pick a new one. **But today `PUT /servers/{server}/owner` asks for no password,** so they could simply give the server away. That has to ask for the same proof before this is built.
+- **Only a device of the owner's:** the thief can keep the count at zero or remove the stand-in, and the log shows it. They can't pick a new one, and they can't give the server away either, because [that asks for the same proof](server-api.md#giving-a-server-away).
 - **The owner lost the password:** opening the app still counts as a sign. For the way back, the host gives them a new password with `reset-password`.
 
 **Accounts tied to the host's own login service** have no password in Null9. They prove who they are with a [fresh sign-in there](own-login.md), by the same function as for all such steps. Someone who was removed there can't sign in any more, and their devices are signed out. So a stand-in who was removed doesn't become the owner, once Null9 has [noticed the removal](own-login.md).

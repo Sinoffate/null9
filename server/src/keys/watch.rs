@@ -105,6 +105,15 @@ struct Past {
     proposals: Vec<Bytes>,
 }
 
+/// The sessions that have the keys of a stream.
+pub struct Audience {
+    pub channel_id: Uuid,
+    pub sharer: Uuid,
+    pub viewers: HashSet<Uuid>,
+    /// All of them as people.
+    pub people: HashSet<Uuid>,
+}
+
 /// A group whose rights have to be looked up.
 pub struct Question {
     pub group_id: Uuid,
@@ -184,6 +193,20 @@ impl Watching {
     pub fn running(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
         let of = |(id, s): (&Uuid, &Share)| Some((s.room.id(), s.stream_id?, s.sharer.user, *id));
         self.groups.iter().filter_map(of).collect()
+    }
+
+    /// Who sees the picture of a stream in a channel now. `None` while nothing of it is shared.
+    pub fn audience(&self, stream_id: Uuid) -> Option<Audience> {
+        let share = self.groups.values().find(|share| share.stream_id == Some(stream_id))?;
+        let Room::Channel(channel_id) = share.room else { return None };
+        let watches = |device: &&Device| share.is_watching(**device);
+        let viewers = || share.seats.keys().filter(watches);
+        Some(Audience {
+            channel_id,
+            sharer: share.sharer.session,
+            viewers: viewers().map(|device| device.session).collect(),
+            people: viewers().chain([&share.sharer]).map(|device| device.user).collect(),
+        })
     }
 
     /// These have ended for the server, whatever their apps still send.

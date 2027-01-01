@@ -55,7 +55,7 @@ jobs:
       group: server-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -80,7 +80,19 @@ jobs:
         run: cargo fmt --check
       - name: Check for mistakes
         run: cargo clippy --locked --all-targets -- -D warnings
+      # The parts of the tests below come close to its usual limit of 100 connections. And
+      # nobody needs these databases after a power cut, so it need not wait for the disk.
+      - name: Give the database room
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES" psql -U postgres -c "ALTER SYSTEM SET max_connections = 200" \
+            -c "ALTER SYSTEM SET fsync = off"
+          docker restart "$POSTGRES"
+          timeout 60 sh -c 'until docker exec "$POSTGRES" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
       - name: Test
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server/tests/in_parts.sh
         run: cargo test --locked
 
   dependencies:

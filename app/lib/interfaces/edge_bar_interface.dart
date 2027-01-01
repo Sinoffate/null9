@@ -762,6 +762,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     final calls = _host.session.calls;
     return calls.streaming.state.value.isOn ||
         calls.viewerVoice.state.value.isOn ||
+        _host.session.streamLog?.news != null ||
         calls.watching.state.value.watched.isNotEmpty;
   }
 }
