@@ -21,11 +21,13 @@ class ChatDetails extends StatelessWidget {
     super.key,
     required this.session,
     required this.chat,
+    required this.onFiles,
     required this.onGone,
   });
 
   final Session session;
   final DirectChat chat;
+  final VoidCallback onFiles;
   final VoidCallback onGone;
 
   bool get _isOpen => chat.state == DirectState.open;
@@ -50,6 +52,14 @@ class ChatDetails extends StatelessWidget {
           ),
           for (final person in chat.others) _person(context, person),
           const Divider(height: 20),
+          // Nothing of a request shows before the person accepts it.
+          if (chat.state != DirectState.request)
+            MenuRow(
+              overflowAxis: Axis.vertical,
+              icon: Icons.folder_outlined,
+              text: 'Files',
+              onPressed: onFiles,
+            ),
           if (chat.isGroup && _isOpen) ...[
             MenuRow(
               overflowAxis: Axis.vertical,

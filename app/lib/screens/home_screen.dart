@@ -187,7 +187,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isChatFromAll = false;
 
   /// Who can read [_chat], beside it or on a phone in its place.
-  bool _areDetailsOpen = false;
+  ChatSide _chatSide = ChatSide.none;
 
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
@@ -871,7 +871,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _openChat(DirectChat chat, {String? target, bool isFromAll = false}) =>
       setState(() {
-        if (chat != _chat) _areDetailsOpen = false;
+        if (chat != _chat) _chatSide = ChatSide.none;
         _pane = _Pane.direct;
         _chat = chat;
         _chatTarget = target;
@@ -932,9 +932,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               session: _session,
               chat: chat,
               target: _chatTarget,
-              areDetailsOpen: _areDetailsOpen,
-              onDetails: ({required open}) =>
-                  setState(() => _areDetailsOpen = open),
+              side: _chatSide,
+              onSide: (side) => setState(() => _chatSide = side),
               onBack: isPhone ? _back : null,
               onGone: _openAllChats,
             );
@@ -1259,8 +1258,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _back() {
-    if (_pane == _Pane.direct && _chat != null && _areDetailsOpen) {
-      setState(() => _areDetailsOpen = false);
+    if (_pane == _Pane.direct && _chat != null && _chatSide != ChatSide.none) {
+      setState(
+        () => _chatSide = _chatSide == ChatSide.files
+            ? ChatSide.details
+            : ChatSide.none,
+      );
     } else if (_pane == _Pane.direct && _chat != null && _isChatFromAll) {
       _openAllChats();
     } else if (_pane == _Pane.settings && _settingsPage != null) {
