@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
 import '../interface_host.dart';
 import 'dirt.dart';
 import 'grim_colours.dart';
@@ -267,11 +268,13 @@ class PlateTitle extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     header: true,
     child: Still(
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: GrimFonts.titleStyle(23),
+      child: ReadingScope.fixed(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GrimFonts.titleStyle(23),
+        ),
       ),
     ),
   );

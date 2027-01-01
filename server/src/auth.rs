@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::{
     App,
     error::{Error, Result},
+    own_login::ties,
 };
 
 /// A random value that cannot be guessed.
@@ -33,8 +34,8 @@ pub fn secret<const BYTES: usize>() -> String {
 
 /// Tokens are random, so a fast hash is enough to make a stolen database useless
 /// for signing in.
-pub fn hash_token(token: &str) -> Vec<u8> {
-    Sha256::digest(token.as_bytes()).to_vec()
+pub fn hash_token(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
 }
 
 /// Takes a while: request handlers use `hash_password` instead.
@@ -62,7 +63,7 @@ async fn slowly<T: Send + 'static>(
         work()
     })
     .await
-    .map_err(|e| Error::Internal(e.to_string()))
+    .map_err(Error::from)
 }
 
 pub async fn hash_password(app: &App, password: String) -> Result<String> {
@@ -75,8 +76,9 @@ pub async fn verify_password(app: &App, password: String, stored: Option<String>
     static NOBODY: LazyLock<String> =
         LazyLock::new(|| hash_password_now("no such account").unwrap_or_default());
     slowly(&app.password_slots, move || {
-        let exists = stored.is_some();
-        let stored = stored.unwrap_or_else(|| NOBODY.clone());
+        let exists = stored.as_ref().is_some_and(|stored| !stored.is_empty());
+        // An account without a password takes as long too.
+        let stored = stored.filter(|stored| !stored.is_empty()).unwrap_or_else(|| NOBODY.clone());
         let matches = PasswordHash::new(&stored)
             .is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok());
         exists && matches
@@ -90,18 +92,49 @@ pub async fn start_session(
     user_id: Uuid,
     device_name: &str,
 ) -> Result<String> {
-    let token = secret::<32>();
+    Ok(start_session_as(db, user_id, device_name).await?.1)
+}
+
+/// The same, and also returns the id of the session.
+pub async fn start_session_as(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    device_name: &str,
+) -> Result<(Uuid, String)> {
+    let (id, token) = (Uuid::now_v7(), secret::<32>());
     sqlx::query(
         "INSERT INTO sessions (id, user_id, token_hash, device_name, expires_at)
          VALUES ($1, $2, $3, $4, now() + interval '30 days')",
     )
-    .bind(Uuid::now_v7())
+    .bind(id)
     .bind(user_id)
     .bind(hash_token(&token))
     .bind(device_name)
     .execute(db)
     .await?;
+    Ok((id, token))
+}
+
+/// Gives a session another token, also one that rests, and has it go on. Whoever has the old
+/// one is out.
+pub async fn new_token(db: &mut PgConnection, session_id: Uuid) -> Result<String> {
+    let token = secret::<32>();
+    sqlx::query(
+        "UPDATE sessions SET token_hash = $2, last_used_at = now(), resting_until = NULL,
+             expires_at = now() + interval '30 days'
+         WHERE id = $1",
+    )
+    .bind(session_id)
+    .bind(hash_token(&token))
+    .execute(db)
+    .await?;
     Ok(token)
+}
+
+/// Whether the person is signed in on at least one device, also on one that rests.
+pub async fn is_signed_in(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT FROM sessions WHERE user_id = $1 AND lasts_until > now())";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
 }
 
 /// The person and device behind a request.
@@ -109,6 +142,9 @@ pub async fn start_session(
 pub struct Caller {
     pub user_id: Uuid,
     pub session_id: Uuid,
+    /// Of the token that they showed. A session can get another one, and then whatever still
+    /// goes on with this one has to end.
+    pub token_hash: [u8; 32],
 }
 
 /// The token that came with a request.
@@ -123,26 +159,28 @@ impl FromRequestParts<App> for Caller {
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let token = token(parts).ok_or(Error::Unauthorized("Sign in first."))?;
+        let token_hash = hash_token(token);
         let row: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
             "SELECT id, user_id, last_used_at < now() - interval '1 hour'
              FROM sessions WHERE token_hash = $1 AND expires_at > now()",
         )
-        .bind(hash_token(token))
+        .bind(token_hash)
         .fetch_optional(&app.db)
         .await?;
-        let (session_id, user_id, stale) =
-            row.ok_or(Error::Unauthorized("Your session has ended. Sign in again."))?;
+        let Some((session_id, user_id, stale)) = row else {
+            return Err(ties::why_not(&app.db, &token_hash).await?);
+        };
         app.limits.request(user_id)?;
         if stale {
             sqlx::query(
                 "UPDATE sessions SET last_used_at = now(), expires_at = now() + interval '30 days'
-                 WHERE id = $1",
+                 WHERE id = $1 AND expires_at > now()",
             )
             .bind(session_id)
             .execute(&app.db)
             .await?;
         }
-        Ok(Self { user_id, session_id })
+        Ok(Self { user_id, session_id, token_hash })
     }
 }
 

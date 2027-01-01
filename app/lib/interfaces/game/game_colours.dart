@@ -4,7 +4,6 @@ import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../page_look.dart';
-import '../scene_theme.dart';
 
 /// Every colour of the role-playing game. It has its own instead of those of the theme,
 /// because the scene is the point of it.
@@ -33,7 +32,6 @@ abstract final class GameColours {
       corners: Corners.square,
     ),
   );
-  static final theme = SceneTheme.themeOf(palette);
 
   // The scene, from the sky down.
   static const sky = Color(0xFF2B3F73);
@@ -83,7 +81,7 @@ abstract final class GameColours {
       accent: gold,
       corners: Corners.square,
     ),
-    lettering: const Lettering(title: _letters, label: _letters),
+    lettering: () => const Lettering(title: _letters, label: _letters),
   );
 
   static const _letters = TextStyle(

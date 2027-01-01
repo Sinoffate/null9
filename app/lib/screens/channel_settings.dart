@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../forms/forms_section.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
+import 'call_places.dart';
 import 'channel_look.dart';
 import 'parts.dart';
+import 'slow_mode.dart';
 import 'sound_picker.dart';
 
 /// Everything about [channel] that can change after it was made, for someone who manages it.
@@ -20,10 +23,9 @@ Future<void> showChannelSettings(
   Session session,
   Channel channel, {
   required void Function(ServerPlace place) open,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) =>
-      _ChannelSettings(session: session, channel: channel, open: open),
+}) => showCallWindow<void>(
+  context,
+  _ChannelSettings(session: session, channel: channel, open: open),
 );
 
 class _ChannelSettings extends StatefulWidget {
@@ -52,6 +54,12 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
   );
   late var _sound = widget.channel.sound;
 
+  /// Null while it is no time that the server takes.
+  late int? _slowMode = widget.channel.slowModeSeconds ?? 0;
+
+  /// Whether new messages need a form. Null while this person has not chosen it.
+  bool? _isFormOnly;
+
   @override
   void dispose() {
     _name.dispose();
@@ -70,7 +78,18 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final hasEmoji = _look.emoji != old.emoji;
     final hasColour = _look.color != old.color;
     final hasSound = _sound != old.sound;
-    if (![hasName, hasTopic, hasEmoji, hasColour, hasSound].contains(true)) {
+    final hasSlowMode = _slowMode != (old.slowModeSeconds ?? 0);
+    final now = widget.session.channelOf(old.id) ?? old;
+    final hasFormOnly = _isFormOnly != null && _isFormOnly != now.isFormOnly;
+    if (![
+      hasName,
+      hasTopic,
+      hasEmoji,
+      hasColour,
+      hasSound,
+      hasSlowMode,
+      hasFormOnly,
+    ].contains(true)) {
       return null;
     }
     return ChannelChange(
@@ -79,6 +98,8 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       emoji: hasEmoji ? (text: _look.emoji) : null,
       color: hasColour ? (value: _look.color) : null,
       sound: hasSound ? _sound : null,
+      slowModeSeconds: hasSlowMode ? _slowMode : null,
+      isFormOnly: hasFormOnly ? _isFormOnly : null,
     );
   }
 
@@ -86,6 +107,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     if (change.name?.isEmpty ?? false) {
       throw const FormatException('Type a name first.');
     }
+    if (_slowMode == null) throw const FormatException(SlowModePicker.problem);
     await widget.session.api.permissions.saveChannel(widget.channel.id, change);
     await widget.session.reload();
   }
@@ -165,6 +187,21 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               onChanged: (look) => setState(() => _look = look),
             ),
           ],
+          if (session.hasSlowMode(channel))
+            SlowModePicker(
+              seconds: widget.channel.slowModeSeconds ?? 0,
+              mayChange: session.maySlow(channel),
+              onChanged: (seconds) => setState(() => _slowMode = seconds),
+            ),
+          if (channel.kind == ChannelKind.text &&
+              channel.may('manage_channels') &&
+              session.hasForms)
+            FormsSection(
+              session: session,
+              channel: channel,
+              isFormOnly: _isFormOnly ?? channel.isFormOnly,
+              onFormOnly: (isOnly) => setState(() => _isFormOnly = isOnly),
+            ),
           if (channel.kind == ChannelKind.voice &&
               channel.may('change_channel_sound')) ...[
             SoundPicker(
@@ -177,10 +214,11 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               (session.server?.groups.isNotEmpty ?? false))
             _elsewhere(
               'Group',
-              channel.groupId == null
-                  ? 'No group'
-                  : session.groupOf(channel.groupId)?.name ??
-                        "A group that you can't see",
+              switch (session.groupOf(channel.groupId)) {
+                final group? => session.pathOf(group),
+                null when channel.groupId == null => 'No group',
+                null => "A group that you can't see",
+              },
               'Move',
               () => unawaited(moveToGroup(context, session, channel)),
             ),

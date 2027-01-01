@@ -42,7 +42,7 @@ pub async fn reach(
                  WHERE a.user_id = $1 AND b.user_id = t.id) AS shares_a_server,
              EXISTS (SELECT FROM direct_devices d JOIN sessions s ON s.id = d.session_id
                  JOIN direct_key_packages k ON k.session_id = d.session_id
-                 WHERE d.user_id = t.id AND d.state = 'approved' AND s.expires_at > now()
+                 WHERE d.user_id = t.id AND d.state = 'approved' AND s.lasts_until > now()
                      AND k.expires_at > now() + interval '25 hours') AS has_device,
              EXISTS (SELECT FROM users u WHERE u.id = t.id AND u.who_may_write = 'everyone')
                  AS takes_everyone,
@@ -125,7 +125,7 @@ pub async fn waiting(db: &mut PgConnection, conversations: &[Uuid]) -> Result<Ve
                      JOIN direct_devices od ON od.session_id = o.session_id
                      JOIN sessions os ON os.id = o.session_id
                      WHERE o.conversation_id = c.id AND o.user_id = d.user_id AND NOT o.is_going
-                         AND od.state = 'approved' AND os.expires_at > now()) THEN 'new'
+                         AND od.state = 'approved' AND os.lasts_until > now()) THEN 'new'
                  ELSE 'started_over' END AS reason
          FROM conversations c JOIN conversation_people p ON p.conversation_id = c.id
          JOIN direct_devices d ON d.user_id = p.user_id
@@ -133,7 +133,7 @@ pub async fn waiting(db: &mut PgConnection, conversations: &[Uuid]) -> Result<Ve
          LEFT JOIN direct_groups g ON g.conversation_id = c.id
          LEFT JOIN direct_members m ON m.conversation_id = c.id AND m.session_id = d.session_id
          LEFT JOIN direct_put_back b ON b.conversation_id = c.id AND b.session_id = d.session_id
-         WHERE c.id = ANY($1) AND NOT p.declined AND s.expires_at > now()
+         WHERE c.id = ANY($1) AND NOT p.declined AND s.lasts_until > now()
              AND (d.state = 'approved' OR c.kind = 'own' AND d.state = 'waiting')
              AND (m.session_id IS NULL OR b.session_id IS NOT NULL OR g.conversation_id IS NULL)
              AND EXISTS (SELECT FROM direct_key_packages k WHERE k.session_id = d.session_id
@@ -144,6 +144,12 @@ pub async fn waiting(db: &mut PgConnection, conversations: &[Uuid]) -> Result<Ve
     .fetch_all(db)
     .await?;
     Ok(waiting)
+}
+
+/// Whether the devices of the two may connect directly.
+pub async fn is_direct(db: &mut PgConnection, conversation: Uuid) -> Result<bool> {
+    let query = concat!("SELECT ", is_direct!(), " FROM conversations c WHERE c.id = $1");
+    Ok(sqlx::query_scalar(query).bind(conversation).fetch_one(db).await?)
 }
 
 /// True when nobody can write in a pair: one of the two has left or blocked the other, or they

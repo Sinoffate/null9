@@ -25,6 +25,18 @@ start_again() {
         backup_fail "the server does not start again"
     fi
 }
+# What the Null9 server tells its host has to match. It looks when it starts, then once a minute.
+host_sees() {
+    docker compose restart server 2>/dev/null
+    tries=0
+    until seen=$(curl -s --fail --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/health"); do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || backup_fail "the server does not say how the machine does"
+        sleep 1
+    done
+    printf %s "$seen" | grep -Eq -e "$2" || backup_fail "the host does not see $1: $seen"
+    echo "ok: the host sees $1"
+}
 part() { docker compose ps -q "$1"; }
 # Arch Linux has no cmp until something installs it.
 same() { [ -s "$1" ] && [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
@@ -138,6 +150,7 @@ says "a missing database is noticed" no 'database' ./backups.sh now
 unharmed "a missing database"
 says "the status says so" yes 'Last try.*database' ./backups.sh status
 start_again
+host_sees "a backup that failed" '"backups":\{"last":"2[^}]*"problem":"database".*"about":"backup",[^}]*"level":"watch"'
 
 backup=$(newest nightly)
 real=$(docker compose exec -T database psql -qAtU postgres -c 'SELECT datname FROM pg_database ORDER BY 1')
@@ -184,6 +197,28 @@ says "a file that the server itself lost is told" yes '1 shared file' ./backups.
 mv "$work/lost" "$(kept_file .)"
 says "and is no reason to fail" yes 'it works' ./backups.sh test
 
+# It is on the disk once. A message with it has no file of its own, which must not count as lost.
+gif=00000000-0000-4000-8000-0000000000ab
+mkdir -p files/ab
+echo gif > "files/ab/$gif"
+chown -R --reference=secrets/livekit-keys.yaml files/ab
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "
+    INSERT INTO gifs (id, server_id, name, added_by, size)
+        SELECT '$gif', id, 'Dance', owner_id, 4 FROM servers LIMIT 1;
+    INSERT INTO files (id, channel_id, uploader_id, name, size, uploaded, gif_id)
+        SELECT gen_random_uuid(), c.id, g.added_by, 'Dance.gif', 4, true, g.id
+        FROM gifs g JOIN channels c USING (server_id) LIMIT 1"
+says "a backup with a GIF of a server" yes 'made' ./backups.sh now
+same "nightly/files/ab/$gif" "files/ab/$gif" || backup_fail "the GIF is not in the backup"
+if [ -s "$(newest nightly)/lost" ] || echo "$said" | grep -q 'shared file'; then
+    backup_fail "a message with a GIF counts as a lost file: $said"
+fi
+says "holds it, and works" yes 'it works' ./backups.sh test
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "
+    DELETE FROM files WHERE gif_id IS NOT NULL;
+    DELETE FROM gifs"
+rm -f "files/ab/$gif"
+
 copy=$work/second
 mkdir "$copy"
 if ./backups.sh on --copy-to "$work/nowhere" >/dev/null 2>&1 || ./backups.sh on --copy-to nightly >/dev/null 2>&1 ||
@@ -210,6 +245,7 @@ chmod 700 "$copy/backups"
 echo "ok: loses no shared files either"
 echo jello > "$(kept_file "$copy")"
 says "damage in the second folder is noticed" no 'second folder' ./backups.sh test
+host_sees "damage in the second folder" '"copy":\{"last":"2[^}]*"problem":"damaged".*"about":"backup_copy"'
 says "and repaired" yes 'copied' ./backups.sh now
 same "$(kept_file "$copy")" "$(kept_file .)" || backup_fail "the second folder stays damaged"
 mv "$copy/null9-backups" "$work/marker"
@@ -241,3 +277,8 @@ says "backups can be turned off" yes '^Off' ./backups.sh off
 [ -z "$(docker compose ps -aq)" ] || [ -z "$(docker ps -aq --filter label=com.docker.compose.service=backup --filter label=com.docker.compose.project=null9-test)" ] ||
     backup_fail "the backup program still runs"
 [ -n "$(newest nightly)" ] || backup_fail "turning backups off deleted them"
+host_sees "that backups are off" '"backups":null'
+if echo "$seen" | grep -q '"about":"backup'; then backup_fail "a warning about backups that are off: $seen"; fi
+if docker inspect --format '{{range .Mounts}}{{.Source}} {{end}}' "$(part server)" | tr ' ' '\n' | grep -q '/nightly$'; then
+    backup_fail "the server can reach the backups"
+fi

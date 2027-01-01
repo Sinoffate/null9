@@ -40,3 +40,6 @@ CREATE TABLE player_ask_people (
 );
 CREATE INDEX ON player_ask_people (server_id, user_id);
 CREATE INDEX ON player_ask_people (user_id) WHERE notice IS NOT NULL;
+
+-- As `free_times` there: what was asked, but not who was in.
+ALTER TABLE hidden_messages ADD COLUMN players jsonb;

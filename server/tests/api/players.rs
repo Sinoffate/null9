@@ -719,3 +719,70 @@ async fn it_goes_with_its_text_channel_but_the_voice_channel_stays(db: PgPool) {
     assert!(!s.channel(&s.bob, &shown["channel_id"]).await.is_null());
     hears_of_no_notice(&mut connect(&s.bob).await).await;
 }
+
+#[sqlx::test]
+async fn a_lockdown_leaves_being_in_to_moderators(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask(json!({ "places": 4 })).await;
+    press(&s.bob, &message, true).await.ok(200);
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    let refused = press(&s.cat, &message, true).await.ok(403);
+    assert_eq!(refused["error"]["code"], "read_only");
+    // Taking it back is no writing.
+    press(&s.bob, &message, false).await.ok(200);
+    press(&s.bob, &message, true).await.ok(403);
+    s.ann.give_role(&s.id, &s.cat, json!(["manage_messages"])).await;
+    press(&s.cat, &message, true).await.ok(200);
+}
+
+#[sqlx::test]
+async fn whoever_asked_gets_the_role_for_makers_in_the_new_channel(db: PgPool) {
+    let s = Scene::start(db).await;
+    let role = json!({ "name": "Host", "permissions": ["mute_members"] });
+    let role = text(&s.ann.post(&format!("/servers/{}/roles", s.id), role).await.ok(201)["id"]);
+    let chosen = json!({ "temporary_role_id": role });
+    s.ann.patch(&format!("/servers/{}", s.id), chosen).await.ok(204);
+    s.except_in_group(&s.bob, json!({ "allow": ["make_temporary_channels"] })).await;
+    let message = text(&s.try_ask(&s.bob, json!({ "places": 2 })).await.ok(201)["id"]);
+    let shown = press(&s.cat, &message, true).await.ok(200)["players"].clone();
+    let may_mute = async |who: &Client| {
+        let channel = s.channel(who, &shown["channel_id"]).await;
+        channel["permissions"].as_array().unwrap().contains(&json!("mute_members"))
+    };
+    assert!(may_mute(&s.bob).await);
+    assert!(!may_mute(&s.cat).await);
+}
+
+/// Hides the message because of a report, and returns what shows it again.
+pub async fn hide(s: &Scene, message: &str) -> String {
+    let report = json!({ "message_id": message, "reason": "spam" });
+    let code = s.cat.post(&format!("/servers/{}/reports", s.id), report).await.ok(201);
+    let hidden = format!("/servers/{}/reports/{}/hidden", s.id, text(&code["code"]));
+    s.ann.put(&hidden, json!({})).await.ok(204);
+    hidden
+}
+
+#[sqlx::test]
+async fn one_that_was_hidden_comes_back_with_only_whoever_asked(db: PgPool) {
+    let s = Scene::start(db).await;
+    let asked = json!({ "places": 3, "starts_at": in_minutes(60), "channel_id": s.voice });
+    let message = text(&s.try_ask(&s.bob, asked).await.ok(201)["id"]);
+    let before = card(&s.bob, &message).await;
+    press(&s.cat, &message, true).await.ok(200);
+    let hidden = hide(&s, &message).await;
+    assert_eq!(card(&s.bob, &message).await, Value::Null);
+    press(&s.cat, &message, false).await.ok(404);
+    s.ann.delete(&hidden).await.ok(204);
+    assert_eq!(card(&s.bob, &message).await, before);
+    press(&s.cat, &message, true).await.ok(200);
+
+    // Whoever asked left meanwhile, and the voice channel is gone.
+    s.ann.put(&hidden, json!({})).await.ok(204);
+    s.bob.delete(&format!("/servers/{}/members/{}", s.id, s.bob.id)).await.ok(204);
+    s.ann.delete(&format!("/channels/{}", s.voice)).await.ok(204);
+    s.ann.delete(&hidden).await.ok(204);
+    let shown = card(&s.ann, &message).await;
+    assert_eq!((&shown["state"], names(&shown)), (&json!("taken_back"), vec![]));
+    assert_eq!((&shown["game"], &shown["channel_id"]), (&before["game"], &Value::Null));
+}

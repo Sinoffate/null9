@@ -13,7 +13,7 @@ use std::{
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, types::JsonValue};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -151,6 +151,11 @@ impl Players {
             may_join: may_join(access, self.channel_id, self.group_id),
             channel_id: self.channel_id.filter(|id| access.can_view(*id)),
         };
+    }
+
+    /// Everything that whoever asked wrote.
+    pub fn written(&self) -> String {
+        self.game.clone()
     }
 
     /// What an app that does not know this shows, because it only knows the text of a message.
@@ -614,6 +619,7 @@ pub async fn answer(
         if access.timed_out_until.is_some() {
             return Err(Error::Forbidden("You can't do that during a timeout."));
         }
+        access.require_not_read_only(ask.text_channel)?;
         if !ask.may_be_joined_by(&access) {
             return Err(NOT_ALLOWED);
         }
@@ -656,6 +662,7 @@ pub async fn stand_by(
         if ask.state != Stage::Open {
             return Err(OVER);
         }
+        access.require_not_read_only(ask.text_channel)?;
         if !ask.may_be_joined_by(&access) {
             return Err(NOT_ALLOWED);
         }
@@ -676,10 +683,12 @@ pub async fn change_spots(
 ) -> Result<Json<Message>> {
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
-    let (ask, _) = lock(&mut tx, message_id, caller.user_id).await?;
+    let (ask, access) = lock(&mut tx, message_id, caller.user_id).await?;
     if ask.author_id != Some(caller.user_id) {
         return Err(Error::Forbidden("Only the person who asked can change the spots."));
     }
+    // Their names are words.
+    access.require_not_read_only(ask.text_channel)?;
     if ask.state != Stage::Open {
         return Err(OVER);
     }
@@ -788,6 +797,67 @@ pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
         .bind(message_id)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// What it takes to ask again after a message was hidden, with the spots and the one of whoever
+/// asked. Nobody else who is in or stands by, and no notices.
+pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {
+    let ask = sqlx::query_scalar(
+        "SELECT to_jsonb(a) || jsonb_build_object(
+             'spots', (SELECT coalesce(jsonb_agg(to_jsonb(s)), '[]') FROM spots s
+                       WHERE s.message_id = a.message_id),
+             'own_spot', (SELECT p.spot_id FROM player_ask_people p JOIN messages m
+                              ON m.id = p.message_id AND m.author_id = p.user_id
+                          WHERE p.message_id = a.message_id))
+         FROM player_asks a WHERE message_id = $1",
+    );
+    Ok(ask.bind(message_id).fetch_optional(db).await?)
+}
+
+/// Takes what `put_away` returned. Only whoever asked is in again. If they left since, it is
+/// taken back, as it would have been then. The voice channel may be gone too. Lock the server
+/// first.
+pub async fn bring_back(db: &mut PgConnection, message_id: Uuid, ask: JsonValue) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO player_asks (message_id, places, starts_at, is_for_now, state, started_at,
+             makes_channel, channel_id, needs_channel, told_of_time)
+         SELECT $1, a.places, a.starts_at, a.is_for_now, a.state, a.started_at, a.makes_channel,
+             (SELECT id FROM channels WHERE id = a.channel_id), false, a.told_of_time
+         FROM jsonb_populate_record(NULL::player_asks, $2) a",
+    )
+    .bind(message_id)
+    .bind(&ask)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "INSERT INTO spots (id, message_id, position, name, places)
+         SELECT s.id, $1, s.position, s.name, s.places
+         FROM jsonb_populate_recordset(NULL::spots, $2->'spots') s",
+    )
+    .bind(message_id)
+    .bind(&ask)
+    .execute(&mut *db)
+    .await?;
+    let is_member = sqlx::query(
+        "INSERT INTO player_ask_people (message_id, server_id, user_id, spot_id)
+         SELECT m.id, mb.server_id, mb.user_id, ($2->>'own_spot')::uuid FROM messages m
+         JOIN channels c ON c.id = m.channel_id
+         JOIN members mb ON mb.server_id = c.server_id AND mb.user_id = m.author_id
+         WHERE m.id = $1",
+    )
+    .bind(message_id)
+    .bind(ask)
+    .execute(&mut *db)
+    .await?;
+    if is_member.rows_affected() == 0 {
+        sqlx::query(
+            "UPDATE player_asks SET state = 'taken_back' WHERE message_id = $1 AND state = 'open'",
+        )
+        .bind(message_id)
+        .execute(db)
+        .await?;
+    }
     Ok(())
 }
 

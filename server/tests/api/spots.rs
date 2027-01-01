@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use crate::{
     common::{Client, Live, Reply, text},
     planned,
-    players::{Scene, card, connect, names, press, start, take_back},
+    players::{Scene, card, connect, hide, names, press, start, take_back},
 };
 
 /// Two gunners and a driller. Ann is a gunner.
@@ -622,4 +622,55 @@ async fn whoever_may_ask_keeps_sets_of_spots_for_a_game(db: PgPool) {
     let outsider = s.server.admin("dan").await;
     outsider.get(&path).await.ok(404);
     outsider.delete(&format!("/spot-sets/{id}")).await.ok(404);
+}
+
+#[sqlx::test]
+async fn spots_stay_as_they_are_during_a_lockdown(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.except_in_group(&s.bob, json!({ "allow": ["make_temporary_channels"] })).await;
+    let sent = s.try_ask(&s.bob, crew()).await.ok(201);
+    let message = text(&sent["id"]);
+    let gunner = spot(&sent["players"], "Gunner");
+    take(&s.cat, &message, &gunner).await.ok(200);
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    let spots = json!([{ "id": gunner, "name": "Spam", "places": 3 }]);
+    let driller = spot(&sent["players"], "Driller");
+    for refused in [
+        change(&s.bob, &message, spots).await,
+        take(&s.cat, &message, &driller).await,
+        stand_by(&s.cat, &message, Some(&gunner), true).await,
+    ] {
+        assert_eq!(refused.ok(403)["error"]["code"], "read_only");
+    }
+    press(&s.cat, &message, false).await.ok(200);
+}
+
+#[sqlx::test]
+async fn a_hidden_ask_comes_back_with_its_spots(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.except_in_group(&s.bob, json!({ "allow": ["make_temporary_channels"] })).await;
+    let sent = s.try_ask(&s.bob, crew()).await.ok(201);
+    let message = text(&sent["id"]);
+    let before = card(&s.bob, &message).await;
+    take(&s.cat, &message, &spot(&before, "Driller")).await.ok(200);
+    let hidden = hide(&s, &message).await;
+    s.ann.delete(&hidden).await.ok(204);
+    assert_eq!(card(&s.bob, &message).await, before);
+    take(&s.cat, &message, &spot(&before, "Driller")).await.ok(200);
+}
+
+#[sqlx::test]
+async fn a_planned_stream_has_no_spots(db: PgPool) {
+    let s = Scene::start(db).await;
+    let plan = |spots: Value| {
+        json!({
+            "title": "Speedrun", "starts_at": crate::players::in_minutes(60), "is_stream": true,
+            "channel_id": s.voice, "spots": spots, "nonce": uuid::Uuid::now_v7(),
+        })
+    };
+    let path = format!("/servers/{}/events", s.id);
+    let one = json!([{ "name": "Driller", "places": 1 }]);
+    let refused = s.ann.post(&path, plan(one)).await.ok(400);
+    assert_eq!(refused["error"]["message"], "A planned stream has no spots.");
 }

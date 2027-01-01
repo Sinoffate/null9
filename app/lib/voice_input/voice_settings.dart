@@ -15,6 +15,8 @@ class VoiceSettings {
   const VoiceSettings({
     this.microphoneId,
     this.speakerId,
+    this.soundsSpeakerId,
+    this.streamsSpeakerId,
     this.mode = VoiceMode.voiceActivation,
     this.threshold = 0.02,
     this.talkKey,
@@ -24,6 +26,8 @@ class VoiceSettings {
     this.tones = const {},
     this.pack,
     this.joinSounds = 0.5,
+    this.evenVoices = false,
+    this.microphoneAlerts = true,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -41,6 +45,8 @@ class VoiceSettings {
     return VoiceSettings(
       microphoneId: _text(json['microphone']),
       speakerId: _text(json['speaker']),
+      soundsSpeakerId: _text(json['soundsSpeaker']),
+      streamsSpeakerId: _text(json['streamsSpeaker']),
       mode: VoiceMode.values.asNameMap()[json['mode']] ?? defaults.mode,
       threshold: threshold is num && threshold >= 0 && threshold <= 1
           ? threshold.toDouble()
@@ -60,6 +66,8 @@ class VoiceSettings {
       joinSounds: joinSounds is num && joinSounds >= 0 && joinSounds <= 1
           ? joinSounds.toDouble()
           : defaults.joinSounds,
+      evenVoices: json['evenVoices'] == true,
+      microphoneAlerts: json['microphoneAlerts'] != false,
     );
   }
 
@@ -68,6 +76,13 @@ class VoiceSettings {
   /// Null means the system's own choice.
   final String? microphoneId;
   final String? speakerId;
+
+  /// Where Null9's own sounds go. Null means the speaker of the call. See
+  /// `VoiceInput.speakerForSounds`.
+  final String? soundsSpeakerId;
+
+  /// Where streams and the soundboard go. Null means the speaker of the call.
+  final String? streamsSpeakerId;
   final VoiceMode mode;
 
   /// How loud the microphone must be to open in voice activation, from 0 to 1.
@@ -97,8 +112,18 @@ class VoiceSettings {
   /// which is off, to 1.
   final double joinSounds;
 
+  /// Whether to bring loud and quiet people closer to the same volume.
+  final bool evenVoices;
+
+  /// Whether to say so when others may hear this person badly.
+  final bool microphoneAlerts;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
+  VoiceSettings withSoundsSpeaker(String? id) =>
+      _copy(soundsSpeakerId: () => id);
+  VoiceSettings withStreamsSpeaker(String? id) =>
+      _copy(streamsSpeakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
   VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
   VoiceSettings withTalkKey(HoldTrigger? key) => _copy(talkKey: () => key);
@@ -110,11 +135,17 @@ class VoiceSettings {
   VoiceSettings withPack(PackInUse? pack, Map<Tone, ToneChoice> tones) =>
       _copy(pack: () => pack, tones: tones);
   VoiceSettings withJoinSounds(double volume) => _copy(joinSounds: volume);
+  VoiceSettings withEvenVoices(bool evenVoices) =>
+      _copy(evenVoices: evenVoices);
+  VoiceSettings withMicrophoneAlerts(bool alerts) =>
+      _copy(microphoneAlerts: alerts);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
     String? Function()? microphoneId,
     String? Function()? speakerId,
+    String? Function()? soundsSpeakerId,
+    String? Function()? streamsSpeakerId,
     VoiceMode? mode,
     double? threshold,
     HoldTrigger? Function()? talkKey,
@@ -124,9 +155,17 @@ class VoiceSettings {
     Map<Tone, ToneChoice>? tones,
     PackInUse? Function()? pack,
     double? joinSounds,
+    bool? evenVoices,
+    bool? microphoneAlerts,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
+    soundsSpeakerId: soundsSpeakerId == null
+        ? this.soundsSpeakerId
+        : soundsSpeakerId(),
+    streamsSpeakerId: streamsSpeakerId == null
+        ? this.streamsSpeakerId
+        : streamsSpeakerId(),
     mode: mode ?? this.mode,
     threshold: threshold ?? this.threshold,
     talkKey: talkKey == null ? this.talkKey : talkKey(),
@@ -136,11 +175,15 @@ class VoiceSettings {
     tones: tones ?? this.tones,
     pack: pack == null ? this.pack : pack(),
     joinSounds: joinSounds ?? this.joinSounds,
+    evenVoices: evenVoices ?? this.evenVoices,
+    microphoneAlerts: microphoneAlerts ?? this.microphoneAlerts,
   );
 
   Map<String, Object?> toJson() => {
     'microphone': microphoneId,
     'speaker': speakerId,
+    'soundsSpeaker': ?soundsSpeakerId,
+    'streamsSpeaker': ?streamsSpeakerId,
     'mode': mode.name,
     'opensAt': threshold,
     'talkKey': talkKey?.id,
@@ -153,5 +196,7 @@ class VoiceSettings {
     },
     'pack': ?pack?.toJson(),
     'joinSounds': joinSounds,
+    'evenVoices': evenVoices,
+    'microphoneAlerts': microphoneAlerts,
   };
 }

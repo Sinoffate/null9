@@ -241,8 +241,7 @@ async fn nobody_acts_on_someone_at_or_above_their_rank(db: PgPool) {
 
     // Whoever becomes the owner is no longer held by a mute.
     s.mod_.put(&s.path(&s.bob, "mute"), Value::Null).await.ok(204);
-    let owner = json!({ "user_id": s.bob.id });
-    s.ann.put(&format!("/servers/{}/owner", s.id), owner).await.ok(204);
+    s.ann.give_server(&s.id, &s.bob.id).await.ok(204);
     assert!(s.may(&s.bob, "speak").await);
 }
 
