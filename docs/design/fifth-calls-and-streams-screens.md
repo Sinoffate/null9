@@ -44,7 +44,8 @@ There is no new button in the main window, no new line above the channels and no
 
 ![Holding a button to talk: right, with the chat open, and left](android-one-hand-talk.png)
 
-- **"Hold to talk"** stands above the first three buttons and never above "Leave". "Open mic" is in the corner, where "Mute" is otherwise.
+- **"Hold to talk"** stands above the first three buttons and never above "Leave". "Mute" stays in the corner.
+- **"Open my microphone when I speak"** stays in the list on the page of the call, as today. Beside "Hold to talk", a thumb could open the microphone by accident.
 - **With the chat open** it is 48 high, so that someone can talk while reading.
 
 ![A large phone: left, right, and with the keyboard](android-one-hand-large-phone.png)
@@ -149,7 +150,7 @@ come through the shared notices. "Changing networks" stands where an interface s
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not answered yet.
+These points came up while drawing. `planner` agreed to all of them, and `security-engineer` has not answered yet.
 
 1. **The setting is on the page "Look",** under "Arrange the app". The plan calls that page "Appearance".
 2. **Camera, Share, Raise hand and Back soon stay where they are,** because the plan names only mute, deafen, the talk button, "More" and leave.
