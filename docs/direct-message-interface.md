@@ -4,7 +4,7 @@ The exact messages behind [direct-messages.md](direct-messages.md), which explai
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
-is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls).
+is built, apart from [calls](#calls).
 That includes the server's part of [direct connections](direct-connections.md).
 
 ## Basics
@@ -361,8 +361,13 @@ Explained in [direct-messages.md](direct-messages.md#the-locked-backup). For app
 
 - **`replaces`** is the `version` that the app saw, or 0 if there was none. If another device was faster, the answer is `409` with
   `stale`: read the new index and try again. `version` goes up by one each time, also after `DELETE`.
-- The server puts the new index in place and deletes the parts that it doesn't name, in one transaction. A part that no index names
-  goes after 24 hours.
+- The server puts the new index in place and deletes the parts that only the last one named, in one transaction. A part that no index has
+  named yet stays for 24 hours, so another device can still use it. `DELETE` takes those too.
+- **Without a backup,** also after `DELETE`, `replaces` is 0, and the next `version` goes on from the last one.
+- **`parts`** must be uploaded already. If one is missing, for example because it waited too long, or is there twice, the answer is
+  `400` with `invalid`.
+- `size` in the answer is that of the index and all parts together, sealed.
+- The parts are not reached under `/files`, and nobody else can load them.
 
 **The keys.** The code is 20 random bytes, written in Crockford's Base32 as 32 characters. When reading it, the app ignores
 spaces, hyphens and capitals, and takes an O for a 0 and an I or L for a 1. All keys are made with HKDF-SHA256, and have 32 bytes:
@@ -472,7 +477,8 @@ An answer never says more, and the server logs neither the contents nor which co
 | Signals by one device | 60, then 2 a second |
 | `put-back` by one device in one conversation | 3, then 1 an hour |
 | Starting over, by one person | 3 a day |
-| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files. Parts that no index names yet have the same limit of their own, so that a new backup fits next to the old one |
+| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files. Parts that no index names yet have the same limit of their own, so that a new backup fits next to the old one. The space of the whole server still counts |
+| Parts of a locked backup | 1,000 in the index, and 1,000 that it doesn't name yet |
 | Changing the locked backup, by one person | 10, then 1 every 5 minutes |
 
 ## What the server keeps

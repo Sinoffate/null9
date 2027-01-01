@@ -1467,6 +1467,16 @@ class Session extends ChangeNotifier {
   Map<String, Caller> get callersInCall =>
       _calls[_callServerId]?[_callChannelId] ?? const {};
 
+  /// Who is in the call in a channel of the server on screen, or in the call that this device
+  /// is in, on whichever server that is.
+  Map<String, Caller> callersIn(String channelId) =>
+      channelId == _callChannelId ? callersInCall : callers(channelId);
+
+  /// The name of someone on the server that has the channel, or on the one on screen if no
+  /// loaded one has it.
+  String nameIn(String channelId, String userId) =>
+      nameOf(userId, serverId: _serverOf(channelId));
+
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
 
@@ -1491,11 +1501,11 @@ class Session extends ChangeNotifier {
         CallPhase.idle || CallPhase.joining => false,
       };
 
-  /// What someone closed for themselves in the call in [channelId], on the server on
-  /// screen. In this person's own call the app sees by itself who is muted, and has the
+  /// What someone closed for themselves in the call in [channelId], as for [callersIn]. In
+  /// this person's own call the app sees by itself who is muted, and has the
   /// server's word only for who is deafened. Changes with [talking] and with the rest.
   Closed closedIn(String channelId, String userId) {
-    final caller = callers(channelId)[userId];
+    final caller = callersIn(channelId)[userId];
     var isMuted = caller?.isSelfMuted ?? false;
     var isDeafened = caller?.isDeafened ?? false;
     if (_isIn(channelId)) {
