@@ -79,9 +79,12 @@ void main() {
     });
 
     test('gives a page in a browser nothing', () async {
-      final ports = _listeningPorts();
       await open(door);
-      expect(_listeningPorts().difference(ports), isEmpty);
+      expect(_listeningPorts(), isEmpty);
+      // So that the line above can fail.
+      final port = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      expect(_listeningPorts(), hasLength(1));
+      await port.close();
       // Even if a page could reach it, its request is no command.
       for (final request in [
         'GET /mute HTTP/1.1\r\nHost: localhost\r\n\r\nnull9 1 abcdefgh mute\n',
@@ -297,11 +300,26 @@ bool _maySudo() {
   }
 }
 
-/// The TCP ports that anything in this network space listens on.
-Set<String> _listeningPorts() => {
-  for (final table in ['tcp', 'tcp6'])
-    if (File('/proc/net/$table') case final file when file.existsSync())
-      for (final line in file.readAsLinesSync().skip(1))
-        if (line.trim().split(RegExp(r'\s+')) case [_, final at, _, '0A', ...])
-          at,
-};
+/// The TCP ports that this process listens on. Other tests open ports at the same time.
+Set<String> _listeningPorts() {
+  final own = <String>{};
+  for (final open in Directory('/proc/self/fd').listSync(followLinks: false)) {
+    try {
+      final target = Link(open.path).targetSync();
+      if (RegExp(r'^socket:\[(\d+)\]$').firstMatch(target) case final match?) {
+        own.add(match[1]!);
+      }
+    } on FileSystemException {
+      // The list names the file that read it, which is closed by now.
+    }
+  }
+  return {
+    for (final table in ['tcp', 'tcp6'])
+      if (File('/proc/net/$table') case final file when file.existsSync())
+        for (final line in file.readAsLinesSync().skip(1))
+          if (line.trim().split(RegExp(r'\s+'))
+              case [_, final at, _, '0A', _, _, _, _, _, final socket, ...]
+              when own.contains(socket))
+            at,
+  };
+}
