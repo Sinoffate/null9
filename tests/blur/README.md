@@ -24,11 +24,16 @@ has the rules. Nothing here is part of the app.
 
 One thread, blur, the model for wide pictures. The first number is the middle one, and 95 of 100 pictures stay below the second:
 
-@TIMES@
+| Picture | Our test machine, Linux | GitHub's Windows machine | GitHub's Arm machine, Linux |
+| --- | --- | --- | --- |
+| 640 x 360 | 7.7 / 8.6 ms | 9.5 / 12.9 ms | 7.6 / 7.7 ms |
+| 1280 x 720 | 9.4 / 10.1 ms | 10.9 / 19.8 ms | 8.7 / 8.8 ms |
+| 1920 x 1080 | 11.2 / 11.7 ms | 13.1 / 20.9 ms | 10.2 / 10.3 ms |
+| 1280 x 720, square model | 14.7 ms | 20.4 / 22.0 ms | 14.2 / 14.4 ms |
 
 - **The picture is late by this much,** because the library waits for the effect. Nothing else waits, so the delay is the
   time in the table.
-- **Loading the model** takes @LOAD@. Until then, the picture stays covered.
+- **Loading the model** takes about 50 to 100 ms. Until then, the picture stays covered.
 - **The size matters little,** because the model always sees the same small picture of 256 x 144.
 - **Google's own program is faster:** 2.4 ms for the model on our test machine, and ours 5.4 to 6 ms. We took
   [tract](https://github.com/sonos/tract) because our noise removal already has it, it is written in Rust, and nothing has to
@@ -39,21 +44,23 @@ One thread, blur, the model for wide pictures. The first number is the middle on
 ### Next to a game
 
 A made-up game with 60 pictures a second keeps several cores busy for 10.5 of every 16.7 ms. This is the part of its
-pictures that came too late, on a machine with 4 cores:
+pictures that came too late, on machines with 4 cores. The first number in each field is Linux, the second Windows, the third Arm:
 
 | Camera | The game needs 3 cores | It needs all 4 |
 | --- | --- | --- |
-| None | 0 % | 0 % |
-| 360 lines, 30 a second | 0 % | 16 % |
-| 720 lines, 30 a second | 0 % | 55 % |
-| 1080 lines, 30 a second | 0 % | 39 % |
-| 720 lines, 30 a second, the effect steps back | 0 % | 25 % |
-| 720 lines, 15 a second, the effect steps back | 0.3 % | 12 % |
+| None | 0 / 0.3 / 0 % | 0 / 7 / 0 % |
+| 360 lines, 30 a second | 0 / 0.3 / 0 % | 16 / 32 / 0 % |
+| 720 lines, 30 a second | 0 / 0.3 / 0 % | 55 / 19 / 0.7 % |
+| 1080 lines, 30 a second | 0 / 0.3 / 0 % | 39 / 26 / 0 % |
+| 720 lines, 30 a second, the effect steps back | 0 / 0 / 0 % | 25 / 4 / 0.3 % |
+| 720 lines, 15 a second, the effect steps back | 0.3 / 0 / 0 % | 12 / 3 / 0 % |
 
 - **The second column is the worst case.** The game waits for the slowest of its four threads, so anything that runs on any
-  core makes it late. Few games keep every core busy like this. The numbers vary a lot, which is why 720 lines look worse than 1080.
-- **"Steps back"** means that the effect's thread has a lower priority than the game. It helps, and the camera still kept its
-  pictures.
+  core makes it late. Few games keep every core busy like this. The numbers vary a lot, which is why 720 lines look worse than 1080
+  on Linux. On Windows, the game alone was late too.
+- **"Steps back"** means that the effect's thread has a lower priority than the game. It helps the game. On Linux and Arm, the
+  camera kept its pictures. On Windows, with all 4 cores busy, it fell from 30 to 21 a second, and even without stepping back to 25. Single
+  pictures then took 50 to 280 ms. That is when the guard may cover the picture, and the app has to say why.
 - **So the 5 % hold on a computer with a core to spare,** and not on one without. For the building: run the effect
   with a lower priority, and let the camera drop to 15 pictures a second next to a game.
 - No graphics card was part of this. The effect doesn't use one.
