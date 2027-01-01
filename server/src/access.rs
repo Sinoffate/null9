@@ -580,7 +580,8 @@ impl Access {
         }
     }
 
-    /// The same for an action in one place. One in a group reaches whatever follows it, the target must not rank higher in any of those either.
+    /// The same for an action in one place. One in a group reaches whatever follows it, so there
+    /// the target must not rank higher in any of those either.
     pub async fn require_above_member_in(
         &self,
         db: &mut PgConnection,
