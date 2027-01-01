@@ -62,8 +62,12 @@ class _Sign extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           borderRadius: palette.corners,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: Theme.of(context).platform == TargetPlatform.android
+                  ? 48
+                  : 32,
+            ),
             child: sign,
           ),
         ),

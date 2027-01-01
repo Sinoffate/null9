@@ -276,6 +276,15 @@ void main() {
     expect(find.text('359 m'), findsOne);
   });
 
+  testWidgets('a finger can press the sign on a phone', (tester) async {
+    await open(tester, held: _moderator, size: phone);
+    final sign = find.ancestor(
+      of: find.text('Slow mode, 30 seconds'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(sign.first).height, greaterThanOrEqualTo(48));
+  });
+
   testDesktop('a voice message waits too', (tester) async {
     await open(tester, wait: 20);
     await tapOn(tester, find.byTooltip('Record a voice message'));
