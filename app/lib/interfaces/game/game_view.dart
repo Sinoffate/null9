@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../catch_up/catch_up_button.dart';
 import '../../api/models.dart';
 import '../../call/call_service.dart';
 import '../../screens/caller_menu.dart';
@@ -829,8 +830,15 @@ class _GameViewState extends State<GameView> {
 
   List<Widget> _moreOptions() {
     final threads = _host.session.server?.unreadThreads ?? 0;
+    final catchUp = _host.session.catchUp;
     return [
       for (final (text, note, page) in [
+        if (catchUp case final it? when it.isKnown)
+          (
+            'Catch up',
+            it.count > 0 ? catchUpCount(it.count) : '',
+            InterfacePage.catchUp,
+          ),
         ('Search', '', InterfacePage.search),
         (
           'Threads',

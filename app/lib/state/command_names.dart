@@ -5,6 +5,7 @@ const commandNames = {
   'brb',
   'call',
   'camera',
+  'catchup',
   'check',
   'close',
   'deafen',

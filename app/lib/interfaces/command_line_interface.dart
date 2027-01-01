@@ -129,6 +129,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         leave: call.leave,
         openCall: _host.openCall,
         search: opens(InterfacePage.search),
+        catchUp: opens(InterfacePage.catchUp),
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),

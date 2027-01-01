@@ -251,6 +251,7 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'catch_up_changed' => const LiveCatchUpChanged(),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -605,6 +606,11 @@ class LiveTaskSeen extends LiveUpdate {
 /// Another device of this person changed whose whispers they accept.
 class LiveWhispersChanged extends LiveUpdate {
   const LiveWhispersChanged();
+}
+
+/// The person ticked something off in the list of what they missed, on any device.
+class LiveCatchUpChanged extends LiveUpdate {
+  const LiveCatchUpChanged();
 }
 
 /// A friend or a request came or went.

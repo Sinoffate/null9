@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../catch_up/catch_up_button.dart';
 import '../events/event_words.dart';
 import '../permissions/server_settings.dart';
 import '../screens/menu_parts.dart';
@@ -22,6 +23,8 @@ class ScenePages extends StatelessWidget {
   Widget build(BuildContext context) => MenuAnchor(
     menuChildren: [
       for (final (icon, text, page) in [
+        if (catchUpText(host.session) case final text?)
+          (Icons.inbox_outlined, text, InterfacePage.catchUp),
         (Icons.search, 'Search', InterfacePage.search),
         (Icons.forum_outlined, 'Threads', InterfacePage.threads),
         (Icons.monitor, 'Streams', InterfacePage.streams),

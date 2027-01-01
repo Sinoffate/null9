@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../catch_up/models.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
@@ -524,6 +525,22 @@ abstract interface class Null9Api implements FileSource {
 
   /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
+  /// What was meant for this person on every server, or the part of it that is older than the
+  /// entry with the message [before]. The newest first.
+  Future<CatchUpPage> catchUp({String? before});
+
+  /// Ticks off a mention without reading it, or takes that back.
+  Future<void> seeMention(String messageId, {required bool seen});
+
+  /// Ticks off a poll without answering it, or takes that back.
+  Future<void> seePoll(String messageId, {required bool seen});
+
+  /// Ticks off the replies in a thread up to one of them, or takes that back.
+  Future<void> seeThread(String rootId, SeenTo to);
+
+  /// Ticks off everything up to a `seq` of each server, or takes that back.
+  Future<void> seeServers(Map<String, SeenTo> servers);
 
   Future<FriendLists> friends();
 

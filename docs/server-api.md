@@ -2474,8 +2474,8 @@ The app decides from them which live updates to show as notifications.
 
 ### Catch up
 
-What was meant for someone since they last looked, from all their servers here. No
-release of the app shows it yet.
+What was meant for someone since they last looked, from all their servers here. The
+app shows it behind "Try what comes after 0.5.0".
 
 | Request | Body |
 | --- | --- |
