@@ -251,7 +251,7 @@ void main() {
       'c1',
       const ChannelChange.move('g1', after: (id: null)),
     );
-    await api.moveGroup('s1', 'g1', after: null);
+    await api.saveGroup('s1', 'g1', const GroupChange(after: (id: null)));
     expect(requests[0].$3, {'after': 'c2'});
     expect(requests[1].$3, {'group_id': 'g1', 'after': null});
     expect(requests[2].$2, '/servers/s1/groups/g1');
@@ -322,6 +322,49 @@ void main() {
       'c1': {'view_channel'},
     });
     expect(requests.last.$4, {'role_id': 'r1'});
+    await api.preview(
+      's1',
+      const Subject.role('r1'),
+      heldIn: const Place.group('g1'),
+    );
+    expect(requests.last.$4, {'role_id': 'r1', 'group_id': 'g1'});
+  });
+
+  test('gives and takes roles in one place, after trying it', () async {
+    answer = [
+      {'channel_id': 'c1', 'user_id': 'u1', 'role_id': 'r1'},
+      {'group_id': 'g1', 'user_id': 'u1', 'role_id': 'r1'},
+    ];
+    final held = await api.placeRoles('s1');
+    const inChannel = PlaceRole(
+      Place.channel('c1'),
+      userId: 'u1',
+      roleId: 'r1',
+    );
+    const inGroup = PlaceRole(Place.group('g1'), userId: 'u1', roleId: 'r1');
+    expect(held, const [inChannel, inGroup]);
+    answer = {
+      'opened_channels': <String>[],
+      'people': [
+        {
+          'user_id': 'u1',
+          'gained': ['speak'],
+          'lost': <String>[],
+        },
+      ],
+      'more_people': false,
+    };
+    final effect = await api.tryPlaceRole('s1', inChannel, isGiven: true);
+    expect(effect.people.single.gained, {'speak'});
+    answer = null;
+    await api.setPlaceRole('s1', inChannel, isGiven: true);
+    await api.setPlaceRole('s1', inGroup, isGiven: false);
+    expect(requests, const [
+      ('GET', '/servers/s1/place-roles', null, null),
+      ('PUT', '/channels/c1/members/u1/roles/r1', null, {'dry_run': 'true'}),
+      ('PUT', '/channels/c1/members/u1/roles/r1', null, null),
+      ('DELETE', '/servers/s1/groups/g1/members/u1/roles/r1', null, null),
+    ]);
   });
 
   test('moderates a call', () async {

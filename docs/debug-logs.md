@@ -33,7 +33,8 @@ in the database anyway:
   missing from the disk.
 - It holds the text of errors from its own database, disk and media server. Without that, nobody
   could tell a full disk from a wrong setting. From the database it takes only the summary, because
-  the details can hold a refused row. From the media server it leaves out the address.
+  the details can hold a refused row. From the media server it takes the kind of error and the
+  system's own reason, never the error's text, which can name an address.
 
 The media server and Caddy write network addresses, as [self-hosting](self-hosting.md) says.
 
@@ -93,6 +94,8 @@ second, and a disk that is full or fails turns the log off without a word.
 - The version, when it starts and stops.
 - Live connections: that one ended, why, and how long it lasted. Not whose it was.
 - Health checks only when they fail.
+- A part of the server that crashed: the place in the code, never the message, which can hold
+  anything.
 
 It keeps going to the container's log, with the limit of 30 MB that
 [compose.yaml](../deploy/compose.yaml) sets. Nobody can read it from the app.
@@ -107,9 +110,9 @@ It keeps going to the container's log, with the limit of 30 MB that
 
 Each is a pull request of its own.
 
-1. This design, agreed with `security-engineer`
-2. The server: numbers for requests, the version, live connections, health checks, and no address in
-   errors from the media server
+1. This design, agreed with `security-engineer` (done)
+2. The server (done): numbers for requests, the version, live connections, health checks, crashes, and
+   no address in errors from the media server
 3. The app: the log, its file, faults, and the page in the settings
 4. The app: requests and the live connection
 5. The app: calls, sharing, sound and updates

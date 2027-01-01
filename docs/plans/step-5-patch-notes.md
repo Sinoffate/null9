@@ -35,12 +35,20 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   of someone new wait as a request until you accept them.
 - "Block" in the menu of a person stops their private messages, whispers and pokes. They are
   not told.
+- Record voice messages in private conversations too. There only the people in the conversation can
+  listen to them.
+- See all files of a private conversation in its details.
 - Notifications about private messages say who wrote, and never what.
 - Only the devices of the people in a private message can read it. Whoever runs the server can
   see who writes to whom and when, but not what. Your messages are kept sealed on your device,
   and signing out deletes them there.
 - A new device of yours can read private messages once you compare a code on it and on one that
   you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
+- Take your older private messages along to a new device. After you let it in, Null9 asks whether to
+  copy them. They go over sealed, so the server can't read them.
+- Keep a locked backup of your private messages on the server. Only your backup code opens it, and
+  it brings your messages back if you lose all your devices. It is off until you turn it on in the
+  settings, under "Direct messages". Nobody can replace a lost code.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.
@@ -56,3 +64,15 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
   their menu, their profile, or with "Add a friend". The list shows who is online and what they
   play, and friends can write to each other without asking first.
+- Report a message, a file or a person: right-click it, or hold it on a phone. You choose what is
+  wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
+  about harm to a child, about intimate images or about the server's owner go only to whoever runs
+  the server. Under Settings, "Reports you sent" on the page "Account" says how far they are.
+- People with the new permission "Handle reports" get a page for them. From there they can hide the
+  message, time out, remove or ban the person, and write down how it ended.
+- The tools for moderators and admins are in the list on the left, in a part called "Moderation":
+  reports, people, invites and the log. You see those that you may use.
+  Press the heading to open the part. It shows how many new reports there are.
+- Put groups of channels inside other groups, one level deep. Right click or hold a group's heading
+  and choose "Make a group in", or drag a group below another heading. The person who runs the
+  server has to update it first.

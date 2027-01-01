@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
 import '../call/share_support.dart';
@@ -26,6 +27,8 @@ import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
+import '../start/start_parts.dart';
+import '../start/starter.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../stream_log/summary_parts.dart';
@@ -44,6 +47,7 @@ import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'hold_to_talk.dart';
 import 'more_below.dart';
+import 'message_tile.dart' show timeOf;
 import 'one_hand.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
@@ -122,10 +126,15 @@ Future<void> pickShare(
   final aboutFollowers = aboutTellingOfShare(
     session.callChannel?.name ?? 'the channel',
   );
+  final plan = ownPlanAbout(session, session.callChannel?.id);
+  final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      plannedFor: plannedFor,
+      // Often meant for the people there, as with [tellsFollowers].
+      startsPlanned: false,
       tellsFollowers: tellsFollowers ? false : null,
       aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
@@ -140,7 +149,9 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
-  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
+  session.streams
+    ..tellsFollowersOfShare = choice.tellsFollowers
+    ..isSharePlanned = plan != null && choice.isPlanned;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,
@@ -559,6 +570,7 @@ class CallBar extends StatelessWidget {
     this.onSoundboard,
     this.soundboardKey,
     this.whispers,
+    this.starter,
     this.isPhone = false,
     this.isTyping = false,
     this.isLow = false,
@@ -584,6 +596,9 @@ class CallBar extends StatelessWidget {
 
   /// Null on a phone.
   final Whispers? whispers;
+
+  /// Knows whether the person is here only because Null9 started. Null in a window of its own.
+  final Starter? starter;
 
   /// Shows what this person watches.
   final VoidCallback onWatch;
@@ -705,6 +720,7 @@ class CallBar extends StatelessWidget {
         recordings,
         whispers,
         sleepTimer,
+        starter,
         settings,
       ]),
       builder: (context, _) {
@@ -825,6 +841,9 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
+        final started = isIn && (starter?.hasJustJoined ?? false)
+            ? const StartSign()
+            : null;
         final cameraProblems = CameraProblems(session: session);
         // A phone has a line of its own for it.
         final seen = isSeen && !isPhone
@@ -887,6 +906,7 @@ class CallBar extends StatelessWidget {
             ),
             if (isIn) microphone,
             ProgramNews(session: session),
+            if (!isTitleAbove) ?started,
             ?seen,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
@@ -1114,7 +1134,7 @@ class CallBar extends StatelessWidget {
             if (!isTyping)
               Wrap(
                 spacing: 16,
-                children: [?music, ?whisperReady, ?prioritySign],
+                children: [?started, ?music, ?whisperReady, ?prioritySign],
               ),
           ];
           // Above the keyboard, the rest shares a small part of the screen.
@@ -1218,6 +1238,7 @@ class CallBar extends StatelessWidget {
                     ?seenLine,
                     ?sleeps,
                     ?trouble,
+                    ?started,
                     Column(
                       children: [
                         Row(

@@ -14,7 +14,7 @@ use super::{
     call::{Device, GATHER, LOST, NEW_KEYS, PATIENCE, code},
     group::{DEVICES, Group, Refusal, ServerKey},
     whisper::Place,
-    wire::{Bytes, Code, WatchEnd, WatchSay},
+    wire::{Bytes, Code, Room, WatchEnd, WatchSay},
 };
 
 /// How many shares one device can watch.
@@ -33,7 +33,7 @@ pub struct Watching {
 /// A new share.
 pub struct Start<'a> {
     pub group_id: Uuid,
-    pub channel_id: Uuid,
+    pub room: Room,
     pub info: &'a Bytes,
     pub taken_out: HashSet<Uuid>,
     pub stream_id: Option<Uuid>,
@@ -42,7 +42,7 @@ pub struct Start<'a> {
 }
 
 struct Share {
-    channel_id: Uuid,
+    room: Room,
     stream_id: Option<Uuid>,
     /// The sharer does not have to be in the call.
     outside: bool,
@@ -108,7 +108,7 @@ struct Past {
 /// A group whose rights have to be looked up.
 pub struct Question {
     pub group_id: Uuid,
-    pub channel_id: Uuid,
+    pub room: Room,
     pub sharer: Device,
     /// Whether it is a stream, which takes a permission of its own.
     pub is_stream: bool,
@@ -166,23 +166,23 @@ impl Watching {
 
     /// True while this device is in the group of a share in this channel, as a viewer.
     pub fn is_viewer(&self, device: Device, channel_id: Uuid) -> bool {
-        self.groups.values().any(|s| s.channel_id == channel_id && s.is_watching(device))
+        self.groups.values().any(|s| s.room.id() == channel_id && s.is_watching(device))
     }
 
     /// True while this device has a group of its own in this channel, as the sharer.
     pub fn is_sharer(&self, device: Device, channel_id: Uuid) -> bool {
-        self.groups.values().any(|s| s.channel_id == channel_id && s.sharer == device)
+        self.groups.values().any(|s| s.room.id() == channel_id && s.sharer == device)
     }
 
     /// True while this device has a group for a share that does not need the call.
     pub fn streams(&self, device: Device, channel_id: Uuid) -> bool {
         let mut own = self.groups.values().filter(|s| s.sharer == device);
-        own.any(|s| s.channel_id == channel_id && s.outside)
+        own.any(|s| s.room.id() == channel_id && s.outside)
     }
 
     /// The channel, stream, user and group of every share that is a stream.
     pub fn running(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
-        let of = |(id, s): (&Uuid, &Share)| Some((s.channel_id, s.stream_id?, s.sharer.user, *id));
+        let of = |(id, s): (&Uuid, &Share)| Some((s.room.id(), s.stream_id?, s.sharer.user, *id));
         self.groups.iter().filter_map(of).collect()
     }
 
@@ -198,18 +198,18 @@ impl Watching {
 
     /// The channel, user and group of everyone who shares.
     pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
-        self.groups.iter().map(|(id, s)| (s.channel_id, s.sharer.user, *id)).collect()
+        self.groups.iter().map(|(id, s)| (s.room.id(), s.sharer.user, *id)).collect()
     }
 
-    pub fn channel_of(&self, group_id: Uuid) -> Option<Uuid> {
-        self.groups.get(&group_id).map(|share| share.channel_id)
+    pub fn room_of(&self, group_id: Uuid) -> Option<Room> {
+        self.groups.get(&group_id).map(|share| share.room)
     }
 
     /// What has to be looked up about each group.
     pub fn questions(&self) -> Vec<Question> {
         let question = |(id, s): (&Uuid, &Share)| Question {
             group_id: *id,
-            channel_id: s.channel_id,
+            room: s.room,
             sharer: s.sharer,
             is_stream: s.stream_id.is_some(),
             viewers: s.seats.keys().copied().collect(),
@@ -228,8 +228,8 @@ impl Watching {
         new: Start,
         now: Instant,
     ) -> Result<(), Code> {
-        let Start { group_id, channel_id, info, taken_out, stream_id, outside } = new;
-        let place = self.calls.get(&channel_id).and_then(|call| call.get(&sharer));
+        let Start { group_id, room, info, taken_out, stream_id, outside } = new;
+        let place = self.calls.get(&room.id()).and_then(|call| call.get(&sharer));
         if !outside && place.is_none_or(|place| !place.member || place.line != Some(line)) {
             return Err(Code::NotInCall);
         }
@@ -245,7 +245,7 @@ impl Watching {
             self.end_for_viewers(old, WatchEnd::Gone);
         }
         let share = Share {
-            channel_id,
+            room,
             stream_id,
             outside,
             sharer,
@@ -547,7 +547,7 @@ impl Watching {
         } else {
             self.calls.insert(channel_id, call);
         }
-        let here = self.groups.iter().filter(|(_, share)| share.channel_id == channel_id);
+        let here = self.groups.iter().filter(|(_, share)| share.room.id() == channel_id);
         for group_id in here.map(|(id, _)| *id).collect::<Vec<_>>() {
             self.refresh(group_id, now);
         }
@@ -602,7 +602,7 @@ impl Watching {
     fn refresh(&mut self, group_id: Uuid, now: Instant) {
         let Some(share) = self.groups.get_mut(&group_id) else { return };
         let nobody = HashMap::new();
-        let call = self.calls.get(&share.channel_id).unwrap_or(&nobody);
+        let call = self.calls.get(&share.room.id()).unwrap_or(&nobody);
         if !share.outside && !call.contains_key(&share.sharer) {
             return self.end(group_id, WatchEnd::NotInCall, WatchEnd::Over);
         }
@@ -772,8 +772,8 @@ impl Watching {
     // Small things.
 
     fn is_in_call(&self, device: Device, group_id: Uuid) -> bool {
-        let channel_id = self.channel_of(group_id);
-        let call = channel_id.and_then(|channel_id| self.calls.get(&channel_id));
+        let room = self.room_of(group_id);
+        let call = room.and_then(|room| self.calls.get(&room.id()));
         call.is_some_and(|call| call.contains_key(&device))
     }
 

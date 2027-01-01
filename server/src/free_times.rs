@@ -297,6 +297,7 @@ pub async fn answer(
         if access.timed_out_until.is_some() {
             return Err(Error::Forbidden("You can't answer during a timeout."));
         }
+        access.require_not_read_only(message.channel_id)?;
         if question.ends_at <= OffsetDateTime::now_utc() {
             return Err(Error::Conflict("The last day is over."));
         }

@@ -117,4 +117,10 @@ void main() {
       expect(taken, isEmpty);
     });
   });
+
+  test('says how long a paste is', () {
+    expect(aboutPaste('a\nb\n'), '2 lines, 4 characters');
+    expect(aboutPaste('👍' * 1200), '1 line, 1,200 characters');
+    expect(aboutPaste('a\n' * 3000, size: 2048), '3,000 lines, 2.0 KB');
+  });
 }

@@ -10,10 +10,11 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
-    direct::{self, Device},
+    direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
     free_times,
+    keys::Phone,
     looks::banner,
     picks,
     planned::{make, plan},
@@ -50,6 +51,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("decisions.marked_by", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
+    ("direct_missed_calls.from_id", "goes with the row"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
@@ -72,7 +74,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("lockdowns.started_by", "emptied"),
     ("locked_backups.user_id", "goes with the row, and every part with it"),
+    ("login_ties.subject", "goes with the row"),
+    ("login_ties.user_id", "goes with the row"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
@@ -88,6 +93,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("picks.choice", "goes with the row"),
     ("picks.user_id", "goes with the row"),
+    ("picture_words.search", "follows the words"),
+    ("picture_words.words", "goes with the picture"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("poll_answers.text", "goes with their poll"),
@@ -136,6 +143,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("themes.name", "goes with the row"),
     ("themes.shared_by", "goes with the row"),
     ("thread_follows.user_id", "goes with the row"),
+    ("tie_codes.user_id", "goes with the row"),
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
@@ -154,7 +162,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 
 /// Columns that say nothing about a person, or nothing without one from the list above in
 /// the same row. `call_groups.state` names the people in a call, in a form that this test
-/// cannot search. It has a test of its own in `keys.rs`. So do the groups, entries and key
+/// cannot search, and so does `direct_call_groups.state`. It has a test of its own in `keys.rs`. So do the groups, entries and key
 /// packages of private messages, in `direct.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go. `reports.username` is only there in a
 /// report to the host, which stays whole until its end date. That has a test in `reports.rs`.
@@ -166,10 +174,10 @@ const OTHERS: &str = "
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
     certificates: id public_key created_at last_used_at
-    channel_groups: id server_id name position
+    channel_groups: id server_id name position parent_id follows_parent
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps slow_mode_seconds form_only
+        emoji color sound_mode sound_kbps slow_mode_seconds allows_visitors form_only
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for
     counters: id channel_id name number
@@ -184,8 +192,11 @@ const OTHERS: &str = "
     direct_key_packages: reference session_id package is_last_resort expires_at
     direct_members: conversation_id session_id joined_at have last_key_change is_going added_at
         welcome welcome_epoch welcome_tag
+    direct_call_groups: conversation_id state
+    direct_missed_calls: call_id session_id conversation_id called_at is_over seen
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
+    ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
         in_backup
@@ -203,7 +214,13 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    lockdowns: server_id until read_only
     locked_backups: version index updated_at
+    login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
+        server_errors ends_at
+    login_services: issuer client_id passed_at
+    login_tests: state_hash code expires_at
+    login_ties: issuer tied_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         report_id role_name place_name
     member_roles: server_id role_id
@@ -213,6 +230,7 @@ const OTHERS: &str = "
         emoji
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
+    picture_words: file_id
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         posted_in posted_seq stream_id
@@ -239,14 +257,14 @@ const OTHERS: &str = "
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address temporary_role_id
-    sessions: id token_hash created_at last_used_at expires_at
+    sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
-    streams: message_id channel_id session_id ended_at
+    streams: message_id channel_id session_id ended_at may_be_planned
     takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
@@ -254,6 +272,7 @@ const OTHERS: &str = "
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
     thread_follows: root_id seq
+    tie_codes: code_hash expires_at
     timeouts: server_id created_at until
     tournament_entrants: tournament_id number
     tournament_players: tournament_id server_id number
@@ -413,6 +432,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for name in ["zanzibar.txt", "zanzibar 2.txt"] {
         let file = zan.announce(channel, name, 5).await;
         assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
+        let words = json!({ "words": "zanzibar in a picture" });
+        zan.put(&format!("/files/{file}/words"), words).await.ok(204);
         files.push(file);
     }
     let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
@@ -434,10 +455,13 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     direct::back_up(&zans).await;
     Device::first(ann.clone()).await;
     let cy = server.join(ann, id, "cy").await;
-    Device::first(cy.clone()).await;
-    for other in [ann, &cy] {
-        zans.pair_with(other).await;
-    }
+    let cys = Device::first(cy.clone()).await;
+    zans.pair_with(ann).await;
+    let pair = zans.pair_with(&cy).await;
+    accept(&cys, &pair).await;
+    let mut calling = Phone::private(zan, &pair).await;
+    calling.join().await;
+    calling.hear_of("call_create_group").await;
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
@@ -520,6 +544,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
         maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
     }
+    // They keep order, or this would stop the rest of what they do here.
+    zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;
@@ -545,6 +571,16 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     .execute(&server.db)
     .await
     .unwrap();
+    // As if the host had untied everyone, and they were not back yet.
+    for query in [
+        "INSERT INTO login_ties (user_id, issuer, subject)
+         VALUES ($1, 'https://login.example.org', 'zanzibar')",
+        "INSERT INTO tie_codes (user_id, code_hash, expires_at)
+         VALUES ($1, 'x', now() + interval '1 day')",
+    ] {
+        let query = sqlx::query(query).bind(zan.id.parse::<Uuid>().unwrap());
+        query.execute(&server.db).await.unwrap();
+    }
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)

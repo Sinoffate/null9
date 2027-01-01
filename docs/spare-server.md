@@ -38,7 +38,7 @@ members know that there are copies.
 - `add` prints a code for one use within 15 minutes. It holds the main's private address, the fingerprint of its certificate and a secret. The secret is a key for the tunnel, made for this one time, so it is never sent, and nobody without it gets past the tunnel. It can't be guessed, so wrong tries are not counted: otherwise any device in the private network could end a code. `join` makes the spare's own key, which never leaves it. Both machines then
   show the fingerprint of the spare's certificate, and the main notes it **only after a yes there**. So a code that leaked is not enough. From then on both sides accept only the certificate they noted.
 - The spare also says where the others and apps find it: its private address and a public name of its own. The main shows both before the yes, and the database names them to all machines. So only the host can add an address.
-- `spare.sh remove` on the main ends it: the certificate is refused, connections that are open are cut, and the database drops the spare's place. It then makes a new `spare-key`, signs the record of who is in charge with that, and makes a new `two-factor-key`, and seals the stored keys of authenticator apps with that. With a [login service](own-login.md), it does the same for the key of the renewal tokens, and tells the host
+- `spare.sh remove` on the main ends it: the certificate is refused, connections that are open are cut, and the database drops the spare's place. It then makes a new `spare-key`, signs the record of who is in charge with that, and makes a new `two-factor-key`, and seals the stored keys of authenticator apps with that. The same key seals the renewal tokens of a [login service](own-login.md), so they get the new one in the same step. `remove` then tells the host
   what is left to do at that service: replace the client secret, end all sign-ins of Null9 there, and take out the spare's address. It asks before it replaces `link-key`, because that ends all links.
 - **The old copy is still on that machine.** The guide says how to erase it. If the machine was stolen or sold with it, people have to change passwords and set up their authenticator apps again.
 - **New keys don't end stolen ones everywhere.** Other groups trust the old `link-key` until their owner [ends the link](linked-servers.md#the-statement), so the command lists those links and says whom to ask. Apps keep
@@ -71,7 +71,7 @@ members know that there are copies.
 | `two-factor-key` | Yes, once, through the tunnel | Without it, nobody with an authenticator app could sign in after a takeover |
 | `link-key` of [linked servers](linked-servers.md) | Yes | Otherwise a takeover ends all links |
 | `spare-key`, new, signs [takeovers](#one-in-charge) | Yes | Each spare must be able to take over |
-| The client secret of the [login service](own-login.md) and the key for its renewal tokens | Yes, if there are any | Otherwise nobody with a tied account could sign in after a takeover |
+| The client secret of the [login service](own-login.md) | Yes, if there is one | Otherwise nobody with a tied account could sign in after a takeover. `two-factor-key` also seals its renewal tokens |
 | The key for the host's [own AI](own-ai.md) | Yes, if there is one | Otherwise it stops answering after a takeover |
 | `call-signing-key` | **No** | Groups start again after a takeover, and apps get the key when they join. So each machine has its own. That alone keeps nobody out of an old group: [deleting the groups](#before-the-door-opens) does |
 | Keys of the media server | **No** | Each machine has its own media server |
@@ -129,8 +129,9 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 
 - kicks, bans, timeouts, and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
-- taking away a role or permission, also a role that someone holds in one channel only
+- taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
+- starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
 
 For all of them:
@@ -157,6 +158,8 @@ with Ed25519, `typ` `null9-takeover+jwt`, signed with `spare-key`.
 - **Every machine and every app keeps the highest record.** On a machine it lies in a file next to the database, so that no backup or copy sets it back.
 - **The main asks all other machines** every 10 seconds, and before it opens the door after a start. If one has a higher record, it stops at once: no answers, no calls.
 - **The check is in the Null9 server itself,** before it opens the door. Docker starts the containers again after a power cut without asking any script. In the trial the old main came back that way, and both took messages.
+- **A record that it can't read keeps the door shut.** Every server gets the folder for the record, also one that never had a spare. If a record lies there and the number, the key or the list of the machine is missing, the Null9 server doesn't start and says which one. So a lost
+  setting never opens a door. That is also why `spare.sh remove` leaves the settings in place, and the tunnel with nobody in it, if there ever was a takeover.
 - **Apps carry it too.** An app that comes back to the old main shows it the record. The old main checks the signature and stops. A bare claim "there is a higher record" does nothing, or anyone could switch a server off with it.
 - An app that has a higher record never talks to a server with a lower one.
 - When a main starts and reaches no spare within 30 seconds, it serves. Otherwise a broken spare would keep the group out. So for a short time, two can serve people who can't reach the same machines. It ends with the first app or machine that

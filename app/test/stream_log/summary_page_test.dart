@@ -212,7 +212,8 @@ void main() {
       }
       debugPrint = print;
       sent[counts] = [
-        ...it.api.log,
+        // Tasks need the same switch, and are asked about after each new connection.
+        ...it.api.log.where((call) => call != 'my tasks'),
         for (final message in it.live.socket.sent) '$message',
       ];
       expect(printed, isEmpty);

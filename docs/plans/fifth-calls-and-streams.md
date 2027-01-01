@@ -18,7 +18,8 @@ Four features that the project owner picked from a list on 1 January 2027, after
   Today Null9 does nothing of its own when the phone rings.
 - **The microphone stays closed afterwards,** and the call says "You are muted since your phone rang", with "Unmute" beside it. Nothing in Null9 opens a microphone
   by itself, and right after a phone call a person may still talk to somebody in the room.
-- **Someone who wants it open again by itself** can turn that on. The switch is off at first. It never opens a microphone that was closed before the phone rang, or that a moderator closed.
+- **Someone who wants it open again by itself** can turn that on. The switch is off at first. It opens only a microphone that the phone call
+  closed, and never one that was closed before or by a moderator. When the app isn't sure, it stays closed. The text beside the switch says so.
 - **The call goes on.** Nobody has to join again, and the place in a full channel stays.
 - **Others see the usual signs** for muted and deafened. They aren't told that it was the phone.
 - **The person's own camera goes off and their shared screen pauses,** until they turn them on again. The phone may show who is calling. Android says that it rings only once it does, so the
@@ -38,7 +39,7 @@ Four features that the project owner picked from a list on 1 January 2027, after
 - **First we measure:** real phones and the test network, both ways, with and without a moment without any network, for a call, a watched stream and a whisper.
 - **Then Null9 acts at once.** As soon as the system names the new network, each connection moves there: the call, streams, whispers and the one for messages. Voice goes first.
 - **The same call and the same keys.** The person stays in the encryption group, so the others hear no one leave and come back. If the keys did change meanwhile, the app waits for
-  the new ones, as after any cut. It never sends without them.
+  the new ones, as after any cut. Until then it sends nothing.
 - **On mobile data,** cameras follow the choice that exists for that. A watched stream takes its [small size](https://github.com/Sinoffate/null9/issues/712) once there is one.
 - **The person sees** "Changing networks" in the place of the ping, and nothing else.
 - **If the server can only be reached at home,** the call can't come along. Then Null9 says so, and doesn't only say that the connection was lost.
@@ -54,7 +55,7 @@ Four features that the project owner picked from a list on 1 January 2027, after
 - **"Mute" is closest to the thumb, and "Leave" the farthest,** with a gap, so that nobody hangs up by mistake.
 - **The buttons get no smaller,** and stay in view on every page opened from the call, also above the keyboard.
 - **The place stays the same** until the person changes the setting. Buttons never move by themselves, for example when the phone tilts.
-- **It is off at first.** The setting is under "Appearance", and holds for this phone only.
+- **It is off at first.** The setting is on the page "Look", under "Arrange the app", and holds for this phone only.
 - **With large text or a screen reader** everything stays reachable, and the order in which it is read doesn't change.
 - **Done when:** on a phone of 360 by 640 and on a large one, all buttons of a call are in the lower half on the chosen side, each at least 48 by 48, and someone tried it with each hand.
 - **Left out:** tablets, a phone held sideways, the other interfaces, which have their own places for the buttons, and moving pages other than the call.
@@ -86,10 +87,7 @@ stream went ([#954](https://github.com/Sinoffate/null9/issues/954)) and one hand
 
 ## What needs an answer first
 
-From `security-engineer`:
-
-1. Is the switch that opens the microphone again after a phone call all right, if it is off at first and keeps to the rules above?
-2. May a call keep its keys while it moves to another network, as it does after a short cut?
+`security-engineer` has agreed to the switch for the microphone ([#952](https://github.com/Sinoffate/null9/issues/952)) and to keeping the keys in another network ([#953](https://github.com/Sinoffate/null9/issues/953)). The conditions are in the texts above.
 
 From `ux-engineer`: drawings of the call with one hand, the sentence after a phone call and the page after a stream.
 

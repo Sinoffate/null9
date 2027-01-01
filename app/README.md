@@ -207,6 +207,9 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
+  on this device and tells a start by the person from one by a link, a notification or an update.
+  `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
 - `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
@@ -216,6 +219,8 @@ first.
   there may be sent or logged.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
+- `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
+  [Moving in](../docs/moving-in.md). It must never log or keep a key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
@@ -283,6 +288,8 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
+  not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
 - `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
@@ -301,6 +308,9 @@ first.
   its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
+- `lib/picture_words/` reads the words in a picture, with the locked program in
+  [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
+  [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

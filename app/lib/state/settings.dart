@@ -185,6 +185,21 @@ class Settings extends ChangeNotifier {
   bool get triesLater => isTestVersion && (choice<bool>(_later) ?? false);
   set triesLater(bool tries) => setChoice(_later, tries ? true : null);
 
+  static const _tour = 'tour';
+
+  /// Whether the first tour still waits for a server to show.
+  bool get isTourDue => choice<String>(_tour) == 'due';
+
+  /// Someone signed in, with an account that they just made if they are [isNew]. Whoever had
+  /// one before knows their way around.
+  void metPerson({required bool isNew}) {
+    if (choice<String>(_tour) == null) {
+      setChoice(_tour, isNew ? 'due' : 'seen');
+    }
+  }
+
+  void tourSeen() => setChoice(_tour, 'seen');
+
   static const _space = 'reading.space';
   static const _font = 'reading.font';
   static const _wholeApp = 'reading.whole_app';

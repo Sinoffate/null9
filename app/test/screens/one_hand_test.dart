@@ -10,6 +10,7 @@ import 'package:null9/screens/one_hand.dart';
 import 'package:null9/screens/thumb_choice.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_settings_store.dart';
@@ -56,6 +57,8 @@ void main() {
     final font = FontLoader(Palette.textFont)
       ..addFont(rootBundle.load('fonts/AtkinsonHyperlegibleNext.ttf'));
     await font.load();
+    // The page "Look" would load it in the middle of a test.
+    await Reading.loadFont();
   });
 
   late SceneApp it;

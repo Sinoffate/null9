@@ -16,15 +16,15 @@ use crate::{
     text,
 };
 
-const MOST_QUESTIONS: usize = 30;
-const QUESTION_CHARS: usize = 200;
+pub const MOST_QUESTIONS: usize = 30;
+pub const QUESTION_CHARS: usize = 200;
 const ANSWER_CHARS: usize = 80;
 /// How long a question can be open, in seconds.
 const TIMES: [u64; 4] = [10, 20, 30, 60];
 /// Even if everyone has answered, so that people can change their mind.
 const AT_LEAST: Duration = Duration::from_secs(5);
 /// How long the quiz waits for whoever asks, once they are gone.
-const KEPT: Duration = Duration::from_secs(60);
+pub const KEPT: Duration = Duration::from_secs(60);
 
 /// As it comes from whoever asks. It is not `Debug`, so that no question can end up in a log.
 #[derive(Deserialize)]
