@@ -137,7 +137,7 @@ Future<void> pickShare(
   if (choice == null || !context.mounted) return;
   session.streams
     ..tellsFollowersOfShare = choice.tellsFollowers
-    ..isSharePlanned = choice.isPlanned;
+    ..isSharePlanned = plan != null && choice.isPlanned;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,

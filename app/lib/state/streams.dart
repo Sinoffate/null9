@@ -137,8 +137,9 @@ class Streams extends ChangeNotifier {
   /// that nobody is told by habit.
   bool tellsFollowersOfShare = false;
 
-  /// Whether the next share in a call can be the stream that the person planned there.
-  bool isSharePlanned = true;
+  /// Whether the next share in a call is the stream that the person planned there. Only if they
+  /// said so for that share, because it tells everyone who asked for a reminder.
+  bool isSharePlanned = false;
 
   bool isOnThisDevice(Message stream) =>
       _streaming.state.value.streamId == stream.id || _sharedId == stream.id;
@@ -149,7 +150,7 @@ class Streams extends ChangeNotifier {
     final tellFollowers = tellsFollowersOfShare;
     tellsFollowersOfShare = false;
     final isPlanned = isSharePlanned;
-    isSharePlanned = true;
+    isSharePlanned = false;
     final Message made;
     try {
       final started = await _api.startStream(

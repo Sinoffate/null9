@@ -417,6 +417,23 @@ void main() {
       await share();
       expect(it.api.log.last, 'stream  in room');
     });
+
+    testDesktop('is never a share in a call that nobody asked about', (
+      tester,
+    ) async {
+      // This device has not heard of the plan, so the window can't ask.
+      await open(tester);
+      await it.session.joinCall(
+        it.session.server!.channels.firstWhere((one) => one.id == 'room'),
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Share').first);
+      expect(find.textContaining('This is the stream I planned'), findsNothing);
+      await tapOn(tester, find.text('Screen 1'));
+      await tapOn(tester, find.text('Share Screen 1'));
+      await it.calls.joined!.beginStream!();
+      expect(it.api.log.last, 'stream  in room, not the planned one');
+    });
   });
 
   group('the page with the events', () {
