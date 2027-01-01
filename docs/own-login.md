@@ -125,7 +125,7 @@ Authelia 4.39 goes on renewing for someone who was disabled or deleted. Only wit
 
 ## Steps that need more
 
-Today, serious steps ask for the Null9 password again: updating the server, deleting an account, changing the second step, and [starting over](direct-messages.md) with private messages. An account that is tied has none, so the
+Today, serious steps ask for the Null9 password again: updating the server, deleting an account, changing the second step, [starting over](direct-messages.md) with private messages, and [giving a server away](server-api.md#giving-a-server-away). An account that is tied has none, so the
 app opens the browser once more, for a **fresh sign-in**:
 
 - The server asks with `prompt=login` and `max_age=30`, and takes the answer only if `auth_time` is at most 60 seconds before the start of the attempt: 30 for `max_age`, and 30 for clocks that differ. **Without `auth_time` the answer is no.** Some services

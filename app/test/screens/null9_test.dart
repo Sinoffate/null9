@@ -4247,8 +4247,13 @@ void main() {
 
       await tapOn(tester, button('Hand over').first);
       await tapOn(tester, find.text('Ben'));
+      await tapOn(tester, button('Continue'));
+      expect(find.text('Hand over nullHybrid to Ben?'), findsOneWidget);
+      expect(api.log, isNot(contains(startsWith('hand s1'))));
+      await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Hand over').last);
-      expect(api.log, contains('hand s1 to $benId'));
+      expect(api.log, contains('hand s1 to $benId with long enough'));
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('You own 1 server.'), findsOneWidget);
 
       await tapOn(tester, button('Delete server'));
@@ -4257,6 +4262,68 @@ void main() {
       await tapOn(tester, button('Delete server').last);
       expect(api.log, contains('delete server s2'));
       expect(field('Password'), findsOneWidget);
+    });
+
+    /// As far as the window that asks who it is.
+    Future<void> handToBen(WidgetTester tester) async {
+      api.serverList = [owned('s1', 'nullHybrid')];
+      await openDeletion(tester);
+      await tapOn(tester, button('Hand over'));
+      await tapOn(tester, find.text('Ben'));
+      await tapOn(tester, button('Continue'));
+    }
+
+    _testDesktop('hands over nothing after a wrong password', (tester) async {
+      await handToBen(tester);
+      await tester.enterText(field('Password'), 'wrong');
+      const wrong = 'That is not your password.';
+      api.failure = const ApiException(ApiProblem.forbidden, wrong);
+      await tapOn(tester, button('Hand over').last);
+      expect(find.text(wrong), findsOneWidget);
+      expect(find.text('Hand over nullHybrid to Ben?'), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Cancel').last);
+      expect(find.textContaining('You own 1 server.'), findsOneWidget);
+    });
+
+    _testDesktop('hands over with a code', (tester) async {
+      api.twoFactorOn = true;
+      await handToBen(tester);
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.enterText(field('Code from your authenticator app'), '1');
+      await tapOn(tester, button('Hand over').last);
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      await tester.enterText(
+        field('Code from your authenticator app'),
+        FakeNull9Api.rightCode,
+      );
+      await tapOn(tester, button('Hand over').last);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
+    });
+
+    _testDesktop('lets a smart card sign for handing over only', (
+      tester,
+    ) async {
+      final before = CardReader.here;
+      final reader = FakeCardReader();
+      CardReader.here = reader;
+      addTearDown(() => CardReader.here = before);
+      api
+        ..knowsCards = true
+        ..cards.add(
+          SecurityKey(id: 'c1', name: 'Work', addedAt: DateTime(2026)),
+        );
+      await handToBen(tester);
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.tap(button('Hand over').last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(reader.asked.single.$1.purpose, CardPurpose.giveServer);
+      reader.sign();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('You own 1 server.'), findsNothing);
     });
 
     _testDesktop('says that the call ends, and keeps its controls', (
