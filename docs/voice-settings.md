@@ -371,6 +371,25 @@ after the microphone opens. In a call WebRTC has had 20 seconds to make a quiet 
 | -50 dB | 78% | 50% |
 | -56 dB | 100% | 97% |
 
+**When it calls a voice distorted.** The check counts pieces with cut off tops in the same way as the
+[hint in a call](#trouble-with-the-microphone), but only while the sentence is recorded. One sentence
+has little to count, so it needs at least a second of loud sound with cut off tops in 4% of it, not 2%.
+Measured on 2027-01-01 with the same recordings as for the hint, cut into pieces of 6 seconds:
+
+| Recording | Called distorted |
+| --- | --- |
+| Normal, loud, angry, laughing and singing voices | 0 of 4037. The most cut off tops were 3.0% |
+| Turned up until it is cut off, by 6 dB | 0 of 260 |
+| By 12 dB | 16% |
+| By 18 dB | 65% |
+| By 24 dB | 80% |
+| By 36 dB | 86% |
+
+So the check misses a voice that is only a little distorted, and now and then a bad one. Checking again
+helps, because another sentence is counted anew. With a voice made by a program, it was right for a
+microphone that is set too loud and for a loud voice, both through a server and without one. It can't
+tell on Android.
+
 **An upload is too slow** below twice what a voice sends, so 216 kbps for a normal channel. Lost voice is sent
 again, and other programs need some too. That is a choice, not a measurement. No real
 microphone and no real slow line was tried.

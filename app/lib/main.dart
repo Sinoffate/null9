@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,9 @@ import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
+import 'debug_log/call_log.dart';
+import 'debug_log/debug_log.dart';
+import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
 import 'headset/headset_buttons.dart';
 import 'headset/headset_system.dart';
@@ -88,6 +92,17 @@ Future<void> main(List<String> arguments) async {
   await settings.load();
   final version = (await loadPatchNotes()).first.version;
   settings.isTestVersion = version.isTest;
+  unawaited(debugLog.follow(settings));
+  logFaultsTo(debugLog);
+  debugLog.add(
+    AppStarted(
+      version: version,
+      system:
+          LogSystem.values.asNameMap()[Platform.operatingSystem] ??
+          LogSystem.other,
+      systemVersion: Platform.operatingSystemVersion,
+    ),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -114,6 +129,7 @@ Future<void> main(List<String> arguments) async {
     },
   );
   final calls = LiveKitCallService(sharePart: SharePart.installed());
+  CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,

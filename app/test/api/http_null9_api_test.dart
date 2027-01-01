@@ -13,11 +13,13 @@ import 'package:null9/free_times/free_times.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
 
 import '../health/health_samples.dart';
+import '../predictions/samples.dart';
 
 const _message = {
   'id': 'm1',
@@ -1555,6 +1557,48 @@ void main() {
           )
           .toList(),
     );
+  });
+
+  test('reads predictions and takes part in them', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, [
+            predictionJson(),
+            // This version of the app can't show it.
+            predictionJson({'id': 'p2', 'answers': 'many'}),
+          ])
+        : reply(request, 204);
+    expect((await api.predictions('c1')).single.id, 'p1');
+    requests.clear();
+    await api.askPrediction(
+      'c1',
+      const NewPrediction(
+        question: 'Who wins?',
+        answers: ['Red', 'Blue'],
+        seconds: 60,
+      ),
+    );
+    await api.guess('c1', 'p1', answer: 1, points: 25);
+    await api.closePrediction('c1', 'p1');
+    await api.settlePrediction('c1', 'p1', 0);
+    await api.callOffPrediction('c1', 'p1');
+    const all = '/api/v1/channels/c1/predictions';
+    expect(
+      [for (final (how, where, _, _) in requests) (how, where)],
+      [
+        ('POST', all),
+        ('PUT', '$all/p1/guess'),
+        ('POST', '$all/p1/close'),
+        ('POST', '$all/p1/result'),
+        ('DELETE', '$all/p1'),
+      ],
+    );
+    expect(requests[0].$3, {
+      'question': 'Who wins?',
+      'answers': ['Red', 'Blue'],
+      'seconds': 60,
+    });
+    expect(requests[1].$3, {'answer': 1, 'points': 25});
+    expect(requests[3].$3, {'answer': 0});
   });
 
   test('reads and changes events', () async {

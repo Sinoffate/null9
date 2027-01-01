@@ -73,13 +73,13 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), and `moves_in` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), `moves_in` and `moves_in_inner_groups` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
 | `GET /health`, `GET /health/history` | | [How the machine does](#health-of-the-machine), now and in the last 7 days. Need `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
-| `GET /me/sessions` | | Signed-in devices. `current` marks this one |
+| `GET /me/sessions` | | Signed-in devices. `current` marks this one, and [`says_here`](#a-stand-in-for-the-owner) those whose app can tell that someone uses it |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
 | `POST /me/delete` | `password`, or [a fresh sign-in](#serious-steps) and proof | `204`. [Deletes the account](#deleting-an-account) |
 
@@ -270,7 +270,7 @@ server's name. It asks over HTTPS, and the certificate has to be for that name.
 #### Removals and copies
 
 After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
-account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, and starting or
+account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
 changing a [lockdown](#lockdown), a server
 with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
 
@@ -344,9 +344,9 @@ Browsers and the login service use `/own-login/back`, `/own-login/press` and `/o
 #### Serious steps
 
 Wherever a signed-in person sends their `password` to show that it is really them, a tied account sends `fresh_sign_in` in its place, with `attempt`, `secret` and `ticket`. These are updating the server,
-deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), [starting over](#private-messages) with private messages, [giving a server away](#giving-a-server-away), and [deleting a server](#deleting-a-server). The second step is asked as well, for all of them.
+deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), [starting over](#private-messages) with private messages, [giving a server away](#giving-a-server-away), [deleting a server](#deleting-a-server), and everything about a [stand-in](#a-stand-in-for-the-owner) that asks who is there. The second step is asked as well, for all of them.
 
-- `aim` says for what: `update_server`, `delete_account`, `change_second_step`, `start_over`, `{ "give_server": "<its id>" }` or `{ "delete_server": "<its id>" }`. It counts for one step of that kind, for the session that started it and, with an id, for that server only.
+- `aim` says for what: `update_server`, `delete_account`, `change_second_step`, `start_over`, or one with the id of the server: `{ "give_server": "<its id>" }`, and in the same way `delete_server`, `pick_stand_in`, `accept_stand_in`, `step_in` and `take_back`. It counts for one step of that kind, for the session that started it and, with an id, for that server only.
 - The ticket lasts a minute. So the app sends it to `POST /me/own-login/confirm` as soon as the browser is back. That does nothing by itself, and the person then has 5 minutes for the
   last button in the app. The step itself gets `fresh_sign_in` without `ticket`.
 - Without it, the answer is `403` with `fresh_sign_in_needed`. With another login than the account's, it is `someone_else`.
@@ -428,8 +428,8 @@ These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the J
   through another name or an IP address. People then need another second step or a recovery code.
 - A challenge is for one account and one purpose. It ends with the first answer, after
   5 minutes, or when the server restarts. For a change or an update of the server, it is also
-  for one session. For [giving a server away](#giving-a-server-away) or
-  [deleting it](#deleting-a-server), it is for one session and that server.
+  for one session. For [giving a server away](#giving-a-server-away), [deleting it](#deleting-a-server) and the
+  steps about a [stand-in](#a-stand-in-for-the-owner), it is for one session and that server.
 - `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
   has 1 to 60 characters.
 - Wrong answers do not count towards the limit for codes, because nobody can guess one. The
@@ -462,7 +462,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account), 9 to [give a server away](#giving-a-server-away), 10 to [delete a server](#deleting-a-server) |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account), 9 to [give a server away](#giving-a-server-away), 10 to [delete a server](#deleting-a-server). About a [stand-in](#a-stand-in-for-the-owner): 11 to ask someone, 12 to say yes, 13 to step in, 14 to take the server back. |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -598,7 +598,7 @@ see it, in the account, the profile and the list of members:
 ### Deleting an account
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
-`403`. The answer is `409` while the person owns a server, and for the last account with
+`403`. The answer is `409` while the person owns a server, unless it goes back to [whoever owned it before](#a-stand-in-for-the-owner), and for the last account with
 `is_admin` that has a password. If no answer arrives, the account may be gone: signing in shows which.
 
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
@@ -654,10 +654,11 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
+`owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
 or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
@@ -694,6 +695,61 @@ the same limits. An answer from a key or a card for one of the two doesn't count
 
 `DELETE /servers/{server}` is what apps from before this send. It deletes nothing, and answers the
 owner with `400` and a sentence that says to update Null9.
+
+### A stand-in for the owner
+
+The owner picks a member who gets the server if the owner is away for months. [The design](stepping-in.md) says why each rule is
+there. `has_stand_ins` in `GET /servers/{server}` is `true` on servers that know this.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/stand-ins` | | Everything about it that concerns the caller, on all servers here |
+| `POST /me/here` | | `204`. Someone uses the app |
+| `PUT /servers/{server}/stand-in` | `user_id`, `days` (30, 60 or 90), who is there | Being the owner. Asks that member |
+| `POST /servers/{server}/stand-in/accept` | Who is there | Having been asked, and a second step |
+| `DELETE /servers/{server}/stand-in` | | Being the owner or the stand-in, or having been asked. Ends it, or says no |
+| `POST /servers/{server}/stand-in/step-in` | Who is there | Being the stand-in, with a second step, once the time is over |
+| `DELETE /servers/{server}/stand-in/step-in` | | Being the stand-in. Calls it off |
+| `POST /servers/{server}/stand-in/seen` | | Being one of the two, or the old or new owner |
+| `POST /servers/{server}/take-back` | Who is there | Having owned the server before, for 30 days |
+
+**Who is there** is the `password`, or [a fresh sign-in](#serious-steps), and a proof from an account with a [second step](#two-factor-sign-in),
+as for [giving a server away](#giving-a-server-away). All of them answer `204`. A refusal that an app acts on has one of these codes, with `409`:
+
+| `code` | Meaning |
+| --- | --- |
+| `not_yet` | The owner was not away for long enough. It comes before the password is checked, and never says how long it takes |
+| `second_step_first` | The stand-in has no second step. Offer to turn one on |
+| `app_too_old` | This device never sent `POST /me/here`, so nobody can pick a stand-in on it |
+| `way_back` | The old owner can still take the server back. Comes for removing or banning them, for deleting the server, for giving it to anyone else, and for picking a stand-in |
+
+- **`POST /me/here`** has no body. The app sends it when someone presses a key, clicks or touches in its window while that is in front: the first
+  time after it started or came to the front, and then once an hour at most. If it doesn't arrive, the app tries again. It never sends it by itself. It counts for every server that the
+  person owns here.
+- **These count as a sign of the owner too:** signing in, every step that took the password or a fresh sign-in, sending a message in a channel, and joining a call. Nothing else does, and no `GET`, `/live` or quiet connection.
+- **`says_here`** in `GET /me/sessions` is `false` for a device that never said it. The page for picking lists those.
+- **`stand_ins`** has an entry for each server where the caller has a `part`: `owner`, `stand_in` (also when only asked) or `administrator`. Each has `server_id`, `server_name`, `owner` and `stand_in`, both with `id`,
+  `username` and `display_name`, and `phase`: `asked`, `waiting` or `stepping`.
+
+  | Field | For whom | What |
+  | --- | --- | --- |
+  | `days` | The owner | What they chose |
+  | `days_gone` | The owner, while it waits | How many of those are over |
+  | `days_left` | Everyone in the list | Until the question ends, or the server changes hands. Missing while it waits |
+  | `can_step_in` | The stand-in | Whether the button is there |
+  | `ended` | Everyone in the list | How the last try to step in ended: `owner_is_back`, `called_off` or `started_anew`. Missing without one |
+  | `is_news` | The owner and the stand-in | They haven't read `ended` yet |
+  | `ask_again` | The owner | After a restored backup or a change of machine: ask "Ben is your stand-in. Is that still right?" once |
+
+  Administrators get an entry only while the last 14 days run, and after a try that ended.
+- **`ways_back`** has an entry for the old and the new owner, with `server_id`, `server_name`, `old_owner`, `new_owner`, `days_left` and `is_news`.
+- **`POST …/stand-in/seen`** says that the caller read the news. For the owner, it also answers `ask_again` with yes. No is `DELETE …/stand-in`.
+- **Days** are 24 hours in which the server ran, so they can take longer than that.
+- **Asking** works 5 times a day, and for one member at a time. A question ends after 14 days.
+- **After the 14 days** the server changes the owner by itself. If the stand-in has a timeout, no second step or no device that is signed in, it waits until that is over.
+- **For everyone,** `owner_change` in `GET /servers/{server}` has `old_owner`, `new_owner` and `by_host` for 30 days after that, or `null`. `by_host` means that the host did it [on the machine](#running-it), and then there is no way back.
+- **If the new owner deletes their account** in the 30 days, the old one owns the server again. Leaving the server or deleting their account ends the way back for the old one.
+- `stand_ins_changed` says that something changed. Load `GET /me/stand-ins` again. Nobody but the owner is told when the count starts again while it waits.
 
 ### Bans
 
@@ -904,7 +960,12 @@ or name of a person.
 | --- | --- |
 | `member_joined` | `invite_id`. `user_id` is who made the invite |
 | `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`, and `held_in_places` if they held roles in one place (how many). Deleting an account adds no entry |
-| `owner_changed`, `server_created` | |
+| `server_created` | |
+| `owner_changed` | `how`: `stepped_in`, `taken_back`, `returned` (the new owner deleted their account) or `by_host`. None when the owner gave the server away |
+| `stand_in_asked`, `stand_in_accepted`, `step_in_started` | None. `user_id` is the [stand-in](#a-stand-in-for-the-owner) |
+| `stand_in_ended` | `why`: `by_owner`, `declined`, `by_stand_in`, `no_answer`, `not_a_member`, `new_owner` or `stepped_in` |
+| `step_in_called_off` | `why`: `owner_is_back`, `called_off` or `started_anew` |
+| `way_back_ended` | None. The old owner left, or deleted their account |
 | `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
@@ -1602,6 +1663,8 @@ key or password of the old one.
   that are there, and so do the groups. A spacer has the same fields as [elsewhere](#spacers).
 - A channel in a group follows it if `overrides` is left out. Otherwise it has exactly those, even
   when there are none, and gets nothing from its group. A voice channel can have a `sound`.
+- A group can have `groups` of its own, one level deep. Such a group has the same fields, but follows
+  the one around it if its `overrides` are left out.
 - An override always says who it is for. The same role twice in one place is refused.
 - It takes `manage_roles` for `everyone` and `roles`, `make_channels` for channels,
   `arrange_channels` for groups and spacers, `change_channel_sound` for a sound other than the
@@ -1613,6 +1676,7 @@ key or password of the old one.
 
 `moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
 would make a new server without any of this, so apps offer it only with the field.
+`moves_in_inner_groups` says the same about groups in groups.
 
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 
@@ -2399,6 +2463,19 @@ kind of message by itself, at the start and whenever it changes:
   from the last day. Each has `task_id`, `server_id`, `server_name`, `channel_id`,
   `channel_name`, `given_by_name` and `title`. The same rules hold for them. There are none from a
   channel that is muted or whose `level` is `nothing`.
+- `stand_ins` is there when a server is about to get [another owner](#a-stand-in-for-the-owner), or someone was asked to stand in. Each has `server_id`, `server_name`, `kind` and `name`, which is the other person's. **Do not
+  disturb doesn't hold them back,** because the owner has to hear of it in time.
+
+  | `kind` | For whom | What |
+  | --- | --- | --- |
+  | `asked` | Whoever was asked | The owner asks them to stand in |
+  | `owner_wanted` | The owner | The stand-in gets the server in `days_left` days. Opening Null9 and using it stops that |
+  | `stepping_in` | The stand-in | The same, in case it wasn't them |
+  | `owner_is_back`, `started_anew` | The stand-in | Stepping in was called off |
+  | `owner_changed` | The old owner | They can take the server back |
+  | `you_own_it` | The new owner | |
+
+  `days_left` is 14, 11, 8, 5, 2 and then 1, so that the phone wakes only for these. Alert again for each number. The last three rows go with `POST …/stand-in/seen`.
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
 - `body` holds the first 500 characters. `names` has the people it mentions. A message
@@ -3652,6 +3729,7 @@ start from now. The server then sends:
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
+| `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
@@ -3993,6 +4071,7 @@ nobody else, not even the person themselves:
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
+| Members asked to be a stand-in by one person. Only questions that were asked count | 5, then 1 every 5 hours |
 | Private conversations made by one person | 20, then 1 every 5 minutes |
 | Everything else about private messages | See [their limits](direct-message-interface.md#limits) |
 
@@ -4063,6 +4142,7 @@ null9-server create-admin ann
 null9-server reset-password ann
 null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
+null9-server give-server Home ben
 null9-server sign-record-again
 null9-server take-over --main-is-off
 null9-server standing
@@ -4084,6 +4164,10 @@ their authenticator app or security keys, and their recovery codes. For a tied a
 
 `test-own-login` goes through the [login service](self-hosting.md#sign-in-with-your-own-login-service) with a test person, and turns it on if everything worked. The server has to run
 meanwhile. `untie-all` is for a new login service: it asks once more, ends all sessions of tied accounts, and shows a code for each.
+
+`give-server` gives a server to another member, for when its owner is gone and picked no [stand-in](#a-stand-in-for-the-owner), or an
+account was stolen. It takes the name of the server, or its id if several have that name. It shows what it will do and reads the
+name once more to confirm. It ends the stand-in and any way back, and everyone there reads that the host did it.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a

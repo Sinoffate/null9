@@ -11,6 +11,8 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
 import '../sounds/sound_player.dart';
+import '../debug_log/call_entries.dart';
+import '../debug_log/debug_log.dart';
 import 'call_access.dart';
 import 'call_cameras.dart';
 import 'call_details.dart';
@@ -452,6 +454,7 @@ class LiveKitCallService implements CallService {
           connectOptions: callConnection,
         );
       } catch (error) {
+        debugLog.add(CallRefused(error));
         problem = joinProblem(error);
         rethrow;
       }
@@ -795,16 +798,17 @@ class LiveKitCallService implements CallService {
       );
       _onTracksChanged(room);
     });
-    on<RoomDisconnectedEvent>(
-      (event) => _end(switch (event.reason) {
+    on<RoomDisconnectedEvent>((event) {
+      debugLog.add(CallDisconnected(event.reason));
+      _end(switch (event.reason) {
         DisconnectReason.duplicateIdentity =>
           'You joined this call from somewhere else.',
         DisconnectReason.participantRemoved =>
           'You were removed from the call.',
         DisconnectReason.roomDeleted => 'The call was ended.',
         _ => 'The connection was lost.',
-      }, wasTakenOut: event.reason == DisconnectReason.participantRemoved),
-    );
+      }, wasTakenOut: event.reason == DisconnectReason.participantRemoved);
+    });
   }
 
   /// Any change can make both sides agree on codecs again, so check them.

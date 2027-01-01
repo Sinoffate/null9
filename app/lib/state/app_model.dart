@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../debug_log/debug_log.dart';
 import '../activity/game_sharing.dart';
 import '../control/programs.dart';
 import '../forms/form_draft.dart';
@@ -71,13 +72,16 @@ class AppModel extends ChangeNotifier {
     this.eraseDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
-  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
+    DebugLog? log,
+  }) : _log = log ?? debugLog,
+       _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
         _eraseLeftBehind(ServerAddress.parse(server), accountId);
   }
 
   final SessionStore store;
+  final DebugLog _log;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -441,6 +445,8 @@ class AppModel extends ChangeNotifier {
     Future<bool> directEnd, {
     required bool isByPerson,
   }) async {
+    // It says when this device was in a call.
+    if (isByPerson) unawaited(_log.clear());
     final isDirectGone = await directEnd;
     final left = [
       if (!isDirectGone)

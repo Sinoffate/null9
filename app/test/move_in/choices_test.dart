@@ -138,6 +138,76 @@ void main() {
     expect(choices.problems.single.text, contains('500'));
   });
 
+  group('In one group', () {
+    test('is how it moves into a server that exists', () {
+      final choices = MoveChoices(
+        _plan(),
+        server: _server(),
+        canBeTogether: true,
+      );
+      expect(choices.isTogether, isTrue);
+      expect(choices.together, 'Discord');
+      // It stays apart from what is here, so only roles need other names.
+      expect(choices.renamed.keys, [_boss]);
+      final groups = choices.toJson()['groups'] as List;
+      expect((groups.single as Json)['name'], 'Discord');
+      choices.isTogether = false;
+      expect(choices.renamed, contains(_netcode));
+      expect(choices.toJson()['rows'], isNotEmpty);
+    });
+
+    test('is a choice for a new server, and not there on an older one', () {
+      final fresh = MoveChoices(_plan(), canBeTogether: true);
+      expect(fresh.isTogether, isFalse);
+      fresh.isTogether = true;
+      expect((fresh.toJson()['groups'] as List), hasLength(1));
+      final older = MoveChoices(_plan(), server: _server());
+      expect(older.isTogether, isFalse);
+    });
+
+    test('needs a name, which gets a number if it is taken', () {
+      final choices = MoveChoices(
+        _plan(),
+        canBeTogether: true,
+        server: const ServerDetails(
+          id: 's1',
+          name: 'Here',
+          seq: 1,
+          permissions: {'manage_roles', 'make_channels', 'arrange_channels'},
+          groups: [Group(id: 'g', name: 'discord')],
+        ),
+      );
+      expect(choices.together, 'Discord 2');
+      choices.together = ' My old  home ';
+      final groups = choices.toJson()['groups'] as List;
+      expect((groups.single as Json)['name'], 'My old home');
+      expect(choices.problems, isEmpty);
+      choices.together = '  ';
+      expect(choices.problems.single.title, 'The group has no name');
+    });
+
+    test('counts as a group', () {
+      final choices = MoveChoices(
+        _plan(),
+        canBeTogether: true,
+        server: ServerDetails(
+          id: 's1',
+          name: 'Here',
+          seq: 1,
+          permissions: const {
+            'manage_roles', 'make_channels', 'arrange_channels', //
+          },
+          groups: [
+            for (var i = 0; i < 99; i++) Group(id: '$i', name: 'Group $i'),
+          ],
+        ),
+      );
+      expect(choices.problems.single.title, '101 groups are too many');
+      choices.isTogether = false;
+      expect(choices.problems, isEmpty);
+    });
+  });
+
   test('lists what has no match with who had it', () {
     final choices = MoveChoices(_plan());
     expect(choices.unmatched, {
