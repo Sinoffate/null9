@@ -89,6 +89,22 @@ void main() {
     expect(test.noise, NoiseSuppression.off);
   });
 
+  testWidgets('even voices start off and microphone alerts on', (tester) async {
+    await show(tester);
+    for (final (name, isOn) in [
+      ('Even out voices', false),
+      ('Tell me about trouble with my microphone', true),
+    ]) {
+      final row = find.widgetWithText(SwitchListTile, name);
+      expect(tester.widget<SwitchListTile>(row).value, isOn);
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(row).value, !isOn);
+    }
+    expect((settings.evenVoices, settings.microphoneAlerts), (true, false));
+  });
+
   testWidgets('leaving the page stops the test', (tester) async {
     await show(tester);
     await tester.tap(find.text('Test my microphone'));
@@ -123,13 +139,13 @@ void main() {
     await show(tester);
     // Nine of them are for the sounds.
     expect(find.byType(Slider), findsNWidgets(10));
-    expect(find.textContaining('while you are muted'), findsOneWidget);
+    expect(find.textContaining('also while you are muted'), findsOneWidget);
     await tester.ensureVisible(find.text('While I hold a key'));
     await tester.tap(find.text('While I hold a key'));
     await tester.pump();
     expect(settings.mode, VoiceMode.pushToTalk);
     expect(find.byType(Slider), findsNWidgets(9));
-    expect(find.textContaining('while you are muted'), findsNothing);
+    expect(find.textContaining('also while you are muted'), findsNothing);
   });
 
   testWidgets('an unplugged microphone is shown as such', (tester) async {

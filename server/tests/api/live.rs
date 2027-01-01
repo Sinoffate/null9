@@ -122,7 +122,7 @@ async fn joining_and_being_removed_show_up_live(db: PgPool) {
     ann.delete(&format!("/servers/{second}/members/{}", bob.id)).await.ok(204);
     assert_eq!(live.next_of("removed").await["server_id"], second);
     ann.say(&channel, "bob is gone").await;
-    ann.delete(&format!("/servers/{first}")).await.ok(204);
+    ann.delete_server(&first).await.ok(204);
     assert_eq!(live.next_of("removed").await["server_id"], first);
 }
 

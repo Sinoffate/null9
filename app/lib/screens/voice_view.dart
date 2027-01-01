@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
 import '../permissions/call_moderation.dart';
@@ -32,6 +33,7 @@ import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
+import 'one_hand.dart';
 import 'parts.dart';
 import 'person_in_call.dart';
 import 'watch_parts.dart';
@@ -66,6 +68,7 @@ class VoiceView extends StatelessWidget {
     listenable: Listenable.merge([
       session.calls.state,
       session.calls.cameras,
+      session.signs,
       recordings,
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
@@ -446,6 +449,9 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
+    // For one thumb, the button to talk is in the panel of the call.
+    final isTalkBelow =
+        isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
     final about = [
       if (isPhone && state.phase == CallPhase.inCall) ...const [
         _PhoneCamera(),
@@ -478,8 +484,11 @@ class _InCallState extends State<_InCall> {
             onPicked: (device) =>
                 voice.change(voice.settings.withSpeaker(device.id)),
           ),
+          if (session.signs.isOffered)
+            SignButtons(session: session, isPhone: isPhone),
         ],
       ),
+      if (isTalkBelow && voice.usesButton) TalkModeSwitch(voice: voice),
     ];
     // Large words, or ones with more space, leave some of the page to the people.
     Widget below(BoxConstraints page) => ConstrainedBox(
@@ -527,6 +536,8 @@ class _InCallState extends State<_InCall> {
                     '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                     '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
               ),
+            if (!isJoining && session.signs.hands.isNotEmpty)
+              HandsUp(session: session, channel: channel),
             if (cameras.isNotEmpty) ...[
               Expanded(child: _cameraRoom(context, cameras, above: blocked)),
               below(box),
@@ -550,7 +561,7 @@ class _InCallState extends State<_InCall> {
                         spacing: 12,
                         children: [
                           ...about,
-                          if (hasLargeText(context))
+                          if (hasLargeText(context) && !isTalkBelow)
                             TalkModeSwitch(voice: voice),
                         ],
                       ),
@@ -575,7 +586,7 @@ class _InCallState extends State<_InCall> {
               ),
               below(box),
             ],
-            if (voice.usesButton) ...[
+            if (voice.usesButton && !isTalkBelow) ...[
               TalkButton(
                 voice: voice,
                 state: state,

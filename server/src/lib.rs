@@ -63,6 +63,7 @@ mod free_times;
 mod friends;
 mod guests;
 pub mod health;
+mod home_screen;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -428,8 +429,9 @@ fn router(app: App) -> Router {
         )
         .route(
             "/servers/{server}",
-            get(servers::get).patch(servers::update).delete(servers::delete),
+            get(servers::get).patch(servers::update).delete(servers::delete_without_proof),
         )
+        .route("/servers/{server}/delete", post(servers::delete))
         .route("/servers/{server}/owner", put(servers::change_owner))
         .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
@@ -659,7 +661,7 @@ fn router(app: App) -> Router {
         .route("/decisions/{decision}", delete(decisions::remove))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
-        .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
+        .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))

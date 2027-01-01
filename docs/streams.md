@@ -149,6 +149,37 @@ two stand side by side:
 - The sign "Encrypted" stands with the picture and never with the chat.
 - The window that explains encryption says that the chat and the title are not part of it.
 
+## How a stream went
+
+Whoever streamed can look afterwards how it went. A line, "Your stream ended. See how it went.",
+stands where the running stream was. It waits while streamer mode is on, and goes with the next stream. Later,
+the stream has the same button under "Ended streams". Until the switch "Try what comes after
+0.5.0" is gone, nothing is counted without it.
+
+- **It counts** how long the stream was, how many people watched at once and in all, and how long the picture was
+  smooth. It names the three longest times in which it was not, with the reason and what helps.
+- **Everything is counted on the device that streams.** The server gets no new message, and the app logs
+  nothing about it.
+- **Who watched is never kept.** The app holds the ids of the viewers in memory while the stream runs, so that someone
+  who comes back counts once. At the end only the two numbers are left.
+- **The last ten stay on the device,** with their title and their channel. The person can delete each or all. Signing
+  out deletes them, and so does everything else that ends the sign-in.
+- **It knows only the way to the media server.** It can't know how the picture looked for a viewer, and the page says so.
+
+The app looks every 2 seconds while someone watches. The same numbers as in [the details of a
+stream](design/main-screens.md#the-details-of-a-stream) decide: lost packets, a slow connection or a slow device. A long delay does
+not count, because the picture is smooth all the same. Trouble shorter than 10 seconds is left out. In the first 10
+seconds of a picture it must last 30, because the media library first has to find out how fast the connection is.
+
+Null9 can't always know it all, and says so on the page:
+
+| Stream | What is missing |
+| --- | --- |
+| From OBS | Everything about the picture, which doesn't go through the app. The rest counts only while Null9 is open |
+| Under Wayland, or encoded by a graphics card | Everything about the picture. The program that sends it gives no numbers yet |
+| Null9 closes during a stream | The whole page. It is made at the end of the stream |
+| A share in a call | The whole page |
+
 ## Reactions
 
 Viewers can press an emoji, and it floats up over the picture for everyone who watches. This is for

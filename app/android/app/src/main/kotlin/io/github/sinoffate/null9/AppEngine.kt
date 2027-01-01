@@ -21,6 +21,9 @@ object AppEngine {
     var links: LinkChannel? = null
         private set
 
+    var widgets: WidgetChannel? = null
+        private set
+
     var starts: StartChannel? = null
         private set
 
@@ -48,11 +51,13 @@ object AppEngine {
         val madeShare = ScreenShare(context, messenger)
         val headset = HeadsetButtons(context, messenger)
         val speech = SpeechChannel(context, messenger)
+        val madeWidgets = WidgetChannel(context, messenger)
         engine = made
         notices = madeNotices
         share = madeShare
         background = BackgroundChannel(context, messenger)
         links = LinkChannel(messenger)
+        widgets = madeWidgets
         ClipboardChannel(context, messenger)
         starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
@@ -71,11 +76,13 @@ object AppEngine {
                     madeShare.close()
                     headset.close()
                     speech.close()
+                    madeWidgets.close()
                     engine = null
                     notices = null
                     background = null
                     share = null
                     links = null
+                    widgets = null
                     starts = null
                 }
             },

@@ -16,7 +16,8 @@ enum CardPurpose {
   add(3),
   updateServer(4),
   startOver(5),
-  giveServer(9);
+  giveServer(9),
+  deleteServer(10);
 
   const CardPurpose(this.number);
 

@@ -13,6 +13,7 @@ use crate::{
 /// use one there.
 #[sqlx::test(migrations = false)]
 async fn the_update_follows_who_may_share_a_screen(db: PgPool) {
+    crate::common::empty(&db).await;
     let (before, after): (Vec<_>, Vec<_>) =
         null9_server::MIGRATOR.iter().filter(|m| m.version <= 35).partition(|m| m.version < 35);
     for migration in before {
