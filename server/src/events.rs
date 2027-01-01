@@ -17,6 +17,7 @@ pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const MESSAGES_DELETED: &str = "messages_deleted";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,6 +138,10 @@ pub enum Personal {
     EventNotice {
         notice_id: Uuid,
     },
+    /// Something about a stand-in that concerns the person: see `stand_ins::show`.
+    StandInsChanged {
+        server_id: Uuid,
+    },
     /// Someone whom the person follows started to stream.
     StreamStarted {
         server_id: Uuid,
@@ -239,17 +244,36 @@ pub async fn lock_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
 /// an event, so without one they would keep sending messages from channels that are now
 /// hidden.
 pub async fn emit(db: &mut PgConnection, server_id: Uuid, event: Event) -> Result<i64> {
-    let (kind, channel_id, subject_id) = event.parts();
+    record(db, server_id, event.parts(), None).await
+}
+
+/// One event for many messages of a channel that were deleted together.
+pub async fn emit_deleted(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+    messages: &[Uuid],
+) -> Result<i64> {
+    record(db, server_id, (MESSAGES_DELETED, Some(channel_id), None), Some(messages)).await
+}
+
+async fn record(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    (kind, channel_id, subject_id): (&str, Option<Uuid>, Option<Uuid>),
+    subject_ids: Option<&[Uuid]>,
+) -> Result<i64> {
     let seq: i64 = sqlx::query_scalar(
         "WITH next AS (
              UPDATE servers SET last_event = last_event + 1 WHERE id = $1 RETURNING last_event)
-         INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
-         SELECT $1, last_event, $2, $3, $4 FROM next RETURNING seq",
+         INSERT INTO events (server_id, seq, kind, channel_id, subject_id, subject_ids)
+         SELECT $1, last_event, $2, $3, $4, $5 FROM next RETURNING seq",
     )
     .bind(server_id)
     .bind(kind)
     .bind(channel_id)
     .bind(subject_id)
+    .bind(subject_ids)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(Error::NotFound)?;
@@ -373,16 +397,26 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM events WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM events WHERE created_at < now() - interval '7 days' LIMIT 5000))",
         "DELETE FROM sessions WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM sessions WHERE expires_at < now() LIMIT 5000))",
+             SELECT ctid FROM sessions WHERE lasts_until < now() LIMIT 5000))",
+        "DELETE FROM ended_sessions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM ended_sessions WHERE ended_at < now() - interval '90 days'
+             LIMIT 5000))",
+        "DELETE FROM tie_codes WHERE expires_at < now()",
+        "DELETE FROM login_tests WHERE expires_at < now()",
         "DELETE FROM log WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM log WHERE created_at < now() - interval '90 days' LIMIT 5000))",
         "DELETE FROM timeouts WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        "DELETE FROM lockdowns WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM lockdowns WHERE until < now() LIMIT 5000))",
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        // Longer than `bulk_delete` counts, so that one that goes on keeps its numbers.
+        "DELETE FROM deletions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM deletions WHERE created_at < now() - interval '2 days' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Closed ones as long as the log, and those that nobody closed for a year.

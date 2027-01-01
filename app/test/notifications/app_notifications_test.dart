@@ -343,11 +343,55 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
     expect(system.visible, isEmpty);
     expect(notifications.store.isLoaded.value, isFalse);
+  });
+
+  group('a report', () {
+    Future<void> hear(String type) async {
+      live.push({'type': type, 'server_id': 's1', 'is_new': true});
+      await pumpEventQueue();
+    }
+
+    test('is told to whoever handles it and to whoever sent it', () async {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+      await connect();
+      await hear('reports_changed');
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await hear('reports_changed');
+      expect(
+        system.visible.values.single.title,
+        startsWith('There is a new report in '),
+      );
+      await hear('report_handled');
+      expect(system.visible.values.last.title, 'Your report was looked at');
+    });
+
+    test('waits for the next release', () async {
+      isInFront = false;
+      await connect();
+      await hear('reports_changed');
+      await hear('report_handled');
+      expect(system.visible, isEmpty);
+    });
+
+    test('is silent during do not disturb', () async {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await hear('reports_changed');
+      expect(system.visible, isEmpty);
+    });
   });
 
   group('a poke', () {

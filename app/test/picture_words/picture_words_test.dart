@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/picture_words/picture_words.dart';
 
 /// Stands in for the program. It has the request once its input is closed.
@@ -209,27 +211,54 @@ void main() {
 
   // app/words_part/README.md says how to build it.
   final real = Platform.environment['NULL9_WORDS_PART'];
-  test('reads a picture with the real program', () async {
-    final file = File('words_part/tests/pictures/light.pgm');
-    final bytes = file.readAsBytesSync();
-    final [_, width, height, ...] = ascii
-        .decode(Uint8List.sublistView(bytes, 0, 15))
-        .split(RegExp(r'\s+'));
-    final count = int.parse(width) * int.parse(height);
-    final pixels = Uint8List.sublistView(bytes, bytes.length - count);
-    final png = await _png(
-      int.parse(width),
-      int.parse(height),
-      Uint8List.fromList([
-        for (final grey in pixels) ...[grey, grey, grey, 255],
-      ]),
-    );
-    final words = PictureWords(program: real!);
-    expect(
-      await words.read(png),
-      'Raid starts tonight at 20:30\n'
-      'Bring healing potions and a torch\n'
-      'error 4071: connection refused',
-    );
+  group('with the real program', () {
+    /// A picture with three lines of text, or with the middle one covered.
+    Future<Uint8List> lines({bool isCovered = false}) {
+      final file = File('words_part/tests/pictures/light.pgm');
+      final bytes = file.readAsBytesSync();
+      final [_, width, height, ...] = ascii
+          .decode(Uint8List.sublistView(bytes, 0, 15))
+          .split(RegExp(r'\s+'))
+          .map((part) => int.tryParse(part) ?? 0)
+          .toList();
+      final pixels = bytes.sublist(bytes.length - width * height);
+      if (isCovered) {
+        pixels.fillRange(width * (height ~/ 3), width * (height * 2 ~/ 3), 0);
+      }
+      return _png(
+        width,
+        height,
+        Uint8List.fromList([
+          for (final grey in pixels) ...[grey, grey, grey, 255],
+        ]),
+      );
+    }
+
+    test('reads a picture', () async {
+      expect(
+        await PictureWords(program: real!).read(await lines()),
+        'Raid starts tonight at 20:30\n'
+        'Bring healing potions and a torch\n'
+        'error 4071: connection refused',
+      );
+    });
+
+    test('finds nothing of what was covered before sending', () async {
+      final picture = await lines(isCovered: true);
+      final words = OutgoingWords(
+        WordsReader(PictureWords(program: real!).read),
+        OutgoingFile(
+          name: 'a.png',
+          size: picture.length,
+          open: () => Stream.value(picture),
+        ),
+      );
+      await words.settled;
+      expect(words.toSend, contains('Raid starts tonight'));
+      expect(words.toSend, contains('connection refused'));
+      for (final covered in ['healing', 'potions', 'torch']) {
+        expect(words.toSend, isNot(contains(covered)));
+      }
+    });
   }, skip: real == null ? 'needs the program' : false);
 }

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../permissions/parts.dart';
 import '../profiles/person_picture.dart';
+import '../saved_lists/saved_lists.dart';
+import '../saved_lists/saved_lists_menu.dart';
 import '../screens/parts.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -13,7 +15,6 @@ import 'names.dart';
 import 'order.dart';
 import 'order_window.dart';
 import 'pick_ban_words.dart';
-import 'saved_names.dart';
 import 'teams.dart';
 
 /// Two teams that another part of the app knows, such as those of a match.
@@ -80,9 +81,6 @@ Future<bool> setUpPickBan(
     ) ??
     false;
 
-/// The names that were played last without a title of their own.
-const _unnamedId = 'last';
-const _lastListKey = 'pick_ban.list';
 const _stepTimes = {
   15: '15 seconds',
   30: '30 seconds',
@@ -116,6 +114,7 @@ class _SetupWindow extends StatefulWidget {
 class _SetupWindowState extends State<_SetupWindow> {
   final _text = TextEditingController();
   final _teams = PickBanTeams();
+  late final _lists = SavedLists(widget.settings, 'pick_ban');
   List<String> _names = const [];
 
   /// The id of the saved list that is open.
@@ -138,11 +137,7 @@ class _SetupWindowState extends State<_SetupWindow> {
     super.initState();
     _teams.shuffle(widget.people.here(), widget.random);
     widget.people.changes.addListener(_onPeople);
-    final last = widget.settings.choice<String>(_lastListKey);
-    final list = widget.settings.savedNames
-        .where((list) => list.id == last)
-        .firstOrNull;
-    if (list != null) _open(list);
+    if (_lists.last case final list?) _open(list);
   }
 
   @override
@@ -160,9 +155,9 @@ class _SetupWindowState extends State<_SetupWindow> {
     _problem = null;
   });
 
-  void _open(SavedNames? list) {
+  void _open(SavedList? list) {
     _listId = list?.id;
-    _names = list?.names ?? const [];
+    _names = list?.lines ?? const [];
     _text.text = _names.join('\n');
   }
 
@@ -182,41 +177,9 @@ class _SetupWindowState extends State<_SetupWindow> {
     if (order != null && mounted) _change(() => _changedOrder = order);
   }
 
-  Future<void> _saveAs() async {
-    final title = await showDialog<String>(
-      context: context,
-      builder: (_) => const _TitleWindow(),
-    );
-    if (title == null || !mounted) return;
-    final same = widget.settings.savedNames
-        .where((list) => list.title.toLowerCase() == title.toLowerCase())
-        .firstOrNull;
-    final id = same?.id ?? '${DateTime.now().microsecondsSinceEpoch}';
-    widget.settings.saveNames(SavedNames(id: id, title: title, names: _names));
-    _change(() => _listId = id);
-  }
-
-  void _delete(SavedNames list) => _change(() {
-    widget.settings.deleteNames(list.id);
-    // What is in the field stays, so this alone loses no names that are about to be played.
-    _listId = null;
-  });
-
-  void _keepNames() {
-    final list = widget.settings.savedNames
-        .where((list) => list.id == _listId)
-        .firstOrNull;
-    final id = list?.id ?? _unnamedId;
-    widget.settings
-      ..saveNames(
-        SavedNames(id: id, title: list?.title ?? 'Last list', names: _names),
-      )
-      ..setChoice(_lastListKey, id);
-  }
-
   Future<void> _start() async {
     _change(() => _isBusy = true);
-    _keepNames();
+    _lists.use(_listId, _names);
     final problem = await widget.start(
       NewPickBan(
         names: _names,
@@ -467,7 +430,7 @@ class _SetupWindowState extends State<_SetupWindow> {
             controller: _text,
             minLines: 7,
             maxLines: 9,
-            onChanged: (text) => _change(() => _names = namesIn(text)),
+            onChanged: (text) => _change(() => _names = linesIn(text)),
           ),
         ),
         if (problemWithNames(_names) case final problem?) Problem(problem),
@@ -481,7 +444,19 @@ class _SetupWindowState extends State<_SetupWindow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 14,
       children: [
-        _savedLists(),
+        SavedListsMenu(
+          lists: _lists,
+          openId: _listId,
+          lines: _names,
+          longestTitle: 60,
+          titleHint: 'Our seven maps',
+          onOpen: (list) => _change(() => _open(list)),
+          // What is in the field stays, so this alone loses no names that are about to be
+          // played.
+          onChanged: (id) {
+            if (mounted) _change(() => _listId = id);
+          },
+        ),
         Choices<int?>(
           label: 'Play',
           all: {for (final maps in readyMaps) maps: mapsInWords(maps)},
@@ -525,104 +500,4 @@ class _SetupWindowState extends State<_SetupWindow> {
       ],
     );
   }
-
-  Widget _savedLists() {
-    final lists = widget.settings.savedNames;
-    final open = lists.where((list) => list.id == _listId).firstOrNull;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
-        const ExcludeSemantics(child: Text('A saved list')),
-        MenuAnchor(
-          menuChildren: [
-            for (final list in lists)
-              MenuItemButton(
-                onPressed: () => _change(() => _open(list)),
-                child: Text(list.title),
-              ),
-            if (lists.isNotEmpty) const Divider(height: 9),
-            MenuItemButton(
-              leadingIcon: const Icon(Icons.add),
-              onPressed: () => _change(() => _open(null)),
-              child: const Text('New list'),
-            ),
-            MenuItemButton(
-              leadingIcon: const Icon(Icons.save_outlined),
-              onPressed: _names.isEmpty ? null : () => unawaited(_saveAs()),
-              child: const Text('Save with a title…'),
-            ),
-            if (open != null)
-              MenuItemButton(
-                leadingIcon: const Icon(Icons.delete_outline),
-                onPressed: () => _delete(open),
-                child: Text('Delete “${open.title}”'),
-              ),
-          ],
-          builder: (context, menu, _) => Semantics(
-            label: 'A saved list',
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                textStyle: Theme.of(context).textTheme.bodyLarge,
-              ),
-              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      open?.title ?? 'New list',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const Icon(Icons.expand_more),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Asks what a list should be called.
-class _TitleWindow extends StatefulWidget {
-  const _TitleWindow();
-
-  @override
-  State<_TitleWindow> createState() => _TitleWindowState();
-}
-
-class _TitleWindowState extends State<_TitleWindow> {
-  static const _longest = 60;
-  String _title = '';
-
-  void _save() {
-    if (_title.isNotEmpty) Navigator.pop(context, _title);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Save the list'),
-    content: TextField(
-      autofocus: true,
-      maxLength: _longest,
-      decoration: const InputDecoration(
-        labelText: 'Title',
-        hintText: 'Our seven maps',
-      ),
-      onChanged: (text) => setState(() => _title = text.trim()),
-      onSubmitted: (_) => _save(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _title.isEmpty ? null : _save,
-        child: const Text('Save'),
-      ),
-    ],
-  );
 }

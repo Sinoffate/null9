@@ -41,7 +41,7 @@ Whatever would break one of these, such as summaries across channels, looking th
 - **In a thread,** also the messages of that thread, the newest first until 8,000 characters are full. **Only those written after the AI was allowed in that channel.** Whoever wrote earlier did not see the sign.
   When the host turns the AI off for the machine and on again, counting starts anew in every channel, because the sign was gone in between.
 - **"Person 1" and "Person 2"** instead of names, also where someone is mentioned. No ids, no times, no roles, no statuses, and not who is there. A name that someone wrote into a message stays in it.
-- Files, pictures, polls and reactions become "[a file]" and so on.
+- Files, pictures, polls and reactions become "[a file]" and so on. The [words in a picture](server-api.md#words-in-pictures) are never sent.
 - Messages that were deleted by then are not sent.
 - **Visitors from a [linked server](linked-servers.md) can't ask,** at least at first. They see the sign too, and what they write in such a thread can be given to the AI.
 - **Never** a private message. The server can't read those, and the app doesn't treat `@ai` as anything there. Never calls, and in the first version not the chats of streams.

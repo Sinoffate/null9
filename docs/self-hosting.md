@@ -425,9 +425,14 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 | Update | See [Update](#update) |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Let in someone who lost their authenticator app, security key or smart card, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
+| Give a server to another member, if its owner is gone and picked no [stand-in](stepping-in.md), or an account was stolen | `docker compose exec server /null9-server give-server "Name of the server" theirname`. It shows what it will do and asks for the name of the server once more. If something changed while you typed, it does nothing and says so |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | See how the nightly backups do | `./backups.sh status`. See [Back up every night](#back-up-every-night) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
+
+To find out why something failed, search the logs for the number that belongs to the request,
+such as with `docker compose logs server | grep <number>`. [Debug logs](debug-logs.md) says what the
+server writes down, and what it never does.
 
 ### Check that it keeps running
 
@@ -509,6 +514,72 @@ address in the server's settings, under "Server". What it needs:
 
 **If you are a member:** a separate, free Plex account that has only the group's library shared with
 it is safer than your main one. Whoever misuses its token then gets little.
+
+### Show your game servers
+
+If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
+play and which map it is on. **The app part is not built yet.** It is off until you turn it on.
+
+1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
+   example.
+2. Write your game servers into that file, as below.
+3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
+   anything yet.
+4. Choose in the app which of them a server shows. That takes an account that can create servers and
+   may manage that server.
+
+```ini
+[friends-world]
+name = Friends' world
+game = Minecraft
+ask = minecraft this-machine:25565
+join = play.example.org:25565
+
+[island]
+name = The island
+ask = valve this-machine:28017
+show-names = yes
+```
+
+| Line | Meaning |
+| --- | --- |
+| `[friends-world]` | A short name of your choice: small letters, digits and hyphens. Keep it, because Null9 remembers what you chose by this name |
+| `name` | What people see |
+| `game` | Which game it is, for people to see. Can be left out |
+| `ask` | `minecraft` for Minecraft Java, or `valve` for most games on Steam. Then the address and port to ask. `this-machine` stands for the machine that Null9 runs on. `127.0.0.1` does not work |
+| `join` | Where people join. Every member of that Null9 server sees it, so leave it out if they should not |
+| `show-names` | `yes` shows the names of who plays. `no` unless you change it, because some of them may not use Null9 |
+| `show-count` | `no` hides how many play, for a game that always says 0 |
+
+| Game | `ask` | Good to know |
+| --- | --- | --- |
+| Minecraft Java | `minecraft`, port 25565 | Needs `enable-status=true` in `server.properties`, which is normal |
+| Rust | `valve`, the port of `server.queryport` | |
+| Killing Floor 2 | `valve`, the query port, normally 27015 | |
+| Valheim | `valve`, the game's port and 1 more, normally 2457 | Only with `-public 1`, which also puts it in the public list. With crossplay it always says 0 |
+| Factorio, Terraria | | Can't be asked this way |
+
+- **Tried so far,** on 30 December 2026: a real Minecraft Java server, version 1.7.9, with nobody, with two
+  people and stopped. Null9 said the same as the server each time. The games with `valve` were only
+  tried against a stand-in that follows Valve's description.
+- **If one does not answer,** check that its container publishes that port. For `valve` that is UDP.
+- `./game-servers.sh check` asks them once and changes nothing.
+- Run `on` again after a change to the file, and after an update of Null9. `off` stops it.
+- A program of its own asks them twice a minute. It has no control over Docker, and nothing about
+  who played is kept. The [security model](security-model.md#game-servers) has more.
+
+### Set the clock
+
+The points of a [prediction](server-api.md#predictions) are gone at 6 in the morning. That is 6:00 UTC, which can be in the
+middle of your evening, until you say in `deploy/settings.env` whose clock counts. Then run `docker compose up -d`:
+
+```sh
+NULL9_TIME_ZONE=Europe/Berlin
+```
+
+- The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
+  one that doesn't exist, the server uses UTC and says so in its log.
+- The app does not have the screens for predictions yet.
 
 ### Delete an account
 
@@ -598,6 +669,95 @@ then run `docker compose up -d`:
 NULL9_GUESTS=off
 ```
 
+### Sign in with your own login service
+
+If your group has one login for everything, with [Authentik](https://goauthentik.io/), [Authelia](https://www.authelia.com/) or
+[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
+Everyone else doesn't see it yet. [The design](own-login.md) says how it works.
+
+**Before you start:**
+
+- **To remove someone, remove them in Null9 too.** With Authentik and Keycloak, disabling them there is enough within an hour. **With Authelia alone,
+  they can stay in for up to a day.**
+- **Whoever controls your login service can sign in to Null9 as anyone who uses it.** Protect it at least as well as Null9.
+- An account that uses it has no Null9 password any more. One account that can create servers always keeps its password, for the day
+  your login service is broken. Give it a long one.
+- Other services such as these may work too. The test in step 4 tells.
+
+**1. Add Null9 at your login service,** as a client with a secret ("confidential"), with the code flow and PKCE (S256). In these addresses, put your own
+domain, and add the port if yours isn't 443:
+
+| What | Value |
+| --- | --- |
+| Where it sends people back to (redirect URI) | `https://voice.example.org/api/v1/own-login/back` |
+| Back-channel logout | `https://voice.example.org/api/v1/own-login/logout` |
+| Scopes | `openid` and `offline_access`, and no others |
+
+And, depending on the service:
+
+- **Authentik:** choose a signing key. Allow the grant types `authorization_code` and `refresh_token`. Set the logout method to "Back-channel". Taking away someone's access to
+  the application is not enough to put them out. Disable or delete them.
+- **Keycloak:** turn on "Backchannel logout session required" and "Backchannel logout revoke offline sessions". Take `profile` and `email` off the client's default scopes.
+- **Authelia:** it has no logout messages. Null9 stays off without the third line below, because Authelia would let people in for good who were removed. If your people are in a file, also set `watch: true` for it.
+
+  ```yaml
+  identity_providers:
+    oidc:
+      lifespans:
+        custom:
+          null9: {refresh_token: 30d}
+      clients:
+        - client_id: null9
+          client_name: Null9
+          client_secret: "the hash of the secret, as Authelia's guide says"
+          access_token_signed_response_alg: RS256
+          lifespan: null9
+          require_pkce: true
+          pkce_challenge_method: S256
+          redirect_uris: ["https://voice.example.org/api/v1/own-login/back"]
+          scopes: [openid, offline_access]
+          grant_types: [authorization_code, refresh_token]
+          response_types: [code]
+  ```
+
+**2. Put the client secret into `deploy/secrets/login-client-secret`,** alone in that file. Run `setup.sh` first if the file isn't there.
+
+**3. Add this to `deploy/settings.env`,** then run `docker compose up -d --force-recreate server`:
+
+```sh
+NULL9_LOGIN_SERVICE=https://login.example.org
+NULL9_LOGIN_CLIENT_ID=null9
+```
+
+- The first is the **issuer**, exactly as your service writes it, also with a `/` at the end if there is one. Authentik calls it "OpenID Configuration Issuer", and Keycloak's looks
+  like `https://login.example.org/realms/home`.
+- `NULL9_LOGIN_NEW_PEOPLE=everyone` lets anyone who can sign in there make a Null9 account without an invite.
+- If your login service has a certificate from an authority of your own, put the certificate **of that authority** into `deploy/secrets/login-ca.pem`. One that the service
+  signed for itself often can't be used.
+
+**4. Test it.** Make a person at your login service who is only for this test. Then run this, and do what it says. It takes about 3 minutes:
+
+```sh
+docker compose exec server /null9-server test-own-login
+```
+
+It goes through a sign-in, a renewal and two fresh sign-ins. Then you disable the test person, and it checks that they really are out. **Null9 uses your login service only after
+all of that worked.** If something is missing, it says what.
+
+**If your login service is broken,** people who are signed in stay in for a day. After that their devices wait until it works again. If someone has to get in without it, give them a password. That also ends the tie to the
+login service:
+
+```sh
+docker compose exec -T server /null9-server reset-password theirname
+```
+
+**If you change to another login service,** or its address changes, do steps 1 to 4 for the new one. Then run this, which signs out everyone who used the old one and shows a code for each of them.
+Give each person their own code. It works once, for 7 days:
+
+```sh
+docker compose exec server /null9-server untie-all
+```
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
@@ -617,6 +777,9 @@ If another web proxy is in front, it may have an upload limit of its own.
 
 The emoji that people add to a server are in the database, with 50 MB for each server. The
 line `NULL9_MAX_EMOJI_MB=50` changes that.
+
+The GIFs that a server keeps for everyone are in `deploy/files/` too, on top of the space above:
+500 MB for each server, which `NULL9_MAX_GIFS_MB=500` changes. Backups of the files hold them.
 
 ### Back up every night
 
@@ -725,7 +888,7 @@ message and shared file, and a hash of every password. To put them back:
 ```
 
 This replaces all accounts and messages with the ones in the backup, and everyone has to
-sign in again. Only restore a backup that you made and kept yourself: whoever can change
+sign in again. If an owner has a [stand-in](stepping-in.md), all counts of days start anew. Only restore a backup that you made and kept yourself: whoever can change
 the file controls the restored server.
 
 Files shared since the backup stay on the disk, but nobody can open or delete them. If you
@@ -740,10 +903,11 @@ that matter. Accounts that were deleted since are back as well: delete them agai
 The keys in `deploy/secrets/` are not in the backup. Keep a copy of `secrets/two-factor-key`,
 apart from the backup: without it, people with two-factor sign-in need a recovery code to get
 in. To move to another machine, put it in `deploy/secrets/` there before you start the server.
-Losing the others is harmless, because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
+Losing the others is harmless, because `setup.sh` makes new ones. Only the secret of your [login service](#sign-in-with-your-own-login-service),
+if you use one, has to be put in again. Anyone who has them can join any call as anyone,
 though call encryption is designed to keep the sound from them.
 
-To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, then run `setup.sh` and
+To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret` and `login-ca.pem`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
 ### Keep a copy on a second machine
@@ -846,6 +1010,11 @@ minutes. Don't send it to anyone.
   `docker compose up -d --force-recreate`. The server there goes on waiting. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
   more after you update by hand to this version, so that it also restarts the tunnel.
 - **After a new main version of PostgreSQL,** run `./spare.sh copy` on the spare.
+- **If you use your own [login service](#sign-in-with-your-own-login-service),** the spare gets its secret when it joins. Copy the lines with `NULL9_LOGIN` from
+  `deploy/settings.env` to the same file on the spare yourself, and `deploy/secrets/login-ca.pem` if you filled it. At the login service, also allow
+  the address to send people back to with the public name of the spare, such as `https://spare.example.org/api/v1/own-login/back`. Without that,
+  nobody can sign in with it after a takeover. If the service takes only one address for back-channel logout, change that one after a takeover.
+  Until then, someone who is removed there is out within an hour and not at once.
 - **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
 - **If the private address of your server changes,** remove the spare and add it again. If only that of the
   spare or its public name does, run `./spare.sh renew 2` on your server and `./spare.sh join` with the new ones
@@ -899,6 +1068,9 @@ to sign in again.
 - **Save the new `secrets/two-factor-key`** as you did with the first one. Keep the old one with the backups you
   made before, because they need it.
 - **Other spares need the new keys.** The command says what to run.
+- **If you use your own [login service](#sign-in-with-your-own-login-service),** the old machine can still ask it as Null9. There, make a new client secret for Null9, end all its sign-ins,
+  and take out the spare's address. Put the new secret into `deploy/secrets/login-client-secret` on your server and run `docker compose up -d --force-recreate server`. Then run `./spare.sh renew` for each spare that stays.
+  Everyone who uses the login service signs in again.
 - **The copy is still on the old machine.** Erase it there, in its `deploy` folder:
 
   ```sh
@@ -910,6 +1082,112 @@ to sign in again.
   give it away, erase the whole disk.
 - **If someone else has the machine now,** ask everyone to change their password and to set up their authenticator
   app again.
+
+### Move to another machine
+
+`move.sh` takes the whole server to a new machine, in one file that only that machine can open. Nobody has to sign in
+again, and private messages go on. The old server turns itself off, and stays off.
+
+Good to know first:
+
+- **People can't use the server** from the moment the file is packed until it is open on the new machine.
+- **With [a spare](#keep-a-copy-on-a-second-machine), you don't need this.** Add the new machine as a spare, let it take over,
+  and remove the old one.
+- **What moves:** accounts, messages, shared files, `settings.env` and the keys that sign-ins need, also those for your own [login service](#sign-in-with-your-own-login-service). **What doesn't:** nightly
+  backups, a `compose.override.yaml` or `game-servers.conf` of your own, the web proxy, and the [update helper](#update-from-the-app).
+- The new machine can have another kind of processor.
+- Both machines need an internet connection once, to get [age](https://github.com/FiloSottile/age), which locks the file.
+- Run everything as root, or with `sudo`. On Unraid, the folder is `/mnt/user/appdata/null9/deploy`.
+
+**1. Update the old server,** with the [steps for updating](#update).
+
+**2. Get Null9 on the new machine,** but don't make an account there. Give `setup.sh` the name that your server has already,
+and the public address of **the new machine**. The name can still lead to the old one. Open
+[the same ports](#what-you-need) for the new machine.
+
+On Ubuntu or Arch, [install Docker](#install-docker), then:
+
+```sh
+git clone https://github.com/Sinoffate/null9.git
+cd null9/deploy
+sudo ./setup.sh voice.example.org 203.0.113.9
+sudo docker compose build server
+```
+
+On Unraid, with **Compose Manager Plus** installed:
+
+```sh
+mkdir -p /mnt/user/appdata/null9
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+docker build -t null9-server -f server/Dockerfile .
+cd deploy
+./setup.sh --proxy-port 8480 voice.example.org 203.0.113.9
+```
+
+Then add the proxy host there, as for [a first server on Unraid](#unraid-with-nginx-proxy-manager).
+
+**3. On the new machine,** in its `deploy` folder, make the key for this move:
+
+```sh
+sudo ./move.sh receive
+```
+
+It writes the file `move-request`, and shows a check of eight groups. Carry the file to the old machine, with `scp` or a disk. Nothing
+in it is secret. Leave the window with the check open.
+
+**4. On the old machine,** in its `deploy` folder, name that file, and a folder with room for everything, such as a disk that
+you plugged in:
+
+```sh
+sudo ./move.sh pack /home/ann/move-request /mnt/disk
+```
+
+It asks for the check from the new machine. If it doesn't fit, someone may have changed the file, so start again with step 3. Then it says
+how much there is to pack, and asks for your server's name. **From then on the server is off.** At the end it shows
+where the locked file is, and a second check.
+
+If anything goes wrong before the file is done, the server goes on as before. After a power cut, run `move.sh pack` again, or
+`docker compose up -d` to let the server go on.
+
+**5. Carry the file to the new machine, and open it there.** It counts for a day, or longer if you add `--days 7` in step 4:
+
+```sh
+sudo ./move.sh open /mnt/disk/null9-move-20270131T200000Z.age
+```
+
+It asks for the second check, puts everything in place, and asks once more before it opens the door. If it can't reach the
+old machine, it also asks for the word that `sudo ./move.sh status` shows there. If it was cut short, run it again.
+
+**6. Let the name lead to the new machine:** change its address at your domain's provider, or the ports that your router
+forwards. Then look at the server in the app. Turn on [nightly backups](#back-up-every-night) and the
+[update helper](#update-from-the-app) again if you had them. Keep a copy of `secrets/two-factor-key` from the new
+machine, and delete the locked file.
+
+**7. After a week, erase the old machine.** It still has everything, also all keys. In its `deploy` folder:
+
+```sh
+sudo ./move.sh erase
+```
+
+It only does that if the new server answers at your server's name. It says what it can't reach, such as backups on a second disk. Before
+you sell the machine or give it away, erase the whole disk.
+
+#### If you change your mind
+
+- **Before you opened the file,** run `sudo ./move.sh undo` on the old machine. It goes on where it stopped, and the file is
+  worthless. Run `sudo ./move.sh cancel` on the new machine.
+- **Afterwards, better not.** `undo` refuses while the new server answers. If it doesn't, `undo` can still turn the
+  old one on, but everything since the move is lost, everyone has to sign in again, and private messages start anew.
+- **Never start a snapshot of the old machine** from before the move. It doesn't know that the server moved, so there would be
+  two. Delete such snapshots.
+- **Before you remove a spare from a server that moved here,** erase the old machine. Removing it changes the key that signs who
+  is in charge, and then the new server wouldn't notice an `undo` on the old one any more.
+
+#### If the server gets a new name
+
+Move first, with the old name. Then run `setup.sh` on the new machine with the new name, and `docker compose up -d`. People have
+to type the new address, and add their [security keys and certificates](security-model.md#security-keys) again.
 
 ## What runs
 
@@ -926,7 +1204,10 @@ through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it al
 only the two ends of a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
 licence, lets in only your other machines, and the database lets them do nothing but copy. They also reach the Null9 server
 through it, to ask who is in charge.
-The [update helper](#update-from-the-app) runs only if you turn it on.
+[Moving](#move-to-another-machine) uses [age](https://github.com/FiloSottile/age) under the BSD 3-Clause licence, which `move.sh`
+gets in a fixed version. It only runs while a file is locked or opened.
+The [update helper](#update-from-the-app) and
+the program for [game servers](#show-your-game-servers) run only if you turn them on.
 So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
 Null9 server that sees only the database of a test. Neither has a network.
 LiveKit's admin API is reachable only from the machine
@@ -949,4 +1230,5 @@ refuses to run while a Null9 server is set up in that folder or running on the m
 The test also needs Python 3, which a server does not.
 
 `deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
-Run it as root: `python3 -I deploy/test_spare.py`.
+Run it as root: `python3 -I deploy/test_spare.py`. `deploy/test_move.py` [moves a server](#move-to-another-machine) again and again, also
+as root, and uses ports 80 and 443 at addresses that it makes for itself.

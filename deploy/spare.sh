@@ -27,29 +27,10 @@ EOF
     exit 2
 }
 
-here=$(cd "$(dirname "$0")" && pwd -P)
-cd "$here"
+cd "$(dirname "$0")"
 umask 077
-# In settings.env style, but only for this script and setup.sh.
-setting() { [ ! -f spare/settings ] || sed -n "s/^$1=//p" spare/settings; }
-number=$(setting NULL9_MACHINE_NUMBER)
-# By the record that the Null9 server here keeps.
-in_charge() { NULL9_RECORD=spare/takeover/record sh spare-parts.sh in-charge; }
-
-# What setup.sh adds to .env, because it writes that file anew each time.
-settings() {
-    if [ -z "$number" ]; then
-        [ ! -s spare/settings ] || echo "Note: the spare from before has to be added again. See docs/self-hosting.md." >&2
-        return 0
-    fi
-    files=$here/compose.yaml:$here/compose.spare.yaml
-    # Docker reads this one by itself only as long as COMPOSE_FILE is not set.
-    for own in compose.override.yaml compose.override.yml; do
-        [ ! -f "$own" ] || files=$files:$here/$own
-    done
-    echo "COMPOSE_FILE='$files'"
-    grep '^NULL9_' spare/settings
-}
+# shellcheck source=SCRIPTDIR/machine.sh
+. ./machine.sh
 
 command=${1:-}
 [ $# -eq 0 ] || shift
@@ -71,49 +52,9 @@ engine=$(docker version --format '{{.Server.Version}}' 2> /dev/null) || fail "Do
 # Older ones can't keep an inner network apart from the machine itself.
 [ "${engine%%.*}" -ge 28 ] || fail "Docker $engine is too old for this. It needs Docker 28 or newer"
 
-project=${COMPOSE_PROJECT_NAME:-null9}
-dc() { docker compose "$@"; }
-postgres() { dc exec -T database psql -qAtX -U postgres -v ON_ERROR_STOP=1 "$@"; }
-in_spares() { postgres -d spares "$@" < /dev/null; }
-hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 pin_of() { openssl x509 -in "$1" -noout -pubkey | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64; }
 # Half of the hash, which is plenty and still short enough to compare.
 fingerprint() { printf %s "$1" | base64 -d | od -An -tx1 | tr -d ' \n' | cut -c 1-32 | sed 's/..../& /g; s/ $//'; }
-is_yes() {
-    printf 'Type yes to go on: '
-    IFS= read -r answer || answer=
-    [ "$answer" = yes ]
-}
-# The containers run as this user.
-give() { chown --reference=secrets/livekit-keys.yaml "$@"; }
-
-domain() { sed -n 's/^NULL9_DOMAIN=//p' .env; }
-# The private address, the public name, and all public names.
-write_settings() {
-    cat > spare/new-settings <<EOF
-NULL9_MACHINE_NUMBER=$number
-NULL9_MACHINE_ADDRESS=$1
-NULL9_MACHINE_NAME=$2
-NULL9_MACHINE_SITES='$3'
-EOF
-    # setup.sh may run as someone else. Nothing in here is secret.
-    chmod 644 spare/new-settings
-    mv spare/new-settings spare/settings
-    apply_settings
-}
-apply_settings() {
-    grep -Ev '^(COMPOSE_FILE|NULL9_(MACHINE|SPARE)_[A-Z]*|NULL9_MAIN_ADDRESS)=' .env > spare/new-env || true
-    settings >> spare/new-env
-    # Keeps the owner of the file.
-    cat spare/new-env > .env
-    rm spare/new-env
-}
-# For a machine that has no settings yet.
-overlay() {
-    NULL9_MACHINE_NUMBER=${number:-0} NULL9_MACHINE_ADDRESS=$address NULL9_MACHINE_NAME=none NULL9_MACHINE_SITES=none \
-        docker compose -f compose.yaml -f compose.spare.yaml "$@"
-}
-start() { dc up -d --no-build "$@" > spare/log 2>&1 || { cat spare/log >&2; return 1; }; }
 
 # Finds the address of this machine in the private network, unless it is given.
 find_address() {
@@ -132,27 +73,22 @@ Tailscale or WireGuard, to the command. It looks like 10.8.0.1"
 
 # The key and certificate of this machine for the tunnel. The key never leaves it.
 prepare() {
-    mkdir -p spare/tunnel spare/known spare/takeover spare/aside
-    chmod 711 spare
-    # Nothing in these two is secret, and backups.sh may run as someone else.
-    chmod 755 spare/known spare/takeover
+    mkdir -p spare/tunnel
+    make_folders
     if [ ! -s spare/tunnel/cert.pem ]; then
         openssl req -x509 -newkey ed25519 -nodes -days 36500 -subj /CN=null9 \
             -keyout spare/tunnel/key.pem -out spare/tunnel/new-cert 2> /dev/null
         mv spare/tunnel/new-cert spare/tunnel/cert.pem
     fi
     give -R spare/tunnel
-    give spare/known spare/takeover spare/aside
 }
-# Tells the parts at once which machines there are. They look every few seconds anyway.
-note() {
-    dc run --rm --no-deps -T --entrypoint "sh /spare-parts.sh note" spare-beat < /dev/null > spare/log 2>&1 ||
-        { cat spare/log >&2; fail "the list of machines could not be written"; }
-}
-
-is_number() { case $1 in '' | 0* | *[!0-9]* | ????*) return 1 ;; esac; }
 is_name() { printf %s "$1" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+'; }
 is_key() { printf %s "$1" | grep -Eqx '[0-9a-f]{64}'; }
+# The login service chose this one, so it can look like anything on one line.
+is_client_secret() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
+
+# Whether the machine in charge is one that move.sh took this server to.
+has_moved() { [ -n "$number" ] && [ -z "$(setting NULL9_MACHINE_ADDRESS)" ] && [ "$(in_charge)" != "$number" ]; }
 
 # What both machines must have in common.
 facts() {
@@ -164,7 +100,10 @@ facts() {
 
 must_be_in_charge() {
     main=$(in_charge)
-    [ -z "$number" ] || [ "$main" = "$number" ] || fail "this machine is a spare. Do this on machine $main"
+    if [ -n "$number" ] && [ "$main" != "$number" ]; then
+        ! has_moved || fail "this server moved to another machine. Do this there"
+        fail "this machine is a spare. Do this on machine $main"
+    fi
     [ -n "$(dc ps -q --status running database)" ] || fail "the server is not running. Start it with: docker compose up -d"
     [ "$(postgres -d postgres -c "SELECT pg_is_in_recovery()" < /dev/null)" = f ] || fail "this machine is still taking over. Try again in a minute"
 }
@@ -179,14 +118,7 @@ EOF
 }
 
 make_database() {
-    known=$(postgres -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = 'spares'" < /dev/null)
-    # The first version knew no addresses, so its spares have to join again.
-    if [ "$known" = 1 ] && [ "$(in_spares -c "SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('machines') AND attname = 'pin'")" = 0 ]; then
-        postgres -d postgres -c "DROP DATABASE spares WITH (FORCE)" < /dev/null
-        known=0
-    fi
-    [ "$known" = 1 ] || postgres -d postgres -c "CREATE DATABASE spares" < /dev/null
-    postgres -d spares -1 -f - > /dev/null 2>&1 < spares.sql || fail "the database could not be prepared"
+    make_list
     # The one rule for the network: only the roles for copying, with their password, and
     # only a copy of the whole. "replication" never covers logical copies or queries.
     dc exec -T database sh -s << 'EOF'
@@ -209,11 +141,6 @@ EOF
     write_machine "$number" "$(setting NULL9_MACHINE_ADDRESS)" "$(setting NULL9_MACHINE_NAME)" "$(pin_of spare/tunnel/cert.pem)"
 }
 
-# All of these were checked, and have no quotes in them.
-write_machine() {
-    in_spares -c "INSERT INTO machines (number, address, name, pin, last_seen) VALUES ($1, '$2', '$3', '$4', now())
-        ON CONFLICT (number) DO UPDATE SET address = excluded.address, name = excluded.name, pin = excluded.pin"
-}
 ask_about() { in_spares -c "SELECT $2 FROM machines WHERE number = $1 AND removed_at IS NULL"; }
 
 stop_joining() {
@@ -245,9 +172,9 @@ let_in() {
         echo "number=$1"
         echo "password=$2"
         echo "main=$number"
-        [ ! -s spare/takeover/record ] || echo "record=$(cat spare/takeover/record)"
-        # Whatever else sign-ins come to need goes here, into join() and into remove().
-        for key in two-factor-key spare-key link-key; do
+        [ ! -s spare/takeover/record ] || echo "record=$(head -n 1 spare/takeover/record)"
+        # Whatever else sign-ins come to need goes into that list, and into remove().
+        for key in $(sh spare-parts.sh copied-keys); do
             [ ! -s "secrets/$key" ] || echo "$key=$(cat "secrets/$key")"
         done
     } > spare/joining/bundle
@@ -345,7 +272,9 @@ add() {
         number=1
         write_settings "$address" "$(domain)" "$(domain)"
     else
-        write_settings "$address" "$(setting NULL9_MACHINE_NAME)" "$(sites)"
+        # One that moved here has no names of its own.
+        name=$(setting NULL9_MACHINE_NAME) names=$(sites)
+        write_settings "$address" "${name:-$(domain)}" "${names:-$(domain)}"
     fi
     start --wait database || fail "the database did not start"
     make_database
@@ -399,15 +328,17 @@ finish_new_key() {
     done
     start || fail "the server did not start"
 }
-new_key() {
-    [ ! -s "secrets/$1" ] || return 0
-    hex 32 > secrets/new-key
-    give secrets/new-key
-    mv secrets/new-key "secrets/$1"
-}
 
 remove() {
-    must_know "$1"
+    # Goes on with one that was cut short, which may be out of the list already.
+    if [ "$(cat spare/removing 2> /dev/null)" != "$1" ]; then
+        must_know "$1"
+    elif [ -z "$(setting NULL9_MACHINE_ADDRESS)" ]; then
+        end_of_spares "$1"
+        return 0
+    else
+        must_be_in_charge
+    fi
     echo "This shuts out spare $1, and replaces the keys that it has. The server is away for a few"
     echo "seconds. Good to know before you go on:"
     echo "- The copy on that machine stays there until you erase it. docs/self-hosting.md says how."
@@ -415,7 +346,19 @@ remove() {
     echo "  authenticator apps again."
     echo "- secrets/two-factor-key changes. The copy that you keep of it now belongs to the"
     echo "  backups you made until today. Save the new one for later ones."
+    if [ "$(in_spares -c "SELECT count(*) FROM pg_attribute WHERE attrelid = 'machines'::regclass AND attname = 'moved'")" = 1 ] &&
+        [ "$(in_spares -c "SELECT count(*) FROM machines WHERE moved")" != 0 ]; then
+        echo "- This server moved here with move.sh. Erase the old machine first, if that is not done:"
+        echo "  run ./move.sh erase there. After this, turning the server on there with ./move.sh undo"
+        echo "  would not turn it off here."
+    fi
+    if [ -s secrets/login-client-secret ]; then
+        echo "- The spare can still ask your login service as Null9. Once this is done, make a new"
+        echo "  client secret there, end all sign-ins of Null9, and take out the spare's address."
+        echo "  docs/self-hosting.md says how."
+    fi
     is_yes || fail "nothing was changed"
+    echo "$1" > spare/removing
     forget "$1"
     restart_tunnels
     new_key new-spare-key
@@ -434,22 +377,29 @@ remove() {
         echo "Spare $1 is shut out. The others need the new keys, or people can't use their"
         echo "authenticator apps there. Run here, one after another:"
         for other in $others; do echo "  $0 renew $other"; done
-        return 0
-    fi
-    if [ -s spare/takeover/record ]; then
-        # There was a takeover once. The server needs its number, key and list to read who is in
-        # charge, and stays shut without them. One that took over would also forget its own name.
-        echo "Spare $1 is shut out. There are no spares now. This machine keeps its settings, because"
-        echo "a spare took over once."
+        rm spare/removing
         return 0
     fi
     # Without a spare, the database goes back to having no network at all.
-    postgres -d postgres -c "DROP ROLE null9_copy_$number" < /dev/null
-    rm spare/settings spare/password
-    number=
+    postgres -d postgres -c "DROP ROLE IF EXISTS null9_copy_$number" < /dev/null
+    rm -f spare/password
+    if [ -s spare/takeover/record ]; then
+        # There was a takeover or a move once. The server needs its number, key and list to read who
+        # is in charge, and stays shut without them. One that took over also keeps its own name.
+        name=$(setting NULL9_MACHINE_NAME) names=$(sites)
+        [ "$name" != "$(domain)" ] || name='' names=''
+        write_settings "" "$name" "$names"
+    else
+        rm -f spare/settings
+        number=
+    fi
+    end_of_spares "$1"
+}
+end_of_spares() {
     apply_settings
     # Waiting for every part fails with those that have no health check, such as backup-check.
     { start --remove-orphans && start --wait server; } || fail "the server did not start"
+    rm spare/removing
     echo "Spare $1 is shut out. There are no spares now, so the tunnel is off."
 }
 
@@ -526,10 +476,12 @@ same. Update this machine, or run setup.sh with the main's address. The code sti
     given_number=$(given number) password=$(given password) main=$(given main) record=$(given record)
     if ! is_number "$given_number" || ! is_number "$main"; then fail "the main machine gave no number"; fi
     if [ -n "$record" ] && ! printf %s "$record" | grep -Eqx '[A-Za-z0-9_.-]{1,1024}'; then fail "the main machine gave a record that is not one"; fi
-    for key in two-factor-key spare-key link-key; do
+    for key in $(sh spare-parts.sh copied-keys); do
         value=$(given "$key")
         [ -n "$value" ] || continue
-        is_key "$value" || fail "the main machine gave a $key that is not one"
+        check=is_key
+        [ "$key" != login-client-secret ] || check=is_client_secret
+        "$check" "$value" || fail "the main machine gave a $key that is not one"
         printf %s "$value" > secrets/new-key
         give secrets/new-key
         mv secrets/new-key "secrets/$key"
@@ -682,7 +634,7 @@ take_over() {
 sites() { setting NULL9_MACHINE_SITES | tr -d "'"; }
 
 take_name() {
-    [ -n "$number" ] || fail "this machine has no spare, so the name is its own"
+    [ -n "$(setting NULL9_MACHINE_NAME)" ] || fail "this machine has no spare, so the name is its own"
     write_settings "$(setting NULL9_MACHINE_ADDRESS)" "$(setting NULL9_MACHINE_NAME)" "$(setting NULL9_MACHINE_NAME), $(domain)"
     start --force-recreate caddy || fail "the web server did not start"
     echo "This machine answers at $(domain) too, as soon as that name leads here. If it doesn't"
@@ -693,7 +645,14 @@ take_name() {
 age() { in_spares -c "SELECT greatest(extract(epoch FROM clock_timestamp() - at), 0)::bigint FROM sign_of_life" 2> /dev/null; }
 
 status() {
-    if [ -z "$number" ]; then
+    if has_moved; then
+        echo "This server moved to another machine. See: ./move.sh status"
+        return 0
+    fi
+    if [ -s spare/removing ]; then
+        echo "Removing a spare was cut short. Go on with: $0 remove $(cat spare/removing)"
+    fi
+    if [ -z "$(setting NULL9_MACHINE_ADDRESS)" ]; then
         echo "There is no spare."
         return 0
     fi
@@ -716,7 +675,12 @@ status() {
         echo "It was in charge before, and serves nobody now. To follow the other one: $0 copy"
         exit 1
     fi
-    waiting=$(postgres -d null9 -c "SELECT id FROM files WHERE uploaded" < /dev/null | while read -r id; do
+    # As in spare-parts.sh.
+    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL
+        THEN 'SELECT id FROM files WHERE uploaded'
+        ELSE 'SELECT id FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id FROM gifs'
+        END" < /dev/null)
+    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r id; do
         [ -e "files/${id#"${id%??}"}/$id" ] || echo "$id"
     done | wc -l)
     echo "Shared files that are not here yet: $waiting"

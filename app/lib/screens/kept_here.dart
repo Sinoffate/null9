@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../decisions/decisions_view.dart';
 import '../state/session.dart';
+import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
 
 /// What a channel collects, each in a tab of its own.
 enum KeptTab {
   pins('Pins'),
-  decisions('Decisions');
+  decisions('Decisions'),
+  tasks('Tasks');
 
   const KeptTab(this.label);
   final String label;
@@ -25,6 +27,8 @@ class KeptHere extends StatefulWidget {
     required this.onTab,
     required this.onOpen,
     this.decision,
+    this.taskId,
+    required this.onTask,
   });
 
   final Session session;
@@ -40,6 +44,10 @@ class KeptHere extends StatefulWidget {
 
   /// The decision to go to.
   final DecisionSpot? decision;
+
+  /// The task that is open, or null for the list.
+  final String? taskId;
+  final ValueChanged<String?> onTask;
 
   @override
   State<KeptHere> createState() => _KeptHereState();
@@ -110,6 +118,13 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             channel: widget.channel,
             onOpen: widget.onOpen,
             spot: widget.decision,
+          ),
+          KeptTab.tasks => TasksView(
+            session: widget.session,
+            channel: widget.channel,
+            taskId: widget.taskId,
+            onTask: widget.onTask,
+            onOpenMessage: widget.onOpen,
           ),
         },
       ),

@@ -21,7 +21,7 @@ use crate::{
     messages::{self, Message},
     overrides::{self, Place},
     permissions::Permissions,
-    polls, text,
+    picture_words, polls, text,
 };
 
 type State = axum::extract::State<App>;
@@ -491,7 +491,9 @@ async fn put_away(
         "INSERT INTO hidden_messages (message_id, report_id, body, emoji, roll, form, poll, free_times,
              files)
          SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4,
-             coalesce((SELECT jsonb_agg(to_jsonb(f)) FROM files f WHERE f.message_id = m.id), '[]')
+             coalesce((SELECT jsonb_agg(to_jsonb(f) || jsonb_build_object('words', w.words))
+                 FROM files f LEFT JOIN picture_words w ON w.file_id = f.id
+                 WHERE f.message_id = m.id), '[]')
          FROM messages m WHERE m.id = $1",
     )
     .bind(message.id)
@@ -585,15 +587,20 @@ pub(super) async fn bring_back(
     if let Some(question) = kept.free_times {
         free_times::bring_back(db, message_id, question).await?;
     }
-    let files: Vec<Uuid> = sqlx::query_scalar(
+    let files: Vec<(Uuid, bool)> = sqlx::query_as(
         "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
-         WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept) RETURNING id",
+         WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept)
+         RETURNING id, gif_id IS NULL",
     )
-    .bind(kept.files)
+    .bind(&kept.files)
     .fetch_all(&mut *db)
     .await?;
+    let all: Vec<Uuid> = files.iter().map(|(id, _)| *id).collect();
+    picture_words::bring_back(db, &all, &kept.files).await?;
     if let Some(store) = &app.files {
-        store.bring_back(db, &files).await?;
+        // A GIF of the server is still in its own place, unless someone removed it.
+        let own: Vec<Uuid> = files.into_iter().filter(|(_, own)| *own).map(|(id, _)| id).collect();
+        store.bring_back(db, &own).await?;
     }
     let event = Event::MessageUpdated { channel: channel_id, message: message_id };
     events::emit(db, server_id, event).await?;

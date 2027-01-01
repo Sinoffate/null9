@@ -27,7 +27,8 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use crate::{
-    App, access,
+    App,
+    access::{self, Access},
     auth::Caller,
     config::FileConfig,
     deletion, direct,
@@ -42,7 +43,9 @@ type State = axum::extract::State<App>;
 
 pub const FILES_PER_MESSAGE: usize = 10;
 /// Files one person may have announced or uploaded without sending them yet.
-const WAITING_PER_PERSON: i64 = 20;
+pub const WAITING_PER_PERSON: i64 = 20;
+pub const TOO_MANY_WAITING: Error =
+    Error::Conflict("Send or cancel the files you already added first.");
 const UPLOADS_PER_PERSON: usize = 5;
 const LARGEST_BACKUP_PART: i64 = 50_000_000;
 const STALLED: Duration = Duration::from_secs(30);
@@ -53,6 +56,10 @@ pub struct File {
     pub id: Uuid,
     pub name: String,
     pub size: i64,
+    /// Whether it is a picture with words that the app can ask for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[sqlx(default)]
+    pub has_words: bool,
 }
 
 #[derive(Deserialize)]
@@ -111,10 +118,23 @@ impl Store {
         self.config.dir.join("kept").join(id.to_string())
     }
 
-    /// Opens the file of a report, whether or not its message is still there.
-    pub async fn open_kept(&self, id: Uuid) -> std::io::Result<fs::File> {
+    /// Keeps a copy of a server's GIF for a report, as the content of this file in a message. The
+    /// GIF itself goes when someone removes it from the server.
+    pub async fn keep_copy(&self, gif: Uuid, file: Uuid) -> Result<()> {
+        let partial = Partial(self.partial().join(Uuid::new_v4().to_string()));
+        match fs::copy(self.path(gif), &partial.0).await {
+            // Removed at this moment.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            other => other.map_err(disk_error)?,
+        };
+        move_if_there(&partial.0, &self.kept(file)).await.map_err(disk_error)
+    }
+
+    /// Opens the file of a report, whether or not its message is still there. `content` is the id
+    /// under which it is stored while the message is there.
+    pub async fn open_kept(&self, id: Uuid, content: Uuid) -> std::io::Result<fs::File> {
         // The last look is for a file that was moved between the first two.
-        for path in [self.kept(id), self.path(id)] {
+        for path in [self.kept(id), self.path(content)] {
             match fs::File::open(path).await {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 other => return other,
@@ -140,14 +160,52 @@ impl Store {
         arriving.iter().map(|(id, upload)| (*id, upload.size)).unzip()
     }
 
+    async fn place(&self, id: Uuid, partial: &Partial) -> Result<()> {
+        let path = self.path(id);
+        if let Some(folder) = path.parent() {
+            private_folder(folder).await.map_err(disk_error)?;
+        }
+        fs::rename(&partial.0, &path).await.map_err(disk_error)
+    }
+
+    /// Keeps content that is here already. Its row must be there before the transaction ends,
+    /// or nothing would ever remove it.
+    pub async fn write(&self, id: Uuid, content: &[u8]) -> Result<()> {
+        let partial = Partial(self.partial().join(id.to_string()));
+        receive(&partial.0, Body::from(content.to_vec()), content.len() as i64).await?;
+        self.place(id, &partial).await
+    }
+
     /// Spread over 256 folders. The path never holds anything a person typed.
     fn path(&self, id: Uuid) -> PathBuf {
         self.config.dir.join(format!("{:02x}", id.as_bytes()[15])).join(id.to_string())
     }
 }
 
-fn store(app: &App) -> Result<&Arc<Store>> {
+pub fn store(app: &App) -> Result<&Arc<Store>> {
     app.files.as_ref().ok_or(Error::Unavailable("File sharing is not set up on this server."))
+}
+
+/// Checks that someone can add a file to a message in this channel now.
+pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -> Result<Access> {
+    deletion::hold_off(db, user_id).await?;
+    let access = access::for_channel(db, channel_id, user_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
+    // `messages::create` checks that it goes into the chat of a stream.
+    let (holds_messages, slow_mode_seconds): (bool, i32) = sqlx::query_as(
+        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1),
+             slow_mode_seconds
+         FROM channels WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *db)
+    .await?;
+    if !holds_messages {
+        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
+    }
+    // The message would be refused too, but only after the whole upload.
+    slow_mode::require(db, &access, channel_id, slow_mode_seconds).await?;
+    Ok(access)
 }
 
 /// Where a file is shared.
@@ -177,24 +235,9 @@ pub async fn announce(
     app.limits.file(caller.user_id)?;
     let name = file_name(&body.name)?;
     let mut tx = app.db.begin().await?;
-    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
+    let access = may_share(&mut tx, channel_id, caller.user_id).await?;
     let refusal = "That file is larger than your roles allow.";
     access.limits.require(Limit::FileBytes, body.size, refusal)?;
-    // `messages::create` checks that it goes into the chat of a stream.
-    let (holds_messages, slow_mode_seconds): (bool, i32) = sqlx::query_as(
-        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1),
-             slow_mode_seconds
-         FROM channels WHERE id = $1",
-    )
-    .bind(channel_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !holds_messages {
-        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
-    }
-    // The message would be refused too, but only after the whole upload.
-    slow_mode::require(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let place = Place::Channel(channel_id);
     let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
     if access.limits.get(Limit::AllFilesBytes).is_some() {
@@ -203,7 +246,7 @@ pub async fn announce(
         let here: i64 = sqlx::query_scalar(
             "SELECT coalesce(sum(f.size), 0)::bigint
              FROM files f JOIN channels c ON c.id = f.channel_id
-             WHERE f.uploader_id = $1 AND c.server_id = $2",
+             WHERE f.uploader_id = $1 AND c.server_id = $2 AND f.gif_id IS NULL",
         )
         .bind(caller.user_id)
         .bind(access.server_id)
@@ -248,11 +291,13 @@ pub async fn reserve(
     // Files that only a report still keeps count for the server, but not for the person: they must
     // not learn from it that there is one.
     let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
-        "SELECT coalesce(sum(size), 0)::bigint + (
+        "SELECT coalesce(sum(size) FILTER (WHERE gif_id IS NULL), 0)::bigint + (
                  SELECT coalesce(sum(size), 0)::bigint FROM (
                      SELECT DISTINCT file_id, size FROM report_files k
-                     WHERE k.kept AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id)) kept),
-             coalesce(sum(size) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL), 0)::bigint,
+                     WHERE k.kept AND NOT EXISTS (SELECT FROM files f
+                         WHERE f.id = k.file_id AND f.gif_id IS NULL)) kept),
+             coalesce(sum(size) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
+                 AND gif_id IS NULL), 0)::bigint,
              count(*) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
                  AND message_id IS NULL AND NOT sent_direct)
          FROM files",
@@ -264,7 +309,7 @@ pub async fn reserve(
     if is_part {
         direct::check_backup_space(db, caller.user_id, size).await?;
     } else if waiting >= WAITING_PER_PERSON {
-        return Err(Error::Conflict("Send or cancel the files you already added first."));
+        return Err(TOO_MANY_WAITING);
     } else if own.saturating_add(size) > config.max_person_bytes {
         return Err(Error::Conflict("You have used all the space you have for files here."));
     }
@@ -351,7 +396,7 @@ pub async fn take(
         let _arriving = arriving;
         keep(&db, &store, id, &partial).await
     });
-    finished.await.map_err(|e| Error::Internal(e.to_string()))??;
+    finished.await??;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -365,11 +410,7 @@ async fn keep(db: &PgPool, store: &Store, id: Uuid, partial: &Partial) -> Result
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    let path = store.path(id);
-    if let Some(folder) = path.parent() {
-        private_folder(folder).await.map_err(disk_error)?;
-    }
-    fs::rename(&partial.0, &path).await.map_err(disk_error)?;
+    store.place(id, partial).await?;
     // One that goes directly from device to device is sent before it is here, if ever.
     let sent_in: Option<Uuid> = sqlx::query_scalar(
         "UPDATE files SET uploaded = true WHERE id = $1
@@ -447,15 +488,16 @@ pub async fn download(
     request: Request,
 ) -> Result<Response> {
     let mut db = app.db.acquire().await?;
-    let (channel_id, conversation_id, name, sent, uploader_id): (
+    let (channel_id, conversation_id, name, sent, uploader_id, content): (
         Option<Uuid>,
         Option<Uuid>,
         String,
         bool,
         Uuid,
+        Uuid,
     ) = sqlx::query_as(
         "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
-             uploader_id
+             uploader_id, coalesce(gif_id, id)
          FROM files WHERE id = $1 AND uploaded AND in_backup IS NULL",
     )
     .bind(id)
@@ -473,10 +515,11 @@ pub async fn download(
         return Err(Error::NotFound);
     }
     drop(db);
-    serve(&app, id, &name, request).await
+    serve(&app, content, &name, request).await
 }
 
-/// Whether the person may have it has to be checked already.
+/// Sends what is on the disk under this id, to be saved as `name`. Whether the person may have it
+/// has to be checked already.
 pub async fn serve(app: &App, id: Uuid, name: &str, request: Request) -> Result<Response> {
     let store = store(app)?;
     let name = if name.is_empty() { id.to_string() } else { name.to_owned() };
@@ -488,7 +531,8 @@ pub async fn serve(app: &App, id: Uuid, name: &str, request: Request) -> Result<
             if error.kind() != std::io::ErrorKind::NotFound {
                 return disk_error(error);
             }
-            // For example, after restoring a backup whose files and database do not match.
+            // A GIF that was removed since, or a restored backup whose files and database do
+            // not match.
             tracing::warn!(%id, "a shared file is missing from the disk");
             Error::Gone("The server no longer has this file.")
         })?
@@ -644,7 +688,7 @@ fn disk_error(error: std::io::Error) -> Error {
 }
 
 /// Refuses names that could point outside the folder where someone saves the file.
-fn file_name(name: &str) -> Result<String> {
+pub fn file_name(name: &str) -> Result<String> {
     let name = text::name("The file name", name, 200)?;
     if name.contains(['/', '\\']) || name.chars().all(|c| c == '.') {
         return invalid("That file name is not allowed.");
@@ -695,7 +739,7 @@ mod tests {
             let moved = tokio::spawn(async move {
                 move_if_there(&moving.path(id), &moving.kept(id)).await.unwrap();
             });
-            let opened = store.open_kept(id).await;
+            let opened = store.open_kept(id, id).await;
             assert!(opened.is_ok(), "round {round}: {opened:?}");
             moved.await.unwrap();
         }

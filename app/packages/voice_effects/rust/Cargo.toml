@@ -4,5 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[lib]
+# "rlib" is for the trial in examples/.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
 [profile.release]
 lto = "thin"
+strip = true

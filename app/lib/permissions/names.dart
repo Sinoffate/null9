@@ -145,8 +145,9 @@ class PermissionGroup {
     if (const {
       _poke,
       _camera,
-      _copies,
       makeEvents,
+      _copies,
+      handleReports,
     }.contains(parts.first.name)) {
       return const [];
     }
@@ -204,6 +205,9 @@ const _poke = 'poke';
 const makeEvents = 'make_events';
 const _camera = 'use_camera';
 const _copies = 'save_copies';
+
+/// Lets someone read what people report.
+const handleReports = 'handle_reports';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -485,6 +489,15 @@ const _groups = [
       alsoFor: 'audit history view',
     ),
   ]),
+  PermissionGroup._(_server, 'Handle reports', [
+    PermissionInfo._(
+      handleReports,
+      _Reach.serverOnly,
+      'Handle reports',
+      detail: 'Read what people report, and close it',
+      alsoFor: 'moderate complaints abuse',
+    ),
+  ]),
   PermissionGroup._(
     _server,
     'Make, change and delete channels',
@@ -601,9 +614,9 @@ const _groups = [
     PermissionInfo._(
       'manage_emoji',
       _Reach.serverOnly,
-      "The server's own emoji",
+      "The server's own emoji and GIFs",
       detail: 'Add, rename and remove them',
-      alsoFor: 'emoji custom pictures manage',
+      alsoFor: 'emoji gif custom pictures manage',
     ),
   ]),
   PermissionGroup._(

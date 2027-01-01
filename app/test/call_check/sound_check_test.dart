@@ -94,6 +94,15 @@ void main() {
     expect(api.log.last, 'end the sound check');
   });
 
+  checkTest('says that a voice is distorted', (tester) async {
+    room.isDistorted = true;
+    await sayIt(tester);
+    check.answer(Heard.badly);
+    await settle(tester);
+    expect(check.findings.troubles, [Trouble.distorted]);
+    expect(check.findings.first.title, 'Your voice is distorted');
+  });
+
   checkTest('mutes in the call until the result', (tester) async {
     await join();
     expect(call().isMicrophoneOpen, isTrue);

@@ -3,6 +3,7 @@ use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf, sync::Arc};
 use crate::{
     about::About,
     health::Machine,
+    own_login::service::Settings,
     setup::Code,
     spare::{self, Spare},
 };
@@ -17,6 +18,8 @@ pub struct Config {
     pub files: Option<FileConfig>,
     /// For the emoji of each server together.
     pub max_emoji_bytes: i64,
+    /// The same for GIFs.
+    pub max_gif_bytes: i64,
     pub about: About,
     /// Lets its owner make the first account in the app.
     pub setup_code: Option<Code>,
@@ -24,13 +27,19 @@ pub struct Config {
     pub two_factor_key: Option<[u8; 32]>,
     /// The folder that the helper for updates shares with this server.
     pub update_dir: Option<PathBuf>,
+    /// The folder that the program for game servers shares with this server.
+    pub games_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
     /// Whether members can let in people without an account.
     pub guests: bool,
+    /// The host's own login service. It stays off until it went through a test.
+    pub own_login: Option<Settings>,
     pub machine: Machine,
     /// The other machines with a copy, or that this one has a copy of.
     pub spare: Option<Arc<Spare>>,
+    /// Whose clock says when a day begins, as PostgreSQL knows it.
+    pub time_zone: String,
 }
 
 #[derive(Clone)]
@@ -101,6 +110,7 @@ impl Config {
             None => None,
         };
         let max_emoji_bytes = amount("NULL9_MAX_EMOJI_MB", 50)? * 1_000_000;
+        let max_gif_bytes = amount("NULL9_MAX_GIFS_MB", 500)? * 1_000_000;
         let setup_code = setting("NULL9_SETUP_CODE")?
             .map(|code| {
                 Code::choose(&code).ok_or("NULL9_SETUP_CODE must be at least 16 characters")
@@ -109,12 +119,14 @@ impl Config {
         let about = About::read(setting)?;
         let two_factor_key = two_factor_key()?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
+        let games_dir = setting("NULL9_GAMES_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
         let guests = match setting("NULL9_GUESTS")?.as_deref() {
             None | Some("on") => true,
             Some("off") => false,
             Some(_) => return Err("NULL9_GUESTS must be on or off".into()),
         };
+        let own_login = own_login()?;
         let database_disk = setting("NULL9_DATABASE_DISK")?.map(PathBuf::from);
         let backups = setting("NULL9_BACKUP_STATUS")?.map(PathBuf::from);
         let upload_mbps = match setting("NULL9_UPLOAD_MBPS")? {
@@ -130,14 +142,18 @@ impl Config {
             calls,
             files,
             max_emoji_bytes,
+            max_gif_bytes,
             about,
             setup_code,
             two_factor_key,
             update_dir,
+            games_dir,
             domain,
             guests,
+            own_login,
             machine,
             spare,
+            time_zone: setting("NULL9_TIME_ZONE")?.unwrap_or_else(|| "UTC".into()),
         })
     }
 }
@@ -175,7 +191,8 @@ pub fn spare_settings() -> Result<Option<spare::Settings>> {
     let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
     let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
     let database = "spares".into();
-    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database }))
+    let roots = setting("NULL9_MOVE_ROOTS")?.map(PathBuf::from);
+    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database, roots }))
 }
 
 /// Where a machine keeps who is in charge.
@@ -187,6 +204,25 @@ pub fn spare_dir() -> Result<PathBuf> {
 /// Protects the keys of authenticator apps in the database.
 pub fn two_factor_key() -> Result<Option<[u8; 32]>> {
     key("NULL9_TWO_FACTOR_KEY")
+}
+
+pub fn own_login() -> Result<Option<Settings>> {
+    let Some(issuer) = setting("NULL9_LOGIN_SERVICE")? else { return Ok(None) };
+    let needed = |name: &str| {
+        setting(name)?.ok_or_else(|| format!("Set {name} too, or take out NULL9_LOGIN_SERVICE"))
+    };
+    let client_id = needed("NULL9_LOGIN_CLIENT_ID")?;
+    let client_secret = needed("NULL9_LOGIN_CLIENT_SECRET")?;
+    let address = needed("NULL9_ADDRESS")?;
+    needed("NULL9_TWO_FACTOR_KEY")?;
+    let is_open = match setting("NULL9_LOGIN_NEW_PEOPLE")?.as_deref() {
+        None | Some("invited") => false,
+        Some("everyone") => true,
+        Some(_) => return Err("NULL9_LOGIN_NEW_PEOPLE must be invited or everyone".into()),
+    };
+    let authority = setting("NULL9_LOGIN_CA")?;
+    let authority = authority.as_deref().map(str::as_bytes);
+    Settings::new(&issuer, &client_id, &client_secret, &address, authority, is_open).map(Some)
 }
 
 fn key(name: &str) -> Result<Option<[u8; 32]>> {

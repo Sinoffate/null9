@@ -270,6 +270,13 @@ async fn it_takes_each_permission_by_itself(db: PgPool) {
         ),
         // A channel that does not follow its group, even without settings of its own.
         ("change_channel_permissions", vec!["make_channels", "arrange_channels"], inside),
+        (
+            "change_channel_permissions",
+            vec!["arrange_channels"],
+            json!({ "from": "discord", "groups": [
+                { "name": "G", "groups": [{ "name": "H", "overrides": [] }] },
+            ] }),
+        ),
         ("manage_roles", vec![], role(json!([]))),
         ("manage_roles", vec![], everyone(json!(basics))),
         // Giving something takes having it.
@@ -361,6 +368,23 @@ async fn the_largest_one_fits_and_a_larger_one_does_not(db: PgPool) {
     assert_eq!(count, 2_000);
 }
 
+/// The app's own tests check that it writes this file, from the answers of a real server.
+#[sqlx::test]
+async fn it_takes_what_the_app_sends(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let from_app: Value =
+        serde_json::from_str(include_str!("files/move_in_from_app.json")).unwrap();
+    // Without this, the app takes it for an older server and offers nothing.
+    assert_eq!(ann.get("/me").await.ok(200)["moves_in"], true);
+    let body = json!({ "name": "Old home", "move_in": from_app });
+    let made = ann.post("/servers", body).await.ok(201);
+    let made = details(&ann, &text(&made["id"])).await;
+    assert_eq!(names(&made, "roles").len(), 4);
+    assert_eq!(names(&made, "groups"), ["Games"]);
+    assert_eq!(names(&made, "channels").len(), 9);
+}
+
 #[sqlx::test]
 async fn it_follows_the_rules_for_always_and_never(db: PgPool) {
     let server = TestServer::start(db.clone()).await;
@@ -432,4 +456,55 @@ async fn it_gives_nothing_that_was_not_sent(db: PgPool) {
     let sent = broad.as_array().unwrap().iter().map(|p| text(p).to_owned()).collect();
     assert_eq!(set("Mods"), sent);
     assert_eq!(set("everyone"), ["view_channel".to_owned()].into());
+}
+
+#[sqlx::test]
+async fn a_whole_server_moves_into_one_group(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    assert_eq!(ann.get("/me").await.ok(200)["moves_in_inner_groups"], true);
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let path = format!("/servers/{id}/move-in");
+    let hidden = json!([{ "to": "everyone", "deny": ["view_channel"] }]);
+    let channel = |name: &str| json!([{ "channel": { "name": name, "kind": "text" } }]);
+    let body = json!({ "from": "discord", "groups": [{
+        "name": "Discord", "rows": channel("loose"),
+        "overrides": [{ "to": "everyone", "deny": ["send_messages"] }],
+        "groups": [
+            { "name": "Follows", "rows": channel("quiet") },
+            { "name": "Open", "overrides": [], "rows": channel("loud") },
+            { "name": "Closed", "overrides": hidden, "rows": channel("secret") },
+        ],
+    }] });
+    ann.post(&path, body).await.ok(201);
+
+    let all = details(&ann, &id).await;
+    assert_eq!(names(&all, "groups"), ["Discord", "Follows", "Open", "Closed"]);
+    let outer = named(&all, "groups", "Discord");
+    assert_eq!(outer["parent_id"], Value::Null);
+    for (name, follows) in [("Follows", true), ("Open", false), ("Closed", false)] {
+        let inner = named(&all, "groups", name);
+        assert_eq!(inner["parent_id"], outer["id"], "{name}");
+        assert_eq!(inner["follows_parent"], follows, "{name}");
+    }
+    let seen = details(&bob, &id).await;
+    let writes = |name: &str| {
+        let held = named(&seen, "channels", name)["permissions"].as_array().unwrap();
+        held.contains(&json!("send_messages"))
+    };
+    assert_eq!([writes("loose"), writes("quiet"), writes("loud")], [false, false, true]);
+    assert!(!names(&seen, "channels").contains(&"secret".into()));
+
+    // They count like all others, and a mistake inside undoes everything.
+    let before = everything(&db).await;
+    let inner =
+        |groups: Value| json!({ "from": "discord", "groups": [{ "name": "D", "groups": groups }] });
+    ann.post(&path, inner(vec![json!({ "name": "x" }); 96].into())).await.ok(409);
+    ann.post(&path, inner(json!([{ "name": "" }]))).await.ok(400);
+    ann.post(&path, inner(json!([{ "name": "x", "groups": [] }]))).await.ok(400);
+    let twice = json!([{ "to": "everyone" }, { "to": "everyone" }]);
+    let body = inner(json!([{ "name": "x", "overrides": twice }]));
+    ann.post(&path, body).await.ok(400);
+    assert_eq!(everything(&db).await, before);
 }

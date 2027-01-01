@@ -119,8 +119,8 @@ impl World {
         let info = app.create(id, self.server.call(id).settings().unwrap()).into();
         let line = self.line(sharer);
         let (stream_id, outside) = (stream, stream.is_some());
-        let (group_id, channel_id, taken_out) = (id, self.channel, without.into());
-        let new = Start { group_id, channel_id, info: &info, taken_out, stream_id, outside };
+        let (group_id, room, taken_out) = (id, Room::Channel(self.channel), without.into());
+        let new = Start { group_id, room, info: &info, taken_out, stream_id, outside };
         self.watching.start(line, sharer, new, self.now)?;
         self.apps.insert(sharer, app);
         self.deliver();
@@ -510,9 +510,8 @@ fn only_someone_in_the_call_can_share() {
     assert_eq!(world.start(bob, []), Err(Code::NotInCall));
     world.lines.insert(bob, line);
     let info = Bytes::from(vec![]);
-    let (group_id, channel_id, taken_out) = (group, world.channel, HashSet::new());
-    let new =
-        Start { group_id, channel_id, info: &info, taken_out, stream_id: None, outside: false };
+    let (group_id, room, taken_out) = (group, Room::Channel(world.channel), HashSet::new());
+    let new = Start { group_id, room, info: &info, taken_out, stream_id: None, outside: false };
     let taken = world.watching.start(line, bob, new, world.now);
     assert_eq!(taken, Err(Code::Invalid), "an id that is in use");
     let own = world.start(bob, []).unwrap();

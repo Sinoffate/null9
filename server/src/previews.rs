@@ -24,8 +24,10 @@ use crate::{
     overrides::{self, Place},
     permissions::Permissions,
     place_roles::Settings,
+    protection::{self, Act, Protection},
+    role_givers,
     role_limits::{Limit, Limits},
-    roles,
+    roles::{self, Role},
 };
 
 type State = axum::extract::State<App>;
@@ -41,15 +43,30 @@ pub struct Explanation {
     decided_by: &'static str,
     /// The roles, or the roles in an override, that led to this.
     role_ids: Vec<Uuid>,
+    /// Whether they may give it to others here, as far as their roles go. They also need a
+    /// permission to change roles or overrides.
+    may_give: bool,
+}
+
+/// A role of theirs that says who may act on them.
+#[derive(Serialize)]
+pub struct ExplainedProtection {
+    role_id: Uuid,
+    /// For each act, the roles whose people may do it.
+    protection: Protection,
 }
 
 #[derive(Serialize)]
 pub struct Explained {
-    /// Set when the overrides are those of the channel's group.
+    /// The group whose overrides these are, if they are not the channel's own.
     group_id: Option<Uuid>,
     permissions: Vec<Explanation>,
     /// Those of their roles, which are the same in every channel.
     limits: Vec<ExplainedLimit>,
+    /// Whoever acts on them has to be allowed by each of these, or be an administrator.
+    protected_by: Vec<ExplainedProtection>,
+    /// The roles that they may hand out because those name a role of theirs.
+    hands_out: Vec<Uuid>,
 }
 
 /// The most that someone may do of one thing, and the roles that settle it.
@@ -74,13 +91,9 @@ pub async fn explain(
     let person = Access::load(&mut tx, access.server_id, user_id).await?;
     let everyone = roles::everyone(&mut tx, access.server_id).await?;
     let overrides = overrides::in_force(&mut tx, channel_id).await?;
-    let group_id = sqlx::query_scalar(
-        "SELECT CASE WHEN follows_group THEN group_id END FROM channels WHERE id = $1",
-    )
-    .bind(channel_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let group_id = overrides::followed_group(&mut tx, channel_id).await?;
 
+    let grantable = person.grantable_in(channel_id);
     let permissions = Permissions::CHANNEL
         .each()
         .map(|(permission, name)| {
@@ -90,6 +103,7 @@ pub async fn explain(
                 Reason::Administrator(roles) => ("administrator", roles),
                 Reason::CannotView => ("cannot_view", vec![]),
                 Reason::Timeout => ("timeout", vec![]),
+                Reason::Lockdown => ("lockdown", vec![]),
                 Reason::Muted => ("mute", vec![]),
                 Reason::CameraStopped => ("camera_stop", vec![]),
                 Reason::Removed => ("removal", vec![]),
@@ -115,7 +129,8 @@ pub async fn explain(
                     (decided_by, involved.collect())
                 }
             };
-            Explanation { permission: name, allowed, decided_by, role_ids }
+            let may_give = grantable.contains(permission);
+            Explanation { permission: name, allowed, decided_by, role_ids, may_give }
         })
         .collect();
     let limits = Limit::ALL.iter().map(|&limit| ExplainedLimit {
@@ -123,7 +138,30 @@ pub async fn explain(
         most: person.limits.get(limit),
         role_ids: person.limited_by(limit),
     });
-    Ok(Json(Explained { group_id, permissions, limits: limits.collect() }))
+    // Nothing binds who may act on the owner, because nobody may.
+    let protecting = if person.is_owner {
+        vec![]
+    } else {
+        protection::protecting(&mut tx, access.server_id, &[user_id], Some(channel_id)).await?
+    };
+    let protected_by = protecting
+        .into_iter()
+        .map(|one| ExplainedProtection { role_id: one.role_id, protection: one.protection });
+    let hands_out = hands_out(&mut tx, &person).await?;
+    Ok(Json(Explained {
+        group_id,
+        permissions,
+        limits: limits.collect(),
+        protected_by: protected_by.collect(),
+        hands_out,
+    }))
+}
+
+/// The roles that someone may give in the whole server because they are named for it.
+async fn hands_out(db: &mut PgConnection, person: &Access) -> Result<Vec<Uuid>> {
+    let roles = roles::all(db, person.server_id).await?;
+    let named = roles.into_iter().filter(|role| role_givers::is_named(person, role));
+    Ok(named.map(|role| role.id).collect())
 }
 
 #[derive(Deserialize)]
@@ -138,6 +176,10 @@ pub struct Whom {
 #[derive(Serialize)]
 pub struct Seen {
     permissions: Permissions,
+    /// Those of `permissions` that they may not give to others.
+    own_only: Permissions,
+    /// The roles that they may hand out because those name a role of theirs.
+    hands_out: Vec<Uuid>,
     limits: Limits,
     channels: Vec<SeenChannel>,
 }
@@ -197,7 +239,13 @@ pub async fn see_as(
         .filter(|id| other.can_view(*id))
         .map(|id| SeenChannel { id, permissions: other.channel(id) })
         .collect();
-    Ok(Json(Seen { permissions: other.server, limits: other.limits, channels }))
+    Ok(Json(Seen {
+        permissions: other.server,
+        own_only: other.server & !other.grantable(),
+        hands_out: hands_out(&mut tx, &other).await?,
+        limits: other.limits,
+        channels,
+    }))
 }
 
 /// Everything read in it is from the same moment.
@@ -213,7 +261,7 @@ async fn snapshot(app: &App) -> Result<Transaction<'static, Postgres>> {
 pub struct Trial {
     /// Answer with what the change would do, and save nothing.
     #[serde(default)]
-    dry_run: bool,
+    pub dry_run: bool,
     /// The `check` from an earlier trial run. Save only if it would still do the same.
     expect: Option<String>,
 }
@@ -222,7 +270,7 @@ pub struct Trial {
 #[derive(Serialize)]
 pub struct Effect {
     channels: Vec<Uuid>,
-    /// Channels in the same group with overrides of their own.
+    /// Channels in the same group, or in a group in it, that the change does not reach.
     unchanged_channels: Vec<Uuid>,
     people: Vec<Person>,
     /// Whether more people are affected than are listed.
@@ -247,18 +295,32 @@ pub async fn finish(
     after: &Settings,
     place: Place,
 ) -> Result<Response> {
-    if trial.dry_run || trial.expect.is_some() {
-        let effect = effect(&mut tx, access, before, after, place).await?;
-        if trial.dry_run {
-            tx.rollback().await?;
-            return Ok(Json(effect).into_response());
-        }
-        if trial.expect.is_some_and(|expected| expected != effect.check) {
-            return Err(Error::Conflict("This would now do something else. Look again first."));
-        }
+    if let Some(effect) = tried(&mut tx, access, trial, before, after, place).await? {
+        tx.rollback().await?;
+        return Ok(Json(effect).into_response());
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// For a trial run, what the change did. Then it must be undone. Fails when the change would
+/// not do what the caller expects.
+pub async fn tried(
+    db: &mut PgConnection,
+    access: &Access,
+    trial: Trial,
+    before: &Settings,
+    after: &Settings,
+    place: Place,
+) -> Result<Option<Effect>> {
+    if !trial.dry_run && trial.expect.is_none() {
+        return Ok(None);
+    }
+    let effect = effect(db, access, before, after, place).await?;
+    if !trial.dry_run && trial.expect.is_some_and(|expected| expected != effect.check) {
+        return Err(Error::Conflict("This would now do something else. Look again first."));
+    }
+    Ok(trial.dry_run.then_some(effect))
 }
 
 /// Like `Trial`, for a change to a role.
@@ -277,6 +339,81 @@ pub struct RoleEffect {
     opened_channels: Vec<Uuid>,
     people: Vec<RolePerson>,
     more_people: bool,
+    /// What a change to the role itself does for others. Missing when someone gets or loses it.
+    #[serde(flatten)]
+    for_others: Option<ForOthers>,
+}
+
+/// What a change to a role does for people who may not even have it.
+#[derive(Serialize)]
+pub struct ForOthers {
+    /// The roles whose people may hand out more than before, and what that is.
+    handed_out_by: Vec<Uuid>,
+    handed_out: Permissions,
+    /// For each act that changes, who may no longer do it to the people of this role, and who
+    /// now may.
+    protection: BTreeMap<&'static str, Actors>,
+}
+
+#[derive(Default, Serialize)]
+struct Actors {
+    stopped: Vec<Uuid>,
+    allowed: Vec<Uuid>,
+    more_people: bool,
+}
+
+/// `old` and `new` are the same role. Call it before undoing the change.
+pub async fn for_others(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    old: &Role,
+    new: &Role,
+) -> Result<ForOthers> {
+    let newly_named = new.givers.iter().any(|giver| !old.givers.contains(giver));
+    let handed_out = match (new.givers.is_empty(), newly_named) {
+        (true, _) => Permissions::NONE,
+        (false, true) => new.permissions,
+        (false, false) => new.permissions & !old.permissions,
+    };
+    let handed_out_by =
+        match (handed_out.is_empty(), (new.permissions & !old.permissions).is_empty()) {
+            (true, _) => vec![],
+            // The others could already hand out all of it.
+            (false, true) => {
+                new.givers.iter().filter(|giver| !old.givers.contains(giver)).copied().collect()
+            }
+            (false, false) => new.givers.clone(),
+        };
+    let mut protection = BTreeMap::new();
+    let acts: Vec<Act> = old.protection.changed(&new.protection).collect();
+    if !acts.is_empty() {
+        let people: Vec<Uuid> =
+            sqlx::query_scalar("SELECT user_id FROM members WHERE server_id = $1 ORDER BY user_id")
+                .bind(server_id)
+                .fetch_all(&mut *db)
+                .await?;
+        let all = Access::find_all(db, server_id, &people).await?;
+        for act in acts {
+            let mut actors = Actors::default();
+            let could = people.iter().filter_map(|id| all.get(id)).filter(|person| {
+                let above = act == Act::Whisper || person.highest_role > new.position;
+                above && !person.is_unrestricted() && person.lasting().has_any(act.permissions())
+            });
+            for person in could {
+                let roles = person.role_ids_in(None);
+                match (old.protection.allows(act, &roles), new.protection.allows(act, &roles)) {
+                    (true, false) => actors.stopped.push(person.user_id),
+                    (false, true) => actors.allowed.push(person.user_id),
+                    _ => {}
+                }
+            }
+            actors.more_people = actors.stopped.len().max(actors.allowed.len()) > PEOPLE;
+            actors.stopped.truncate(PEOPLE);
+            actors.allowed.truncate(PEOPLE);
+            protection.insert(act.name(), actors);
+        }
+    }
+    Ok(ForOthers { handed_out_by, handed_out, protection })
 }
 
 #[derive(Serialize)]
@@ -285,6 +422,9 @@ struct RolePerson {
     /// In the server or in one of the channels.
     gained: Permissions,
     lost: Permissions,
+    /// The same for what they may give to others.
+    gained_to_give: Permissions,
+    lost_to_give: Permissions,
     /// The limits that change, of those that count for this person.
     old_limits: Changed,
     new_limits: Changed,
@@ -299,6 +439,7 @@ pub fn role_effect(
     before: &HashMap<Uuid, Access>,
     after: &HashMap<Uuid, Access>,
     channels: &[Uuid],
+    for_others: Option<ForOthers>,
 ) -> RoleEffect {
     let mut opened = BTreeSet::new();
     let mut people: Vec<RolePerson> = before
@@ -307,6 +448,8 @@ pub fn role_effect(
             let new = after.get(id)?;
             let (had, has) = (old.lasting(), new.lasting());
             let (mut gained, mut lost) = (has & !had, had & !has);
+            let (had, has) = (old.lasting_grantable(None), new.lasting_grantable(None));
+            let (mut gained_to_give, mut lost_to_give) = (has & !had, had & !has);
             for &channel in channels {
                 let (had, has) = (old.lasting_in(channel), new.lasting_in(channel));
                 gained = gained | (has & !had);
@@ -314,17 +457,24 @@ pub fn role_effect(
                 if (has & !had).contains(Permissions::VIEW_CHANNEL) {
                     opened.insert(channel);
                 }
+                let place = Some(channel);
+                let (had, has) = (old.lasting_grantable(place), new.lasting_grantable(place));
+                gained_to_give = gained_to_give | (has & !had);
+                lost_to_give = lost_to_give | (had & !has);
             }
             let changed = |of: &Access| -> Changed {
                 let differ = |l: &&Limit| old.limits.get(**l) != new.limits.get(**l);
                 let changed = Limit::ALL.iter().filter(differ);
                 changed.map(|l| (l.name(), of.limits.get(*l))).collect()
             };
-            let differs = !(gained | lost).is_empty() || old.limits != new.limits;
+            let any = gained | lost | gained_to_give | lost_to_give;
+            let differs = !any.is_empty() || old.limits != new.limits;
             differs.then(|| RolePerson {
                 user_id: *id,
                 gained,
                 lost,
+                gained_to_give,
+                lost_to_give,
                 old_limits: changed(old),
                 new_limits: changed(new),
             })
@@ -333,7 +483,7 @@ pub fn role_effect(
     people.sort_by_key(|person| person.user_id);
     let more_people = people.len() > PEOPLE;
     people.truncate(PEOPLE);
-    RoleEffect { opened_channels: opened.into_iter().collect(), people, more_people }
+    RoleEffect { opened_channels: opened.into_iter().collect(), people, more_people, for_others }
 }
 
 async fn effect(
@@ -347,7 +497,9 @@ async fn effect(
         Place::Channel(id) => (vec![id], vec![]),
         Place::Group(id) => {
             let all: Vec<(Uuid, bool)> = sqlx::query_as(
-                "SELECT id, follows_group FROM channels WHERE group_id = $1 ORDER BY id",
+                "SELECT c.id, c.follows_group AND (g.id = $1 OR g.follows_parent)
+                 FROM channels c JOIN channel_groups g ON g.id = c.group_id
+                 WHERE g.id = $1 OR g.parent_id = $1 ORDER BY c.id",
             )
             .bind(id)
             .fetch_all(&mut *db)

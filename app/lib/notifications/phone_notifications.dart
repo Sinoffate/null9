@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
+import '../api/models.dart';
 import '../api/server_address.dart';
 import '../call/call_service.dart';
 import '../events/planned_event.dart';
@@ -56,6 +57,23 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether [use] was called: a phone that just started may not have looked yet.
   bool _isKnown = false;
   QuietConnection? _quiet;
+
+  /// For the channels on the home screen: when a [quiet] connection was made, and what the
+  /// server answered on it.
+  void Function()? onQuietConnected;
+  void Function(Json calls)? onCalls;
+
+  /// The connection while the app is in the background, or null.
+  QuietConnection? get quiet => _quiet;
+
+  bool _isLookedAt = false;
+
+  /// Whether the person looks at a page of the app that Flutter does not draw.
+  set isLookedAt(bool isLookedAt) {
+    _isLookedAt = isLookedAt;
+    _apply();
+  }
+
   AppLifecycleState? _lifecycle;
   bool _isHeld = false;
   bool _hasStopped = false;
@@ -123,11 +141,15 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   void _apply() {
     final session = _session;
     if (session == null) return;
-    final isAway = switch (_lifecycle) {
-      // Null is for an app that the phone started without a screen.
-      null || AppLifecycleState.paused || AppLifecycleState.detached => true,
-      _ => false,
-    };
+    final isAway =
+        !_isLookedAt &&
+        switch (_lifecycle) {
+          // Null is for an app that the phone started without a screen.
+          null ||
+          AppLifecycleState.paused ||
+          AppLifecycleState.detached => true,
+          _ => false,
+        };
     final inCall = session.calls.state.value.phase != CallPhase.idle;
     final isQuiet = _isHeld && isAway && !inCall;
     if (isQuiet == (_quiet != null)) return;
@@ -143,8 +165,10 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         onNotices: (notices) => _onNotices(notices, known),
         onEvents: _onEvents,
         onWarnings: (warnings) => session.healthWarnings.value = warnings,
-        onSignedOut: () => session.api.onSignedOut?.call(),
+        onSignedOut: session.askWhyEnded,
         onAccountDeleted: session.onAccountDeleted,
+        onConnected: () => onQuietConnected?.call(),
+        onCalls: (calls) => onCalls?.call(calls),
       );
       unawaited(_quiet!.connect());
     } else {

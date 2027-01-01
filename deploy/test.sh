@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e spare ] || [ -e settings.env ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e spare ] || [ -e settings.env ] ||
+    [ -e game-servers.conf ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -16,7 +17,7 @@ if [ -n "$(docker ps -q --filter label=com.docker.compose.project=null9)" ]; the
     exit 1
 fi
 # A name of its own, so that cleaning up can never touch a real server.
-export COMPOSE_PROJECT_NAME=null9-test
+export COMPOSE_PROJECT_NAME=null9-test NULL9_PROJECT=null9-test
 # Other programs often hold 80 and 443, as they do on some GitHub runners.
 export NULL9_HTTP_PORT=18080 NULL9_HTTPS_PORT=18443
 proxy_port=18480
@@ -34,9 +35,11 @@ work=$(mktemp -d)
 passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
+    ./game-servers.sh off >/dev/null 2>&1 || true
+    [ -z "${games:-}" ] || kill "$games" || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
-    rm -rf .env secrets files nightly spare settings.env "$work"
+    rm -rf .env secrets files nightly spare settings.env games game-servers.conf "$work"
 }
 # Two network interfaces with one address, which nothing else uses.
 twins() {
@@ -168,7 +171,7 @@ echo "ok: starts with HTTPS, also when two network interfaces have the same addr
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0, "login_service": None}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
@@ -224,6 +227,21 @@ if docker compose logs server | grep -q 'NULL9_TWO_FACTOR_KEY'; then
     exit 1
 fi
 echo "ok: the server gets a key for two-factor sign-in, and setup adds a missing one"
+if [ ! -e secrets/login-client-secret ] || [ -s secrets/login-client-secret ] || [ -s secrets/login-ca.pem ]; then
+    echo "FAIL: setup.sh should make empty files for a login service" >&2
+    exit 1
+fi
+# Whatever is in there stays, and the server gets it with its own address.
+echo made-up > secrets/login-client-secret
+./setup.sh localhost > /dev/null
+login=$(docker compose run --rm --no-deps -T -e NULL9_LOGIN_SERVICE=https://127.0.0.1:1/ -e NULL9_LOGIN_CLIENT_ID=null9 \
+    server test-own-login < /dev/null 2>&1) || true
+if [ "$(cat secrets/login-client-secret)" != made-up ] || ! echo "$login" | grep -q "login service"; then
+    echo "FAIL: the server did not get its settings for a login service: $login" >&2
+    exit 1
+fi
+: > secrets/login-client-secret
+echo "ok: the server gets the settings for a login service"
 if docker compose logs server | grep -q 'NULL9_DOMAIN'; then
     echo "FAIL: the server does not know its domain name, which security keys need" >&2
     exit 1
@@ -332,6 +350,17 @@ hello
 EOF
 api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$file\"]}" >/dev/null
 
+# A stand-in whose last day runs when the backup is made.
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO users (id, username, display_name, password_hash)
+    VALUES ('00000000-0000-4000-8000-000000000002', 'standin', 'standin', '');
+INSERT INTO members (server_id, user_id, joined_seq)
+    VALUES ('$server', '00000000-0000-4000-8000-000000000002', 0);
+INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days, hours)
+    SELECT id, owner_id, '00000000-0000-4000-8000-000000000002', 'stepping', 30, 336
+    FROM servers WHERE id = '$server';
+EOF
+
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc \
     --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > "$work/backup"
@@ -357,6 +386,61 @@ expect_name "a backup can be restored" Test
 restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")
 [ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
 echo "ok: shared files are restored too"
+stand_in=$(docker compose exec -T database psql -qAtU null9 -d null9 \
+    -c "SELECT phase, hours, ask_again FROM stand_ins" </dev/null)
+[ "$stand_in" = 'waiting|0|t' ] || { echo "FAIL: a stand-in did not start anew, got '$stand_in'" >&2; exit 1; }
+echo "ok: nobody gets a server because of the days in a backup"
+
+# Two that answer like Minecraft. One of them listens only for this machine itself.
+python3 -Ic '
+import socket, threading
+said = b"{\"players\": {\"online\": 3, \"max\": 20, \"sample\": [{\"name\": \"Ann\"}]}}"
+def listen(address):
+    server = socket.create_server(address)
+    while True:
+        caller = server.accept()[0]
+        caller.recv(300)
+        caller.sendall(bytes([len(said) + 2, 0, len(said)]) + said)
+        caller.close()
+threading.Thread(target=listen, args=(("127.0.0.1", 18566),), daemon=True).start()
+listen(("0.0.0.0", 18565))
+' &
+games=$!
+if ./game-servers.sh on >/dev/null 2>&1 || ! grep -q '^# ask = ' game-servers.conf; then
+    echo "FAIL: game-servers.sh should start with an example of a list" >&2
+    exit 1
+fi
+printf '[ours]\nname = Ours\nask = quake this-machine:18565\n' > game-servers.conf
+if ./game-servers.sh on > "$work/games" 2>&1 || ! grep -q '^Line 3: ' "$work/games"; then
+    echo "FAIL: game-servers.sh did not say which line is wrong:" >&2
+    cat "$work/games" >&2
+    exit 1
+fi
+printf '[%s]\nname = %s\nask = minecraft this-machine:%s\n' ours Ours 18565 inside Inside 18566 > game-servers.conf
+./game-servers.sh on > "$work/games" 2>&1 || { cat "$work/games" >&2; exit 1; }
+if ! grep -qx 'Ours \[ours\]: answers, 3 playing of 20' "$work/games" ||
+    ! grep -qx 'Inside \[inside\]: no answer' "$work/games"; then
+    echo "FAIL: game-servers.sh reached the wrong game servers:" >&2
+    cat "$work/games" >&2
+    exit 1
+fi
+if docker inspect null9-test-game-servers-ask-1 | grep -Eq 'docker.sock|secrets|postgresql'; then
+    echo "FAIL: the program that asks game servers gets more than it needs" >&2
+    exit 1
+fi
+api PUT "/servers/$server/game-servers/choices" id '{"ids":["ours"]}' >/dev/null
+tries=0
+until [ "$(api GET "/servers/$server/game-servers" state '')" = up ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || { echo "FAIL: the server does not show the game server" >&2; exit 1; }
+    sleep 1
+done
+./game-servers.sh off >/dev/null 2>&1
+if [ -n "$(api GET "/servers/$server/game-servers" state '')" ]; then
+    echo "FAIL: game servers still show after turning them off" >&2
+    exit 1
+fi
+echo "ok: members see the game servers in the host's list, while that is on"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
 kept_leftover=files/kept/00000000-0000-4000-8000-0000000000fe
@@ -364,6 +448,11 @@ reported=files/kept/00000000-0000-4000-8000-0000000000fd
 stray=files/zz/$file
 mkdir -p files/ff files/zz files/partial files/kept
 echo stray > "$stray"
+gif=files/aa/00000000-0000-4000-8000-0000000000aa
+mkdir -p files/aa
+echo gif > "$gif"
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "INSERT INTO gifs
+    (id, server_id, name, added_by, size) SELECT '${gif##*/}', id, 'Dance', owner_id, 4 FROM servers LIMIT 1"
 echo left > "$leftover"
 echo left > "$kept_leftover"
 echo reported > "$reported"
@@ -392,11 +481,14 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ -e "$kept_leftover" ] || [ ! -e "$reported" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ -e "$kept_leftover" ] || [ ! -e "$reported" ] || [ ! -e "$stray" ] ||
+    [ ! -e "$gif" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi
 expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "DELETE FROM gifs"
+rm -f "$gif"
 copy=$(docker compose exec -T server /null9-server report TEST file 1)
 [ "$copy" = reported ] || { echo "FAIL: a reported file could not be read, got '$copy'" >&2; exit 1; }
 echo "ok: whoever runs the machine can read a reported file"

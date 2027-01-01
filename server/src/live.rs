@@ -2,11 +2,12 @@
 //! connection continue from the last event it saw.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
 
+use ::time::OffsetDateTime;
 use axum::{
     extract::{
         WebSocketUpgrade,
@@ -18,6 +19,7 @@ use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio::{sync::broadcast::error::RecvError, time};
+use tracing::{Instrument, Span};
 use uuid::Uuid;
 
 use crate::{
@@ -32,10 +34,11 @@ use crate::{
     events::{self, Personal, Wake},
     health, keys,
     messages::Message,
-    planned, pokes,
+    own_login::ties::HOURS_WITHOUT,
+    planned, pokes, predictions,
     presence::Present,
     quality::{self, Qualities},
-    rounds, statuses, table,
+    rounds, statuses, stream_reactions, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -58,6 +61,8 @@ pub const SILENCE_LIMIT: Duration = Duration::from_secs(75);
 const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");
 pub const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
 const ACCOUNT_DELETED: (u16, &str) = (4002, "the account was deleted");
+/// Until the login service can confirm the sign-in again.
+const SESSION_RESTS: (u16, &str) = (4003, "the login service can't confirm the sign-in");
 pub const RESTARTING: (u16, &str) = (1012, "the server is restarting");
 pub const TRY_AGAIN: (u16, &str) = (1013, "try again");
 
@@ -71,6 +76,9 @@ enum FromApp {
         /// The app can show whose guest someone is. Apps from before call them "Someone".
         #[serde(default)]
         knows_guests: bool,
+        /// Whether it knows the event `messages_deleted`. It gets a `resync` otherwise.
+        #[serde(default)]
+        knows_messages_deleted: bool,
     },
 }
 
@@ -96,6 +104,8 @@ enum ToApp {
         task: Option<ChangedTask>,
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
+        #[serde(flatten)]
+        deleted: Option<Deleted>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -118,6 +128,11 @@ enum ToApp {
         #[serde(flatten)]
         news: typing::News,
     },
+    /// Emoji to show over a stream that this device watches, or that it sends.
+    StreamReactions {
+        #[serde(flatten)]
+        news: stream_reactions::News,
+    },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
     /// Who picks next in a channel changed. An app that shows it loads it again.
@@ -131,10 +146,18 @@ enum ToApp {
     },
     /// Something that the people in this device's call do together started, changed or ended.
     RoundChanged { channel_id: Uuid, round: Box<rounds::Shown> },
+    /// A prediction that this device takes part in started, changed or ended.
+    PredictionChanged { server_id: Uuid, channel_id: Uuid, prediction: predictions::Shown },
     /// Another device wants to connect directly.
     DirectSignal {
         #[serde(flatten)]
         news: Arc<direct::SignalNews>,
+    },
+    /// The login service hasn't confirmed this sign-in for almost a day. Without a yes, the
+    /// session rests from then on. `None` once it did.
+    SignInRests {
+        #[serde(with = "::time::serde::rfc3339::option")]
+        at: Option<OffsetDateTime>,
     },
     /// Something about an event that this person comes to.
     EventNotice {
@@ -155,6 +178,15 @@ struct ChangedTournament {
 struct ChangedTask {
     channel_id: Uuid,
     task_id: Uuid,
+}
+
+/// Messages of one channel that were deleted together.
+#[derive(Serialize)]
+struct Deleted {
+    channel_id: Uuid,
+    message_ids: Vec<Uuid>,
+    /// The threads that they were replies in.
+    thread_root_ids: BTreeSet<Uuid>,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -216,17 +248,40 @@ pub fn accept<F: Future<Output = ()> + Send + 'static>(
 ) -> Result<Response> {
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
     let upgrade = upgrade.max_message_size(most_bytes).max_frame_size(most_bytes);
-    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| async move {
-        let _slot = slot;
-        run(socket).await;
+    let request = Span::current();
+    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| {
+        async move {
+            let _slot = slot;
+            run(socket).await;
+        }
+        .instrument(request)
     }))
 }
 
 /// Why a connection ended.
 pub enum End {
-    /// The app went away, so there is nobody to tell.
-    Gone,
+    /// There is nobody to tell. Says why, for the log.
+    Gone(&'static str),
     Close((u16, &'static str)),
+}
+
+/// The app closed the connection, or it broke.
+pub const LEFT: End = End::Gone("the app went away");
+/// Nothing came from the app for too long.
+pub const SILENT: End = End::Gone("the app went silent");
+/// The app did not take what we sent it.
+const STUCK: End = End::Gone("the app did not take a message");
+
+impl End {
+    /// Logs why the connection ended, but not whose it was.
+    pub fn log(&self, kind: &'static str, opened: time::Instant) {
+        let (code, why) = match self {
+            End::Gone(why) => (None, *why),
+            End::Close((code, why)) => (Some(*code), *why),
+        };
+        let seconds = opened.elapsed().as_secs();
+        tracing::info!(kind, code, why, seconds, "live connection ended");
+    }
 }
 
 impl From<Error> for End {
@@ -245,18 +300,23 @@ impl From<sqlx::Error> for End {
 }
 
 async fn run(app: App, caller: Caller, mut socket: WebSocket) {
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
     let mut talkers = app.talkers.subscribe();
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
+    let mut stream_reactions = app.stream_reactions.news.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut rings = app.rings.told.subscribe();
     let mut rounds = app.rounds.subscribe();
+    let mut predictions = app.predictions.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -270,12 +330,16 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         present: HashMap::new(),
         talkers: HashMap::new(),
         qualities: HashMap::new(),
+        rests_at: None,
         warnings: Arc::default(),
+        knows_messages_deleted: false,
     };
-    let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
+    let Some(FromApp::Resume { cursors, knows_guests, knows_messages_deleted }) = hello else {
+        End::Close(BAD_HELLO).log("app", opened);
         feed.wire.close(BAD_HELLO).await;
         return;
     };
+    feed.knows_messages_deleted = knows_messages_deleted;
 
     let _knows = knows_guests.then(|| feed.app.knows_guests(feed.wire.caller.session_id));
     let connection = Uuid::new_v4();
@@ -342,7 +406,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     feed.update_warnings().await?;
                 }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
                         if let Frame::Text(text) = frame
@@ -352,6 +416,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !voice_state::receive(&app, device, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
+                            && !stream_reactions::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
                         }
@@ -364,6 +429,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(news) = stream_reactions.recv() => {
+                    if news.is_for(feed.wire.caller.session_id) {
+                        feed.wire.send(&ToApp::StreamReactions { news }).await?;
+                    }
+                }
                 Ok(signal) = signals.recv() => {
                     if signal.to == feed.wire.caller.session_id {
                         feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;
@@ -372,6 +442,14 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
+                Ok(told) = knocks.recv() => {
+                    let Caller { user_id, session_id, .. } = feed.wire.caller;
+                    let is_inside =
+                        || app.keys.is_in_call((user_id, session_id), told.channel_id);
+                    if told.to.contains(&user_id) && (!told.only_inside || is_inside()) {
+                        feed.wire.send(&*told.news).await?;
                     }
                 }
                 news = rounds.recv() => {
@@ -383,17 +461,29 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     };
                     for news in news {
-                        let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
-                        let device = (user_id, feed.wire.caller.session_id);
-                        if app.keys.is_in_call(device, channel_id)
-                            && let Some(round) = news.seen_by(user_id)
+                        let channel_id = news.channel_id;
+                        if news.is_for(&app, &feed.wire.caller)
+                            && let Some(round) = news.seen_by(feed.wire.caller.user_id)
                         {
                             let round = Box::new(round);
                             feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
                         }
                     }
                 }
+                news = predictions.recv() => match news {
+                    Ok(news) => feed.show_prediction(news).await?,
+                    // One of them may have been the end of it.
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
+                told = rings.recv() => match told {
+                    Ok(told) => if told.to.contains(&feed.wire.caller.user_id) {
+                        feed.show_call(&told.call).await?;
+                    },
+                    // It has to know which calls are over.
+                    Err(_) => return Err(End::Close(TRY_AGAIN)),
+                },
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -401,15 +491,18 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
-                    feed.wire.require_session().await?;
+                    feed.check_session().await?;
                     feed.wire.send_frame(Frame::Ping(Default::default())).await?;
                 }
             }
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("app", opened);
+    }
     app.talking.forget(feed.wire.caller.session_id);
     app.activities.forget(feed.wire.caller.session_id, connection);
     app.idle.forget(connection);
@@ -434,8 +527,12 @@ struct Feed {
     talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
     /// The same for how the connections of people in calls do.
     qualities: HashMap<Uuid, (Arc<Qualities>, Arc<Qualities>)>,
+    /// When the app was last told that the session will rest.
+    rests_at: Option<OffsetDateTime>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
+    /// What the app said when it connected.
+    knows_messages_deleted: bool,
 }
 
 /// What an app was last told about who is present in a server.
@@ -448,6 +545,16 @@ struct Shown {
 }
 
 impl Feed {
+    /// Ends the connection if the session is over, and says if it will rest soon.
+    async fn check_session(&mut self) -> Result<(), End> {
+        let at = self.wire.require_session().await?;
+        if at != self.rests_at {
+            self.rests_at = at;
+            self.wire.send(&ToApp::SignInRests { at }).await?;
+        }
+        Ok(())
+    }
+
     async fn start(&mut self, asked: HashMap<Uuid, i64>) -> Result<(), End> {
         self.wire.require_session().await?;
         let servers = self.servers().await?;
@@ -479,7 +586,9 @@ impl Feed {
         self.update_talkers().await?;
         self.update_qualities().await?;
         self.show_standing().await?;
+        self.show_calls().await?;
         self.update_warnings().await?;
+        self.check_session().await?;
         self.tell_devices().await
     }
 
@@ -512,6 +621,27 @@ impl Feed {
         drop(db);
         match standing {
             Some(standing) => self.wire.send(&standing).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Every private call that this device should know of.
+    async fn show_calls(&mut self) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let calls = direct::standing_calls(&self.app, &mut db, self.wire.caller).await?;
+        drop(db);
+        for call in calls {
+            self.wire.send(&call).await?;
+        }
+        Ok(())
+    }
+
+    async fn show_call(&mut self, call: &direct::ShownCall) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let call = direct::about_call(&mut db, self.wire.caller, call).await?;
+        drop(db);
+        match call {
+            Some(call) => self.wire.send(&call).await,
             None => Ok(()),
         }
     }
@@ -655,6 +785,12 @@ impl Feed {
         self.wire.send(&ToApp::Typing { user_id, news }).await
     }
 
+    async fn show_prediction(&mut self, news: predictions::News) -> Result<(), End> {
+        let Some(prediction) = news.seen_by(&self.app, &self.wire.caller) else { return Ok(()) };
+        let (server_id, channel_id) = (news.server_id(), news.channel_id());
+        self.wire.send(&ToApp::PredictionChanged { server_id, channel_id, prediction }).await
+    }
+
     async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {
         let counters::News { server_id, channel_id, counters } = news;
         if self.can_view_now(server_id, channel_id).await? {
@@ -696,7 +832,7 @@ impl Feed {
     }
 
     async fn update_all(&mut self) -> Result<(), End> {
-        self.wire.require_session().await?;
+        self.check_session().await?;
         let mut ids: HashSet<Uuid> = self.servers().await?.into_keys().collect();
         ids.extend(self.cursors.keys());
         for id in ids {
@@ -773,7 +909,10 @@ impl Feed {
                 }) {
                     continue;
                 }
-                if row.kind == events::ACCOUNT_DELETED {
+                let deleted = row.channel_id.zip(row.subject_ids.as_ref());
+                if row.kind == events::ACCOUNT_DELETED
+                    || deleted.is_some() && !self.knows_messages_deleted
+                {
                     // Too many messages may have changed to send each of them.
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
@@ -795,6 +934,15 @@ impl Feed {
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
                     Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
                 }
+                let deleted = deleted.map(|(channel_id, ids)| Deleted {
+                    channel_id,
+                    message_ids: ids.clone(),
+                    thread_root_ids: ids
+                        .iter()
+                        .filter_map(|id| batch.roots.get(id))
+                        .copied()
+                        .collect(),
+                });
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
                     continue;
@@ -811,6 +959,7 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        deleted,
                     })
                     .await?;
             }
@@ -888,19 +1037,29 @@ pub struct Wire {
 }
 
 impl Wire {
-    pub async fn require_session(&self) -> Result<(), End> {
-        let (is_valid, has_account): (bool, bool) = sqlx::query_as(
-            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND expires_at > now()),
-                 EXISTS (SELECT FROM users WHERE id = $2 AND NOT being_deleted)",
+    /// Returns when the session will rest, if that is within the hour.
+    pub async fn require_session(&self) -> Result<Option<OffsetDateTime>, End> {
+        let (is_valid, is_resting, has_account, rests_at): (bool, bool, bool, _) = sqlx::query_as(
+            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND token_hash = $3
+                     AND expires_at > now()),
+                 EXISTS (SELECT FROM sessions WHERE id = $1 AND token_hash = $3
+                     AND resting_until > now()),
+                 EXISTS (SELECT FROM users WHERE id = $2 AND NOT being_deleted),
+                 (SELECT confirmed_at + make_interval(hours => $4) FROM login_renewals
+                     WHERE session_id = $1
+                         AND confirmed_at < now() - make_interval(hours => $4 - 1))",
         )
         .bind(self.caller.session_id)
         .bind(self.caller.user_id)
+        .bind(self.caller.token_hash)
+        .bind(HOURS_WITHOUT)
         .fetch_one(&self.db)
         .await?;
-        match (is_valid, has_account) {
-            (true, _) => Ok(()),
-            (false, true) => Err(End::Close(SESSION_ENDED)),
-            (false, false) => Err(End::Close(ACCOUNT_DELETED)),
+        match (is_valid, is_resting, has_account) {
+            (true, ..) => Ok(rests_at),
+            (_, true, _) => Err(End::Close(SESSION_RESTS)),
+            (.., true) => Err(End::Close(SESSION_ENDED)),
+            (.., false) => Err(End::Close(ACCOUNT_DELETED)),
         }
     }
 
@@ -921,7 +1080,7 @@ impl Wire {
 pub async fn send_frame(sink: &mut SplitSink<WebSocket, Frame>, frame: Frame) -> Result<(), End> {
     match time::timeout(PATIENCE, sink.send(frame)).await {
         Ok(Ok(())) => Ok(()),
-        _ => Err(End::Gone),
+        _ => Err(STUCK),
     }
 }
 

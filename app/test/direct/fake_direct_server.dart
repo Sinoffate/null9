@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/random_id.dart';
@@ -53,6 +55,15 @@ class Line {
 
 /// Plays the parts of the Null9 server that `docs/direct-message-interface.md` describes, for
 /// several devices. It can't look into the groups, so it believes what an app says about them.
+class FakeBackup {
+  int version = 0;
+
+  /// As it came, in base64. Null without a backup.
+  String? index;
+  Set<String> parts = {};
+  DateTime updatedAt = DateTime.now().toUtc();
+}
+
 class FakeDirectServer {
   final devices = <String, ServerDevice>{};
   final lines = <String, Line>{};
@@ -69,8 +80,43 @@ class FakeDirectServer {
   /// What was uploaded, by the id of the file.
   final files = <String, List<int>>{};
 
+  /// The devices that have not said that they have a file, once its message was sent.
+  final fileWaits = <String, Set<String>>{};
+
+  /// Those that were uploaded once.
+  final _uploaded = <String>{};
+
+  /// What a device uploads. The others hear of it if the message was faster.
+  void takeFile(String id, List<int> bytes) {
+    files[id] = bytes;
+    _uploaded.add(id);
+    for (final line in lines.values) {
+      if (!line.entries.any((one) => (one['file_ids'] as List).contains(id))) {
+        continue;
+      }
+      for (final one in line.members) {
+        if (devices[one] case final device?) {
+          _tell(device, {
+            'type': 'direct_file',
+            'conversation_id': line.id,
+            'file_id': id,
+          });
+        }
+      }
+    }
+  }
+
+  /// The locked backup of each person, by their id.
+  final backups = <String, FakeBackup>{};
+
   /// The address of every request, with the session that made it.
   final log = <String>[];
+
+  /// Who chose to connect directly, or not to.
+  final direct = <String, bool>{};
+
+  /// Whether what helps devices to connect gets lost.
+  bool losesSignals = false;
 
   /// What `reason` says about a device that waits, by session.
   final reasons = <String, String>{};
@@ -105,6 +151,50 @@ class FakeDirectServer {
     return jsonDecode(jsonEncode(answer));
   }
 
+  /// Runs once, just before an index is put in place.
+  void Function()? beforeBackup;
+
+  Object? _backup(ServerDevice me, String what, Json body) {
+    final now = backups[me.userId] ??= FakeBackup();
+    switch (what) {
+      case 'GET':
+        if (now.index == null) _refuse(ApiProblem.notFound);
+        return {
+          'version': now.version,
+          'index': now.index,
+          'updated_at': now.updatedAt.toIso8601String(),
+          'size': [for (final id in now.parts) files[id]!.length]
+              .fold(now.index!.length, (sum, one) => sum + one),
+        };
+      case 'POST parts':
+        return {'id': randomId()};
+      case 'PUT':
+        beforeBackup?.call();
+        beforeBackup = null;
+        if (body['replaces'] != (now.index == null ? 0 : now.version)) {
+          _refuse(ApiProblem.stale);
+        }
+        final parts = {...(body['parts'] as List).cast<String>()};
+        if (!parts.every(files.containsKey)) _refuse(ApiProblem.refused);
+        now.parts.difference(parts).forEach(files.remove);
+        now
+          ..version += 1
+          ..index = body['index'] as String
+          ..parts = parts
+          ..updatedAt = DateTime.now().toUtc();
+        return {'version': now.version};
+      case 'DELETE':
+        now.parts.forEach(files.remove);
+        now
+          ..version += 1
+          ..index = null
+          ..parts = {};
+        return null;
+      default:
+        throw StateError('No such request: $what');
+    }
+  }
+
   Object? _answer(
     ServerDevice me,
     String method,
@@ -117,6 +207,7 @@ class FakeDirectServer {
         return {
           'server_key': base64Encode(Uint8List(32)),
           'who_may_write': 'ask',
+          'connect_directly': direct[me.userId],
           'state': me.state,
           'own_conversation': ownOf(me.userId)?.id,
           'devices': [
@@ -129,6 +220,19 @@ class FakeDirectServer {
           ],
           'packages_left': me.packages.length,
         };
+      case ('PUT', ['me', 'direct']):
+        if (body['connect_directly'] case final bool isOn) {
+          direct[me.userId] = isOn;
+          for (final line in lines.values) {
+            if (line.kind == 'pair' && line.people.contains(me.userId)) {
+              _changed(line);
+            }
+          }
+        }
+        return null;
+      case (_, ['me', 'direct', 'backup', ...final rest]):
+        if (me.state != 'approved') _refuse(ApiProblem.notApproved);
+        return _backup(me, '$method ${rest.join(' ')}'.trim(), body);
       case ('PUT', ['me', 'key-packages']):
         me.packages.addAll((body['packages'] as List? ?? []).cast());
         me.lastResort = body['last_resort'] as String? ?? me.lastResort;
@@ -203,6 +307,12 @@ class FakeDirectServer {
         _begin(line, me, body);
         _changed(line);
         return _see(line, me);
+      case ('POST', ['files', final id, 'have']):
+        final waits = fileWaits[id];
+        if (waits != null && waits.remove(me.sessionId) && waits.isEmpty) {
+          files.remove(id);
+        }
+        return null;
       case (_, ['conversations', final id, ...final rest]):
         final line = lines[id];
         if (line == null || !line.people.contains(me.userId)) {
@@ -269,6 +379,17 @@ class FakeDirectServer {
         _changed(line);
       case 'POST files':
         return {'id': randomId()};
+      case 'POST signal':
+        final to = devices[body['to']];
+        if (_isDirect(line) && to != null && to != me && !losesSignals) {
+          _tell(to, {
+            'type': 'direct_signal',
+            'conversation_id': line.id,
+            'from': me.sessionId,
+            'connection': body['connection'],
+            'data': body['data'],
+          });
+        }
       case 'POST messages':
         if (!line.accepted.containsAll(line.people) &&
             line.kind == 'pair' &&
@@ -276,7 +397,10 @@ class FakeDirectServer {
             line.entries.where((one) => one['quiet'] == false).length >= 3) {
           _refuse(ApiProblem.notAccepted);
         }
-        return _place(line, me, body, 'message', body['message'] as String);
+        if (body['message'] == null && !_isDirect(line)) {
+          _refuse(ApiProblem.stale);
+        }
+        return _place(line, me, body, 'message', body['message'] as String?);
       case 'POST commits':
         final taken = (body['taken_out'] as List).cast<String>();
         return _commit(line, me, body, taken);
@@ -397,6 +521,7 @@ class FakeDirectServer {
         },
     ],
     'needs_group': line.needsGroup,
+    'direct': _isDirect(line),
   };
 
   void _begin(Line line, ServerDevice me, Json body) {
@@ -454,7 +579,8 @@ class FakeDirectServer {
 
   Json? _known(Line line, ServerDevice me, Json body) {
     for (final one in line.entries) {
-      if (one['nonce'] == body['nonce'] &&
+      if (one['kind'] != 'ended' &&
+          one['nonce'] == body['nonce'] &&
           (one['from'] as Json)['session_id'] == me.sessionId) {
         return {'number': one['number'], 'sent_at': one['sent_at']};
       }
@@ -462,7 +588,62 @@ class FakeDirectServer {
     return null;
   }
 
-  Json _place(Line line, ServerDevice me, Json body, String kind, String data) {
+  bool _isDirect(Line line) =>
+      line.kind == 'pair' &&
+      line.people.length == 2 &&
+      line.people.every(
+        (one) => line.accepted.contains(one) && (direct[one] ?? false),
+      );
+
+  /// Takes the contents for a place.
+  Future<Object?> fill(ServerDevice me, String path, List<int> bytes) async {
+    if (!me.isOnline) throw ApiException.offline;
+    log.add('${me.sessionId} PUT $path');
+    final [_, _, id, _, number, _] = path.split('/');
+    final line = lines[id]!;
+    final entry = line.entries.firstWhere(
+      (one) => '${one['number']}' == number,
+    );
+    if (entry['kind'] == 'ended') _refuse(ApiProblem.stale);
+    if (entry['sha256'] != base64Encode(sha256.convert(bytes).bytes)) {
+      _refuse(ApiProblem.refused);
+    }
+    if (entry['data'] == null) {
+      entry['data'] = base64Encode(bytes);
+      _tellEntry(line, entry);
+    }
+    return null;
+  }
+
+  /// Ends the places that are still empty, as after 30 seconds.
+  void endPlaces(Line line) {
+    for (final entry in line.entries) {
+      if (entry['kind'] != 'message' || entry['data'] != null) continue;
+      entry['kind'] = 'ended';
+      entry.remove('sha256');
+      _tellEntry(line, entry);
+    }
+  }
+
+  void _tellEntry(Line line, Json entry) {
+    for (final id in line.members) {
+      if (devices[id] case final device?) {
+        _tell(device, {
+          'type': 'direct_entry',
+          'conversation_id': line.id,
+          'entry': entry,
+        });
+      }
+    }
+  }
+
+  Json _place(
+    Line line,
+    ServerDevice me,
+    Json body,
+    String kind,
+    String? data,
+  ) {
     final known = _known(line, me, body);
     if (known != null) return known;
     if (!line.members.contains(me.sessionId)) _refuse(ApiProblem.forbidden);
@@ -480,19 +661,18 @@ class FakeDirectServer {
       'nonce': body['nonce'],
       'sent_at': DateTime.now().toUtc().toIso8601String(),
       'data': data,
+      if (data == null) ...{'sha256': body['sha256'], 'size': body['size']},
       if (kind == 'message') 'quiet': body['quiet'] == true,
       'file_ids': body['file_ids'] ?? const <String>[],
     };
-    line.entries.add(entry);
-    for (final id in line.members) {
-      if (devices[id] case final device?) {
-        _tell(device, {
-          'type': 'direct_entry',
-          'conversation_id': line.id,
-          'entry': entry,
-        });
-      }
+    for (final id in (entry['file_ids']! as List).cast<String>()) {
+      if (data != null && !_uploaded.contains(id)) _refuse(ApiProblem.refused);
+      fileWaits[id] = {...line.members}..remove(me.sessionId);
     }
+    // Nobody can hold up a change with a place.
+    if (kind == 'commit') endPlaces(line);
+    line.entries.add(entry);
+    _tellEntry(line, entry);
     return {'number': entry['number'], 'sent_at': entry['sent_at']};
   }
 

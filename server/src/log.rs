@@ -99,7 +99,17 @@ impl Entry {
         server_id: Uuid,
         actor: Option<Uuid>,
     ) -> Result<()> {
-        add_all(vec![self], db, server_id, actor).await
+        self.insert(db, server_id, actor).await.map(|_| ())
+    }
+
+    /// Returns the id of the entry.
+    pub async fn insert(
+        self,
+        db: &mut PgConnection,
+        server_id: Uuid,
+        actor: Option<Uuid>,
+    ) -> Result<Uuid> {
+        Ok(add_all(vec![self], db, server_id, actor).await?[0])
     }
 
     /// For edits: adds nothing when nothing changed.
@@ -108,13 +118,14 @@ impl Entry {
     }
 }
 
-/// Adds many at once, the oldest first.
+/// Adds many at once, the oldest first. Returns their ids in the same order.
 pub async fn add_all(
     entries: Vec<Entry>,
     db: &mut PgConnection,
     server_id: Uuid,
     actor: Option<Uuid>,
-) -> Result<()> {
+) -> Result<Vec<Uuid>> {
+    let ids: Vec<Uuid> = entries.iter().map(|_| Uuid::now_v7()).collect();
     let reports: Vec<_> = entries.iter().map(|entry| entry.report).collect();
     let (channels, groups): (Vec<_>, Vec<_>) =
         entries.iter().map(|entry| entry.place.map_or((None, None), Place::ids)).unzip();
@@ -132,7 +143,7 @@ pub async fn add_all(
     )
     .bind(server_id)
     .bind(actor)
-    .bind(entries.iter().map(|_| Uuid::now_v7()).collect::<Vec<_>>())
+    .bind(&ids)
     .bind(entries.iter().map(|entry| entry.action).collect::<Vec<_>>())
     .bind(entries.iter().map(|entry| entry.person).collect::<Vec<_>>())
     .bind(entries.iter().map(|entry| entry.role).collect::<Vec<_>>())
@@ -142,7 +153,7 @@ pub async fn add_all(
     .bind(reports)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(ids)
 }
 
 /// Call before deleting a channel or group. Its entries stay visible only if nobody was
@@ -152,7 +163,7 @@ pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Plac
     let member = Access::of_role(db, server_id, everyone).await?;
     let (held, rules) = match place {
         Place::Channel(id) => (member.channel(id), overrides::in_force(db, id).await?),
-        Place::Group(id) => (member.group(id), overrides::stored(db, id).await?),
+        Place::Group(id) => (member.group(id), overrides::in_force_in_group(db, id).await?),
     };
     let view = Permissions::VIEW_CHANNEL;
     if held.contains(view) && !rules.iter().any(|rule| rule.deny.contains(view)) {

@@ -144,6 +144,43 @@ extension Ranks on Session {
   Group? groupOf(String? id) =>
       server?.groups.where((group) => group.id == id).firstOrNull;
 
+  /// The name of [group] for a choice out of many. Two groups in different ones can have the
+  /// same name, so it says where it lies.
+  String pathOf(Group group) => switch (groupOf(group.parentId)) {
+    final parent? => '${parent.name} / ${group.name}',
+    null => group.name,
+  };
+
+  /// Whether [place] has the permissions of the group around it instead of its own.
+  bool isFollowing(Place place) => place.isGroup
+      ? groupOf(place.id)?.followsParent ?? false
+      : channelOf(place.id)?.followsGroup ?? false;
+
+  /// The group whose permissions count in [place], if it has none of its own. That can be the
+  /// one around the group of a channel.
+  Group? followedBy(Place place) {
+    if (!isFollowing(place)) return null;
+    if (place.isGroup) return groupOf(groupOf(place.id)?.parentId);
+    final group = groupOf(channelOf(place.id)?.groupId);
+    return group != null && group.followsParent
+        ? groupOf(group.parentId)
+        : group;
+  }
+
+  /// The channels in [group], and in the groups in it. Each with whether a change to the
+  /// permissions of [group] reaches it.
+  Iterable<(Channel, bool)> channelsUnder(String groupId) sync* {
+    for (final channel in server?.channels ?? const <Channel>[]) {
+      final group = groupOf(channel.groupId);
+      if (group == null) continue;
+      if (group.id == groupId) {
+        yield (channel, channel.followsGroup);
+      } else if (group.parentId == groupId) {
+        yield (channel, channel.followsGroup && group.followsParent);
+      }
+    }
+  }
+
   /// Null for a place that is gone, or that the person may no longer see.
   String? nameOfPlace(Place place) =>
       place.isGroup ? groupOf(place.id)?.name : channelOf(place.id)?.name;
@@ -159,8 +196,20 @@ extension Ranks on Session {
   bool mayEdit(Channel channel) =>
       channel.temporary == null &&
       (channel.may('manage_channels') ||
+          maySlow(channel) ||
           channel.kind == ChannelKind.voice &&
               channel.may('change_channel_sound'));
+
+  /// Whether someone may set the slow mode of a channel. Managing it is not enough.
+  bool maySlow(Channel channel) =>
+      hasSlowMode(channel) && channel.may('manage_messages');
+
+  /// Whether [channel] can have slow mode.
+  bool hasSlowMode(Channel channel) =>
+      triesNext &&
+      channel.kind == ChannelKind.text &&
+      channel.temporary == null &&
+      channel.slowModeSeconds != null;
 
   /// The rows of permissions that the server knows. Someone who may do everything has every
   /// permission there is, so one that they lack does not exist.
@@ -176,6 +225,8 @@ extension Ranks on Session {
             'use_camera' => showsCameras,
             makeEvents => triesLater,
             'save_copies' => triesLater && (server?.hasCopies ?? false),
+            // Without the screens for it, it would do nothing.
+            handleReports => triesNext,
             _ => true,
           },
         );

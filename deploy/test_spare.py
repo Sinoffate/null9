@@ -32,7 +32,7 @@ INTERFACE = "null9-private"
 # What setup.sh gets on the other machines.
 PUBLIC = "203.0.113.5"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "spare", ".env")
+LEFT = ("secrets", "files", "nightly", "update", "spare", "move", ".env")
 GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare.yaml").read_text())[1]
 POSTGRES = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
 OUTSIDE = "null9-outside-test"
@@ -97,7 +97,7 @@ class Machine:
 
     def as_root(self, command):
         """test_updates.py runs as anyone, but spare.sh doesn't."""
-        if os.geteuid() == 0 or command[0] != "./spare.sh":
+        if os.geteuid() == 0 or command[0] not in ("./spare.sh", "./move.sh"):
             return command
         ours = [f"{name}={value}" for name, value in self.env.items() if name.startswith(("NULL9_", "COMPOSE_"))]
         return ["sudo", "-n", "env", *ours, *command]
@@ -164,13 +164,13 @@ def use(spare, code):
 
 def join(main, spare):
     """The whole way from the code to a fresh copy."""
-    waiting, code = begin(main, "add", ADDRESS)
+    waiting, code = begin(main, "add", main.address)
     joining, shown = use(spare, code)
     check("both machines show the same fingerprint", fingerprint_of(waiting) == shown)
     so_far = (spare.folder / "spare/joining/answer").read_text()
     check("nothing goes out before a yes", not so_far.replace("wait\n", ""), so_far)
     joined = spare.folder / "spare/joining"
-    old = run("openssl", "s_client", "-connect", f"{ADDRESS}:7887", "-tls1_2", "-cert", joined / "certificate",
+    old = run("openssl", "s_client", "-connect", f"{main.address}:7887", "-tls1_2", "-cert", joined / "certificate",
               "-key", joined / "key", ok=False, timeout=10, input="").stderr
     check("TLS 1.2 is refused on port 7887", "alert protocol version" in old, old)
     answer(waiting, "yes")
@@ -439,7 +439,11 @@ def main_test(work):
           not (spare.folder / "spare/settings").exists(), said + more)
     del own["two-factor-key"]
     channel_for_calls = ann.ask("POST", f"/servers/{server}/channels", {"name": "calls", "kind": "voice"})["id"]
+    (DEPLOY / "secrets/login-client-secret").write_text("made up: $1 'x'\n")
     join(main, spare)
+    given = spare.folder / "secrets/login-client-secret"
+    check("it gets the secret for the login service", given.read_text() == "made up: $1 'x'" and
+          given.stat().st_mode & 0o777 == 0o600)
     follow(main, spare, ann, server, channel, early, own)
     attack(main, spare, work)
     take_over(main, spare, ann, server, channel, channel_for_calls)
@@ -638,6 +642,8 @@ def take_over(main, spare, ann, server, channel, calls):
     check("the old main serves nobody", refusal(ann, "GET", "/servers") == (503, "not_in_charge"))
     call = there.ask("POST", f"/channels/{calls}/call")
     check("[15] calls go to the media server of the spare", call["url"] == "wss://spare2.example.org:443", call["url"])
+    check("a login service sends people back to the spare",
+          "NULL9_ADDRESS: https://spare2.example.org:443\n" in spare.compose("config").stdout)
     known = there.ask("GET", "/machines")["machines"]
     check("apps learn where both are", [(m["number"], m["address"]) for m in known] ==
           [(1, "https://localhost"), (4, "https://spare2.example.org")], known)
@@ -758,6 +764,7 @@ def several(main, spare, other, ann):
     # A part without a health check must not be in the way of a removal.
     main("./backups.sh", "on")
     done = main("./spare.sh", "remove", "4", input="yes\n")
+    check("the host hears what is left to do at the login service", "client secret there" in done.stdout, done.stdout)
     check("a spare can be removed", "Spare 4 is shut out" in done.stdout and "renew 5" in done.stdout, done.stdout)
     wait_for_server(main)
     check("nobody has to sign in again after that", ann.ask("GET", "/servers")[0]["name"] == "Test")
@@ -792,6 +799,7 @@ def several(main, spare, other, ann):
     # As after a power cut in the middle.
     following = "ab" * 32
     (DEPLOY / "secrets/new-two-factor-key").write_text(following)
+    settings = (DEPLOY / "spare/settings").read_text()
     main("./spare.sh", "remove", "5", input="yes\n")
     wait_for_server(main)
     running = main.compose("ps", "--services", "--status", "running").stdout.split()
@@ -800,8 +808,14 @@ def several(main, spare, other, ann):
           (DEPLOY / "secrets/two-factor-key").read_text() == following)
     main.compose("up", "-d", "--no-build", "--force-recreate", "server")
     wait_for_server(main, "without a spare, the server can still read who is in charge")
+    left = main.compose("ps", "--services").stdout
+    check("and nothing of the tunnel runs any more", "spare-" not in left and "ADDRESS" not in (DEPLOY / "spare/settings").read_text(), left)
     # As if there never was a takeover, and the spare was still there.
+    (DEPLOY / "spare/settings").write_text(settings)
+    main("./setup.sh", "--proxy-port", "18480", "localhost")
+    main.compose("stop", "server")
     (DEPLOY / "spare/takeover/record").unlink()
+    main.compose("up", "-d", "--no-build")
     main.sql("UPDATE machines SET removed_at = NULL WHERE number = 5", "spares")
     main("./spare.sh", "remove", "5", input="yes\n")
     wait_for_server(main)

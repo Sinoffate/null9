@@ -124,7 +124,7 @@ async fn timeouts_go_by_rank_when_they_are_given(db: PgPool) {
     assert_eq!((&listed[0]["user_id"], &listed[0]["given_by"]), (&json!(cat.id), &json!(bob.id)));
 
     // The owner is never held by one, also if they had it before.
-    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": cat.id })).await.ok(204);
+    ann.give_server(&id, &cat.id).await.ok(204);
     cat.post_message(&channel, json!({ "body": "hi" })).await.ok(201);
 }
 

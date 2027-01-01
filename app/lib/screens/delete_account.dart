@@ -2,10 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
+import '../own_login/identity_field.dart';
+import '../own_login/models.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../two_factor/models.dart';
+import '../two_factor/two_factor_dialogs.dart';
 import 'parts.dart';
 
 /// Says what deleting the account does, and does it once the password is given.
@@ -24,15 +29,20 @@ class DeleteAccount extends StatefulWidget {
 }
 
 class _DeleteAccountState extends State<DeleteAccount> {
-  final _password = TextEditingController();
+  late final _who = IdentityController(isTied: widget.session.isTied)
+    ..addListener(_changed);
   bool _isBusy = false;
   String? _problem;
 
   Session get _session => widget.session;
 
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _password.dispose();
+    _who.dispose();
     super.dispose();
   }
 
@@ -48,13 +58,19 @@ class _DeleteAccountState extends State<DeleteAccount> {
     try {
       await action();
     } on ApiException catch (error) {
+      _who.heard(error);
       _problem = explain(error);
     }
     if (mounted) setState(() => _isBusy = false);
   }
 
   Future<void> _delete() => _attempt(
-    () => _session.deleteAccount(_password.text),
+    () => withSecondStep(
+      context,
+      server: _session.address,
+      purpose: CardPurpose.deleteAccount,
+      action: (proof) => _session.deleteAccount(_who.identity, proof: proof),
+    ),
     (error) => switch (error.problem) {
       ApiProblem.offline || ApiProblem.notNull9 => perhapsDeleted,
       ApiProblem.notFound => 'This server is too old to delete accounts. Ask the person who runs it.',
@@ -68,39 +84,73 @@ class _DeleteAccountState extends State<DeleteAccount> {
       builder: (_) => _NewOwnerDialog(session: _session, server: server),
     );
     if (owner == null || !mounted) return;
-    await _attempt(
-      () => _session.handOver(server.id, owner.id),
-      (error) => error.message,
+    await _askWhoItIs(
+      title: 'Hand over ${server.name} to ${owner.displayName}?',
+      // Two people can have the same name.
+      text:
+          '${owner.displayName} (${owner.username}) can then do everything on '
+          'the server. You cannot take it back.',
+      action: 'Hand over',
+      purpose: CardPurpose.giveServer,
+      aim: LoginAim.giveServer(server.id),
+      onAction: (who, proof) =>
+          _session.handOver(server.id, owner.id, who, proof: proof),
     );
   }
 
-  Future<void> _deleteServer(ServerDetails server) async {
-    final isSure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${server.name}?'),
-        scrollable: true,
-        content: const Text(
-          'This deletes the server with every channel, message and file in it, '
-          'for everyone. It cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: _dangerous(context),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete server'),
-          ),
-        ],
-      ),
-    );
-    if (isSure != true || !mounted) return;
+  Future<void> _deleteServer(ServerDetails server) => _askWhoItIs(
+    title: 'Delete ${server.name}?',
+    text:
+        'This deletes the server with every channel, message and file in it, '
+        'for everyone. It cannot be undone.',
+    action: 'Delete server',
+    purpose: CardPurpose.deleteServer,
+    aim: LoginAim.deleteServer(server.id),
+    onAction: (who, proof) async {
+      try {
+        await _session.deleteServer(server.id, who, proof: proof);
+      } on ApiException catch (error) {
+        if (error.problem != ApiProblem.notFound) rethrow;
+        throw const ApiException(
+          ApiProblem.notFound,
+          'This server is too old for that. The person who runs it has to '
+          'update it first.',
+        );
+      }
+    },
+  );
+
+  /// Does [onAction] once the person showed who they are.
+  Future<void> _askWhoItIs({
+    required String title,
+    required String text,
+    required String action,
+    required CardPurpose purpose,
+    required LoginAim aim,
+    required Future<void> Function(Identity who, Proof? proof) onAction,
+  }) async {
+    TwoFactorStatus? status;
     await _attempt(
-      () => _session.deleteServer(server.id),
+      () async => status = await _session.api.twoFactor(),
       (error) => error.message,
+    );
+    final known = status;
+    if (known == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => PasswordAndProof(
+        session: _session,
+        status: known,
+        title: title,
+        text: text,
+        action: action,
+        purpose: purpose,
+        aim: aim,
+        onAction: (who, proof) async {
+          await onAction(who, proof);
+          if (context.mounted) Navigator.pop(context);
+        },
+      ),
     );
   }
 
@@ -158,12 +208,11 @@ class _DeleteAccountState extends State<DeleteAccount> {
     }
     return [
       // Without onSubmitted, so that Enter can't delete the account.
-      LabelledField(
-        label: 'Password',
-        controller: _password,
+      IdentityField(
+        session: _session,
+        controller: _who,
+        aim: LoginAim.deleteAccount,
         isEnabled: !_isBusy,
-        isSecret: true,
-        autofillHints: const [AutofillHints.password],
       ),
       ...problem,
       Wrap(
@@ -172,7 +221,9 @@ class _DeleteAccountState extends State<DeleteAccount> {
         children: [
           FilledButton(
             style: _dangerous(context),
-            onPressed: _isBusy || !_session.knowsOwnServers ? null : _delete,
+            onPressed: _isBusy || !_who.isReady || !_session.knowsOwnServers
+                ? null
+                : _delete,
             child: Text(_isBusy ? 'Deleting…' : 'Delete my account'),
           ),
           cancel,
@@ -363,7 +414,7 @@ class _NewOwnerDialogState extends State<_NewOwnerDialog> {
         onPressed: _picked == null
             ? null
             : () => Navigator.pop(context, _picked),
-        child: const Text('Hand over'),
+        child: const Text('Continue'),
       ),
     ],
   );

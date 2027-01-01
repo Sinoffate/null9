@@ -245,6 +245,16 @@ impl Scene {
                 assert_eq!(who.delete(&path).await.status == 204, may);
                 made
             }
+            "lock_down" => {
+                let path = format!("{server}/lockdown");
+                let started = who.post(&path, json!({ "minutes": 5 })).await;
+                assert_eq!(who.delete(&path).await.status == 204, started.status == 201);
+                assert_eq!(
+                    who.get(&format!("{server}/joined-lately")).await.status == 200,
+                    started.status == 201
+                );
+                started
+            }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
                 let what = if permission == "mute_members" { "mute" } else { "removal" };
@@ -357,6 +367,7 @@ async fn try_share_of(db: PgPool, half: usize) {
     let s = Scene::start(db).await;
     let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
     assert_eq!(details["has_permission_parts"], true);
+    assert_eq!(details["deletes_many"], true);
     let all: Vec<String> = details["permissions"].as_array().unwrap().iter().map(text).collect();
     // The other tests have these: they are about speaking, whispering and priority.
     let others = ["administrator", "speak", "whisper", "priority_speaker"];
@@ -397,7 +408,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 55);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 56);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

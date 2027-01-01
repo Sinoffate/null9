@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -10,10 +10,12 @@ use crate::{
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    challenges::Purpose,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, present},
+    lockdown::{self, Lockdown},
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
@@ -22,7 +24,9 @@ use crate::{
     roles::{self, Role},
     seerr,
     spacers::Spacer,
+    stand_ins::{self, OwnerChange},
     text, threads,
+    two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
@@ -117,16 +121,22 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Always true, as above. Such servers pass on reactions to streams.
+    has_stream_reactions: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
     /// The same, for streams that people plan.
     has_stream_plans: bool,
+    /// Tells the app that this server knows `bulk_delete`.
+    deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// So that an app can tell that groups can lie in other groups.
+    has_inner_groups: bool,
     /// The same for forms of a channel.
     has_forms: bool,
     /// The same for messages that ask when people are free.
@@ -141,10 +151,18 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for predictions.
+    has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for a stand-in of the owner.
+    has_stand_ins: bool,
+    /// Who took over from whom, for 30 days, or null.
+    owner_change: Option<OwnerChange>,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
+    /// The one that is on, or null.
+    lockdown: Option<Lockdown>,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +195,9 @@ pub struct Update {
 #[derive(Deserialize)]
 pub struct NewOwner {
     user_id: Uuid,
+    /// Empty from apps that are older than this question.
+    #[serde(flatten)]
+    who: Change,
 }
 
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
@@ -273,6 +294,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
+    let lockdown = lockdown::seen_by(&mut db, &access).await?;
+    let owner_change = stand_ins::last_change(&mut db, id).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -285,11 +308,14 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_stream_reactions: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
+        deletes_many: true,
         has_pins: true,
         has_polls: true,
+        has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
         has_tasks: true,
@@ -297,8 +323,12 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_decisions: true,
         has_dice: true,
         has_counters: true,
+        has_predictions: true,
         has_picks: true,
+        has_stand_ins: true,
+        owner_change,
         away,
+        lockdown,
     })
 }
 
@@ -450,10 +480,17 @@ pub async fn update(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    events::lock_server(&mut tx, id).await?;
-    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+/// This takes every channel, message and file with it, so it asks who is there, as giving the
+/// server away does.
+pub async fn delete(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Change>,
+) -> Result<StatusCode> {
+    let purpose = Purpose::DeleteServer { session_id: caller.session_id, server_id: id };
+    let mut tx = owner_with_proof(&app, caller, id, body, purpose).await?;
+    stand_ins::require_no_way_back(&mut tx, id).await?;
     reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
@@ -462,42 +499,107 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// How apps deleted a server before it took the password. Deletes nothing.
+pub async fn delete_without_proof(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    require_owner_now(&app, caller, id).await?;
+    invalid("Update Null9 to delete a server. It now asks for your password.")
+}
+
+async fn require_owner_now(app: &App, caller: Caller, id: Uuid) -> Result<()> {
+    let mut db = app.db.acquire().await?;
+    require_owner(&Access::load(&mut db, id, caller.user_id).await?)
+}
+
+/// Starts a change that only the owner may make, and only with proof that it is them. Locks
+/// the server that `purpose` names, which has to be this one.
+async fn owner_with_proof(
+    app: &App,
+    caller: Caller,
+    id: Uuid,
+    body: Change,
+    purpose: Purpose,
+) -> Result<Transaction<'static, Postgres>> {
+    require_owner_now(app, caller, id).await?;
+    let (mut tx, _) = two_factor::with_proof(app, caller, body, purpose).await?;
+    // Again, because someone else may own it by now.
+    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    Ok(tx)
+}
+
+/// Whoever gives a server away can't take it back, so this takes the password again, and the
+/// second step of an account that has one. A stolen sign-in alone is not enough.
 pub async fn change_owner(
     app: State,
     caller: Caller,
     Path(id): Path<Uuid>,
     Json(body): Json<NewOwner>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    events::lock_server(&mut tx, id).await?;
-    let access = Access::load(&mut tx, id, caller.user_id).await?;
-    require_owner(&access)?;
-    set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;
+    require_owner_now(&app, caller, id).await?;
+    if body.who.password.is_none() && body.who.fresh_sign_in.is_none() {
+        return invalid("Update Null9 to hand over a server. It now asks for your password.");
+    }
+    let purpose = Purpose::GiveServer { session_id: caller.session_id, server_id: id };
+    let mut tx = owner_with_proof(&app, caller, id, body.who, purpose).await?;
+    set_owner(&mut tx, id, body.user_id, Handover::Given(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lock the server first. Fails with `NotFound` if the new owner is not a member. `actor`
-/// is empty when it was done on the command line.
+/// How a server gets another owner.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Handover {
+    /// The owner, who is named here, gives it to someone.
+    Given(Uuid),
+    /// The stand-in gets it from the server itself.
+    SteppedIn,
+    /// The old owner takes it back from them.
+    TakenBack,
+    /// It goes back to the old owner, because the new one deletes their account.
+    Returned,
+    /// On the command line. Only this goes past the way back of an old owner.
+    ByHost,
+}
+
+/// The only place that changes who owns a server. Lock the server first. Fails with `NotFound`
+/// if the new owner is not a member. Ends the stand-in, and refuses whatever an old owner who
+/// can still take the server back has to be safe from.
 pub async fn set_owner(
     db: &mut PgConnection,
     id: Uuid,
     new_owner: Uuid,
-    actor: Option<Uuid>,
+    how: Handover,
 ) -> Result<()> {
     Access::load(db, id, new_owner).await?;
+    stand_ins::before_new_owner(db, id, new_owner, how).await?;
+    let old_owner: Uuid = sqlx::query_scalar("SELECT owner_id FROM servers WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await?;
     sqlx::query("UPDATE servers SET owner_id = $2 WHERE id = $1")
         .bind(id)
         .bind(new_owner)
         .execute(&mut *db)
         .await?;
     reports::owner_changed(db, id, new_owner).await?;
-    Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
+    stand_ins::after_new_owner(db, id, (old_owner, new_owner), how).await?;
+    let (actor, how) = match how {
+        Handover::Given(owner) => (Some(owner), None),
+        Handover::SteppedIn => (None, Some("stepped_in")),
+        Handover::TakenBack => (Some(new_owner), Some("taken_back")),
+        Handover::Returned => (None, Some("returned")),
+        Handover::ByHost => (None, Some("by_host")),
+    };
+    let entry = Entry::new("owner_changed").person(new_owner).detail_if("how", how);
+    entry.add_by(db, id, actor).await?;
     events::emit(db, id, Event::ServerUpdated).await?;
     events::emit(db, id, Event::AccessChanged).await?;
     Ok(())
 }
 
-fn require_owner(access: &Access) -> Result<()> {
+pub fn require_owner(access: &Access) -> Result<()> {
     if access.is_owner { Ok(()) } else { Err(Error::Forbidden("Only the owner can do that.")) }
 }

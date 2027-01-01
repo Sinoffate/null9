@@ -41,9 +41,9 @@ class _Outgoing implements DirectOutgoing {
   @override
   double? progress;
 
-  /// Those that the server has already.
+  /// Those that are sealed already, and that the server has if it needs them.
   final sealed = <OutgoingFile, SealedFile>{};
-  bool get isUploaded => files.every(sealed.containsKey);
+  bool get isSealed => files.every(sealed.containsKey);
 }
 
 /// One conversation of [SyncedDirect].
@@ -177,6 +177,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   @override
   Future<void> open() => _direct.act(() async {
     _isOpen = true;
+    line?.links.want();
     await refresh();
   });
 
@@ -246,7 +247,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       };
       final codes = {
         // Only where they can be seen, because each takes a while.
-        if (_isOpen || members.any(_isUnknown))
+        if (_isOpen || members.any(isUnknown))
           for (final one in members)
             if (one.identity != _direct.ownIdentity)
               one.identity: ?await _codeOf(id, one),
@@ -320,9 +321,24 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     );
   }
 
+  SharedFile _fileOf(SealedFile file, DateTime sentAt) {
+    final loadBy = _direct.files.loadBy(file, sentAt);
+    final isOver = loadBy != null && loadBy.isBefore(DateTime.now());
+    return SharedFile(
+      id: file.id,
+      name: file.name,
+      size: file.size,
+      loadBy: loadBy,
+      // Otherwise another device may still give it to this one.
+      isGone: isOver && (isGroup || _direct.connectDirectly != true),
+    );
+  }
+
   DirectMessage readMessage(StoredMessage message) {
     final text = message.text;
-    text.files.forEach(_direct.knowFile);
+    for (final file in text.files) {
+      _direct.knowFile(file, conversation: line!.id, from: message.from);
+    }
     final at = _timeOf(message.sentAt);
     final said = DateTime.tryParse(message.saidAt ?? '')?.toLocal();
     final isOff =
@@ -334,10 +350,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       authorId: message.from.split(':').first,
       body: text.body ?? '',
       replyTo: text.replyTo,
-      files: [
-        for (final file in text.files)
-          SharedFile(id: file.id, name: file.name, size: file.size),
-      ],
+      files: [for (final file in text.files) _fileOf(file, at)],
       voiceLength: switch (text.voiceMs) {
         final ms? => Duration(milliseconds: ms),
         null => null,
@@ -404,8 +417,16 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
 
   bool isWaiting(String message) => _unwritten.any((one) => one.id == message);
 
+  String _draft = '';
   @override
-  String draft = '';
+  String get draft => _draft;
+  @override
+  set draft(String text) {
+    _draft = text;
+    // So that the connection is there once it is sent.
+    if (text.isNotEmpty) line?.links.want();
+  }
+
   @override
   final draftFiles = ValueNotifier<List<OutgoingFile>>([]);
   @override
@@ -426,6 +447,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         createdAt: DateTime.now(),
       ),
     );
+    line?.links.want();
     _changed();
     writeOut();
   }
@@ -468,7 +490,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       final next = _ready.firstOrNull;
       if (next == null) break;
       // What needs no server still gets into the file.
-      if (_direct.isClosed && (line == null || !next.isUploaded)) return;
+      if (_direct.isClosed && (line == null || !next.isSealed)) return;
       next.state = OutgoingState.sending;
       try {
         await _write(next);
@@ -516,10 +538,11 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     }
     // Another chat may have taken over what waits here.
     if (!_unwritten.contains(one)) return;
-    final id = line!.id;
+    final there = _there;
+    final id = there.id;
     for (final (place, file) in one.files.indexed) {
       if (one.sealed.containsKey(file)) continue;
-      one.sealed[file] = await _direct.uploadFile(id, file, (part) {
+      one.sealed[file] = await _direct.files.add(there, file, (part) {
         one.progress = (place + part) / one.files.length;
         _changed();
       });
@@ -753,6 +776,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   @override
   Future<void> emptyHere() => _direct.act(() async {
     await _direct.store.empty(conversation: _there.id);
+    _direct.run(_direct.files.look);
     await refresh();
   });
 
@@ -809,14 +833,13 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   List<DirectDevice> get devices => [..._members.map(_deviceOf)];
 
   /// Whether it holds back sending until the person decides.
-  static bool _isUnknown(ConversationMember member) =>
-      switch (member.standing) {
-        DeviceStanding.ownUnknown ||
-        DeviceStanding.returned ||
-        DeviceStanding.unvouched ||
-        DeviceStanding.onlyCodes => true,
-        _ => false,
-      };
+  static bool isUnknown(ConversationMember member) => switch (member.standing) {
+    DeviceStanding.ownUnknown ||
+    DeviceStanding.returned ||
+    DeviceStanding.unvouched ||
+    DeviceStanding.onlyCodes => true,
+    _ => false,
+  };
 
   @override
   DirectHold? get hold {
@@ -845,7 +868,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     if (returned.isNotEmpty) {
       return HoldReturned([for (final id in returned) _direct.personOf(id)]);
     }
-    final unknown = _members.where(_isUnknown).toList();
+    final unknown = _members.where(isUnknown).toList();
     if (unknown.isNotEmpty) {
       return HoldNewDevice(
         [...unknown.map(_deviceOf)],

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../reports/models.dart' show ReportOutcome;
 import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -45,9 +46,14 @@ const _labels = {
   'moved': 'Moved to another group',
   'reordered': 'Moved in the list',
   'follows_group': 'Follows its group',
+  'follows_parent': 'Follows the group around it',
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',
+  'slow_mode_seconds': 'Slow mode',
+  'form_only': 'New messages need the form',
+  'fields': 'Fields',
+  'fields_changed': 'Fields changed',
   'style': 'Style',
   'text': 'Text',
   'align': 'Alignment',
@@ -63,6 +69,10 @@ const _labels = {
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'code': 'Report',
+  'outcome': 'Outcome',
+  'message_deleted': 'The message was deleted',
+  'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
 };
 
@@ -192,7 +202,11 @@ String _value(
       null => text,
       final time => _exactly(context, time.toLocal()),
     },
+    final String outcome when name == 'outcome' =>
+      ReportOutcome.read(outcome)?.title ?? outcome,
     final String id when name == 'temporary_role_id' => session.roleName(id),
+    0 when name == 'slow_mode_seconds' => 'Off',
+    final int seconds when name == 'slow_mode_seconds' => secondsText(seconds),
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),

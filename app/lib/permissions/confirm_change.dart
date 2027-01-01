@@ -51,8 +51,9 @@ Future<bool> confirmChange(
       false;
 }
 
-/// [effect] on one channel in a few words, for beside a choice.
-String effectText(Session session, Effect effect, Channel channel) {
+/// [effect] on one place in a few words, for beside a choice.
+String effectText(Session session, Effect effect, Place place) {
+  bool isVoice(String id) => session.channelOf(id)?.kind == ChannelKind.voice;
   bool loses(AffectedPerson person) => person.lost.contains('view_channel');
   bool gains(AffectedPerson person) => person.gained.contains('view_channel');
   final lose = [...effect.people.where(loses)];
@@ -69,7 +70,7 @@ String effectText(Session session, Effect effect, Channel channel) {
     if (gain.isNotEmpty) line(gain, 'gain'),
     if (others > 0) 'What ${peopleText(others)} can do there changes.',
     if (effect.hasMorePeople) 'More people are affected.',
-    if (channel.kind == ChannelKind.voice &&
+    if ((place.isGroup ? effect.channels.any(isVoice) : isVoice(place.id)) &&
         effect.people.any((person) => person.lost.contains('connect')))
       'Anyone who may no longer join is taken out of the call.',
     'Its own permissions are dropped.',

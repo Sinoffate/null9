@@ -65,6 +65,7 @@ picture. The sign for streamer mode is there only while it is on.
 | Sign in with your own login | The form for joining a server |
 | Welcome page and message of the day, to read again | The menu of the server's tab |
 | Theme for this server | The menu of the server's tab, which leads to "Look" |
+| Being the [stand-in](stand-in-screens.md), and taking a server back | The menu of the server's tab, only for those whom it concerns |
 
 ## Lines above the channels
 
@@ -75,7 +76,7 @@ these, in this order:
 
 | Line | Tabs on its page | Beside it |
 | --- | --- | --- |
-| Streams | | How many are live. Planned streams are on its page, below those that are live |
+| Streams | | How many are live. Planned streams are on its page, below those that are live. Under "Ended", one's own have [how it went](../streams.md#how-a-stream-went) |
 | Threads | | Unread, and mentions in yellow |
 | Events | Events and game night votes, Tournaments | When the next one starts that the person said yes to |
 | Games | Shelf, Servers, Club, In common | How many play on the servers |
@@ -110,6 +111,9 @@ Below them come these parts. Each can be closed like a group of channels, and th
 What stands with a voice channel in the list is its line of what is going on, and the people with
 [their signs](everyday-call-screens.md). The mood, the pet, the timer
 and the music are only on the page of the call.
+
+A group of channels can hold other groups, one level deep. "Make a group in" and "Move to a group" are
+in the menu of a group's heading.
 
 **On Android** the order is the same.
 
@@ -205,7 +209,7 @@ The page has five parts, from the top. None of them grows into another.
 | Part | What it holds |
 | --- | --- |
 | **Title** | The name, the line of what is going on, "Kept here" and the settings |
-| **One row of signs** | Timer, run timer, whose turn, who picks next, who is next in from the waiting list, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
+| **One row of signs** | Who directs the streams, timer, run timer, whose turn, who picks next, who is next in from the waiting list, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
 | **One large thing** | A share, a camera, watching together, a whiteboard, a game, the wheel, a pull request or a terminal. Others that are open stand as small tiles, as with several shared screens |
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
@@ -215,19 +219,21 @@ calls](everyday-call-screens.md#rules-for-these-screens).
 
 | Button | What it opens |
 | --- | --- |
-| **Microphone** | The choice of microphone, and a voice effect |
+| **Microphone** | The choice of microphone, [night voice](fourth-calls-and-streams-screens.md#night-voice), and a voice effect |
 | **Speaker** | The choice of speaker, how loud the mood and the music are, and "Place people around you" |
 | **Activities** | What people do together, [below](#activities) |
-| **Share,** in the call panel | A screen or window, a terminal, a pull request. The window also has the camera in the picture, who is told, and a counter or run timer on the stream |
+| **Camera,** in the call panel | The window "Your camera" before it turns on, with the choice of camera and [what is behind you](fourth-calls-and-streams-screens.md#what-is-behind-you). "Change camera" opens it again |
+| **Share,** in the call panel | A screen or window, a terminal, a pull request. The window also has [a part of the screen](fourth-calls-and-streams-screens.md#a-part-of-your-screen), the camera in the picture, who is told, and a counter or run timer on the stream |
 | **More,** in the call panel | Raise hand, be right back, sleep timer. Type to talk, soundboard. "Talk to a few", with step aside and whispers. Priority speaker. Record |
-| **The ping,** in the call panel | The details of the connection, and "Find out why it sounds bad" |
+| **The ping,** in the call panel | The details of the connection, and "Find out why it sounds bad". For as long as it lasts, [changing networks](fifth-calls-and-streams-screens.md#changing-networks) is there instead |
 
-- **One's own share** has the pause card and the zoom beside "Stop", and hotkeys for both.
+- **One's own share** has the pause card, the zoom and, for a part of the screen, "Move the frame" beside "Stop", and hotkeys for the first two.
 - **"Take the call with you"** is a question on the other device, where the call panel would be.
 - **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the
   tooltip and for screen readers. "Dice and turns" opens in that panel.
 - **On Android** the row above the call panel is Camera, Share, Raise hand, Be right back and "More". "More" starts
   with "Activities", "Microphone" and "Speaker", and holds the rest under the same names, and "Car mode" after the sleep timer. It is full with these.
+- **For one thumb,** mute, deafen, "More" and leave stand in [the corner that the person chose](fifth-calls-and-streams-screens.md#a-call-with-one-hand), on every page opened from the call.
 - **"Talk to a few"** is there for someone who may use both of its entries. With only one, that one stands in "More" itself.
 
 ### Activities
@@ -244,9 +250,10 @@ the call panel.
 | Spin a wheel | Small games | Whiteboard |
 | Split into teams | Secret roles | Music |
 | Timer | Prediction | Counter |
-| Run timer | Pick and ban | |
+| Run timer | Pick and ban | Direct the streams |
 
-- **A new thing to do in a call** goes here, and nowhere else.
+- **A new thing to do in a call** goes here, and nowhere else. All three groups are full now, so the next one joins an entry that exists.
+- **"Direct the streams"** is for the one who [directs](fourth-calls-and-streams-screens.md#director). Following is in the row of signs, and then above the picture.
 - **"Ready check"** has the choice to compare mods. The mods of a game on the shelf lead there too.
 - **"Split into teams"** has "Waiting list" as its second tab.
 - **"Your evenings"** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
@@ -275,9 +282,9 @@ The pages stand under four headings, and new features join a page that exists.
 | Heading | Pages | What joins them |
 | --- | --- | --- |
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
-| **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, car mode, and "Find out why it sounds bad" for when there is no call |
-| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log, "Show the tour" |
+| **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, [a ringing phone](fifth-calls-and-streams-screens.md#after-a-phone-call), car mode, and "Find out why it sounds bad" for when there is no call |
+| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
+| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, "Show the tour" |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
@@ -285,11 +292,11 @@ The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad"
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in. Welcome: the page, its questions, the message of the day, rules to accept, approval |
+| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: the page, its questions, the message of the day, rules to accept, approval |
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, and whether game news is on |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
 
 ## In the other interfaces
 
@@ -308,6 +315,7 @@ drawn again for each feature:
 
 | Feature | Where |
 | --- | --- |
+| The end of one's own stream | A line where the running stream was. It goes by itself with the next one |
 | Celebrations, recaps, patch day, news, live alerts | A message or a notification. The page above says where each is turned on |
 | Overlay, control pad, big screen, the Android widget | Their own surface, with the settings above |
 | The control pad on a phone | A card at the bottom, where the call panel would be, while the computer is in a call and the phone is not |

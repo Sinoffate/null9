@@ -36,7 +36,16 @@ void main() {
     await chat.shows(['Hello', 'Hi Ann']);
     final laptop = signIn(ann, name: 'Laptop');
     await approve(pc, laptop);
-    await until(() => laptop.direct.chats.isNotEmpty, 'it is let in');
+    await until(() => laptop.direct.chats.isNotEmpty, 'it is there');
+    // The PC lets it in a little later, and it can't read what was sent before that.
+    await until(
+      () => server.lines.values.every(
+        (line) =>
+            !line.people.contains(ann.id) ||
+            line.members.contains(laptop.device.sessionId),
+      ),
+      'it is let in',
+    );
     return (pc, laptop, t);
   }
 
@@ -189,8 +198,12 @@ void main() {
         await until(() => server.files.isEmpty, 'the file is gone');
         final chat = laptop.chatWith(tess);
         await chat.open();
+        // The PC may let the laptop into the conversation only after the copy.
+        await until(
+          () => chat.news.contains(DirectNewsKind.noOlder),
+          'it says that nothing older is there',
+        );
         expect(chat.texts, isEmpty);
-        expect(chat.news, contains(DirectNewsKind.noOlder));
         await pc.direct.copyTo(pc.own(laptop));
         await chat.shows(['Hello', 'Hi Ann']);
       },
@@ -262,6 +275,9 @@ void main() {
   test('a file in an older message can be opened', () async {
     final pc = signIn(ann), t = signIn(tess);
     final (chat, there) = await talk(pc, t);
+    // The server has it no longer, so it comes from another device.
+    await pc.direct.setConnectDirectly(true);
+    await t.direct.setConnectDirectly(true);
     there.send(
       'Notes',
       files: [
@@ -281,6 +297,7 @@ void main() {
     await copied.open();
     await copied.shows(['Hello', 'Notes']);
     final file = copied.message('Notes').files.single;
+    await until(() => copied.devices.length == 3, 'the laptop is in');
     final bytes = await laptop.direct.readFile(file.id, limit: 100);
     expect(utf8.decode(bytes), 'Notes');
   });

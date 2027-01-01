@@ -8,13 +8,11 @@ Six features that the project owner picked from a list on 1 January 2027, after 
 | Joins the group | Feature | Size | Needs first |
 | --- | --- | --- | --- |
 | **Everyday calls** | [Night voice](#night-voice) | Small | [Even voices](https://github.com/Sinoffate/null9/pull/817) |
-| | [Blur what is behind you](#blur-what-is-behind-you) | Large | A trial |
+| | [Blur what is behind you](#blur-what-is-behind-you) | Medium | |
 | **Livelier streams** | [Share a part of your screen](#share-a-part-of-your-screen) | Medium | The [pause card](calls-and-streams.md#pause-card) |
 | | [Director](#director) | Medium | |
 | **Make it yours** | [Start where you want](#start-where-you-want) | Small | |
 | | [Control Null9 from other programs](#control-null9-from-other-programs) | Medium | |
-
-One size is larger than on the list: "Blur what is behind you" was medium.
 
 ## Night voice
 
@@ -35,15 +33,16 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 - **No picture goes to a service.** A small model finds the person in each picture. The first one to try is Google's for selfies:
   249 KB, [Apache 2.0](https://developers.google.cn/static/ml-kit/images/vision/selfie-segmentation/selfie-model-card.pdf), made for people
   [less than 2 meters](https://chuoling.github.io/mediapipe/solutions/selfie_segmentation) from the camera. Our noise removal already has a library that runs such models.
-- **What makes it large:** today the media library takes the camera's pictures and sends them by itself. We have to get in between, on Windows, Linux and
-  Android, without making the picture late or a phone hot.
+- **The [trial](https://github.com/Sinoffate/null9/pull/994) says that it works** on Windows and Linux, with about 9 ms for each picture of 720 lines. Our build of the media library needs no change.
 - **Never a clear picture by mistake.** The camera sends nothing until the effect runs, and nothing while the effect is late, has failed or starts again, for example when the picture changes its
   size. The app says so.
-- **It isn't perfect,** and the app says that too. Hair, hands and a second person can come out wrong, and a light blur can still show what something is. The plain color hides more.
+- **It is no promise of privacy.** In the trial, a small piece of the room showed clearly in 16 % of the pictures and a large one in 8 %, all of those in one of 12 rooms. What a person holds and
+  people behind them often show. The owner decided on 1 January 2027 to build it anyway. The app says all this in plain words before the first use, and that the plain color gives away less.
 - **The preview shows exactly what the others see.**
-- **The trial decides:** the delay and processor time beside a game on an ordinary computer, the heat of a phone, and how often something of the room shows through.
-- **Done when:** in a call with the blur on, the trial's recordings never show a clear picture of the room, and a game loses no more than 5 % of its pictures.
-- **Left out:** a picture of your own as the background, other effects for the face, and the camera in a stream at first.
+- **Next to a game,** the effect has a lower priority, and the camera drops to 15 pictures a second when the computer is busy. A game that needs every core of the processor can still lose more than 5 %
+  of its pictures.
+- **Done when:** in a call with the blur on, the whole room is never sent clearly, not when the effect starts, stops or fails, and with a core to spare a game loses no more than 5 % of its pictures.
+- **Left out:** Android, until someone tried the effect on a real phone. A picture of your own as the background, other effects for the face, and the camera in a stream at first.
 
 ## Share a part of your screen
 
@@ -111,7 +110,7 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 ## In which order
 
 - **At once:** start where you want, and the director.
-- **Trial at once,** in a folder of its own: the blur.
+- **After its trial,** which is done: the blur.
 - **After even voices:** night voice, because both change the same part of the microphone's sound.
 - **After the pause card:** sharing a part of the screen, next to zoom and [two sizes](https://github.com/Sinoffate/null9/issues/712), one after the other.
 - **Also at once:** control from other programs. It shares its list of commands with the control pad on the phone ([#783](https://github.com/Sinoffate/null9/issues/783)).
@@ -119,7 +118,7 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 
 **Open issues:** the drawings ([#932](https://github.com/Sinoffate/null9/issues/932)), night voice ([#933](https://github.com/Sinoffate/null9/issues/933)), the trial of the blur ([#934](https://github.com/Sinoffate/null9/issues/934)), a part
 of the screen ([#935](https://github.com/Sinoffate/null9/issues/935)), the director ([#936](https://github.com/Sinoffate/null9/issues/936)), where Null9 starts ([#937](https://github.com/Sinoffate/null9/issues/937)) and control from other
-programs ([#938](https://github.com/Sinoffate/null9/issues/938)). Building the blur gets its own after the trial.
+programs ([#938](https://github.com/Sinoffate/null9/issues/938)). Building the blur is [#1013](https://github.com/Sinoffate/null9/issues/1013).
 
 ## What needs an answer first
 
@@ -127,4 +126,4 @@ programs ([#938](https://github.com/Sinoffate/null9/issues/938)). Building the b
 
 From `ux-engineer`: drawings of the frame, the director's view, the choices for the camera and the list of programs.
 
-Not known yet: **nothing was tried.** The facts about our own code come from reading it on 1 January 2027, and those about the model from its own pages.
+Not known yet: **only the blur was tried.** The facts about our own code come from reading it on 1 January 2027, and those about the model from its own pages.

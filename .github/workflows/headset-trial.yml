@@ -11,8 +11,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: headset-trial-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   android:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Before Android 12 (31), an app has to ask again and again whether the phone rings.
+        api: [28, 36]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -25,6 +35,7 @@ jobs:
             "platforms;android-36" "build-tools;36.0.0" platform-tools > /dev/null
           tests/headset/android/build.sh out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.api == 36 }}
         with:
           name: headset-trial-android
           path: out/headset-trial.apk
@@ -37,7 +48,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          image='system-images;android-36;google_apis;x86_64'
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
           yes | "$tools/sdkmanager" --install emulator "$image" > /dev/null
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -51,11 +62,13 @@ jobs:
           done
           tail -20 /tmp/emulator.log
           exit 1
+      - name: Let the phone ring
+        run: timeout 600 python3 -u tests/headset/android/phone_on_emulator.py out/headset-trial.apk
       - name: Press the buttons
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.api == 36 }}
         run: timeout 900 python3 -uI tests/headset/android/on_emulator.py out/headset-trial.apk
       - name: Press the buttons of Bluetooth headphones
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.api == 36 }}
         run: |
           python3 -m venv /tmp/bumble
           /tmp/bumble/bin/pip install --quiet --no-deps --require-hashes -r tests/headset/android/requirements.txt

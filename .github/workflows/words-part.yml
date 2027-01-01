@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: words-part-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     # The settings for the build on Windows are in this folder too.
@@ -46,13 +51,13 @@ jobs:
         run: cargo fmt --check
       - name: Check for mistakes
         run: cargo clippy --release --locked --all-targets -- -D warnings
-      # As in the app, where a program ends at once when something goes wrong in it.
-      # As in the app. People would see its warnings, so we want to see them first.
+      # People would see its warnings, so we want to see them first.
       - name: Scan for viruses
         if: matrix.os == 'windows-2025'
         run: |
           cargo build --release --locked
           ../../scripts/scan_for_viruses.ps1 target/release/null9-words.exe
+      # As in the app, where a program ends at once when something goes wrong in it.
       - name: Test
         run: cargo test --release --locked --no-fail-fast
 

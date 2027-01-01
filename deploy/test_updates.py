@@ -37,7 +37,8 @@ WORSE = "0.3.0-test.9"
 TRIAL = f"{PROJECT}-try"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "backups", "spare", ".env", "settings.env", "compose.override.yaml")
+LEFT = ("secrets", "files", "nightly", "update", "games", "backups", "spare", ".env", "settings.env",
+        "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 
@@ -538,8 +539,8 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "compose.spare.yaml",
-            "database-setup.sh", "invite.html", "livekit.yaml", "restore.sh", "setup.sh",
+            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "compose.machine.yaml",
+            "compose.spare.yaml", "database-setup.sh", "invite.html", "livekit.yaml", "machine.sh", "move.sh", "restore.sh", "setup.sh",
             "spare-parts.sh", "spare.sh", "spares.sql", "try-update.sh") if (DEPLOY / name).exists()))
     }
     with tempfile.TemporaryDirectory() as temporary:

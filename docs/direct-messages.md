@@ -227,6 +227,7 @@ is on purpose.
 - **Copying from your other device.** After step 4, the phone asks "Copy your messages to Laptop?" It packs
   the history into a sealed file, and sends the key through the own group. The new device deletes the
   file from the server once it has everything, and the server does so after 7 days at the latest. Only messages go along, never keys of groups.
+  Files don't. Those that the server has no more can come from [another device](direct-connections.md#messages-between-two-people).
 - **All of it or nothing.** The new device takes the file in as one change. If it is damaged, cut short or gone, everything
   stays as it was, and the person can copy again.
 - **What the old device didn't have itself** is still missing on the new one, and the conversation says where.
@@ -247,7 +248,7 @@ the copy. The app shows it as closed, with the people who wrote in it.
 ### The locked backup
 
 The project owner chose on 2026-12-30 that the server also keeps a sealed copy that only a **recovery code** opens.
-It is a part of its own too ([#496](https://github.com/Sinoffate/null9/issues/496)), and can be built after copying.
+It is a part of its own too ([#496](https://github.com/Sinoffate/null9/issues/496)).
 
 - **Everyone chooses it for themselves.** It is off until then, because it only helps someone who keeps the code. The app offers
   it once, after someone's first private messages, and always in the settings.
@@ -279,6 +280,19 @@ What it costs, which the app says in two sentences before turning it on:
 - It holds what others wrote too. They aren't asked and don't see it, just as they can't see whether someone takes
   photographs of the screen.
 
+**How the app does it,** in `app/lib/direct/locked_backup.dart`:
+
+- It goes by the key that the own group named last, and adds to the backup right after starting and then once an hour, if there is
+  something new. Before it puts a new index in place, it reads the own conversation again, so that it adds nothing after another
+  device turned the backup off.
+- With a new code, it first uploads a whole new backup. The old one and its code work until that is complete, also if the app is
+  closed halfway. Until then the settings say that the new code opens nothing yet.
+- Turning it off first tells the other devices, and then deletes the backup. If the connection breaks between the two, the app
+  deletes it later, unless there is a newer one by then.
+- Each part comes back by itself. If one is damaged, the parts before it stay, and the conversations say what is missing.
+- Codes are tried on the device only, so the server can't count wrong ones. It doesn't need to: nobody guesses 160 random bits.
+- Each device offers the backup once. The person's other devices don't hear that someone said "Not now".
+
 A dishonest server can delete the backup or give out an older one. It can't read it or put anything in. The app shows
 the time of the newest message that came back, so the person can notice.
 
@@ -293,7 +307,7 @@ the time of the newest message that came back, so the person can notice.
 | How far someone has read, for their other devices and phone notices. It tells nobody else | |
 | Who has a locked backup, about how large it is, and when it changed | The code, and what is in it |
 | Who blocked whom, and who may write to someone | |
-| Who called whom, when and for how long, as in channels | What was said |
+| Who called whom, when and for how long, as in channels. It keeps only missed calls, until each device has stored them and for 30 days at most | What was said |
 
 **Private means the content, not who writes to whom.** The person who runs the server can see all of the left side. The app says so where a
 conversation starts, in one sentence, and in full one press away. The guide for hosts says it too.
@@ -468,10 +482,11 @@ For the build in [#484](https://github.com/Sinoffate/null9/issues/484), reviewed
   part in the call.
 - Sharing, watching, cameras and the sign for recording work as in a channel. Where their rules ask
   for a permission in the channel, being in the conversation takes its place.
-- **Ringing:** 45 seconds, on every approved device of everyone else in the conversation. It stops everywhere when someone
-  answers, declines or the caller gives up. Do not disturb, and requests that are not accepted yet,
-  don't ring: the caller sees "No answer". After that, the server stores that a call was missed, until the devices
-  have fetched it.
+- **Ringing:** 45 seconds, on every device of everyone else in the conversation. It stops everywhere when someone
+  answers, on their own devices when someone declines, and when the caller gives up. After that, the server stores that a
+  call was missed, until the devices have fetched it.
+- **These don't ring:** "Do not disturb", a muted conversation, a request that is not accepted yet, and a call from
+  someone blocked in a group. The caller sees "No answer". The last two aren't stored as missed either.
 - On a phone in the background, the call comes over the quiet connection at once, without the
   usual 3 seconds. A locked phone shows "Incoming call" without a name, unless names were allowed.
 
@@ -571,6 +586,7 @@ rest for the app.
 | `call-keys/bridge/src/messages.rs` | Lets the app use it |
 | `app/lib/direct/` | The screens, and what goes between them, the library and the server: `synced_direct.dart`, `synced_chat.dart`, and `line_sync.dart` for the line of one conversation |
 | `app/lib/direct/message_file.dart` | Makes the key of the sealed file, keeps it in the system's key store only, and deletes both |
+| `app/lib/direct/sealed_files.dart` and `direct_files.dart` | Keeps files on the device, sealed as they travel, and brings them there from the other devices or the server |
 
 What the library decides where this page leaves it open:
 

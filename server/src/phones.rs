@@ -1,5 +1,6 @@
 //! A quiet connection for phones, open all day. It carries only what to show as
-//! notifications, because everything that arrives wakes the phone.
+//! notifications, because everything that arrives wakes the phone. While its home screen
+//! shows voice channels, the phone also asks who is in them.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -29,10 +30,11 @@ use crate::{
     events::{self, Personal, Wake},
     extract::Query,
     health::{self, Warning},
-    live::{self, End, RESTARTING, Wire},
+    home_screen::{self, Questions},
+    live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, tasks,
+    planned, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -42,7 +44,7 @@ type State = axum::extract::State<App>;
 const GATHER: Duration = Duration::from_secs(3);
 /// The most conversations to notify about.
 const MOST: usize = 20;
-/// In bytes. The phone has nothing to say.
+/// In bytes. The phone has little to say.
 const LARGEST_MESSAGE: usize = 1024;
 
 #[derive(Deserialize)]
@@ -67,12 +69,18 @@ struct Notices {
     /// Private messages, by the name of their author alone. This server has no text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     direct: Vec<direct::Notice>,
+    /// Private calls that ring now or were missed. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    calls: Vec<direct::CallNotice>,
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// About a server that gets another owner. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stand_ins: Vec<stand_ins::Notice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -121,9 +129,11 @@ pub async fn connect(
 
 async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
     let ping_every = pace.ping_every();
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut rings = app.rings.told.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
@@ -142,7 +152,10 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
         let mut due: Option<time::Instant> = None;
+        let mut questions = Questions::default();
         loop {
+            let now = time::Instant::now();
+            let answer_at = questions.due(now);
             let changed = tokio::select! {
                 wake = wakes.recv() => match wake {
                     Ok(Wake::Server(id, seq)) => phone.concerns(id, seq).await?,
@@ -169,21 +182,40 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     }
                 },
                 Ok(()) = warnings.changed() => true,
+                told = rings.recv() => {
+                    // At once, because someone is waiting.
+                    if told.map_or(true, |told| direct::concerns_phone(&told, caller.user_id)) {
+                        phone.update().await?;
+                    }
+                    false
+                }
                 () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
                     due = None;
                     phone.update().await?;
                     false
                 }
+                () = time::sleep_until(answer_at.unwrap_or(now)), if answer_at.is_some() => {
+                    if let Some(question) = questions.take(time::Instant::now()) {
+                        phone.wire.require_session().await?;
+                        let user_id = caller.user_id;
+                        let answer = home_screen::answer(&phone.app, user_id, question).await?;
+                        phone.wire.send(&answer).await?;
+                    }
+                    false
+                }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
-                    Some(Ok(_)) => {
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
+                    Some(Ok(frame)) => {
                         heard = time::Instant::now();
+                        if let Frame::Text(text) = frame {
+                            questions.hear(&text);
+                        }
                         false
                     }
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > ping_every * 5 / 2 {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     phone.wire.require_session().await?;
                     // Not every app gets to see a ping, so it could not tell a quiet
@@ -199,6 +231,9 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("phone", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         phone.wire.close(reason).await;
     }
@@ -287,9 +322,10 @@ impl Phone {
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } | Personal::EventNews | Personal::TaskGiven { .. } => {
-                true
-            }
+            Personal::ThreadFollowed { .. }
+            | Personal::EventNews
+            | Personal::TaskGiven { .. }
+            | Personal::StandInsChanged { .. } => true,
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -341,7 +377,9 @@ impl Phone {
             warnings,
             notices: find(&mut db, user_id, self.streams).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
+            calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,

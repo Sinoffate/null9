@@ -356,6 +356,8 @@ With real media, and with a changed server for the first four:
     one in the call hears it once. The voice and the sound of a share each open with their own
     key only. Nothing goes out with the switch off, muted, deafened, or with the talk key up.
 15. An app from before shows nobody new and no problem while that voice is on.
+16. The media connection of a viewer is rebuilt, in the call and outside it. The picture comes
+    back each time.
 
 ### What was measured
 

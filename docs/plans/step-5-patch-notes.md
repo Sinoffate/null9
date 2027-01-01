@@ -3,6 +3,9 @@
 What [step 5](step-5-social.md) adds, in the words that people will read in the app. Each pull
 request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagged.
 
+- Share your screen from Android, from the page of a call. From Android 15 on, you can share a
+  single app instead. Android asks you each time, and "Stop sharing" is in the notification. The
+  share ends when the screen turns off. The sound of other apps is not shared yet.
 - Blocking someone now covers private messages as well as whispers and pokes.
 - Say how you are doing: choose Online, Away or Do not disturb in the menu behind your picture, and
   write a few words with an emoji. The words can go away by themselves. People who share a server
@@ -21,6 +24,11 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Servers can keep GIFs that everyone there can send: press GIFs in the window of the emoji button. Whoever may manage emoji adds, renames and removes them in Server
+  settings, under GIFs. Moderators can now do that too. The person who runs the server has to
+  update it first.
+- Moving pictures in messages have a button that holds them still. They also wait while you are in
+  another app, and stay still if you turned off moving pictures or your system asks for less motion.
 - Pin what others should find again, from the menu of a message. "Kept here", the pin at
   the top of a channel, lists everything that is pinned there and leads to each message.
 - Make a poll with the plus in the message box. It has 2 to 10 answers and runs for an hour to
@@ -34,6 +42,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   not told.
 - Record voice messages in private conversations too. There only the people in the conversation can
   listen to them.
+- See all files of a private conversation in its details.
 - Notifications about private messages say who wrote, and never what.
 - Only the devices of the people in a private message can read it. Whoever runs the server can
   see who writes to whom and when, but not what. Your messages are kept sealed on your device,
@@ -42,6 +51,9 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
 - Take your older private messages along to a new device. After you let it in, Null9 asks whether to
   copy them. They go over sealed, so the server can't read them.
+- Keep a locked backup of your private messages on the server. Only your backup code opens it, and
+  it brings your messages back if you lose all your devices. It is off until you turn it on in the
+  settings, under "Direct messages". Nobody can replace a lost code.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.
@@ -57,3 +69,27 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
   their menu, their profile, or with "Add a friend". The list shows who is online and what they
   play, and friends can write to each other without asking first.
+- Private messages between two people can go straight between your devices, without the server. Null9
+  asks you first, because the other person can then see your internet address. You can change it
+  under "Direct messages" in the settings. If someone is away, the server keeps the message, sealed,
+  until they are back.
+- Files in private messages stay on your device. The server deletes them once everyone has them, or after 30 days. Files
+  over 25 MB come only when you save them, and Null9 says until when you can.
+- Report a message, a file or a person: right-click it, or hold it on a phone. You choose what is
+  wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
+  about harm to a child, about intimate images or about the server's owner go only to whoever runs
+  the server. Under Settings, "Reports you sent" on the page "Account" says how far they are.
+- Report private messages too: you choose which of them go out, and nothing else does. Whoever
+  reads the report will know that it was you, and the window says so.
+- People with the new permission "Handle reports" get a page for them. From there they can hide the
+  message, time out, remove or ban the person, and write down how it ended.
+- The tools for moderators and admins are in the list on the left, in a part called "Moderation":
+  reports, people, invites and the log. You see those that you may use.
+  Press the heading to open the part. It shows how many new reports there are.
+- Put groups of channels inside other groups, one level deep. Right click or hold a group's heading
+  and choose "Make a group in", or drag a group below another heading. The person who runs the
+  server has to update it first.
+- Slow a busy text channel down: choose in the channel's settings how long each person waits between
+  two messages, from 5 seconds to 6 hours. This takes the permission to delete messages, and people
+  who have it are not slowed. While you wait, you can go on typing, and the button to send counts
+  down. The person who runs the server has to update it first.

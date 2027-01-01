@@ -14,6 +14,7 @@ use null9_server::{
     accounts, auth,
     config::{CallConfig, Config, FileConfig},
     health::{Counters, Look, Machine, Space},
+    own_login::service::Settings,
     serve,
     setup::Code,
 };
@@ -69,7 +70,9 @@ const EVENTS_ARE_NEEDED: &str = "
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
             ['place_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never,
+                own_only, givers, protect_remove, protect_time_out, protect_mute, protect_move,
+                protect_whisper, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -83,6 +86,13 @@ const EVENTS_ARE_NEEDED: &str = "
                 change[2], change[1]);
         END LOOP;
     END $$";
+
+/// For tests that build the tables themselves, with `migrations = false`. On GitHub a new
+/// database has all tables already, because building them for each test takes too long.
+pub async fn empty(db: &PgPool) {
+    let sql = "DROP SCHEMA public CASCADE; CREATE SCHEMA public";
+    sqlx::raw_sql(sql).execute(db).await.unwrap();
+}
 
 /// A machine with this much free space, in percent. It never changes by itself, so that the
 /// real one can be as full as it likes.
@@ -119,6 +129,7 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
             max_person_bytes: max_file_bytes * 2,
         }),
         max_emoji_bytes: 1_000_000,
+        max_gif_bytes: 300,
         about: About {
             host_name: Some("Ann".into()),
             host_contact: Some("ann@example.org".into()),
@@ -127,10 +138,13 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         setup_code: Code::choose(SETUP_CODE),
         two_factor_key: Some([8; 32]),
         update_dir: Some(files.join("update")),
+        games_dir: Some(files.join("games")),
         domain: Some(DOMAIN.into()),
         guests: true,
+        own_login: None,
         machine,
         spare: None,
+        time_zone: "UTC".into(),
     }
 }
 
@@ -163,6 +177,11 @@ impl TestServer {
         Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
     }
 
+    pub async fn start_with_login(db: PgPool, settings: Settings) -> Self {
+        let own_login = Some(settings);
+        Self::start_changed(db, |config| Config { own_login, ..config }).await
+    }
+
     async fn start_with(
         db: PgPool,
         max_file_bytes: i64,
@@ -181,14 +200,27 @@ impl TestServer {
         machine: Machine,
         guests: bool,
     ) -> Self {
-        sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
-        let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
-        let config = Config {
+        let change = |config: Config| Config {
             calls: Some(calls_at(url)),
             two_factor_key: two_factor.then_some([8; 32]),
             guests,
-            ..config(files.clone(), max_file_bytes, machine)
+            machine,
+            files: config.files.map(|files| FileConfig {
+                max_file_bytes,
+                max_total_bytes: max_file_bytes * 5 / 2,
+                max_person_bytes: max_file_bytes * 2,
+                ..files
+            }),
+            ..config
         };
+        Self::start_changed(db, change).await
+    }
+
+    async fn start_changed(db: PgPool, change: impl FnOnce(Config) -> Config) -> Self {
+        crate::server_log::listen();
+        sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
+        let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
+        let config = change(config(files.clone(), 200_000, roomy()));
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
@@ -335,6 +367,17 @@ impl Client {
         (text(&server["id"]), text(&server["channels"][0]["id"]))
     }
 
+    /// For an account without a second step.
+    pub async fn give_server(&self, server: &str, to: &str) -> Reply {
+        let body = json!({ "user_id": to, "password": PASSWORD });
+        self.put(&format!("/servers/{server}/owner"), body).await
+    }
+
+    /// For an account without a second step.
+    pub async fn delete_server(&self, server: &str) -> Reply {
+        self.post(&format!("/servers/{server}/delete"), json!({ "password": PASSWORD })).await
+    }
+
     /// The id of the voice channel that a new server starts with.
     pub async fn voice_channel(&self, server: &str) -> String {
         let details = self.get(&format!("/servers/{server}")).await.ok(200);
@@ -401,8 +444,14 @@ impl Client {
     }
 
     pub async fn live(&self, cursors: Value) -> Live {
+        self.live_with(json!({ "cursors": cursors })).await
+    }
+
+    /// Says more than that when it connects.
+    pub async fn live_with(&self, mut hello: Value) -> Live {
         let mut live = self.open("/live").await;
-        live.say(json!({ "type": "resume", "cursors": cursors })).await;
+        hello["type"] = json!("resume");
+        live.say(hello).await;
         live
     }
 

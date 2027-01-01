@@ -6,6 +6,7 @@ import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
+import '../tasks/task_news.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
 import 'system_notices.dart';
@@ -35,6 +36,7 @@ class Notifier {
     required this._textOf,
     this._openHealth,
     this._openCopy,
+    this._openTask = _ignore,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
     this._namesNobody = _never,
@@ -78,6 +80,9 @@ class Notifier {
 
   static bool _never() => false;
 
+  final void Function(GivenTask task) _openTask;
+  static void _ignore(GivenTask _) {}
+
   bool _holds(ArrivedMessage arrival) =>
       arrival.isStream ? _isLiveHeldBack() : _isHeldBack();
 
@@ -85,6 +90,9 @@ class Notifier {
   final _shown = <String, _Shown>{};
   final _shownDirect = <String, ({int id, DirectNotice notice})>{};
   final _read = <String, int>{};
+
+  /// The notifications about tasks, by the id of the task.
+  final _tasks = <String, ({int id, GivenTask task})>{};
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
@@ -229,8 +237,49 @@ class Notifier {
     _clearWhere(
       (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
     ),
-    if (_isHeldBack()) clearDirect(),
+    if (_isHeldBack()) ...[clearDirect(), replaceTasks(const [])],
   ]);
+
+  /// Says that someone gave this person a task.
+  Future<void> taskGiven(GivenTask task, {bool alerts = true}) {
+    final id = _ids.putIfAbsent('task ${task.id}', () => _ids.length + 1);
+    _tasks[task.id] = (id: id, task: task);
+    final by = noticeText(task.byName);
+    final channel = noticeText(task.channelName);
+    final notice = Notice(
+      id: id,
+      title: '$by gave you a task · #$channel · ${noticeText(task.serverName)}',
+      body: _settings.value.hideText || task.title.isEmpty
+          ? 'Open Null9 to see it.'
+          : noticeText(task.title),
+      alerts: alerts,
+    );
+    return _inOrder(() => _system.show(notice));
+  }
+
+  Future<void> clearTask(String taskId) => switch (_tasks.remove(taskId)) {
+    final shown? => _inOrder(() => _system.clear(shown.id)),
+    null => Future.value(),
+  };
+
+  /// Shows the notifications about [wanted], and about no other task. [isNews] says whether
+  /// the person has not heard of one yet.
+  Future<void> replaceTasks(
+    List<GivenTask> wanted, {
+    bool Function(GivenTask task)? isNews,
+  }) {
+    if (_isHeldBack()) wanted = const [];
+    final ids = {for (final task in wanted) task.id};
+    return Future.wait([
+      for (final id in [..._tasks.keys])
+        if (!ids.contains(id)) clearTask(id),
+      for (final task in wanted.reversed)
+        if (_tasks[task.id]?.task case final shown?) ...[
+          if (shown.title != task.title) taskGiven(task, alerts: false),
+        ] else if (isNews?.call(task) ?? true)
+          taskGiven(task),
+    ]);
+  }
 
   Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
@@ -287,8 +336,11 @@ class Notifier {
       _clearWhere((arrival) => arrival.message.id == messageId);
 
   /// The person can no longer see this channel, so its threads go too.
-  Future<void> lostChannel(String channelId) =>
-      _clearWhere((arrival) => arrival.channel.id == channelId);
+  Future<void> lostChannel(String channelId) => Future.wait([
+    _clearWhere((arrival) => arrival.channel.id == channelId),
+    for (final shown in [..._tasks.values])
+      if (shown.task.channelId == channelId) clearTask(shown.task.id),
+  ]);
 
   Future<void> _clearWhere(bool Function(ArrivedMessage arrival) test) {
     final gone = [
@@ -365,6 +417,7 @@ class Notifier {
     required String title,
     required String body,
     required String lockedTitle,
+    String? lockedBody,
     required List<NoticeAction> actions,
     required void Function(String action) onAction,
   }) {
@@ -377,6 +430,7 @@ class Notifier {
           title: title,
           body: body,
           lockedTitle: lockedTitle,
+          lockedBody: lockedBody,
           actions: actions,
         ),
       ),
@@ -454,6 +508,37 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
+  // -9 is for turns.
+  static const _reportId = -10;
+  static const _handledId = -11;
+
+  /// Says that someone sent a report which this person can read, without a name or a reason.
+  Future<void> reported(String server) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _reportId,
+        title: 'There is a new report in ${noticeText(server)}',
+        body: 'Open Null9 to read it.',
+      ),
+    ),
+  );
+
+  /// Says that someone looked at a report from this person.
+  Future<void> reportHandled() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _handledId,
+        title: 'Your report was looked at',
+        body: 'Thank you.',
+      ),
+    ),
+  );
+
+  Future<void> clearReports() => _inOrder(() async {
+    await _system.clear(_reportId);
+    await _system.clear(_handledId);
+  });
+
   /// These go on downwards, far from the others, so that both can grow.
   static int _healthId(HealthPart about) => -100 - about.index;
 
@@ -492,6 +577,7 @@ class Notifier {
     _shown.clear();
     _others.clear();
     _shownDirect.clear();
+    _tasks.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();
@@ -530,6 +616,9 @@ class Notifier {
     if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();
+    }
+    for (final shown in _tasks.values) {
+      if (shown.id == id) return _openTask(shown.task);
     }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);

@@ -78,18 +78,18 @@ if [ "$is_new" = true ] && elsewhere; then
     fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
 fi
 # People's security keys and the other machines go by this name.
-if grep -qs '^NULL9_MACHINE_NUMBER=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
+if grep -qs '^NULL9_MACHINE_NAME=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
     fail "this server has a spare, or is one, so its name has to stay $(sed -n 's/^NULL9_DOMAIN=//p' .env)"
 fi
-mkdir -p secrets files update/request update/status nightly/status
+mkdir -p secrets files update/request update/status nightly/status games/players
 # Also without a spare. The modes are those of spare.sh, which may have made it as root.
 if [ ! -d spare/takeover ]; then
     mkdir -p spare/takeover
     chmod 711 spare
     chmod 755 spare/takeover
 fi
-# The Null9 server looks through the first and reads the second, whoever made them.
-chmod 755 update update/status
+# The Null9 server looks through the outer ones and reads the inner ones, whoever made them.
+chmod 755 update update/status games games/players
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # Keys are renamed once complete, so that a run cut short can't leave half of one behind.
 if [ ! -s secrets/livekit-keys.yaml ]; then
@@ -115,6 +115,10 @@ if [ ! -s secrets/setup-code ]; then
     random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code
     mv secrets/new-code secrets/setup-code
 fi
+# For signing in with your own login service. Empty, they do nothing.
+for name in login-client-secret login-ca.pem; do
+    [ -e "secrets/$name" ] || : > "secrets/$name"
+done
 
 # The Null9 server reads the same key and secret, from a file each.
 keys=$(cat secrets/livekit-keys.yaml)
@@ -125,7 +129,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 if [ "$(id -u)" -eq 0 ]; then
     chown 65532:65532 secrets/*
     chown -R 65532:65532 files spare/takeover
-    chown 65532:65532 update/request nightly nightly/status
+    chown 65532:65532 update/request nightly nightly/status games/players
 fi
 # The containers run as other users, and some systems make new files private.
 chmod a+r Caddyfile invite.html livekit.yaml database-setup.sh backup.sh
@@ -152,7 +156,13 @@ NULL9_VISITORS=private_ranges
 EOF
     echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
 fi
-# What spare.sh turned on, if anything.
+# A server that moved is in that list by its name.
+if [ -s spare/known/machines.json ] && ! grep -qs '^NULL9_MACHINE_NAME=' spare/settings; then
+    sed "s|\(\"address\" *: *\"https://\)[^\"]*|\1$domain|g" spare/known/machines.json > spare/known/renamed
+    cat spare/known/renamed > spare/known/machines.json
+    rm spare/known/renamed
+fi
+# What spare.sh or move.sh turned on, if anything.
 [ ! -s spare/settings ] || ./spare.sh settings >> .env
 
 # What people see before they make an account. The answers go into the owner's own
