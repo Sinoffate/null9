@@ -263,7 +263,7 @@ their microphone is closed, and nothing about [whispers](whisper-keys.md).
 
 The check for bad sound asks for one sentence and looks at how loud it gets, in
 `app/lib/call_check/findings.dart`. The two loudest pieces don't count, because they can be a
-click. No screen uses it yet.
+click. The window behind the ping of a call and in the settings uses it.
 
 - **Below 0.07 of the loudest possible, -23 dB, the voice is very quiet.**
 - **Below 0.005, -46 dB, only silence arrives.** That is a mute button or a dead microphone, because

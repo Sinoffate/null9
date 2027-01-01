@@ -564,6 +564,26 @@ is on the page of the call, because the panel has no room for it.
 - The owner and administrators of the server get the ping and packet loss too, as the last line
   of the panel says.
 
+### Finding out why it sounds bad
+
+The panel always ends with "Find out why it sounds bad", also without a warning. Without a call
+the button is in Settings, "Voice and sound", and in the command line it is `/check`. The person
+says a sentence, hears it come back from the server, and says whether they heard it. The window
+then has one sentence with what is wrong, what to do and a button that leads there.
+
+- **It never changes a setting by itself,** and nothing starts before "Start".
+- **The others don't hear the person until the result shows.** The call panel says "Muted
+  during the check". Its buttons can still be pressed beside the window on a computer, and
+  "Unmute" ends the check.
+- A press beside the window doesn't close it. "Stop", the cross and Escape end the check at once.
+- On a phone it is a page, with the call panel below it.
+- "Copy the result" copies text without names, addresses or the names of devices.
+- It doesn't say yet that a voice is distorted.
+
+Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
+Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
+[voice-settings.md](../voice-settings.md#when-a-check-calls-a-voice-too-quiet).
+
 ### The connections of others
 
 **Asked for by the project owner, 2026-12-30:** administrators see the ping and packet loss of

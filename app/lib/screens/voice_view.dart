@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_room.dart';
@@ -454,6 +455,7 @@ class _InCallState extends State<_InCall> {
           connection: calls.connection,
           colour: palette.muted,
           warning: palette.warning,
+          onCheck: () => showSoundCheck(context, session),
         ),
       Wrap(
         spacing: 12,
