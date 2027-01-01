@@ -8,6 +8,7 @@
     <string name="viewers_title">Viewers hear you</string>
     <string name="messages">Messages</string>
     <string name="new_message">New message</string>
+    <string name="sleep_timer">Sleep timer</string>
     <string name="connection">Background connection</string>
     <string name="connection_title">Waiting for messages</string>
     <string name="connection_text">This keeps notifications working. You can hide it in the phone\'s settings.</string>

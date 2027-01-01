@@ -1,6 +1,11 @@
 //! Runs a real server on a free port, against a real database.
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use futures_util::{SinkExt, StreamExt};
 use null9_server::{
@@ -8,6 +13,7 @@ use null9_server::{
     about::About,
     accounts, auth,
     config::{CallConfig, Config, FileConfig},
+    health::{Counters, Look, Machine, Space},
     serve,
     setup::Code,
 };
@@ -62,7 +68,8 @@ const EVENTS_ARE_NEEDED: &str = "
             ['overrides', 'INSERT OR UPDATE OR DELETE'],
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, position,
+            ['place_roles', 'INSERT OR UPDATE OR DELETE'],
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -77,52 +84,110 @@ const EVENTS_ARE_NEEDED: &str = "
         END LOOP;
     END $$";
 
+/// A machine with this much free space, in percent. It never changes by itself, so that the
+/// real one can be as full as it likes.
+pub fn machine_with(free: impl Fn() -> u64 + Send + Sync + 'static) -> Machine {
+    let look = move || {
+        let free = free();
+        let disk = Some(Space { used: 100 - free, free });
+        let counters = Counters { at: Instant::now(), processor: None, network: None };
+        Look { files: disk, database: disk, same_disk: true, memory: None, counters, backups: None }
+    };
+    Machine { look: Arc::new(look), every: Duration::from_millis(50), upload_mbps: None }
+}
+
+fn calls_at(url: &str) -> CallConfig {
+    CallConfig {
+        public_url: "wss://calls.example".into(),
+        url: url.into(),
+        api_key: "test-key".into(),
+        api_secret: CALL_SECRET.into(),
+        signing_key: Some([7; 32]),
+    }
+}
+
+/// The settings of a server for a test.
+pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
+    Config {
+        listen: ([127, 0, 0, 1], 0).into(),
+        trusted_proxies: vec![[127, 0, 0, 1].into()],
+        calls: Some(calls_at(NO_MEDIA)),
+        files: Some(FileConfig {
+            dir: files.clone(),
+            max_file_bytes,
+            max_total_bytes: max_file_bytes * 5 / 2,
+            max_person_bytes: max_file_bytes * 2,
+        }),
+        max_emoji_bytes: 1_000_000,
+        about: About {
+            host_name: Some("Ann".into()),
+            host_contact: Some("ann@example.org".into()),
+            ..Default::default()
+        },
+        setup_code: Code::choose(SETUP_CODE),
+        two_factor_key: Some([8; 32]),
+        update_dir: Some(files.join("update")),
+        domain: Some(DOMAIN.into()),
+        guests: true,
+        machine,
+        spare: None,
+    }
+}
+
+pub fn roomy() -> Machine {
+    machine_with(|| 50)
+}
+
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, true).await
+        Self::start_with(db, 200_000, NO_MEDIA, true, roomy()).await
     }
 
     pub async fn start_without_two_factor_key(db: PgPool) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA, false).await
+        Self::start_with(db, 200_000, NO_MEDIA, false, roomy()).await
     }
 
     pub async fn start_with_space(db: PgPool, max_file_bytes: i64) -> Self {
-        Self::start_with(db, max_file_bytes, NO_MEDIA, true).await
+        Self::start_with(db, max_file_bytes, NO_MEDIA, true, roomy()).await
     }
 
     pub async fn start_with_media(db: PgPool, url: &str) -> Self {
-        Self::start_with(db, 200_000, url, true).await
+        Self::start_with(db, 200_000, url, true, roomy()).await
     }
 
-    async fn start_with(db: PgPool, max_file_bytes: i64, url: &str, two_factor: bool) -> Self {
+    pub async fn start_without_guests(db: PgPool, url: &str) -> Self {
+        Self::start_as(db, 200_000, url, true, roomy(), false).await
+    }
+
+    pub async fn start_on(db: PgPool, machine: Machine) -> Self {
+        Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
+    }
+
+    async fn start_with(
+        db: PgPool,
+        max_file_bytes: i64,
+        url: &str,
+        two_factor: bool,
+        machine: Machine,
+    ) -> Self {
+        Self::start_as(db, max_file_bytes, url, two_factor, machine, true).await
+    }
+
+    async fn start_as(
+        db: PgPool,
+        max_file_bytes: i64,
+        url: &str,
+        two_factor: bool,
+        machine: Machine,
+        guests: bool,
+    ) -> Self {
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
-            listen: ([127, 0, 0, 1], 0).into(),
-            trusted_proxies: vec![[127, 0, 0, 1].into()],
-            calls: Some(CallConfig {
-                public_url: "wss://calls.example".into(),
-                url: url.into(),
-                api_key: "test-key".into(),
-                api_secret: CALL_SECRET.into(),
-                signing_key: Some([7; 32]),
-            }),
-            files: Some(FileConfig {
-                dir: files.clone(),
-                max_file_bytes,
-                max_total_bytes: max_file_bytes * 5 / 2,
-                max_person_bytes: max_file_bytes * 2,
-            }),
-            max_emoji_bytes: 1_000_000,
-            about: About {
-                host_name: Some("Ann".into()),
-                host_contact: Some("ann@example.org".into()),
-                ..Default::default()
-            },
-            setup_code: Code::choose(SETUP_CODE),
+            calls: Some(calls_at(url)),
             two_factor_key: two_factor.then_some([8; 32]),
-            update_dir: Some(files.join("update")),
-            domain: Some(DOMAIN.into()),
+            guests,
+            ..config(files.clone(), max_file_bytes, machine)
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -195,7 +260,7 @@ pub fn text(value: &Value) -> String {
 
 #[derive(Clone)]
 pub struct Client {
-    address: SocketAddr,
+    pub address: SocketAddr,
     pub token: Option<String>,
     pub id: String,
 }
@@ -318,6 +383,11 @@ impl Client {
         Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
     }
 
+    pub async fn set_banner(&self, image: Vec<u8>) -> Reply {
+        let response = self.raw(Method::PUT, "/me/banner").body(image).send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
     pub async fn set_join_sound(&self, samples: Vec<u8>) -> Reply {
         let request = self.raw(Method::PUT, "/me/join-sound").body(samples);
         let response = request.send().await.unwrap();
@@ -342,7 +412,7 @@ impl Client {
         self.open("/me/notifications/live?ping_seconds=30").await
     }
 
-    async fn open(&self, path: &str) -> Live {
+    pub async fn open(&self, path: &str) -> Live {
         let mut request =
             format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
         let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
@@ -428,7 +498,7 @@ impl Live {
         assert!(news.is_err(), "{news:?}");
     }
 
-    async fn next_of_any(&mut self) -> Value {
+    pub async fn next_of_any(&mut self) -> Value {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {

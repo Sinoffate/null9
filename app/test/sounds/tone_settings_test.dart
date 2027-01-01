@@ -26,6 +26,10 @@ class _FakeSounds implements OwnSounds {
   }
 
   @override
+  Future<OwnSound> keep(Int16List samples, String name) =>
+      throw UnimplementedError();
+
+  @override
   Future<Int16List?> read(OwnSound sound) async =>
       kept.contains(sound.id) ? Int16List(1) : null;
 
@@ -119,6 +123,18 @@ void main() {
     expect(choices[Tone.deafen]!.volume, 0.1, reason: 'never silent');
     expect(find.text('10%'), findsOneWidget);
     expect(player.played.single, (Tone.deafen, choices[Tone.deafen]!));
+  });
+
+  testWidgets('equal volumes stand at the same place', (tester) async {
+    await show(
+      tester,
+      groups: [...ToneSettings.microphone, ...ToneSettings.joining],
+    );
+    final scales = {
+      for (final slider in tester.widgetList<Slider>(find.byType(Slider)))
+        (slider.value, slider.min, slider.max),
+    };
+    expect(scales, {(0.5, 0.0, 1.0)});
   });
 
   testWidgets('the arrow keys play it once after a pause', (tester) async {

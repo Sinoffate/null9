@@ -10,8 +10,12 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/events/planned_event.dart';
+import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
+
+import '../health/health_samples.dart';
 
 const _message = {
   'id': 'm1',
@@ -64,7 +68,8 @@ void main() {
       final Object? body;
       if (request.uri.path.endsWith('/me/picture') ||
           request.uri.path.endsWith('/me/join-sound') ||
-          request.uri.path.endsWith('/themes')) {
+          request.uri.path.endsWith('/themes') ||
+          request.uri.path.endsWith('/sound-packs')) {
         body = await request.expand((part) => part).toList();
       } else {
         final text = await utf8.decodeStream(request);
@@ -330,6 +335,104 @@ void main() {
     expect((await api.reactions('m1')).single.count, 12);
   });
 
+  test('pins, unpins and lists the pins of a channel', () async {
+    answer = (request, _) => reply(request, 200, {..._message, 'pinned': true});
+    expect((await api.pin('m1', pinned: true)).isPinned, isTrue);
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/pin'),
+    );
+    // An older server says nothing about pins.
+    answer = (request, _) => reply(request, 200, _message);
+    expect((await api.pin('m1', pinned: false)).isPinned, isFalse);
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/messages/m1/pin'),
+    );
+
+    answer = (request, _) => reply(request, 200, {
+      'pins': [
+        {
+          'message': {..._message, 'pinned': true},
+          'pinned_by': 'u2',
+          'pinned_by_name': 'Ben',
+          'pinned_at': '2026-12-27T10:00:00Z',
+        },
+      ],
+    });
+    final [pin] = await api.pins('c1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/channels/c1/pins'),
+    );
+    expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
+  });
+
+  test('sends a poll, votes in it, lists the votes and ends it', () async {
+    final poll = {
+      'question': 'When?',
+      'several': false,
+      'ends_at': '2026-12-27T10:00:00Z',
+      'ended': false,
+      'voters': 1,
+      'answers': [
+        {
+          'text': 'Friday',
+          'votes': 1,
+          'mine': true,
+          'people': [
+            {'user_id': 'u2', 'name': 'Ben'},
+          ],
+        },
+        {'text': 'Sunday', 'votes': 0, 'mine': false, 'people': <Object>[]},
+      ],
+    };
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'When?\n\nUpdate Null9 to vote.',
+      'poll': poll,
+    });
+    final sent = await api.send(
+      'c1',
+      body: 'When?',
+      nonce: 'n1',
+      poll: (answers: ['Friday', 'Sunday'], several: false, minutes: 60),
+    );
+    expect(requests.last.$3, {
+      'body': 'When?',
+      'nonce': 'n1',
+      'poll': {
+        'answers': ['Friday', 'Sunday'],
+        'several': false,
+        'minutes': 60,
+      },
+    });
+    expect(sent.words, 'When?');
+    expect(sent.poll!.mine, {0});
+    expect(sent.poll!.endsAt, DateTime.utc(2026, 12, 27, 10).toLocal());
+
+    await api.vote('m1', {1});
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/vote'),
+    );
+    expect(requests.last.$3, {
+      'answers': [1],
+    });
+    await api.endPoll('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/messages/m1/poll/end'),
+    );
+    answer = (request, _) => reply(request, 200, poll);
+    final votes = await api.votes('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/messages/m1/votes'),
+    );
+    expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',
@@ -418,6 +521,19 @@ void main() {
         api.readFile('f1', limit: 199999),
         throwsA(isA<ApiException>()),
       );
+    });
+
+    test('stops where the app has enough of it', () async {
+      final never = Completer<void>();
+      addTearDown(never.complete);
+      answer = (request, _) async {
+        request.response.add(List.filled(200000, 1));
+        await request.response.flush();
+        await never.future;
+      };
+      expect(await api.readStart('f1', bytes: 1000), List.filled(1000, 1));
+      answer = (request, _) => send(request, [1, 2]);
+      expect(await api.readStart('f1', bytes: 1000), [1, 2]);
     });
 
     test('says why the server refused', () async {
@@ -902,11 +1018,198 @@ void main() {
     });
   });
 
+  test('reads and changes tournaments', () async {
+    const base = '/api/v1/tournaments/t1';
+    final about = {
+      'id': 't1',
+      'channel_id': 'c1',
+      'title': 'Cup',
+      'kind': 'knockout',
+      'made_by': 'u1',
+      'players_report': false,
+    };
+    final sides = [
+      {'entrant': 0, 'winner_of': null},
+      {'entrant': 1, 'winner_of': null},
+    ];
+    final whole = {
+      ...about,
+      'entrants': [
+        {'name': 'Reds', 'user_ids': <String>[]},
+        {
+          'name': null,
+          'user_ids': ['u1'],
+        },
+      ],
+      'matches': [
+        {
+          'number': 0,
+          'round': 0,
+          'place': 0,
+          'sides': sides,
+          'version': 3,
+          'is_next': true,
+          'result': null,
+        },
+      ],
+    };
+    answer = (request, _) => switch (request.uri.path) {
+      '/api/v1/servers/s1/tournaments' => reply(request, 200, {
+        'tournaments': [
+          {
+            ...about,
+            'entrants': 2,
+            'matches': 1,
+            'played': 0,
+            'is_over': false,
+            'winners': <Object>[],
+            'own_next': {
+              'number': 0,
+              'opponent': {'name': 'Reds', 'user_ids': <String>[]},
+            },
+          },
+          {...about, 'kind': 'swiss'},
+        ],
+      }),
+      '$base/me' => reply(request, 204),
+      _ when request.method == 'DELETE' => reply(request, 204),
+      _ => reply(request, 200, whole),
+    };
+
+    final list = await api.tournaments.list('s1');
+    expect(list.single.ownOpponent!.name, 'Reds');
+    final tournament = await api.tournaments.get('t1');
+    expect(tournament.entrants.last.userIds, ['u1']);
+    await api.tournaments.create(
+      'c1',
+      title: 'Cup',
+      kind: tournament.kind,
+      entrants: tournament.entrants,
+    );
+    await api.tournaments.letPlayersReport('t1', on: true);
+    final match = tournament.matches.single;
+    await api.tournaments.setResult(
+      't1',
+      match,
+      const MatchResult(winner: 1, scores: (2, 3)),
+    );
+    await api.tournaments.setResult('t1', match, null);
+    await api.tournaments.leave('t1');
+    await api.tournaments.delete('t1');
+
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, body)],
+      [
+            ('GET', '/api/v1/servers/s1/tournaments', null),
+            ('GET', base, null),
+            (
+              'POST',
+              '/api/v1/channels/c1/tournaments',
+              {
+                'title': 'Cup',
+                'kind': 'knockout',
+                'entrants': [
+                  {'name': 'Reds'},
+                  {
+                    'user_ids': ['u1'],
+                  },
+                ],
+              },
+            ),
+            ('PATCH', base, {'players_report': true}),
+            (
+              'PUT',
+              '$base/matches/0',
+              {
+                'version': 3,
+                'result': {
+                  'winner': 1,
+                  'scores': [2, 3],
+                },
+              },
+            ),
+            ('PUT', '$base/matches/0', {'version': 3, 'result': null}),
+            ('DELETE', '$base/me', null),
+            ('DELETE', base, null),
+          ]
+          .map((one) => (one.$1, one.$2, equals(one.$3)))
+          .map(
+            (one) => predicate<(String, String, Object?)>(
+              (sent) =>
+                  sent.$1 == one.$1 &&
+                  sent.$2 == one.$2 &&
+                  one.$3.matches(sent.$3, {}),
+              '${one.$1} ${one.$2}',
+            ),
+          )
+          .toList(),
+    );
+  });
+
+  test('reads and changes events', () async {
+    final event = {
+      'id': 'e1',
+      'channel_id': 'c1',
+      'made_by': 'u1',
+      'title': 'Raid',
+      'words': '',
+      'starts_at': '2027-01-08T19:30:00Z',
+      'ends_at': null,
+      'old_starts_at': '2027-01-08T19:00:00Z',
+      'called_off': false,
+      'called_off_by': null,
+      'people': ['u2', 'u1'],
+      'reminder': true,
+      'may_change': true,
+    };
+    answer = (request, _) => request.method == 'DELETE'
+        ? reply(request, 204)
+        : reply(request, 200, request.method == 'GET' ? [event] : event);
+    final read = (await api.plannedEvents('s1')).single;
+    // Each device shows its own time.
+    expect(read.startsAt.isUtc, isFalse);
+    expect(read.startsAt.toUtc(), DateTime.utc(2027, 1, 8, 19, 30));
+    expect(read.oldStartsAt?.toUtc(), DateTime.utc(2027, 1, 8, 19));
+    expect(read.people, ['u2', 'u1']);
+    expect(read.isComing, isTrue);
+    final plan = EventPlan(
+      title: 'Raid',
+      startsAt: read.startsAt,
+      channelId: 'c1',
+    );
+    await api.planEvent('s1', plan, nonce: 'n1');
+    await api.changeEvent('e1', plan);
+    await api.callOffEvent('e1');
+    await api.answerEvent('e1', isComing: true);
+    await api.setEventReminder('e1', on: false);
+    await api.setEventReminders(false);
+    const sent = {
+      'title': 'Raid',
+      'words': '',
+      'starts_at': '2027-01-08T19:30:00.000Z',
+      'ends_at': null,
+      'channel_id': 'c1',
+    };
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('GET', '/api/v1/servers/s1/events', 'null'),
+        ('POST', '/api/v1/servers/s1/events', '${{...sent, 'nonce': 'n1'}}'),
+        ('PUT', '/api/v1/events/e1', '$sent'),
+        ('DELETE', '/api/v1/events/e1', 'null'),
+        ('PUT', '/api/v1/events/e1/answer', '{coming: true}'),
+        ('PUT', '/api/v1/events/e1/reminder', '{on: false}'),
+        ('PUT', '/api/v1/me/event-reminders', '{on: false}'),
+      ],
+    );
+  });
+
   test('reads and changes the notification settings', () async {
     answer = (request, _) => request.method == 'GET'
         ? reply(request, 200, {
             'do_not_disturb': true,
             'accepts_pokes': true,
+            'event_reminders': false,
             'servers': {'s1': 'nothing', 's2': 'from a newer server'},
             'channels': {'c1': 'all'},
             'muted_servers': ['s2'],
@@ -916,6 +1219,7 @@ void main() {
     final settings = await api.notificationSettings();
     expect(settings.doNotDisturb, isTrue);
     expect(settings.acceptsPokes, isTrue);
+    expect(settings.eventReminders, isFalse);
     expect(settings.servers, {'s1': NotifyLevel.nothing});
     expect(settings.channels, {'c1': NotifyLevel.all});
     expect(settings.isServerMuted('s2'), isTrue);
@@ -1012,6 +1316,28 @@ void main() {
     await expectLater(api.servers(), offline);
   });
 
+  test('the page of invites is found, without a token', () async {
+    api.token = 'secret';
+    for (final (status, type, isPage) in [
+      (200, ContentType.html, true),
+      (200, ContentType.json, false),
+      (404, ContentType.html, false),
+      (302, ContentType.html, false),
+    ]) {
+      answer = (request, _) {
+        request.response
+          ..statusCode = status
+          ..headers.contentType = type
+          ..write('<!doctype html>');
+        return request.response.close();
+      };
+      expect(await api.hasInvitePage(), isPage, reason: '$status $type');
+      expect(requests.last, ('GET', '/invite', null, null));
+    }
+    await server.close(force: true);
+    expect(await api.hasInvitePage(), isFalse);
+  });
+
   group('about a server', () {
     test('needs no account and gives what the host wrote', () async {
       api.token = null;
@@ -1059,6 +1385,37 @@ void main() {
       });
       await expectLater(api.about(), throwsA(isA<ApiException>()));
     });
+  });
+
+  test('reads how the machine does, unless the server can not say', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, healthJson());
+    expect((await api.machineHealth())!.people, 7);
+    expect(requests.single, ('GET', '/api/v1/health', null, 'Bearer secret'));
+
+    answer = (request, _) => reply(request, 404, {
+      'error': {'code': 'not_found', 'message': 'Not found.'},
+    });
+    expect(await api.machineHealth(), isNull);
+    answer = (request, _) => reply(request, 503, {
+      'error': {'code': 'unavailable', 'message': 'Try again.'},
+    });
+    await expectLater(
+      api.machineHealth(),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.notReady,
+        ),
+      ),
+    );
+
+    answer = (request, _) => reply(request, 200, [
+      {'at': '2026-12-30T12:00:00Z', 'sent': 12.5, 'people': 3},
+    ]);
+    expect((await api.healthHistory()).single.sent, 13);
+    expect(requests.last.$2, '/api/v1/health/history');
   });
 
   test('reads the version of a server, unless it is too old to tell', () async {
@@ -1278,7 +1635,7 @@ void main() {
     );
   });
 
-  test('knows an away channel, also from an older server', () {
+  test('knows an away channel and a Seerr, also from an older server', () {
     ServerDetails read(Json more) => ServerDetails.fromJson({
       'id': 's1',
       'name': 'nullHybrid',
@@ -1305,6 +1662,18 @@ void main() {
       }).away!.channelId,
       isNull,
     );
+
+    const seerr = 'https://requests.example.com';
+    expect(read({}).knowsSeerr, isFalse);
+    expect(read({'seerr_address': null}).knowsSeerr, isTrue);
+    expect(
+      read({'seerr_address': seerr}).withChannels(const []).seerrAddress,
+      seerr,
+    );
+    // A changed server can say anything.
+    for (final bad in ['http://requests.example.com', '$seerr/a', 7]) {
+      expect(read({'seerr_address': bad}).seerrAddress, isNull);
+    }
   });
 
   group('a profile', () {
@@ -1437,6 +1806,58 @@ void main() {
         'error': {'code': 'not_found', 'message': 'Not found.'},
       });
       expect(await api.serverThemes('s1'), isNull);
+    });
+  });
+
+  group('the sound packs of a server', () {
+    const pack = {
+      'id': 'p1',
+      'name': 'Frogs',
+      'size': 3,
+      'shared_by': 'u2',
+      'created_at': '2026-12-27T10:00:00Z',
+    };
+
+    test('are listed, shared, read and removed', () async {
+      answer = (request, _) => reply(request, 200, [pack]);
+      final listed = (await api.serverSoundPacks('s1'))!.single;
+      expect((listed.id, listed.name, listed.sharedBy), ('p1', 'Frogs', 'u2'));
+
+      int? size;
+      answer = (request, _) {
+        size = request.contentLength;
+        return reply(request, 201, pack);
+      };
+      final shared = await api.shareSoundPack(
+        's1',
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect((shared.id, size), ('p1', 3));
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, '/api/v1/servers/s1/sound-packs');
+      expect(requests.last.$3, [1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readServerSoundPack('s1', 'p1', limit: 3), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/servers/s1/sound-packs/p1');
+      await expectLater(
+        api.readServerSoundPack('s1', 'p1', limit: 2),
+        throwsA(isA<ApiException>()),
+      );
+
+      answer = (request, _) => reply(request, 204, null);
+      await api.removeServerSoundPack('s1', 'p1');
+      expect(requests.last.$1, 'DELETE');
+    });
+
+    test('are not there on an older server', () async {
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverSoundPacks('s1'), isNull);
     });
   });
 }

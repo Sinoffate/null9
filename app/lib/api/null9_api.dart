@@ -1,12 +1,18 @@
-import 'dart:io';
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
+import '../events/planned_event.dart';
+import '../files/file_source.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -14,12 +20,16 @@ import 'models.dart';
 /// Everything the app asks of a Null9 server.
 ///
 /// Each call throws an [ApiException] when it does not work out.
-abstract interface class Null9Api {
+abstract interface class Null9Api implements FileSource {
   /// Sent with every request once it is set.
   abstract String? token;
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -75,6 +85,13 @@ abstract interface class Null9Api {
 
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
+
+  /// How the machine of the server does. Only for an administrator. Null from a server that
+  /// is too old to say.
+  Future<MachineHealth?> machineHealth();
+
+  /// How it did in the last 7 days, oldest first.
+  Future<List<HealthRow>> healthHistory();
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.
@@ -147,6 +164,21 @@ abstract interface class Null9Api {
   });
   Future<void> removeServerTheme(String serverId, String themeId);
 
+  /// The sound packs that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId);
+
+  /// Takes the file of a sound pack.
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  });
+  Future<void> removeServerSoundPack(String serverId, String packId);
+
   /// The emoji of a server. Null from a server that is too old to have any.
   Future<EmojiList?> serverEmoji(String serverId);
 
@@ -173,6 +205,9 @@ abstract interface class Null9Api {
     required int expiresInHours,
     String? roleId,
   });
+
+  /// Whether the server has the page that the link of an invite opens. Older ones don't.
+  Future<bool> hasInvitePage();
 
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
@@ -241,7 +276,17 @@ abstract interface class Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds,
+    NewPoll? poll,
   });
+
+  /// Chooses these answers of a poll, by their places, and nothing else.
+  Future<Message> vote(String messageId, Set<int> answers);
+
+  /// A poll with everyone who voted.
+  Future<Poll> votes(String messageId);
+
+  /// Ends a poll before its time. Only for whoever made it.
+  Future<Message> endPoll(String messageId);
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
@@ -257,6 +302,13 @@ abstract interface class Null9Api {
 
   /// The reactions to a message, with everyone who reacted.
   Future<List<Reaction>> reactions(String messageId);
+
+  /// What is pinned in a channel, the newest pin first.
+  Future<List<Pin>> pins(String channelId);
+
+  /// Pins a message to its channel, or takes that back. With as many pins as a channel can
+  /// have, one more gives [ApiProblem.conflict].
+  Future<Message> pin(String messageId, {required bool pinned});
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -274,30 +326,40 @@ abstract interface class Null9Api {
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
 
-  /// The content of a shared file. Fails when it is larger than [limit] bytes,
-  /// because all of it is held in memory.
-  Future<Uint8List> readFile(String fileId, {required int limit});
-
-  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
-  /// bytes have arrived.
-  Future<void> downloadFile(
-    String fileId,
-    File target, {
-    required int size,
-    void Function(int received)? onProgress,
-  });
-
   Future<CallGrant> joinCall(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
 
+  /// The events of a server that the person can see and that are not over.
+  Future<List<PlannedEvent>> plannedEvents(String serverId);
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  });
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
+  Future<void> callOffEvent(String eventId);
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// For the reminders of all events.
+  Future<void> setEventReminders(bool on);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
   /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
+  Future<FriendLists> friends();
+
+  /// Asks someone to be friends, or accepts their request.
+  Future<void> addFriend(String userId);
+
+  /// Ends a friendship, deletes a request or takes one back.
+  Future<void> removeFriend(String userId);
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
@@ -327,6 +389,14 @@ abstract interface class Null9Api {
     Stream<List<int>> content, {
     required Future<void> stopped,
   });
+
+  /// Opens a private room in which this device hears itself back, for a minute at most.
+  /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
+  /// old for it, or can't do it now.
+  Future<CheckPlace?> startSoundCheck();
+
+  /// Closes that room.
+  Future<void> endSoundCheck();
 
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
@@ -366,6 +436,26 @@ enum ApiProblem {
 
   /// The same for a smart card.
   cardWrong,
+
+  /// The server can't answer yet, such as right after it started.
+  notReady,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,

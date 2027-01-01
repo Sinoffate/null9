@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../call_check/check_window.dart';
 import '../api/models.dart';
+import '../screens/call_places.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
 import '../state/line_writer.dart';
@@ -11,7 +13,9 @@ import '../state/settings.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/backdrop.dart';
+import '../theme/reading.dart';
 import 'app_interface.dart';
+import 'title_trims.dart';
 import 'interface_host.dart';
 import 'scene_theme.dart';
 
@@ -28,6 +32,7 @@ final commandLineInterface = AppInterface(
     showsText: true,
   ),
   pages: _linesOf,
+  trim: lineTrim,
   hasOwnColours: false,
   showsPages: true,
   leastSize: const Size(800, 600),
@@ -108,18 +113,28 @@ class _CommandLineViewState extends State<CommandLineView> {
         close: beside.close,
         mute: call.mute,
         deafen: call.deafen,
+        camera: switch (call.camera) {
+          final camera? => () => _host.pick(camera),
+          null => null,
+        },
+        stopCamera: call.stopCamera,
         share: switch (call.share) {
           final share? => () => _host.pick(share),
           null => null,
         },
         stopSharing: call.stopSharing,
+        check: () => unawaited(showSoundCheck(context, _host.session)),
         leave: call.leave,
         openCall: _host.openCall,
         search: opens(InterfacePage.search),
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
+        events: opens(InterfacePage.events),
         people: opens(InterfacePage.people),
         soundboard: _host.toggleSoundboard,
+        sleepTimer: _host.settings.triesLater
+            ? CallPlaces.of(context).sleepTimer
+            : null,
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
       ),
@@ -149,7 +164,7 @@ class _CommandLineViewState extends State<CommandLineView> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: SceneTheme.themeOf(_linesOf(_host.settings)),
+    data: SceneTheme.themeIn(context, _linesOf(_host.settings)),
     child: LayoutBuilder(
       builder: (context, box) =>
           widget.isPhone ? _small(context, box) : _columns(context, box),
@@ -160,7 +175,7 @@ class _CommandLineViewState extends State<CommandLineView> {
   Widget _small(BuildContext context, BoxConstraints box) {
     final palette = context.palette;
     // With a warning about the call there can be very little room. Then all of it scrolls.
-    final least = MediaQuery.textScalerOf(context).scale(220);
+    final least = ReadingScope.room(context, 220);
     final height = max(box.maxHeight, least);
     final view = Material(
       color: palette.main,

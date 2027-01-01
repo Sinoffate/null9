@@ -13,7 +13,7 @@ use self::card::{Card, DriverCard, Shape};
 use self::encoding::{Captured, Encoding};
 use super::{Picture, Show, Wanted};
 use crate::previews::{Previews, Small};
-use crate::protocol::{Encoder, Settings, Why};
+use crate::protocol::{Encoder, Format, Settings, Why};
 
 mod card;
 mod encoding;
@@ -22,12 +22,11 @@ mod encoding;
 /// repeats the last picture of a window that does not change.
 const PATIENCE: Duration = Duration::from_secs(3);
 
-pub fn encoders() -> Vec<Encoder> {
-    let usual = Shape { size: (1920, 1080), frame_rate: 60 };
-    [Encoder::Nvenc, Encoder::Card]
-        .into_iter()
-        .filter(|encoder| DriverCard::open(*encoder, usual, 8000, 5).is_some())
-        .collect()
+pub fn encoders() -> Vec<(Encoder, Format)> {
+    super::encoders_that(|encoder, format| {
+        let usual = Shape { size: (1920, 1080), frame_rate: 60, format };
+        DriverCard::open(encoder, usual, 8000, 5).is_some()
+    })
 }
 
 /// How the capture is going.
@@ -94,12 +93,7 @@ impl super::Source for super::Desktop {
             show,
             previews: previews.clone(),
             encoding: Encoding::<DriverCard>::new(settings.encoder, settings.preset),
-            wanted: Wanted {
-                frame_rate: settings.limits.frame_rate,
-                height: settings.limits.height,
-                kbps: settings.limits.kbps,
-                key_frame: false,
-            },
+            wanted: Wanted::first(settings),
         };
         capturer.start_capture(None, move |captured| {
             let now = match captured {

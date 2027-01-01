@@ -42,9 +42,13 @@ Named settings, in five parts.
 
 The sound of a share still needs `speak` too, or it would be a way around a mute.
 
-Eleven parts can only be set for the whole server, because what they allow is not about one
-channel: giving roles, the four from `manage_server`, seeing and undoing bans, turning off
+Ten parts can only be set for the whole server, because what they allow is not about one
+channel: the four from `manage_server`, seeing and undoing bans, turning off
 someone's join sound, removing and sharing themes, and using a join sound.
+
+Giving roles can also be allowed for one channel or group since roles can be held there (part 4),
+and counts there only for those. Whoever may not change the settings of a channel was denied it
+there with the update. Until 2026-12-30 this record had it among those for the whole server.
 
 Three rules stay stricter than the table, or people would gain something with the update.
 Following a group still needs `manage_channels` as well as the part for channel permissions.

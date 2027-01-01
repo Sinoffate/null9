@@ -48,10 +48,13 @@ cat > "$data/applications/$id.desktop" <<END
 Type=Application
 Name=Null9
 Comment=Voice, screen sharing and text chat
-Exec="$base/current/null9"
+Exec="$base/current/null9" %u
+MimeType=x-scheme-handler/null9;
 Icon=$id
 Categories=Network;Chat;
 StartupWMClass=$id
 END
+# So that the links of invites open it. Not every desktop needs or has this.
+update-desktop-database -q "$data/applications" 2>/dev/null || true
 
 echo "Null9 $version is installed. Start it from your apps, or run: $HOME/.local/bin/null9"

@@ -2,18 +2,24 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../call_check/check_window.dart';
+import '../cameras/camera_settings.dart';
 import '../headset/headset_buttons.dart';
 import '../headset/headset_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
+import '../sound_packs/app_sounds.dart';
+import '../sound_packs/sound_packs.dart';
 import '../soundboard/soundboard_page.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../sounds/tone_player.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/voice_input.dart';
 import '../whispers/whisper_parts.dart';
+import 'call_places.dart';
 import 'priority_parts.dart';
 
 /// Gives the settings pages below it the microphone choices and the hotkeys.
@@ -52,9 +58,12 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
 }
 
 class SoundPage extends StatefulWidget {
-  const SoundPage({super.key, required this.settings});
+  const SoundPage({super.key, required this.settings, this.session});
 
   final Settings settings;
+
+  /// The server that a check for bad sound goes to.
+  final Session? session;
 
   @override
   State<SoundPage> createState() => _SoundPageState();
@@ -110,7 +119,18 @@ class _SoundPageState extends State<SoundPage> {
             test: voice.test,
             callLevel: _level,
             isForMusic: _isForMusic,
+            check: switch (widget.session) {
+              final session? when CallPlaces.maybeOf(context) != null => (
+                session.server?.name ?? 'the server',
+                () => showSoundCheck(context, session),
+              ),
+              _ => null,
+            },
             sounds: TonePlayer.forThisSystem(),
+            appSounds: switch (SoundPackScope.of(context)) {
+              final packs? when packs.player != null => AppSounds(packs),
+              _ => null,
+            },
             usesButton: voice.usesButton,
           ),
           if (VoiceScope.headsetOf(context) case (
@@ -118,6 +138,11 @@ class _SoundPageState extends State<SoundPage> {
             final onHotkeys,
           ))
             HeadsetSettings(buttons: headset, onHotkeys: onHotkeys),
+          if (widget.settings.triesNext)
+            CameraSettings(
+              cameras: voice.calls.cameras,
+              settings: widget.settings,
+            ),
           PrioritySettings(settings: widget.settings),
           SoundboardHearing(settings: widget.settings),
         ],
@@ -127,7 +152,9 @@ class _SoundPageState extends State<SoundPage> {
 }
 
 class HotkeysPage extends StatelessWidget {
-  const HotkeysPage({super.key});
+  const HotkeysPage({super.key, required this.settings});
+
+  final Settings settings;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -135,8 +162,10 @@ class HotkeysPage extends StatelessWidget {
     child: HotkeySettings(
       hotkeys: VoiceScope.hotkeysOf(context)!,
       system: KeySystem.current,
+      hasCameras: settings.triesNext,
       sounds: hotkeysOn(SoundboardScope.of(context)),
       whispers: WhisperScope.of(context)?.keys ?? const [],
+      showsLater: settings.triesLater,
     ),
   );
 }

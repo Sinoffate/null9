@@ -65,12 +65,15 @@ Map<String, Object> themeToJson(Look look) => {
 };
 
 /// A name for a theme file, without its ending, that works on every system.
-String themeFileName(Look look) {
-  final name = look.name
+String themeFileName(Look look) => plainFileName(look.name, ifEmpty: 'theme');
+
+/// The same for anything else that people name, or [ifEmpty] if nothing of [text] is left.
+String plainFileName(String text, {required String ifEmpty}) {
+  final name = text
       .toLowerCase()
       .replaceAll(RegExp('[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-|-$'), '');
-  return name.isEmpty ? 'theme' : name;
+  return name.isEmpty ? ifEmpty : name;
 }
 
 /// Collects a theme file, and stops as soon as it is too large.
@@ -218,9 +221,10 @@ Map<String, Object?> _fields(Object? json, Set<String> names) {
 /// Characters that show nothing or change the order of the text around them.
 final _hidden = RegExp(r'[\p{C}\p{Zl}\p{Zp}]', unicode: true);
 
-/// What is wrong with [name] as the name of a theme, or null.
-String? themeNameProblem(String name) {
-  if (name.trim().isEmpty) return 'Give the theme a name.';
+/// What is wrong with [name] as the name of a theme, or of something else that people share
+/// in the same way, or null.
+String? themeNameProblem(String name, {String of = 'theme'}) {
+  if (name.trim().isEmpty) return 'Give the $of a name.';
   if (name.trim() != name || _hidden.hasMatch(name)) {
     return 'Use plain letters, numbers and symbols.';
   }

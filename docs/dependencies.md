@@ -10,6 +10,9 @@ would warn us.
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
+| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md) and the two programs of [playing from two homes](../tests/jam/homes/README.md). Not part of the app |
+| miniaudio | 0.11.26 | Public domain, or MIT No Attribution | [CVE-2026-150624](https://vuldb.com/cve/CVE-2026-150624) in its WAV reader, which we leave out of the build | Speaks to the sound card in [playing from two homes](../tests/jam/homes/README.md), because we need its shortest blocks on Windows and Linux. Reads no files there. Not part of the app |
+| OpenSSL | 3.5.10 on Windows, Ubuntu 22.04's 3.0 on Linux | Apache 2.0 | None found for 3.5.10, OpenSSL's newest of that series on 2026-12-31. Ubuntu patches its own | Seals the direct connection in [playing from two homes](../tests/jam/homes/README.md), through libdatachannel. Not part of the app |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
@@ -25,7 +28,7 @@ would warn us.
 | Opus | 1.6.1 | BSD 3-Clause | Not in a database we could reach | In [our build of WebRTC](../app/native/webrtc/README.md) for Windows and Linux, from Chromium's copy. Android and the share part have the copy from March 2025 that comes with their WebRTC. All of them understand each other |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
-| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
+| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it. Also the only part of the [gamepad trial](../tests/gamepad/README.md) |
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
 | cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part. LiveKit's kit already uses it. It runs only while building |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
@@ -41,7 +44,12 @@ would warn us.
 | rusqlite | 0.41 | MIT | None found | Reads and writes that file. `openmls_sqlite_storage` already uses it |
 | SQLCipher | 4.19.0, from `sqlcipher-src` 419.0.6 | BSD 3-Clause style, and SQLite is in the public domain | None found | Seals that file. The package comes from one person, so see [below](#sqlcipher) |
 | OpenSSL | 4.1.1, from `openssl-src` | Apache 2.0 | None found | For SQLCipher only, built into the app |
+| aead-stream | 0.6.0 | MIT or Apache 2.0 | None found | Seals files for private messages piece by piece, in the STREAM construction. By the RustCrypto project |
+| aes-gcm | 0.11 | MIT or Apache 2.0 | None found | The cipher for those pieces. By the RustCrypto project. OpenMLS already uses it |
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
+| wasmi | 2.0.6 | MIT or Apache 2.0 | None found | Runs add-ons, in the [extension trial](../tests/extensions/README.md) only. Not part of what we ship. Its two audits are of older versions |
+| seccompiler | 0.5.0 | Apache 2.0 or BSD 3-Clause | None found | Locks the program of that trial in on Linux. By the rust-vmm project |
+| wat | 1.264.0 | MIT or Apache 2.0 | None found | Turns the add-ons in the tests of that trial from text into WebAssembly. By the Bytecode Alliance. Only the tests use it |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | unicode-security | 0.1.4 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |
@@ -53,6 +61,7 @@ would warn us.
 | path | 1.9.1 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Puts the names of folders together for recordings. The Flutter kit already uses it |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
+| OpenDyslexic Regular and Bold | 0.990, from the [author's repository](https://github.com/antijingoist/opendyslexic) at `1824da5c`, 2026-12-31 | SIL OFL 1.1 | Not applicable | For people who prefer it. Shipped unchanged, because its licence reserves the name. A test checks the hashes. Read only when someone chooses it |
 | Limelight and Josefin Sans | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the old radio. Shipped whole, because their licences reserve the names for unchanged files. Read only when that interface is chosen |
 | Baloo 2 | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the dive. `scripts/interface_fonts.py` checks its hash and cuts it down to Latin letters, which its licence allows under the same name. Read only when that interface is chosen |
 | Grandstander | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the campfire. `scripts/interface_fonts.py` checks its hash and cuts it down to Latin letters, which its licence allows under the same name. Read only when that interface is chosen |
@@ -61,6 +70,7 @@ would warn us.
 | Old Standard TT | From the npm package `@fontsource/old-standard-tt` 6.0.1 | SIL OFL 1.1 | Not applicable | The headlines of the front page interface. The licence reserves no font name. The same script makes it |
 | Oswald | From the npm package `@fontsource/oswald` 6.0.1 | SIL OFL 1.1 | Not applicable | The front page's own words. The licence reserves no font name. The same script makes it |
 | DotGothic16 and Zen Old Mincho | From the npm packages @fontsource/dotgothic16 6.0.1 and @fontsource/zen-old-mincho 6.0.1 | SIL OFL 1.1 | Not applicable | The letters of the power lines. `scripts/interface_fonts.py` checks the hashes of the packages and makes our files. Only European letters, 124 KB in place of 7.6 MB with the Japanese ones, which their licences allow under the same names. Read only when that interface is chosen |
+| Chakra Petch | From the npm package `@fontsource/chakra-petch` 6.0.2 | SIL OFL 1.1 | Not applicable | The letters of the starship bridge. The licence reserves no font name. The same script checks the hash of the package and makes our file, 51 KB. Read only when that interface is chosen |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
 | Grenze and Grenze Gotisch | From Google Fonts, 2026-12-30 | SIL OFL 1.1, no reserved name | Not applicable | The lettering of the [Grim Engine](design/main-screens.md#the-grim-engine), 120 KB for both. Only the letters of European languages and the weights it uses. Loaded once someone opens it. `scripts/interface_fonts.py` checks the hash of the originals and makes our files |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
@@ -75,16 +85,24 @@ would warn us.
 | minisign, in the update helper | 0.12 | ISC | Not in a database we could reach | Checks who signed an update of the server. Its own ready-made program, with a fixed hash. Only for hosts who turn on [updates from the app](self-hosting.md#update-from-the-app) |
 | jq, in the update helper | 1.8.1 | MIT | Not in a database we could reach | Reads the list of versions there, and the signed list after its signature was checked. Its own ready-made program, with a fixed hash |
 | Docker's command-line image, for the update helper | 29, by hash | Apache 2.0 | Not in a database we could reach | What the helper is built on. It gives orders to the Docker that is already on the machine |
+| Ghostunnel | 1.12.1, its own image by hash | Apache 2.0 | None found for it and the 68 Go modules it names, 2026-12-30. `govulncheck` looks again on every change and every week | The tunnel between a server and [its spare](spare-server.md). Runs only for hosts who add one. Its programs and Go's own library do the encryption, and we only give it the keys to accept. The image also has Alpine's shell, whose `nc` carries the bytes from the private address to it |
 | apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
+| windows | 0.101.0 | MIT or Apache 2.0 | None found | By Microsoft. Lets the app use the voices of Windows, which turn text into sound on the device. Brings in only its own parts, all from the same project. The "Speech" workflow checks it. Also the only part of the [trial of apps that never show](../tests/never_show/README.md) |
+| alacritty_terminal | 0.26.0 | Apache 2.0 | None found | Works out the screen of a [shared terminal](shared-terminal.md), and starts the shell, in a [program of its own](../app/terminal_part/README.md). By the Alacritty project, released in April 2026. Its clipboard is off. Brings in about 40 crates under MIT, Apache 2.0 or Unicode 3.0. Not in the app yet. The "Terminal part" workflow checks it |
+| polling | 3.12 | MIT or Apache 2.0 | None found | Waits for the shell and the app at once. alacritty_terminal already uses it, and takes nothing else |
+| unicode-width | 0.2 | MIT or Apache 2.0 | None found | Says which characters are marks on another one, for a shared terminal. alacritty_terminal already uses it |
+| Flite, with its voice "slt" | Commit `6c9f20d` | Like BSD, with [a few notices](../app/licenses/flite.txt) | Not in a database we could reach | The voice on Linux, which has none of its own that every system has. The build downloads the source, checks its hash and compiles only what we need, unchanged. The GPL files in it are for a build system that we don't use. eSpeak NG and Piper are under the GPL, so we can't build them in. The [security model](security-model.md#speech) says how we keep odd text away from it |
+| unicode-normalization | 0.1.26 | MIT or Apache 2.0, and Unicode 3.0 | None found | Takes the accents off letters for that voice. The call keys already use it |
+| cc | 1.16 | MIT or Apache 2.0 | None found | Compiles Flite. It runs only while building |
 | flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
 | opusic-sys | 0.7.9 | BSD 3-Clause | None found | Records and plays voice messages, on every system. It builds the unchanged C code of Opus 1.6.1, which comes with it. WebRTC has Opus inside, but gives no access to it. Our own code around it is small. The "Voice messages" workflow checks it |
 | ogg | 0.9.2 | BSD 3-Clause | None found | Reads and writes the container of voice messages. It is all Rust, so a damaged file can't break memory. Brings in only `byteorder` (MIT or Unlicense) |
 | fs4 | 1.1.1 | MIT or Apache 2.0 | None found | Says how much room a disk has, before a recording starts |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
-| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
+| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model and the source of Flite. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
 | webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. |
@@ -92,6 +110,7 @@ would warn us.
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
@@ -200,4 +219,4 @@ diff sqlite3.c ~/.cargo/registry/src/*/sqlcipher-src-*/sqlcipher/sqlcipher.c
 
 - The package also has libtomcrypt from 2018. Only builds for browsers use it. Ours use OpenSSL.
 - `cargo deny` leaves out what only runs while building, and counts these two packages as that. Their
-  licences were read by hand. The app has to show both notices once it holds the library.
+  licences were read by hand. `scripts/rust_notices.py` names both, so that the app shows their notices.
