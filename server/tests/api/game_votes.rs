@@ -47,6 +47,12 @@ impl Scene {
         text(&self.send(&self.ann, self.vote()).await.ok(201)["id"])
     }
 
+    /// The same from Bob. Nobody sees reports about themselves, so Ann can hide this one.
+    async fn ask_as_bob(&self) -> String {
+        self.ann.give_role(&self.id, &self.bob, json!(["make_events"])).await;
+        text(&self.send(&self.bob, self.vote()).await.ok(201)["id"])
+    }
+
     async fn hide_voice(&self, from: &Client) {
         let path = format!("/channels/{}/overrides/members/{}", self.voice, from.id);
         self.ann.put(&path, json!({ "deny": ["view_channel"] })).await.ok(204);
@@ -753,4 +759,76 @@ async fn the_result_is_not_told_once_the_event_is_called_off(db: PgPool) {
     let shown = end(&s.ann, &message).await.ok(200)["game_vote"].clone();
     s.ann.delete(&format!("/events/{}", text(&shown["event_id"]))).await.ok(204);
     hears_of_no_notice(&mut connect(&s.bob).await).await;
+}
+
+#[sqlx::test]
+async fn a_lockdown_leaves_voting_to_moderators(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask().await;
+    choose(&s.bob, &message, json!([0]), json!([0])).await.ok(200);
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    let refused = choose(&s.cat, &message, json!([0]), json!([])).await.ok(403);
+    assert_eq!(refused["error"]["code"], "read_only");
+    // Taking it back is no writing.
+    choose(&s.bob, &message, json!([]), json!([])).await.ok(200);
+    choose(&s.bob, &message, json!([0]), json!([0])).await.ok(403);
+    s.ann.give_role(&s.id, &s.cat, json!(["manage_messages"])).await;
+    choose(&s.cat, &message, json!([0]), json!([])).await.ok(200);
+}
+
+/// Hides the message because of a report, and returns what shows it again.
+async fn hide(s: &Scene, message: &str) -> String {
+    let report = json!({ "message_id": message, "reason": "spam" });
+    let code = s.cat.post(&format!("/servers/{}/reports", s.id), report).await.ok(201);
+    let hidden = format!("/servers/{}/reports/{}/hidden", s.id, text(&code["code"]));
+    s.ann.put(&hidden, json!({})).await.ok(204);
+    hidden
+}
+
+#[sqlx::test]
+async fn one_that_was_hidden_comes_back_without_votes(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask_as_bob().await;
+    let before = card(&s.ann, &message).await;
+    choose(&s.cat, &message, json!([0]), json!([0])).await.ok(200);
+    let hidden = hide(&s, &message).await;
+    assert_eq!(card(&s.ann, &message).await, Value::Null);
+    choose(&s.cat, &message, json!([0]), json!([])).await.ok(404);
+    s.ann.delete(&hidden).await.ok(204);
+    assert_eq!(card(&s.ann, &message).await, before);
+
+    // The games and times are at the same places, and people can vote again.
+    choose(&s.cat, &message, json!([1]), json!([0])).await.ok(200);
+    let won = end(&s.bob, &message).await.ok(200)["game_vote"].clone();
+    assert_eq!((&won["state"], &won["game"]), (&json!("won"), &json!(1)));
+    s.ann.put(&hidden, json!({})).await.ok(204);
+    s.ann.delete(&hidden).await.ok(204);
+    let shown = card(&s.ann, &message).await;
+    for field in ["state", "game", "time", "event_id", "channel_id"] {
+        assert_eq!(shown[field], won[field], "{field}");
+    }
+
+    // The voice channel went meanwhile, and the event with it.
+    s.ann.put(&hidden, json!({})).await.ok(204);
+    s.ann.delete(&format!("/channels/{}", s.voice)).await.ok(204);
+    s.ann.delete(&hidden).await.ok(204);
+    let shown = card(&s.ann, &message).await;
+    assert_eq!((&shown["state"], &shown["event_id"]), (&json!("won"), &Value::Null));
+}
+
+#[sqlx::test]
+async fn a_tie_that_was_hidden_has_nothing_left_to_decide(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.ask_as_bob().await;
+    choose(&s.cat, &message, json!([0, 1]), json!([0])).await.ok(200);
+    let tied = end(&s.bob, &message).await.ok(200);
+    assert_eq!(tied["game_vote"]["state"], "tie");
+    let hidden = hide(&s, &message).await;
+    s.ann.delete(&hidden).await.ok(204);
+    let shown = card(&s.ann, &message).await;
+    assert_eq!(
+        (&shown["state"], &shown["reason"], &shown["tie"]),
+        (&json!("no_event"), &json!("no_votes"), &Value::Null)
+    );
 }

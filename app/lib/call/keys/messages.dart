@@ -146,6 +146,10 @@ abstract class MessageStore implements RustOpaqueInterface {
   /// until there is a new code.
   Future<bool> hasBackup({required String own});
 
+  /// Whether someone left or was taken out, and nobody has added them since. Then only the
+  /// person may add them again, whatever the server says.
+  Future<bool> hasLeft({required String conversation, required String userId});
+
   /// Whether the person approved this device of theirs before, with the same key.
   Future<bool> isKnown({required OfferedDevice device});
 
@@ -251,6 +255,11 @@ abstract class MessageStore implements RustOpaqueInterface {
     required List<String> ids,
   });
 
+  Future<Uint8List?> sealed({
+    required String conversation,
+    required String nonce,
+  });
+
   Future<List<FoundMessage>> search({required String words, required int most});
 
   Future<void> sendAnyway({
@@ -331,6 +340,14 @@ abstract class MessageStore implements RustOpaqueInterface {
   });
 
   Future<List<StartedGroup>> unanswered();
+
+  /// Messages with files, but no voice messages, the newest first. Fewer than `most` means
+  /// that there are no more.
+  Future<List<StoredMessage>> withFiles({
+    required String conversation,
+    PlatformInt64? before,
+    required int most,
+  });
 
   Future<void> writeDelete({
     required String conversation,
@@ -460,6 +477,10 @@ enum DeviceStanding {
   /// The same, and only comparing codes helps.
   onlyCodes,
   own,
+
+  /// This person left or was taken out, and is there again. Nothing is sent until the
+  /// person takes them out or lets them stay. Also for a verified device.
+  returned,
 
   /// Under the person's own name, and not approved. Nothing is sent.
   ownUnknown,
@@ -645,7 +666,7 @@ enum LineEventKind {
   out,
 }
 
-enum LineKind { proposal, commit, message, erased }
+enum LineKind { proposal, commit, message, erased, ended }
 
 /// A part of the locked backup that was loaded into a file.
 class LoadedPart {

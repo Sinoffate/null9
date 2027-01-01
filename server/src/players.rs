@@ -13,7 +13,7 @@ use std::{
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, types::JsonValue};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -151,6 +151,11 @@ impl Players {
             may_join: may_join(access, self.channel_id, self.group_id),
             channel_id: self.channel_id.filter(|id| access.can_view(*id)),
         };
+    }
+
+    /// Everything that whoever asked wrote.
+    pub fn written(&self) -> String {
+        self.game.clone()
     }
 
     /// What an app that does not know this shows, because it only knows the text of a message.
@@ -526,6 +531,7 @@ pub async fn answer(
         if access.timed_out_until.is_some() {
             return Err(Error::Forbidden("You can't do that during a timeout."));
         }
+        access.require_not_read_only(ask.text_channel)?;
         let group_id = ask.group_id.filter(|_| ask.makes_channel);
         if !may_join(&access, ask.channel_id, group_id) {
             return Err(Error::Forbidden("You may not join voice channels there."));
@@ -634,6 +640,48 @@ pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
         .bind(message_id)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// What it takes to ask again after a message was hidden. Nobody who is in, and no notices.
+pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {
+    let ask = sqlx::query_scalar("SELECT to_jsonb(a) FROM player_asks a WHERE message_id = $1");
+    Ok(ask.bind(message_id).fetch_optional(db).await?)
+}
+
+/// Takes what `put_away` returned. Only whoever asked is in again. If they left since, it is
+/// taken back, as it would have been then. The voice channel may be gone too. Lock the server
+/// first.
+pub async fn bring_back(db: &mut PgConnection, message_id: Uuid, ask: JsonValue) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO player_asks (message_id, places, starts_at, is_for_now, state, started_at,
+             makes_channel, channel_id, needs_channel, told_of_time)
+         SELECT $1, a.places, a.starts_at, a.is_for_now, a.state, a.started_at, a.makes_channel,
+             (SELECT id FROM channels WHERE id = a.channel_id), false, a.told_of_time
+         FROM jsonb_populate_record(NULL::player_asks, $2) a",
+    )
+    .bind(message_id)
+    .bind(ask)
+    .execute(&mut *db)
+    .await?;
+    let is_member = sqlx::query(
+        "INSERT INTO player_ask_people (message_id, server_id, user_id)
+         SELECT m.id, mb.server_id, mb.user_id FROM messages m
+         JOIN channels c ON c.id = m.channel_id
+         JOIN members mb ON mb.server_id = c.server_id AND mb.user_id = m.author_id
+         WHERE m.id = $1",
+    )
+    .bind(message_id)
+    .execute(&mut *db)
+    .await?;
+    if is_member.rows_affected() == 0 {
+        sqlx::query(
+            "UPDATE player_asks SET state = 'taken_back' WHERE message_id = $1 AND state = 'open'",
+        )
+        .bind(message_id)
+        .execute(db)
+        .await?;
+    }
     Ok(())
 }
 

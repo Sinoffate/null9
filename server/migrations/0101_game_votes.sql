@@ -62,3 +62,6 @@ CREATE TABLE game_vote_notices (
 );
 CREATE INDEX ON game_vote_notices (server_id, user_id);
 CREATE INDEX ON game_vote_notices (user_id);
+
+-- As `poll` there: the games, the times and the result, but not who voted.
+ALTER TABLE hidden_messages ADD COLUMN game_vote jsonb;

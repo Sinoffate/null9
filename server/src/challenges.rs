@@ -30,6 +30,73 @@ pub enum Purpose {
     Update(Uuid),
     /// Starting over with private messages, from this session.
     StartOver(Uuid),
+    /// Deleting the account, from this session.
+    Delete(Uuid),
+    /// Tying the account to the login service, from this session.
+    Tie(Uuid),
+    /// Letting a spare server take over. It has no sessions of its own.
+    TakeOver,
+    /// Giving a server to someone else, from this session.
+    GiveServer {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Deleting a server, from this session.
+    DeleteServer {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Asking a member of this server to be the stand-in, from this session.
+    PickStandIn {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Saying yes to that.
+    AcceptStandIn {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Stepping in for the owner.
+    StepIn {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Taking a server back from the stand-in who got it.
+    TakeBack {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+}
+
+impl Purpose {
+    /// The server that this changes.
+    pub fn server(self) -> Option<Uuid> {
+        match self {
+            Self::GiveServer { server_id, .. }
+            | Self::DeleteServer { server_id, .. }
+            | Self::PickStandIn { server_id, .. }
+            | Self::AcceptStandIn { server_id, .. }
+            | Self::StepIn { server_id, .. }
+            | Self::TakeBack { server_id, .. } => Some(server_id),
+            _ => None,
+        }
+    }
+
+    /// The session that wants to do this, if it is a serious step of a signed-in person.
+    pub fn step_of(self) -> Option<Uuid> {
+        match self {
+            Self::Change(id) | Self::Update(id) | Self::StartOver(id) | Self::Delete(id) => {
+                Some(id)
+            }
+            Self::GiveServer { session_id, .. }
+            | Self::DeleteServer { session_id, .. }
+            | Self::PickStandIn { session_id, .. }
+            | Self::AcceptStandIn { session_id, .. }
+            | Self::StepIn { session_id, .. }
+            | Self::TakeBack { session_id, .. } => Some(session_id),
+            Self::Add(_) | Self::Tie(_) | Self::SignIn | Self::TakeOver => None,
+        }
+    }
 }
 
 struct Waiting<T> {

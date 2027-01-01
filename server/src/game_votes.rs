@@ -14,7 +14,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, types::JsonValue};
 use time::{OffsetDateTime, UtcOffset};
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -181,6 +181,11 @@ impl GameVote {
 
     fn best_times(&self) -> Vec<usize> {
         winners(self.times.iter().map(|time| &time.votes))
+    }
+
+    /// Every game, as whoever made it wrote them.
+    pub fn written(&self) -> String {
+        self.games.iter().map(|game| format!("- {}\n", plain(&game.name))).collect()
     }
 
     /// What an app that does not know this shows, because it only knows the text of a message.
@@ -361,6 +366,9 @@ pub async fn choose(
     }
     if vote.state != Stage::Open {
         return Err(OVER);
+    }
+    if !takes_back {
+        access.require_not_read_only(message.channel_id)?;
     }
     for (chosen, options) in [(&body.games, vote.games.len()), (&body.times, vote.times.len())] {
         if options == 1 && !chosen.is_empty() {
@@ -637,6 +645,44 @@ pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
         .bind(message_id)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// What it takes to show a vote again after its message was hidden. No votes, and no notices.
+pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {
+    let vote = sqlx::query_scalar(
+        "SELECT to_jsonb(v) || jsonb_build_object('options',
+             (SELECT jsonb_agg(to_jsonb(o)) FROM game_vote_options o
+              WHERE o.message_id = v.message_id))
+         FROM game_votes v WHERE v.message_id = $1",
+    );
+    Ok(vote.bind(message_id).fetch_optional(db).await?)
+}
+
+/// Takes what `put_away` returned. A tie has no votes to decide between any more, so it ends
+/// without an event. The voice channel and the event may be gone since.
+pub async fn bring_back(db: &mut PgConnection, message_id: Uuid, vote: JsonValue) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO game_votes (message_id, channel_id, ends_at, state, reason, game, time, event_id)
+         SELECT $1, (SELECT id FROM channels WHERE id = v.channel_id), v.ends_at,
+             CASE WHEN v.state = 'tie' THEN 'no_event' ELSE v.state END,
+             CASE WHEN v.state = 'tie' THEN 'no_votes' ELSE v.reason END,
+             v.game, v.time, (SELECT id FROM planned_events WHERE id = v.event_id)
+         FROM jsonb_populate_record(NULL::game_votes, $2) v",
+    )
+    .bind(message_id)
+    .bind(&vote)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_vote_options (message_id, is_time, position, game, starts_at)
+         SELECT $1, o.is_time, o.position, o.game, o.starts_at
+         FROM jsonb_populate_recordset(NULL::game_vote_options, $2 -> 'options') o",
+    )
+    .bind(message_id)
+    .bind(&vote)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

@@ -187,6 +187,7 @@ async fn moderators_turn_a_banner_off_on_their_server(db: PgPool) {
 /// Whoever may delete the messages of others on the whole server gets it, and nobody else.
 #[sqlx::test(migrations = false)]
 async fn the_update_gives_moderators_the_new_permission(db: PgPool) {
+    crate::common::empty(&db).await;
     let (before, after): (Vec<_>, Vec<_>) =
         null9_server::MIGRATOR.iter().partition(|m| m.version < 66);
     for migration in before {

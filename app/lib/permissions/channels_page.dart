@@ -11,6 +11,7 @@ import 'navigation.dart';
 import 'override_editor.dart';
 import 'parts.dart';
 import 'place_dialogs.dart';
+import 'place_roles.dart';
 import 'ranks.dart';
 
 /// What roles and people can do in one channel or group.
@@ -20,11 +21,13 @@ class ChannelsPage extends StatelessWidget {
     required this.session,
     this.place,
     this.subject,
+    this.held,
   });
 
   final Session session;
   final Place? place;
   final Subject? subject;
+  final PlaceRole? held;
 
   @override
   Widget build(BuildContext context) {
@@ -51,11 +54,11 @@ class ChannelsPage extends StatelessWidget {
       for (final place in places)
         if (place != open) place,
     ];
-    // What a channel that follows its group says is the group's.
+    // What a place that follows a group says is the group's.
     final canCopy =
         session.server!.hasPermissionParts &&
         others.isNotEmpty &&
-        !(session.channelOf(open.id)?.followsGroup ?? false);
+        !session.isFollowing(open);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
@@ -121,6 +124,7 @@ class ChannelsPage extends StatelessWidget {
           session: session,
           place: open,
           subject: subject,
+          held: held,
         ),
       ],
     );
@@ -136,13 +140,17 @@ class PlaceName extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final channel = session.channelOf(place.id);
+    final group = session.groupOf(place.isGroup ? place.id : channel?.groupId);
+    final depth =
+        (group != null && !place.isGroup ? 1 : 0) +
+        (group?.parentId == null ? 0 : 1);
     final icon = place.isGroup
         ? Icons.folder_outlined
         : channel?.kind == ChannelKind.voice
         ? Icons.volume_up_outlined
         : Icons.tag;
     return Padding(
-      padding: EdgeInsets.only(left: channel?.groupId == null ? 0 : 20),
+      padding: EdgeInsets.only(left: 20.0 * depth),
       child: Row(
         spacing: 8,
         children: [
@@ -153,6 +161,10 @@ class PlaceName extends StatelessWidget {
                 session.nameOfPlace(place) ?? '',
                 if (place.isGroup) '(group)',
               ].join(' '),
+              // The indent tells the rest to those who see it.
+              semanticsLabel: place.isGroup && group?.parentId != null
+                  ? '${session.pathOf(group!)} (group)'
+                  : null,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -168,42 +180,58 @@ class _PlacePermissions extends StatelessWidget {
     required this.session,
     required this.place,
     required this.subject,
+    required this.held,
   });
 
   final Session session;
   final Place place;
   final Subject? subject;
+  final PlaceRole? held;
 
   Future<void> _change(
-    BuildContext context,
-    ChannelChange change, {
+    BuildContext context, {
+    required bool follows,
     required String title,
   }) async {
     final api = session.api.permissions;
+    final serverId = session.serverId!;
+    final channel = ChannelChange(followsGroup: follows);
+    final group = GroupChange(followsParent: follows);
     final isSaved = await confirmChange(
       context,
       session,
       title: title,
-      attempt: () => api.tryChannel(place.id, change),
-      save: (check) => api.saveChannel(place.id, change, check: check),
+      attempt: () => place.isGroup
+          ? api.tryGroup(serverId, place.id, group)
+          : api.tryChannel(place.id, channel),
+      save: (check) => place.isGroup
+          ? api.saveGroup(serverId, place.id, group, check: check)
+          : api.saveChannel(place.id, channel, check: check),
     );
     if (isSaved) await session.reload();
   }
 
   Widget? _following(BuildContext context) {
     final channel = session.channelOf(place.id);
-    final groupId = channel?.groupId;
-    if (channel == null || groupId == null) return null;
+    final groupId = place.isGroup
+        ? session.groupOf(place.id)?.parentId
+        : channel?.groupId;
+    if (groupId == null) return null;
+    final name = session.nameOfPlace(place);
+    final what = place.isGroup ? 'group' : 'channel';
     // Someone may see the channel but not the group's name.
     final group = session.groupOf(groupId)?.name ?? 'its group';
     final mayChange =
-        channel.may('manage_channels') && channel.temporary == null;
+        session.heldIn(place).contains('manage_channels') &&
+        channel?.temporary == null;
     final groupPlace = Place.group(groupId);
-    return channel.followsGroup
+    return session.isFollowing(place)
         ? _Banner(
             icon: Icons.link,
-            title: 'This channel follows $group.',
-            text: "Its permissions change whenever the group's do.",
+            title: 'This $what follows $group.',
+            text: place.isGroup
+                ? 'Its permissions change whenever those of $group do.'
+                : "Its permissions change whenever the group's do.",
             buttons: [
               if (session.manageablePlaces.contains(groupPlace))
                 OutlinedButton(
@@ -216,8 +244,8 @@ class _PlacePermissions extends StatelessWidget {
                 OutlinedButton(
                   onPressed: () => _change(
                     context,
-                    const ChannelChange(followsGroup: false),
-                    title: 'Give ${channel.name} its own settings?',
+                    follows: false,
+                    title: 'Give $name its own settings?',
                   ),
                   child: const Text('Give it its own settings'),
                 ),
@@ -225,7 +253,7 @@ class _PlacePermissions extends StatelessWidget {
           )
         : _Banner(
             icon: Icons.link_off,
-            title: 'This channel has its own settings.',
+            title: 'This $what has its own settings.',
             text: 'Changes to $group do not reach it.',
             buttons: [
               if (mayChange &&
@@ -233,7 +261,7 @@ class _PlacePermissions extends StatelessWidget {
                 OutlinedButton(
                   onPressed: () => _change(
                     context,
-                    const ChannelChange(followsGroup: true),
+                    follows: true,
                     title: 'Follow $group again?',
                   ),
                   child: Text('Follow $group again'),
@@ -252,7 +280,7 @@ class _PlacePermissions extends StatelessWidget {
       session,
       title: 'Make an exception for someone',
       where: (id) =>
-          session.outranks(Subject.person(id)) &&
+          session.outranksIn(place, Subject.person(id)) &&
           !overrides.any((entry) => entry.subject == Subject.person(id)),
     );
     if (userId != null) open(ChannelsPlace(place, Subject.person(userId)));
@@ -261,13 +289,15 @@ class _PlacePermissions extends StatelessWidget {
   Widget _subjects(
     BuildContext context,
     List<PermissionOverride> overrides,
-    Subject open,
+    Subject? open,
     bool isFollowing,
   ) {
     final people = [
       for (final entry in overrides)
         if (entry.subject.isPerson) entry.subject,
-      if (open.isPerson && !overrides.any((entry) => entry.subject == open))
+      if (open != null &&
+          open.isPerson &&
+          !overrides.any((entry) => entry.subject == open))
         open,
     ];
     Widget row(Subject subject) {
@@ -309,7 +339,7 @@ class _PlacePermissions extends StatelessWidget {
             child: Text('None'),
           ),
         const SizedBox(height: 12),
-        if (session.myRank == 0)
+        if (session.rankIn(place, session.account.id) == 0)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Muted(
@@ -324,14 +354,67 @@ class _PlacePermissions extends StatelessWidget {
               child: const Text('Add a person'),
             ),
           ),
+        if (session.server!.knowsPlaceRoles) ..._heldHere(context, heading),
       ],
     );
+  }
+
+  /// The people with a role only here, or in the group that the channel follows.
+  List<Widget> _heldHere(
+    BuildContext context,
+    Widget Function(String text) heading,
+  ) {
+    final all = session.heldOnlyIn(place);
+    final places = [
+      place,
+      if (session.channelOf(place.id) case Channel(
+        followsGroup: true,
+        :final groupId?,
+      ))
+        Place.group(groupId),
+    ].where(session.mayGiveSomeIn).toList();
+    return [
+      const SizedBox(height: 18),
+      heading('People with a role only here'),
+      for (final one in all)
+        PickRow(
+          title: session.nameOf(one.userId),
+          detail: [
+            session.roleName(one.roleId),
+            if (one.place != place)
+              'From the group ${session.nameOfPlace(one.place) ?? 'it follows'}',
+          ].join('. '),
+          leading: Avatar(
+            id: one.userId,
+            name: session.nameOf(one.userId),
+            size: 24,
+          ),
+          isSelected: one == held,
+          onTap: () =>
+              ServerNavigation.of(context)(ChannelsPlace.held(place, one)),
+        ),
+      if (all.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Text('Nobody'),
+        ),
+      if (places.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () => givePlaceRole(context, session, places: places),
+            child: const Text('Give a role here'),
+          ),
+        ),
+      ],
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final server = session.server!;
-    final isFollowing = session.channelOf(place.id)?.followsGroup ?? false;
+    final isFollowing = session.isFollowing(place);
     final everyone = server.roles.where((role) => role.isEveryone).firstOrNull;
     if (everyone == null) return const SizedBox.shrink();
     return Column(
@@ -339,25 +422,36 @@ class _PlacePermissions extends StatelessWidget {
       spacing: 24,
       children: [
         ?_following(context),
-        if (place.isGroup) _groupNote(server),
+        if (place.isGroup) _groupNote(),
         Loaded(
           load: () => session.api.permissions.overrides(server.id, place),
           version: (server.id, server.seq),
           builder: (context, overrides, reload) {
             final open = subject ?? Subject.role(everyone.id);
+            // It may have been taken away meanwhile.
+            final held = session.heldOnlyIn(place).contains(this.held)
+                ? this.held
+                : null;
             return ListAndDetail(
-              list: _subjects(context, overrides, open, isFollowing),
-              detail: OverrideEditor(
-                key: ValueKey(open),
-                session: session,
-                place: place,
-                saved: overrides.firstWhere(
-                  (entry) => entry.subject == open,
-                  orElse: () => PermissionOverride(open),
-                ),
-                onSaved: reload,
+              list: _subjects(
+                context,
+                overrides,
+                held == null ? open : null,
+                isFollowing,
               ),
-              isDetailChosen: subject != null,
+              detail: held != null
+                  ? PlaceRoleView(session: session, held: held)
+                  : OverrideEditor(
+                      key: ValueKey(open),
+                      session: session,
+                      place: place,
+                      saved: overrides.firstWhere(
+                        (entry) => entry.subject == open,
+                        orElse: () => PermissionOverride(open),
+                      ),
+                      onSaved: reload,
+                    ),
+              isDetailChosen: subject != null || held != null,
               backText: 'All roles and people',
               onBack: () => ServerNavigation.of(context)(ChannelsPlace(place)),
             );
@@ -367,20 +461,20 @@ class _PlacePermissions extends StatelessWidget {
     );
   }
 
-  Widget _groupNote(ServerDetails server) {
-    final inside = [
-      for (final channel in server.channels)
-        if (channel.groupId == place.id) channel,
-    ];
+  Widget _groupNote() {
+    final inside = [...session.channelsUnder(place.id)];
+    final groups = session.server!.groupsIn(place.id);
     String names(bool follows) => listed([
-      for (final channel in inside)
-        if (channel.followsGroup == follows) channel.name,
+      for (final group in groups)
+        if (group.followsParent == follows) 'the group ${group.name}',
+      for (final (channel, isReached) in inside)
+        if (isReached == follows) channel.name,
     ]);
     final following = names(true), own = names(false);
     return Muted(
       [
         following.isEmpty
-            ? 'No channel follows this group.'
+            ? 'Nothing follows this group.'
             : 'Followed by $following.',
         if (own.isNotEmpty) 'With their own settings: $own.',
         "Channels you can't see are not listed.",
