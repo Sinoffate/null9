@@ -48,6 +48,7 @@ mod decisions;
 pub mod deletion;
 mod dice;
 mod direct;
+mod directors;
 mod emoji;
 pub mod error;
 pub mod events;
@@ -165,6 +166,7 @@ pub struct Shared {
     rounds: rounds::Rounds,
     tables: table::Tables,
     signs: call_signs::Signs,
+    directors: directors::Directors,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -198,6 +200,7 @@ impl App {
             rounds: rounds::Rounds::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
+            directors: directors::Directors::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -279,6 +282,7 @@ pub async fn serve(
     background.spawn(direct::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
     background.spawn(rounds::watch(app.clone()));
+    background.spawn(directors::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
@@ -491,6 +495,8 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/call/director", put(directors::start).delete(directors::stop))
+        .route("/channels/{channel}/call/director/streams", put(directors::choose))
         .route("/channels/{channel}/round", get(rounds::get))
         .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
         .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))

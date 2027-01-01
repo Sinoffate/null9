@@ -123,6 +123,15 @@ ended. The app makes it with `POST /channels/{channel}/streams` and ends it with
 group in that channel for a minute, or when the channel is deleted. The page lists the
 running ones, then those that ended.
 
+## One person picks what is large
+
+Someone in the call can [direct](server-api.md#directing-the-streams): they pick one of the running streams, and it is large for
+everyone who chose to follow. This gives nobody a right to watch. Each follower's app asks for that stream as it would without a
+director, so the person who streams sees them among the viewers and can take them out.
+
+The server and everyone who sees the channel know who directs and what they picked. Nobody is told who follows, but whoever
+streams sees who starts to watch when.
+
 ## The chat
 
 **A stream's chat is a thread.** Making a stream also makes the message that the thread hangs

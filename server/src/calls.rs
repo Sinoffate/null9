@@ -53,6 +53,9 @@ pub struct Call {
     /// calls of guests, who have neither.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_signs: bool,
+    /// The same for directing the streams of the channel.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_directors: bool,
     /// The kinds of rounds that this server knows. Left out in the same cases.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     rounds: &'static [&'static str],
@@ -121,6 +124,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
+    call.has_directors = true;
     call.rounds = rounds::KINDS;
     Ok(Json(call))
 }
@@ -155,7 +159,15 @@ fn let_in(
     };
     let token = media::sign(config, &grant)?;
     let url = config.public_url.clone();
-    Ok(Call { url, room, token, screen_limits: None, has_signs: false, rounds: &[] })
+    Ok(Call {
+        url,
+        room,
+        token,
+        screen_limits: None,
+        has_signs: false,
+        has_directors: false,
+        rounds: &[],
+    })
 }
 
 /// The same for a guest, for the only call that they may be in.

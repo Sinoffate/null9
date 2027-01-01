@@ -794,6 +794,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
     app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
     app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
+    app.directors.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {

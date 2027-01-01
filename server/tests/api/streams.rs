@@ -12,7 +12,7 @@ use crate::{
     watch::End,
 };
 
-async fn start(who: &Client, channel: &str, title: &str) -> Value {
+pub async fn start(who: &Client, channel: &str, title: &str) -> Value {
     who.post(&format!("/channels/{channel}/streams"), stream(title)).await.ok(201)
 }
 
@@ -20,7 +20,7 @@ fn stream(title: &str) -> Value {
     json!({ "title": title, "nonce": uuid::Uuid::new_v4() })
 }
 
-async fn end(who: &Client, stream: &Value) -> u16 {
+pub async fn end(who: &Client, stream: &Value) -> u16 {
     who.post(&format!("/streams/{}/end", text(&stream["id"])), Value::Null).await.status
 }
 
@@ -270,7 +270,7 @@ impl Outside {
     }
 }
 
-fn outside(stream: &Value) -> Value {
+pub fn outside(stream: &Value) -> Value {
     json!({ "stream_id": stream["id"], "outside": true })
 }
 

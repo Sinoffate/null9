@@ -28,6 +28,7 @@ use crate::{
     batches::Batch,
     counters,
     direct::{self, News},
+    directors::{self, Directed},
     error::{Error, Result},
     events::{self, Personal, Wake},
     health, keys,
@@ -109,6 +110,10 @@ enum ToApp {
     },
     /// Everyone talking in the calls of this server, replacing what was sent before.
     Talking { server_id: Uuid, channels: Arc<Talkers> },
+    /// Who directs the streams of each voice channel of this server, and which one is large,
+    /// replacing what was sent before. Apps take anything whose type starts with "direct" to be
+    /// about private messages, so this one must not.
+    StreamDirectors { server_id: Uuid, channels: Arc<Directed> },
     /// How the connections of the people in calls do, replacing what was sent before. Only
     /// for the owner and administrators.
     Connections { server_id: Uuid, channels: Arc<Qualities> },
@@ -250,6 +255,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut presence = app.presence.subscribe();
     let mut talkers = app.talkers.subscribe();
     let mut qualities = app.qualities.subscribe();
+    let mut directors = app.directors.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut rounds = app.rounds.subscribe();
@@ -270,6 +276,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         present: HashMap::new(),
         talkers: HashMap::new(),
         qualities: HashMap::new(),
+        directed: HashMap::new(),
         warnings: Arc::default(),
     };
     let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
@@ -337,6 +344,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 Ok(()) = qualities.changed() => {
                     feed.update_qualities().await?;
+                }
+                Ok(()) = directors.changed() => {
+                    feed.update_directors().await?;
                 }
                 Ok(()) = warnings.changed() => {
                     feed.update_warnings().await?;
@@ -432,6 +442,8 @@ struct Feed {
     talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
     /// The same for how the connections of people in calls do.
     qualities: HashMap<Uuid, (Arc<Qualities>, Arc<Qualities>)>,
+    /// The same for who directs streams.
+    directed: HashMap<Uuid, (Arc<Directed>, Arc<Directed>)>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
 }
@@ -476,6 +488,7 @@ impl Feed {
         self.update_presence().await?;
         self.update_talkers().await?;
         self.update_qualities().await?;
+        self.update_directors().await?;
         self.show_standing().await?;
         self.update_warnings().await?;
         self.tell_devices().await
@@ -607,6 +620,50 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Connections { server_id, channels: seen }).await
+    }
+
+    /// Tells the app who directs streams, in each server where that changed.
+    async fn update_directors(&mut self) -> Result<(), End> {
+        let everywhere = self.app.directors.now();
+        let servers: Vec<Uuid> = self.cursors.keys().copied().collect();
+        for id in servers {
+            let all = everywhere.get(&id).cloned().unwrap_or_default();
+            let is_same = match self.directed.get(&id) {
+                Some((before, _)) => Arc::ptr_eq(before, &all),
+                None => all.is_empty(),
+            };
+            if is_same {
+                continue;
+            }
+            // Someone who just left hears about that from `update`.
+            if let Some(access) = self.current_access(id).await? {
+                self.show_directors(all, &access).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn show_directors(&mut self, all: Arc<Directed>, access: &Access) -> Result<(), End> {
+        let server_id = access.server_id;
+        let mut seen = directors::seen_by(&all, access);
+        let before = self.directed.get(&server_id).map(|(_, seen)| Arc::clone(seen));
+        let before = before.unwrap_or_default();
+        // What hid a channel goes with it. So one that they didn't see before only counts if it
+        // is still there after `access` was read.
+        let new: Vec<Uuid> = seen.keys().filter(|id| !before.contains_key(id)).copied().collect();
+        if !new.is_empty() {
+            let there: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM channels WHERE id = ANY($1)")
+                .bind(&new)
+                .fetch_all(&self.app.db)
+                .await?;
+            seen.retain(|id, _| !new.contains(id) || there.contains(id));
+        }
+        let seen = Arc::new(seen);
+        self.directed.insert(server_id, (all, Arc::clone(&seen)));
+        if before == seen {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::StreamDirectors { server_id, channels: seen }).await
     }
 
     /// What the person may do, as of the last event that they heard of. `update` hears of every
@@ -823,6 +880,9 @@ impl Feed {
             if recheck && let Some((all, _)) = self.qualities.get(&server_id) {
                 self.show_qualities(Arc::clone(all), &access).await?;
             }
+            if recheck && let Some((all, _)) = self.directed.get(&server_id) {
+                self.show_directors(Arc::clone(all), &access).await?;
+            }
             if !batch.is_full() {
                 return Ok(());
             }
@@ -865,13 +925,15 @@ impl Feed {
         // It may have been looked at already, before the person had joined.
         self.update_presence().await?;
         self.update_talkers().await?;
-        self.update_qualities().await
+        self.update_qualities().await?;
+        self.update_directors().await
     }
 
     async fn leave(&mut self, server_id: Uuid) -> Result<(), End> {
         self.present.remove(&server_id);
         self.talkers.remove(&server_id);
         self.qualities.remove(&server_id);
+        self.directed.remove(&server_id);
         self.access.remove(&server_id);
         self.cursors.remove(&server_id);
         self.wire.send(&ToApp::Removed { server_id }).await
