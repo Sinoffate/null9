@@ -367,13 +367,22 @@ impl Media {
 
     /// Sets what a device may send. LiveKit ends whatever it no longer may.
     pub async fn limit(&self, device: &Device, sources: &[&str]) -> Result<()> {
+        self.set_rights(device, sources, true).await
+    }
+
+    /// Leaves a share only its picture, as if its token had never been for sound.
+    pub async fn silence_share(&self, device: &Device) -> Result<()> {
+        self.set_rights(device, &SHARE_SOURCES, false).await
+    }
+
+    async fn set_rights(&self, device: &Device, sources: &[&str], can_hear: bool) -> Result<()> {
         let names: Vec<String> = sources.iter().map(|s| s.to_uppercase()).collect();
         let body = json!({
             "room": device.channel_id,
             "identity": device.identity,
-            // The same as in the token that `calls::join` makes.
+            // The same as in the token that `calls` makes.
             "permission": {
-                "can_subscribe": true,
+                "can_subscribe": can_hear,
                 "can_publish": !sources.is_empty(),
                 "can_publish_data": false,
                 "can_publish_sources": names,

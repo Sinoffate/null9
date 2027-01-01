@@ -22,7 +22,7 @@ use crate::{
     content::{self, Content, key},
     copies::{About, Head, Line, Place, Writer, check_number, read_line, read_lines},
     error::{Error, Result},
-    news::Hole,
+    news::{Hole, NewsLine},
     ranges::Ranges,
     sealed_file::{Opener, Sealer},
     store::{Change, kind_text},
@@ -212,7 +212,7 @@ struct Making {
     writer: Writer,
     numbers: Numbers,
     deleted: Numbers,
-    has_messages: bool,
+    has_lines: bool,
 }
 
 impl Making {
@@ -221,12 +221,12 @@ impl Making {
         let mut writer = Writer::new(&path, Sealer::for_backup(key, Use::Part)?)?;
         writer.line(&Head::new())?;
         let (numbers, deleted) = Default::default();
-        Ok(Self { path, writer, numbers, deleted, has_messages: false })
+        Ok(Self { path, writer, numbers, deleted, has_lines: false })
     }
 
     /// Puts it with the others, unless there is nothing in it.
     fn finish(mut self, made: &mut Vec<(DraftPart, Part)>) -> Result<()> {
-        if !self.has_messages {
+        if !self.has_lines {
             return fs::remove_file(&self.path).map_err(|_| Error::Storage);
         }
         self.writer.raw(&fill(self.writer.size()))?;
@@ -250,6 +250,25 @@ impl Making {
 }
 
 impl Change<'_> {
+    /// Ends what this part has of a conversation: `numbers`, and who came or went in them.
+    fn cover(
+        &self,
+        making: &mut Making,
+        id: Uuid,
+        numbers: &Ranges,
+        deleted: &Ranges,
+    ) -> Result<()> {
+        for range in numbers.iter() {
+            self.pack_news(id, range, |line| {
+                making.has_lines = true;
+                making.writer.line(line)
+            })?;
+        }
+        add(&mut making.deleted, id, &deleted.shared(numbers));
+        add(&mut making.numbers, id, numbers);
+        Ok(())
+    }
+
     /// Whether these are the words of a device that the person approved.
     fn is_own_word(&self, user: Uuid, key: &[u8]) -> Result<bool> {
         Ok(user == self.me.identity.user && self.is_own(key)?)
@@ -506,6 +525,10 @@ impl Change<'_> {
                     has_new = true;
                     Ok(())
                 })?;
+                self.pack_news(id, range, |_| {
+                    has_new = true;
+                    Ok(())
+                })?;
             }
         }
         Ok(BackupPlan { again: self.parts_again(&index)?.concat(), has_new })
@@ -563,7 +586,7 @@ impl Change<'_> {
                     &mut making,
                 )?;
             }
-            making.has_messages = true;
+            making.has_lines = true;
             making.finish(&mut made)?;
         }
 
@@ -581,20 +604,18 @@ impl Change<'_> {
             for range in new.clone().iter() {
                 self.pack_messages(id, range, |line| {
                     making.writer.line(line)?;
-                    making.has_messages = true;
+                    making.has_lines = true;
                     if making.writer.size() < PART {
                         return Ok(());
                     }
                     let packed = new.shared(&Ranges::one(1, line.number));
-                    add(&mut making.deleted, id, &deleted.shared(&packed));
-                    add(&mut making.numbers, id, &packed);
+                    self.cover(&mut making, id, &packed, &deleted)?;
                     new = new.without(&packed);
                     std::mem::replace(&mut making, begin()?).finish(&mut made)?;
                     if new.is_empty() { Ok(()) } else { making.writer.line(&about) }
                 })?;
             }
-            add(&mut making.deleted, id, &deleted.shared(&new));
-            add(&mut making.numbers, id, &new);
+            self.cover(&mut making, id, &new, &deleted)?;
         }
         making.finish(&mut made)?;
         Ok(made)
@@ -703,6 +724,14 @@ impl Change<'_> {
                 }
                 taken.new += u64::from(self.take_line(place, &line)?);
                 taken.newest = taken.newest.max(Some(line.sent_at));
+            } else if line.get("news").is_some() {
+                let line: NewsLine = read_line(line)?;
+                let id = line.conversation_id;
+                let place = places.get(&id).ok_or(Error::Damaged)?;
+                if !part.numbers.get(&id).is_some_and(|numbers| numbers.has(line.number)) {
+                    return Err(Error::Damaged);
+                }
+                self.take_news(place, &line)?;
             } else if line.get("kind").is_some() {
                 let mut about: About = read_line(line)?;
                 let id = about.conversation_id;
@@ -724,6 +753,7 @@ impl Change<'_> {
             }
             Ok(())
         })?;
+        self.settle_returned(places.values())?;
         Ok(taken)
     }
 }

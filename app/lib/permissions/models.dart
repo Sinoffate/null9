@@ -154,6 +154,34 @@ class Place implements Movable {
   int get hashCode => Object.hash(id, isGroup);
 }
 
+/// A role that someone holds in one channel or group only.
+@immutable
+class PlaceRole {
+  const PlaceRole(this.place, {required this.userId, required this.roleId});
+
+  PlaceRole.fromJson(Json json)
+    : place = switch (json['group_id']) {
+        final String groupId => Place.group(groupId),
+        _ => Place.channel(json['channel_id'] as String),
+      },
+      userId = json['user_id'] as String,
+      roleId = json['role_id'] as String;
+
+  final Place place;
+  final String userId;
+  final String roleId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaceRole &&
+      other.place == place &&
+      other.userId == userId &&
+      other.roleId == roleId;
+
+  @override
+  int get hashCode => Object.hash(place, userId, roleId);
+}
+
 /// What a role or person is allowed or denied in one place. Anything in neither
 /// set is not set there.
 @immutable

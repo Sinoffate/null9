@@ -74,6 +74,8 @@ it on beyond what GitHub's terms allow.
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
+| How signing in with the host's own login service looks | [Screens for your own login service](docs/design/own-login-screens.md) |
+| How asking the host's own AI looks | [Screens for asking your own AI](docs/design/own-ai-screens.md) |
 | How finding out why a call sounds bad, car mode and planned streams look | [Screens for bad sound, car mode and planned streams](docs/design/third-calls-and-streams-screens.md) |
 | How long pastes, decisions, finding a time, forms, saving a channel and the check before an update look | [Screens for everyday tools](docs/design/everyday-tool-screens.md) |
 | How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |

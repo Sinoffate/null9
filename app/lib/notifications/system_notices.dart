@@ -7,6 +7,7 @@ class Notice {
     this.alerts = true,
     this.isPrivate = true,
     this.lockedTitle,
+    this.lockedBody,
     this.isSilent = false,
     this.actions = const [],
   });
@@ -23,8 +24,12 @@ class Notice {
   /// for words that name nobody and no channel.
   final bool isPrivate;
 
-  /// What a locked phone shows in place of the words. Null for a new message.
+  /// All that a locked phone shows while it hides the words. It names nobody and no
+  /// channel. Null for a new message.
   final String? lockedTitle;
+
+  /// Takes the place of [body] on a locked phone that shows the words. Null for [body].
+  final String? lockedBody;
 
   /// Whether it never makes a sound or lights up a dark screen, on a computer too.
   final bool isSilent;
