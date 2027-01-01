@@ -131,6 +131,16 @@ void main() {
         details: change('color', '#00ff7f', null),
       ): 'changed the role Moderator: took its color away',
       entry(
+        'role_updated',
+        role: 'mod',
+        details: change('hidden_in_list', false, true),
+      ): 'changed the role Moderator: hid it in the people list',
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: change('hidden_in_list', true, false),
+      ): 'changed the role Moderator: showed it in the people list',
+      entry(
         'channel_updated',
         channel: 'room',
         details: change('follows_group', false, true),

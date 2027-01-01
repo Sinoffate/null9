@@ -15,17 +15,24 @@ use uuid::Uuid;
 use crate::{
     App, access,
     auth::Caller,
+    bingo::{self, Bingo},
     error::{Error, Result},
     extract::{Json, Path},
+    four::{self, Four},
     permissions::Permissions,
+    pick_ban::{self, PickBan},
+    quiz::{self, Quiz},
     secret_roles::{self, NewGame, SecretRoles},
     wheel::{self, NewEntry, ShownWheel, Wheel},
 };
 
+pub mod games;
+
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] = &["ready_check", "wheel", "secret_roles"];
+pub const KINDS: &[&str] =
+    &["ready_check", "wheel", "four_in_a_row", "quiz", "bingo", "pick_and_ban", "secret_roles"];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
 /// Everything else goes away after this long without a move.
@@ -60,13 +67,28 @@ enum Kind {
         people: BTreeMap<Uuid, bool>,
     },
     Wheel(Wheel),
+    FourInARow(Four),
+    Quiz(Quiz),
+    Bingo(Bingo),
+    PickAndBan(PickBan),
     SecretRoles(SecretRoles),
+}
+
+impl Kind {
+    fn secret_roles(&mut self) -> Result<&mut SecretRoles> {
+        match self {
+            Kind::SecretRoles(game) => Ok(game),
+            _ => Err(OVER),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Ended {
     EveryoneReady,
+    /// All questions of a quiz were asked, or all of pick and ban is settled.
+    Finished,
     TimeUp,
     /// By someone, or because too few people were left.
     Stopped,
@@ -95,6 +117,10 @@ pub struct Shown {
 enum ShownKind {
     ReadyCheck { people: Vec<Answer> },
     Wheel(ShownWheel),
+    FourInARow(four::Shown),
+    Quiz(quiz::Shown),
+    Bingo(bingo::Shown),
+    PickAndBan(pick_ban::Shown),
     SecretRoles(secret_roles::Shown),
 }
 
@@ -149,27 +175,19 @@ impl Round {
         }
     }
 
-    fn secret_roles(user_id: Uuid, name: &str, game: SecretRoles, now: Instant) -> Self {
+    fn game(user_id: Uuid, text: String, kind: Kind, now: Instant) -> Self {
         Self {
             id: Uuid::new_v4(),
             started_by: user_id,
-            text: format!("{name} asks who plays a game with secret roles. Update Null9 to join."),
-            // The game knows better. See `ends_at()`.
+            text,
             ends_at: now + WITHOUT_A_MOVE,
             ended: None,
             ended_by: None,
-            kind: Kind::SecretRoles(game),
+            kind,
         }
     }
 
-    fn ends_at(&self, now: Instant) -> Instant {
-        match &self.kind {
-            Kind::SecretRoles(game) => game.ends_at(now),
-            _ => self.ends_at,
-        }
-    }
-
-    /// Everyone in a call may see all of a ready check and a wheel. Kinds with secrets leave them out here.
+    /// Kinds with secrets leave them out here. Of the others, everyone in a call may see all.
     fn seen_by(&self, user_id: Uuid, now: Instant) -> Shown {
         let kind = match &self.kind {
             Kind::ReadyCheck { people } => ShownKind::ReadyCheck {
@@ -179,26 +197,40 @@ impl Round {
                     .collect(),
             },
             Kind::Wheel(wheel) => ShownKind::Wheel(wheel.show(now)),
+            Kind::FourInARow(four) => ShownKind::FourInARow(four.seen(now)),
+            Kind::Quiz(quiz) => ShownKind::Quiz(quiz.seen_by(user_id, now)),
+            Kind::Bingo(bingo) => ShownKind::Bingo(bingo.seen_by(user_id, now)),
+            Kind::PickAndBan(game) => ShownKind::PickAndBan(game.seen_by(user_id, now)),
             Kind::SecretRoles(game) => {
                 ShownKind::SecretRoles(game.show(user_id, now, self.ended.is_some()))
             }
+        };
+        let seconds_left = match &self.kind {
+            // Each step has a time of its own, which the game keeps.
+            Kind::PickAndBan(game) => game.seconds_left(now),
+            Kind::SecretRoles(game) => game.ends_at(now).saturating_duration_since(now).as_secs(),
+            _ => self.ends_at.saturating_duration_since(now).as_secs(),
         };
         Shown {
             id: self.id,
             started_by: self.started_by,
             text: self.text.clone(),
-            seconds_left: self.ends_at(now).saturating_duration_since(now).as_secs(),
+            seconds_left,
             ended: self.ended,
             ended_by: self.ended_by,
             kind,
         }
     }
 
-    /// Adds whoever came and takes out whoever left. Answers whether that changed anything.
+    /// Notices who came, who left and what time it is. Answers whether that changed anything.
     fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
         let people = match &mut self.kind {
             Kind::ReadyCheck { people } => people,
             Kind::Wheel(_) => return false,
+            Kind::FourInARow(four) => return four.follow(here, now),
+            Kind::Quiz(quiz) => return quiz.follow(here, now),
+            Kind::Bingo(bingo) => return bingo.follow(here, now),
+            Kind::PickAndBan(game) => return game.follow(here, now),
             Kind::SecretRoles(game) => return game.follow(here, now),
         };
         let before = people.len();
@@ -233,11 +265,10 @@ impl Round {
         Ok(true)
     }
 
-    fn game(&mut self) -> Result<&mut SecretRoles> {
-        match &mut self.kind {
-            Kind::SecretRoles(game) => Ok(game),
-            _ => Err(OVER),
-        }
+    /// Whether this person may end it without the permission to move people.
+    fn may_be_ended_by(&self, user_id: Uuid) -> bool {
+        let is_judge = matches!(&self.kind, Kind::Bingo(bingo) if bingo.is_judge(user_id));
+        self.started_by == user_id || is_judge
     }
 
     /// Why it is over, if it is.
@@ -247,6 +278,10 @@ impl Round {
             Kind::ReadyCheck { people } if people.values().all(|ready| *ready) => {
                 Some(Ended::EveryoneReady)
             }
+            Kind::Quiz(quiz) if quiz.is_finished() => Some(Ended::Finished),
+            // Whoever asks was gone for too long.
+            Kind::Quiz(quiz) if quiz.is_over() => Some(Ended::Stopped),
+            Kind::PickAndBan(game) => game.is_done().then_some(Ended::Finished),
             Kind::SecretRoles(game) => game.end(now).map(|end| match end {
                 secret_roles::End::TimeUp => Ended::TimeUp,
                 secret_roles::End::LeaderGone => Ended::LeaderGone,
@@ -317,6 +352,10 @@ impl Rounds {
         let round = all.get_mut(&channel_id).ok_or(OVER)?;
         let changed = change(round)?;
         round.ended = round.ended.or_else(|| round.end(now));
+        if let (Some(_), Kind::Quiz(quiz)) = (round.ended, &mut round.kind) {
+            // However it ended, the last news has the points.
+            quiz.end(now);
+        }
         if changed || round.ended.is_some() {
             self.tell(channel_id, round);
         }
@@ -340,7 +379,8 @@ impl Rounds {
     /// Notices whose apps are connected in this call now. Call this where `follow` is called.
     pub fn notice(&self, channel_id: Uuid, connected: &HashSet<Uuid>, now: Instant) {
         // Fails only when there is no round, or one that does not depend on this.
-        let _ = self.change(channel_id, now, |round| Ok(round.game()?.notice(connected, now)));
+        let _ = self
+            .change(channel_id, now, |round| Ok(round.kind.secret_roles()?.notice(connected, now)));
     }
 
     /// Whether a game mutes this person in that call at this moment. Nothing is kept about it
@@ -362,17 +402,20 @@ impl Rounds {
         }
     }
 
-    /// Changes a game with secret roles.
+    /// A move in a game.
     fn play(
         &self,
         (channel_id, round_id): (Uuid, Uuid),
-        change: impl FnOnce(&mut SecretRoles) -> Result<bool>,
+        now: Instant,
+        change: impl FnOnce(&mut Kind) -> Result<bool>,
     ) -> Result<()> {
-        self.change(channel_id, Instant::now(), |round| {
+        self.change(channel_id, now, |round| {
             if round.id != round_id {
                 return Err(OVER);
             }
-            change(round.game()?)
+            let changed = change(&mut round.kind)?;
+            round.ends_at = now + WITHOUT_A_MOVE;
+            Ok(changed)
         })
     }
 
@@ -380,7 +423,7 @@ impl Rounds {
         let (channel_id, round_id) = place;
         let mut all = self.lock();
         let round = all.get_mut(&channel_id).filter(|round| round.id == round_id).ok_or(OVER)?;
-        if let Some(people) = round.game()?.pick(user_id, picked, Instant::now())? {
+        if let Some(people) = round.kind.secret_roles()?.pick(user_id, picked, Instant::now())? {
             self.tell_only(channel_id, round, Some(people));
         }
         Ok(())
@@ -567,7 +610,8 @@ pub async fn start_secret_roles(
     }
     let now = Instant::now();
     let game = SecretRoles::new(caller.user_id, roles, now);
-    let round = Round::secret_roles(caller.user_id, &name, game, now);
+    let text = format!("{name} asks who plays a game with secret roles. Update Null9 to join.");
+    let round = Round::game(caller.user_id, text, Kind::SecretRoles(game), now);
     let shown = round.seen_by(caller.user_id, now);
     app.rounds.start(channel_id, round)?;
     Ok((StatusCode::CREATED, Json(shown)))
@@ -587,15 +631,17 @@ pub async fn join_game(
     }
     require_in_call(&app, &caller, place.0)?;
     app.limits.round_answer(caller.user_id)?;
-    app.rounds.play(place, |game| game.join(caller.user_id, Instant::now()))?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| kind.secret_roles()?.join(caller.user_id, now))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Ends the game's mute for the caller. Nothing may stand in the way of that: no permission, no
 /// limit of its own, and not which device they use.
 pub async fn leave_game(app: State, caller: Caller, Path(place): Path<(Uuid, Uuid)>) -> StatusCode {
+    let now = Instant::now();
     // Fails only if that game is over.
-    let _ = app.rounds.play(place, |game| Ok(game.leave(caller.user_id, Instant::now())));
+    let _ = app.rounds.play(place, now, |kind| Ok(kind.secret_roles()?.leave(caller.user_id, now)));
     StatusCode::NO_CONTENT
 }
 
@@ -608,7 +654,8 @@ async fn lead(
 ) -> Result<StatusCode> {
     enter(app, caller, place.0).await?;
     app.limits.round_answer(caller.user_id)?;
-    app.rounds.play(place, |game| change(game, Instant::now()))?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| change(kind.secret_roles()?, now))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -685,7 +732,7 @@ pub async fn pick(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// For whoever started it, on any device, and for whoever may move people.
+/// For whoever started it, on any device, for the judge of bingo, and for whoever may move people.
 pub async fn stop(
     app: State,
     caller: Caller,
@@ -698,7 +745,7 @@ pub async fn stop(
         if round.id != round_id {
             return Err(OVER);
         }
-        if round.started_by != caller.user_id {
+        if !round.may_be_ended_by(caller.user_id) {
             access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
         }
         round.ended = Some(Ended::Stopped);
@@ -714,6 +761,8 @@ pub async fn stop(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     struct Scene {
@@ -871,6 +920,202 @@ mod tests {
         assert!(
             scene().rounds.all.lock().unwrap().values_mut().all(|r| r.spin(false, start).is_err())
         );
+    }
+
+    /// A quiz by Ann, with Bob.
+    fn quiz(s: &Scene, questions: usize) -> Round {
+        let question = json!({ "text": "Where?", "answers": ["here", "there"], "right": 0 });
+        let written = json!({ "seconds": 60, "questions": vec![question; questions] });
+        let people = s.people[..2].iter().map(|person| (*person, true)).collect();
+        let quiz =
+            Quiz::start(s.people[0], serde_json::from_value(written).unwrap(), people, s.start);
+        Round::game(s.people[0], String::new(), Kind::Quiz(quiz.unwrap()), s.start)
+    }
+
+    fn last(s: &mut Scene) -> News {
+        std::iter::from_fn(|| s.news.try_recv().ok()).last().unwrap()
+    }
+
+    #[test]
+    fn a_quiz_ends_with_the_points() {
+        for (how, end) in [
+            (Ended::Finished, "next"),
+            // Whoever asks is gone.
+            (Ended::Stopped, "gone"),
+            (Ended::TimeUp, "nothing"),
+        ] {
+            let mut s = scene();
+            let [ann, bob, _] = s.people;
+            let place = (Uuid::new_v4(), quiz(&s, if end == "gone" { 2 } else { 1 }));
+            let id = place.1.id;
+            s.rounds.start(place.0, place.1).unwrap();
+            s.channel = place.0;
+            let at = |second| s.start + Duration::from_secs(second);
+            let play = |second, change: &dyn Fn(&mut Quiz) -> Result<bool>| {
+                s.rounds.play((place.0, id), at(second), |kind| match kind {
+                    Kind::Quiz(quiz) => change(quiz),
+                    _ => panic!(),
+                })
+            };
+            play(10, &|quiz| quiz.answer(bob, 1, 0, at(10))).unwrap();
+            s.follow(&[ann, bob], 10);
+            match end {
+                "next" => {
+                    play(11, &|quiz| quiz.next(ann, HashMap::new(), at(11)).map(|()| true)).unwrap()
+                }
+                "gone" => {
+                    s.follow(&[bob], 100);
+                    s.follow(&[bob], 160);
+                }
+                _ => {
+                    // Ten minutes after the last move, not after the start.
+                    s.follow(&[ann, bob], 609);
+                    assert_eq!(s.rounds.lock().len(), 2);
+                    s.follow(&[ann, bob], 610);
+                }
+            }
+            assert!(!s.rounds.lock().contains_key(&s.channel), "{end}");
+            let shown = serde_json::to_value(last(&mut s).seen_by(bob)).unwrap();
+            assert_eq!(shown["ended"], serde_json::to_value(how).unwrap());
+            assert_eq!(shown["points"], json!([{ "user_id": bob, "points": 1 }]), "{end}");
+        }
+    }
+
+    #[test]
+    fn a_game_follows_who_is_there() {
+        let mut s = scene();
+        let [ann, bob, cat] = s.people;
+        let mut four = Four::ask(ann);
+        four.sit(bob, s.start).unwrap();
+        s.channel = Uuid::new_v4();
+        let round = Round::game(ann, String::new(), Kind::FourInARow(four), s.start);
+        s.rounds.start(s.channel, round).unwrap();
+        s.follow(&[ann, cat], 1);
+        let shown = serde_json::to_value(last(&mut s).seen_by(cat)).unwrap();
+        assert_eq!(shown["places"][1]["user_id"], json!(bob));
+        assert!(shown["places"][1]["kept_seconds"].is_number());
+        s.follow(&[ann, cat], 61);
+        let shown = serde_json::to_value(last(&mut s).seen_by(cat)).unwrap();
+        assert_eq!((&shown["places"][1], &shown["ended"]), (&json!(null), &json!(null)));
+    }
+
+    /// `serde` would send both without a word, and apps would take the last.
+    #[test]
+    fn a_game_uses_no_name_that_a_round_has() {
+        let s = scene();
+        let round = |kind| Round::game(s.people[0], String::new(), kind, s.start);
+        for round in [
+            round(Kind::FourInARow(Four::ask(s.people[0]))),
+            quiz(&s, 1),
+            bingo(&s.people, s.start).0,
+            round(Kind::SecretRoles(secret_roles(s.people[0], s.start))),
+        ] {
+            let sent = serde_json::to_string(&round.seen_by(s.people[0], s.start)).unwrap();
+            for name in ["id", "kind", "started_by", "seconds_left", "ended"] {
+                let times = sent.matches(&format!("\"{name}\":")).count();
+                assert!(times <= 1, "{name} is in {sent}");
+            }
+        }
+    }
+
+    fn secret_roles(leader: Uuid, start: Instant) -> SecretRoles {
+        let roles = json!({ "roles": [{ "name": "Wolf", "count": 1 }], "others": "Villager" });
+        let new: NewGame = serde_json::from_value(roles).unwrap();
+        SecretRoles::new(leader, new.check().unwrap(), start)
+    }
+
+    /// Bingo by the first of them, with cards of 3 by 3 from 9 things.
+    fn bingo(people: &[Uuid], start: Instant) -> (Round, Bingo) {
+        let things: Vec<String> = (0..9).map(|n| n.to_string()).collect();
+        let written = serde_json::from_value(json!({ "size": 3, "things": things })).unwrap();
+        let bingo = Bingo::deal(people[0], written, people.iter().copied().collect()).unwrap();
+        let kind = Kind::Bingo(bingo.clone());
+        (Round::game(people[0], String::new(), kind, start), bingo)
+    }
+
+    #[test]
+    fn bingo_goes_ten_minutes_after_the_last_mark() {
+        let mut s = scene();
+        let [ann, bob, _] = s.people;
+        s.channel = Uuid::new_v4();
+        let round = bingo(&[ann, bob], s.start).0;
+        s.id = round.id;
+        s.rounds.start(s.channel, round).unwrap();
+        last(&mut s);
+        let mark = |second, thing: usize| {
+            let marks = serde_json::from_value(json!({ "deal": 1, "set": [thing] })).unwrap();
+            let now = s.start + Duration::from_secs(second);
+            s.rounds.play((s.channel, s.id), now, |kind| match kind {
+                Kind::Bingo(bingo) => bingo.mark(ann, &marks),
+                _ => panic!(),
+            })
+        };
+        mark(599, 0).unwrap();
+        // A refusal is no move, and nobody hears of it.
+        assert!(mark(700, 50).is_err());
+        assert!(s.news.try_recv().is_ok());
+        assert!(s.news.try_recv().is_err());
+        // People may come and go meanwhile, and one is enough to go on.
+        s.follow(&[ann], 1198);
+        assert!(last(&mut s).round.ended.is_none());
+        s.follow(&[ann], 1199);
+        assert_eq!(last(&mut s).round.ended, Some(Ended::TimeUp));
+    }
+
+    #[test]
+    fn whoever_judges_bingo_can_end_it_too() {
+        let s = scene();
+        let [ann, bob, cat] = s.people;
+        let (mut round, mut bingo) = bingo(&s.people, s.start);
+        bingo.follow(&[bob, cat].into(), s.start);
+        bingo.take_over(bob, s.start + Duration::from_secs(60)).unwrap();
+        round.kind = Kind::Bingo(bingo);
+        assert_eq!(s.people.map(|person| round.may_be_ended_by(person)), [true, true, false]);
+        assert_eq!(round.started_by, ann);
+    }
+
+    #[test]
+    fn pick_and_ban_goes_on_by_itself_and_ends_after_the_last_step() {
+        let rounds = Rounds::default();
+        let (channel, start) = (Uuid::new_v4(), Instant::now());
+        let [ann, bob] = [(); 2].map(|()| Uuid::new_v4());
+        let here = HashSet::from([ann, bob]);
+        let at = |second| start + Duration::from_secs(second);
+        let begin = || {
+            let new = serde_json::from_value(serde_json::json!({
+                "names": ["one", "two", "three"],
+                "teams": [
+                    { "people": [ann], "decides": ann },
+                    { "people": [bob], "decides": bob },
+                ],
+                "order": [{ "what": "ban", "team": "begins" }, { "what": "pick", "team": "follows" }],
+                "has_last": true,
+                "step_seconds": 300,
+            }));
+            let people = here.iter().map(|person| (*person, true)).collect();
+            let game = PickBan::start(new.unwrap(), &people, 0, start).unwrap();
+            rounds
+                .start(channel, Round::game(ann, "Ann".into(), Kind::PickAndBan(game), start))
+                .unwrap();
+        };
+        let mut news = rounds.subscribe();
+        begin();
+        rounds.follow(channel, &here, at(304));
+        rounds.follow(channel, &here, at(305));
+        assert_eq!(rounds.lock()[&channel].seen_by(ann, at(315)).seconds_left, 290);
+        // More than ten minutes in all.
+        rounds.follow(channel, &here, at(604));
+        assert_eq!(rounds.lock().len(), 1);
+        rounds.follow(channel, &here, at(605));
+        assert!(rounds.lock().is_empty());
+        let ends: Vec<_> =
+            std::iter::from_fn(|| news.try_recv().ok()).map(|news| news.round.ended).collect();
+        assert_eq!(ends, [None, None, Some(Ended::Finished)]);
+
+        // It ends with the call.
+        begin();
+        rounds.follow(channel, &HashSet::new(), at(1));
+        assert!(rounds.lock().is_empty());
     }
 
     #[test]

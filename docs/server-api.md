@@ -33,6 +33,7 @@ wording:
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
+| 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
@@ -551,11 +552,11 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), and `has_picks`, for those that know [who picks next](#who-picks-next). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
-and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
+`slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `forms` and `form_only` for [forms](#forms). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -723,8 +724,11 @@ or name of a person.
 | `guest_muted`, `guest_unmuted` | `pass_id` |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `form_created`, `form_deleted` | `name` |
+| `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
 | `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
@@ -737,12 +741,12 @@ or name of a person.
 | `emoji_renamed` | Changed: `name` |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `limits` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `hidden_in_list`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -830,7 +834,7 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 | Request | Body |
 | --- | --- |
 | `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `knows_parts`?, `color`?, `limits`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `limits`?, `expected_limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -848,6 +852,11 @@ in the request is saved. Load the server again and show the role as it is.
 name in the color of their highest role that has one, in a shade that can be read on their
 own background. The role that everyone has cannot have a color.
 
+Apps put the people who are online under their highest role in the list of people.
+`hidden_in_list` is `true` for a role to skip there, and `false` at first. It is only about
+looks: every member can still read the role and who has it. The role that everyone has cannot
+be hidden, because it is never a group.
+
 Giving and taking a role needs `give_roles`, and everything else here `manage_roles`.
 Permissions are lists of names:
 
@@ -860,6 +869,7 @@ A few reach further than their name says:
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `make_events` lets someone plan [events](#events), and also change and call off those of others.
+  Planning a [stream](#planned-streams) of one's own needs what streaming needs instead.
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
@@ -983,7 +993,7 @@ it is only about channels that the person asking can see, and says nothing of ot
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `make_channels` in the group, if there is one. Overrides also need `change_channel_permissions`, and a sound `change_channel_sound` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`?, `form_only`? | `manage_channels` for its name, its looks and `form_only`, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `arrange_channels` |
@@ -1248,7 +1258,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1258,6 +1268,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
+| `GET /messages/{message}/free-times` | | `view_channel` |
+| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1338,7 +1350,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1376,6 +1388,122 @@ as unread like other text. A poll holds no files and can't be edited, which answ
   moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
 - A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
   nothing unread.
+
+### Forms
+
+A text channel can have up to 3 forms, so that a bug report always says what is needed. A filled
+in form is a message.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/forms` | | `view_channel` |
+| `POST /channels/{channel}/forms` | `name`, `fields` | `manage_channels` |
+| `PUT /forms/{form}` | `version`, `name`, `fields` | `manage_channels` |
+| `DELETE /forms/{form}` | | `manage_channels` |
+
+- **A form** has an `id`, a `version` that grows with each change, a `name` with up to 60
+  characters, and 1 to 10 `fields` in order. Each field has an `id`, a `kind`, a `name` with up to
+  60 characters that no other field of the form has, a `hint` with up to 200, `required`, and
+  `choices`. Only `kind` and `name` are needed to make one.
+
+| `kind` | The answer |
+| --- | --- |
+| `line` | A text with up to 300 characters on one line |
+| `lines` | A text with up to 4,000 characters |
+| `choice` | One of the 2 to 20 `choices`, each with up to 100 characters |
+| `yes_no` | `true` or `false` |
+| `file` | The id of a [file](#files) that the person uploaded to this channel |
+
+- **Changing** one sends all of it. A field that stays has its `id` with it, so that an app can
+  keep what someone has already typed there. A field without an `id` is new. If the `version` is
+  not the newest, the answer is `409` with the code `form_changed`, and nothing changes.
+- **In the list of channels**, `forms` has the `id`, `version` and `name` of each, the oldest
+  first. `channels_changed` announces every change.
+- **Filling in.** Send a message with `nonce` and `form`, and nothing else. `form` has the `id`,
+  the `version` that the person saw, and `answers`, each with a `field_id` and a `value`. Leave
+  out empty ones. It can't be a reply. If the form was changed or removed since, the answer is
+  `409` with the code `form_changed`: load it again, and keep what still fits.
+- **Wrong answers** get `400` with the code `form_wrong`. `fields` in the error has a `field_id`
+  and a `problem` for each of them: `missing`, `too_long`, `not_a_choice`, or `wrong` for any other.
+  Someone without `attach_files` can leave out a file, even a required one. Something has to be
+  filled in, and all of it has to fit into the 8,000 characters of a message.
+- **The message** has `form` with the `name` of the form and its `answers`, each with `name`,
+  `kind` and `value`, as they were at that moment. Later changes don't touch it. A message without
+  a form has no `form`. `files` holds the files as always. It can be deleted, but editing it answers
+  `409`.
+- **Older apps** only know `body`, which says the same as text. Show `form` instead. Only what the
+  person typed can mention people, not the names and choices of the form.
+- **Only with the form.** With `form_only` set to `true` by `PATCH /channels/{channel}`, every new message
+  needs a form, also from the owner. Any other answers `403` with the code `form_only`, and its
+  `message` says to update the app. Replies in threads are free, and so are tasks, decisions,
+  counters and tournaments, which are not messages. It needs a form in the channel, and the last form can't be
+  removed while it is on. Both answer `409`.
+- **Not secret.** Everyone who can read the channel reads the answers. An app has to say so, and
+  ask for no passwords there.
+- [Slow mode](#slow-mode) holds for forms as for any message. One that was refused does not start
+  the wait.
+
+### Finding a time
+
+A message can ask when people are free. Each person marks the half hours of up to 14 days, and
+everyone sees which of them suit most. Send it like any other message, with what it is for as its
+`body` and `free_times`:
+
+```json
+{
+  "days": [
+    { "starts_at": "2027-01-05T17:00:00Z", "half_hours": 12 },
+    { "starts_at": "2027-01-06T17:00:00Z", "half_hours": 12 }
+  ]
+}
+```
+
+- `days` has 1 to 14 of them, in any order. **They are moments, not dates.** The app of whoever asks
+  works out when 18:00 is on each day, and every other app shows the same moments in its own time
+  zone. So a change of the clocks breaks nothing. A day has up to 50 half hours, because the one on
+  which the clocks go back has 25 hours. None may be over yet, begin more than 366 days from now,
+  or overlap another one. Each starts at a quarter of an hour.
+- The `body` has up to 100 characters on one line. It mentions people, is searched and counts as
+  unread like other text. Such a message holds no files and no poll, and can't be edited, which
+  answers `409`.
+- The message then has it in `free_times`, and `null` stands there in any other. It has the `title`,
+  `days`, `ends_at`, `answered` (how many people did), `people`, the first 10 of them with their
+  `user_id` and `name`, `mine` (whether the caller did), [`event`](#planning-an-event-from-it) and
+  `answers_deleted`.
+- **Older apps** only know `body`. In such a message it is a text with the title, the first and the
+  last moment in UTC, and a line that says to update. Show `title` instead, and never `body`.
+- **`GET`** gives the same with `answers` and `version`. Each answer has `user_id`, `name` and `days`: one
+  text for each day of the question, with a digit for each half hour. `2` is free, `1` is "if need be" and
+  `0` is not free. Who has not answered yet are the `people` of the [channel](#channels) without those here.
+- **`PUT`** replaces the caller's whole answer, with `days` in the same form, and answers like `GET`. An empty
+  list takes it back. `instead_of` is the `version` that the app started from, or `null` for none. If
+  the answer was changed on another device since, nothing is saved and the answer is `409` with the
+  code `answer_changed`. The app then asks again, and puts the person's changes into the new one.
+  Sending the same answer again changes nothing.
+- **Who may.** Whoever may read the channel may answer. A timeout only lets them take an answer back.
+  After `ends_at` it can still be taken back, and anything else answers `409`.
+- **Answers are not secret.** Everyone who can read the message sees who is free when. An app has to say
+  so before someone answers.
+- **Answers go** a week after `ends_at`. The question stays, with `answers_deleted` set. Nobody is told,
+  so apps look at the time themselves. Someone's answer also goes when they leave the server. An app
+  that shows the answers takes it out after `member_left`.
+- An answer arrives live as `message_updated`. It leaves `edited_at` alone and makes nothing unread. An
+  app that shows everyone's answers then asks for them again.
+
+#### Planning an event from it
+
+`POST /servers/{server}/events` with the id of such a message as `from_message` plans an
+[event](#events) and ties it to the message.
+
+- **Everyone who marked all of the event's time as free comes to it,** and can say no like anyone else.
+  Without an `ends_at`, the half hour in which it starts counts. Someone who can only if need
+  be is not put down. Neither is someone who can't see the voice channel or is in a timeout.
+- The server works this out by itself, so nobody can put down others who did not say that they are free.
+- **`event` in the message** then has the `id` and `starts_at` of the event. Everyone who can read the message
+  gets these two, also someone who can't see the event's voice channel. It follows when the event moves,
+  and is `null` again once the event is called off or deleted.
+- Another event from the same message answers `409` until then. A message that doesn't ask for free times
+  in this server answers `400`, and one that the caller can't see `404`.
 
 ### Tasks
 
@@ -1496,6 +1624,44 @@ channels can both have them.
   `counter_id` and `corner`, and each app draws the number itself. It has to be a counter of the
   stream's own channel. It is left out when there is none, once the counter is removed, and when the
   stream ends. A removed counter sends no `message_updated`, only `counters`.
+
+### Who picks next
+
+Whose turn it is to choose the next game or film. Only voice channels have this list.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/picks` | | `view_channel` |
+| `PUT /channels/{channel}/picks/me` | | `send_messages` |
+| `DELETE /channels/{channel}/picks/me` | | Nothing |
+| `POST /channels/{channel}/picks/me/chosen` | `day`, `choice`? | `send_messages` |
+| `PUT /channels/{channel}/picks/me/pass` | | `send_messages`, and being in the channel's call |
+| `DELETE /channels/{channel}/picks/me/pass` | | `view_channel` |
+| `DELETE /channels/{channel}/picks/{user}` | | `manage_messages` |
+
+```json
+{ "people": [{ "user_id": "<user id>", "name": "Mako", "last_turn": "2026-12-30", "choice": "Alien", "passed": false }] }
+```
+
+- **The order.** Whoever waited longest comes first. **Next is the first person who is in the call and
+  has not passed,** or nobody. The app works that out from the live `presence`, because
+  it changes each time someone joins or leaves the call. Someone who is away keeps their place.
+- **On the list.** People put only themselves on it, and start at the end. Doing it again changes
+  nothing. It has at most 100 people, and another one answers `409`.
+- **`chosen`** moves the caller to the end, whether they were next or not, and also when they are not in
+  the call. `choice` has up to 100 characters in one line, and replaces the one before, also when it is
+  left out. `day` is today where the person lives, such as `2026-12-30`. A day that is today nowhere
+  answers `400`.
+- **`pass`** lets the others go first, and the caller keeps their place for another evening. It ends when they
+  take it back or choose, once the call has been empty for 10 minutes, after 12 hours, or
+  with a restart, because it is only in the server's memory.
+- **Off the list.** `DELETE …/picks/me` erases everything that the list says about the caller. It
+  always answers `204`, also during a timeout and where they can't see the channel any more. Whoever leaves the
+  server or deletes their account is gone from the list too. That sends no `picks_changed`, only
+  the usual `member_left`.
+- `chosen` and `pass` answer `409` for someone who is not on the list.
+- **Live.** Everyone who can see the channel gets `picks_changed`. It has no number and is not
+  repeated, so load the list again after a lost connection or a `resync`.
 
 ### Slow mode
 
@@ -1699,7 +1865,8 @@ Someone can ask to be told when another person starts to stream.
 - **The server only tells people who can see the channel at that moment.** It leaves out those
   with do not disturb on, those for whom the channel is muted or set to `nothing`, and everyone
   when one of the two [blocked](#blocked-people) the other. Nobody is told later instead.
-- It tells each follower at most once in 10 minutes about the same person.
+- It tells each follower at most once in 10 minutes about the same person. A
+  [`started`](#notices-about-events) for a planned stream counts.
 - **The person who is followed is never told,** and no answer shows it. `PUT` also succeeds for
   someone who blocked the person, because nobody is told that they are blocked.
 - Leaving a server doesn't end it. Deleting either account does.
@@ -1751,7 +1918,8 @@ kind of message, at the start and whenever it changes:
   same.
 - `events` is there only if there is something to tell about an [event](#notices-about-events). It
   has the same notices as `event_notice`, also those that another device has shown already. They go
-  once the event starts, and a day after it was called off. Do not disturb holds them back.
+  once the event starts, and a day after it was called off. `started` goes when the stream
+  ends, or when the channel is read up to its `seq`. Do not disturb holds them back.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -1770,8 +1938,8 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce` | `make_events` |
-| `PUT /events/{event}` | The same without `nonce` | Having planned it, or `make_events` |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
+| `PUT /events/{event}` | The same without `nonce` and `from_message` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
 | `PUT /events/{event}/answer` | `coming` | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
@@ -1797,7 +1965,8 @@ An event looks like this:
   "called_off_by": null,
   "people": ["<user id>"],
   "reminder": true,
-  "may_change": false
+  "may_change": false,
+  "is_stream": false
 }
 ```
 
@@ -1820,9 +1989,34 @@ An event looks like this:
 - A server holds 100 events that are to come, counting those that the person can see.
 - The server deletes an event with its answers a day after it is over.
 
+### Planned streams
+
+An event with `is_stream` set to `true` is a stream that `made_by` plans. It is in the same list, and
+what is said above holds for it too, apart from this:
+
+- **Whoever may stream in the channel can plan their own there.** That takes `connect`,
+  `share_screen` and `start_streams`, as for starting one, but not `make_events`. They change and
+  call off only their own, and people with `make_events` do so for all. Someone who loses one of the
+  three can still call theirs off, but not change it.
+- Nobody can move it to a channel where `made_by` may not stream.
+- `is_stream` can't be changed later. `PUT` ignores it.
+- It can't be planned [from a message](#planning-an-event-from-it) that asked when people are free. That
+  answers `400`.
+- It has no `ends_at`. If no stream starts, it is over an hour after `starts_at`, and nobody is told.
+- **Five for each person** in a server, and 100 for all of them together. They don't count towards the
+  100 of other events. More answer `409`.
+- **It is over once the stream starts,** and leaves the list with a `planned_events_changed`. That is a
+  [stream](#messages) of `made_by` in that channel which starts at most an hour before or after
+  `starts_at`. If there are several plans, the one closest in time counts. A stream that
+  began earlier and still runs counts at `starts_at`.
+- When `made_by` leaves the server, their planned streams go. An app that sees them leave takes
+  them away by itself.
+- An app shows those of the next two weeks on the page with the streams. "Remind me" there is
+  `PUT /events/{event}/answer`.
+
 ### Notices about events
 
-People who come are told three things, on `/live` as an `event_notice` and on
+People who come are told these things, on `/live` as an `event_notice` and on
 [the quiet connection](#the-quiet-connection-for-phones):
 
 | `kind` | When | Who is told |
@@ -1830,13 +2024,17 @@ People who come are told three things, on `/live` as an `event_notice` and on
 | `reminder` | 15 minutes before the start, by the server's clock | Those who want a reminder |
 | `moved` | At once. `old_starts_at` is the time that they know | Everyone but whoever moved it |
 | `called_off` | At once | Everyone but whoever called it off |
+| `started` | When a [planned stream](#planned-streams) starts, also early | Those who want a reminder, but not who streams |
 
 Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
-`starts_at` and `old_starts_at`.
+`starts_at` and `old_starts_at`. `started` also has `stream_id`, the message of the stream.
 
 - **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
-  the first one that connects, as long as the event has not started. A restart of the server
-  neither loses nor repeats it.
+  the first one that connects, as long as the event has not started. `started` waits as long as the
+  stream runs and the person has not read its channel up to there. A restart of the server neither
+  loses nor repeats it.
+- **Nobody is told twice of a stream.** Whoever gets `started` gets no `stream_started` for
+  [following](#following-someones-streams) that person, and the other way round.
 - An app remembers the `id`, because a phone can get the same notice on both connections.
 - A newer notice about an event replaces one that was not told yet.
 - Whoever says yes, or gets a new time, within the last 15 minutes gets no reminder on top.
@@ -2092,8 +2290,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are three kinds: the
-ready check, the wheel and [secret roles](#secret-roles). The app does not use them yet.
+A round is something short that the people in one call do together. There are seven kinds: the
+ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2102,7 +2300,20 @@ ready check, the wheel and [secret roles](#secret-roles). The app does not use t
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call |
 | `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
-| `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
+| `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |
+| `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
+| `POST /channels/{channel}/round/bingo` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
+| `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
+| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
+| `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
+| `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
+| `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
 
@@ -2128,9 +2339,10 @@ ready check, the wheel and [secret roles](#secret-roles). The app does not use t
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
-  account were left in a ready check, or nobody at a wheel. Splitting a call into teams can do that too. An app whose
+  account were left in a ready check, or nobody at a wheel or in a game,
+  or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
   `seconds_left` ran out without that message loads the round again.
 - **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
@@ -2148,11 +2360,191 @@ ready check, the wheel and [secret roles](#secret-roles). The app does not use t
 - `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
-- A wheel goes away 10 minutes after the last spin, with `time_up`.
+- A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
+  last move.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound. Only the night of a game with secret roles touches the call.
 
-### Secret roles
+#### Four in a row
+
+A round of the kind `four_in_a_row` has these too:
+
+```json
+{
+  "places": [
+    { "user_id": "<user id>", "kept_seconds": null },
+    { "user_id": "<user id>", "kept_seconds": 42 }
+  ],
+  "columns": [[], [], ["second"], ["first", "first"], [], [], []],
+  "turn": "second",
+  "last": { "column": 3, "row": 1 },
+  "over": null
+}
+```
+
+- **Whoever starts it is `first`** and has the first of the `places`. The other one is `null` until someone takes it
+  with `PUT …/place`. The first press counts, and everyone after that gets `409`.
+- **`columns`** has the pieces of each of the 7 columns, from below. There is room for 6 in each. Columns and rows count from 0.
+- **`turn`** is `null` while a place is free, and once the game is over. `POST …/pieces` with `{ "column": 3 }` drops a piece. The
+  answer is `409` if it is not this person's turn or the column is full, and `403` for someone who only watches.
+- **`over`** says how a game ended: `{ "how": "won", "user_id": "…", "cells": […] }`, `{ "how": "full" }`, or
+  `{ "how": "gave_up", "user_id": "…", "winner_id": "…" }`. `cells` are all that are in a line, which can be
+  more than four. The round goes on after that. `POST …/again` empties the board, and this time the other one begins.
+- **Someone who leaves the call** keeps their place for a minute, and `kept_seconds` says how much of it is left. Then
+  the place is `null`. Anyone can take it, and goes on with the pieces that are there.
+
+#### Quiz
+
+To start one, send all questions: 1 to 30 of up to 200 characters, each with 2 to 4 answers of up to 80. `right` is the place of the right answer,
+counted from 0. Each question is open for `seconds`, which is 10, 20, 30 or 60.
+
+```json
+{
+  "seconds": 20,
+  "questions": [{ "text": "Which map do we always lose?", "answers": ["Dust", "Mill"], "right": 1 }]
+}
+```
+
+The first question opens at once. A round of the kind `quiz` has these too:
+
+```json
+{
+  "number": 3,
+  "questions": 8,
+  "counted": 2,
+  "time_left": 14,
+  "question": { "text": "Which map do we always lose?", "answers": ["Dust", "Mill"] },
+  "may_answer": true,
+  "answered": 2,
+  "your_answer": 1,
+  "your_points": 1
+}
+```
+
+- **Whoever started it asks,** and does not answer. `questions` says how many there are, and `counted` how many count so far.
+- **To answer,** send `{ "question": 3, "answer": 1 }`. `question` is the `number`, so that an answer that comes late does not
+  count for the next one, and gets `409`. Another answer replaces it while the question is open.
+- **A question closes** when its time is up. If everyone who can answer has done so, it closes earlier, but not in the first 5 seconds.
+  `time_left` is then missing.
+- **Which answer is `right`** is sent only once the question is closed, together with `took`, how many people took each answer. Whoever asks
+  gets `right` from the start. No later question is ever sent.
+- **Who answered what is never sent.** But if only one person has answered, `took` says what it was. So don't call the answers secret.
+- **Someone who came while a question was open** gets no `question` until the next one opens.
+- **`next`** opens the next question. After the last one it ends the quiz. While a question is open, the answer is `409`.
+- **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
+- **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
+  first. Each right answer is one point. A question that was still open does not count.
+
+#### Bingo
+
+A round of the kind `bingo` starts with a list of 9 to 100 different `things`, of up to 40
+characters each, a `size` of 3, 4 or 5 fields in each direction, and optionally a `title` of up to
+40 characters. A card of 4 by 4 needs at least 16 things, and one of 5 by 5 needs 25. The server
+shuffles a card for each person.
+
+```json
+{
+  "kind": "bingo",
+  "title": "Bad horror films",
+  "size": 3,
+  "deal": 1,
+  "count": 18,
+  "judge": "<user id>",
+  "players": ["<user id>", "<user id>"],
+  "things": [{ "text": "A cat scares someone", "marks": 2 }],
+  "your_card": {
+    "fields": [4, 0, 11, 7, 2, 9, 16, 1, 5],
+    "marked": [true, false, false, false, false, false, false, false, false],
+    "has_line": false
+  },
+  "called": [{ "user_id": "<user id>", "line": [{ "text": "Slow clapping", "marks": 1 }] }],
+  "winners": []
+}
+```
+
+A person is sent this and nothing more:
+
+- **Their own card,** and never the card of someone else. `fields` are places in `things`, counted from
+  0 and row by row. `has_line` says that they can call bingo, and nobody else is told.
+- **How many marked a thing,** as `marks`, and never who. Those of people who left stay in it, because
+  a number that goes down would say what they had marked.
+- **`things` only with a card,** or as the judge. Others get `count`, how many there are.
+- **`players`,** the people with a card who are in the call.
+
+How it goes on:
+
+- **`PUT …/card`** asks for a card, also in the middle of the game. Nobody but whoever dealt gets one without
+  asking. Asking again changes nothing.
+- **`PATCH …/card`** marks things and takes marks back: `{ "deal": 1, "set": [4], "clear": [0] }`, by
+  their places in `things`. An app that was offline can send many at once. If there are new cards
+  since then, `deal` is another one, and the answer is `409`.
+- **`POST …/call`** shows a full line of the person to everyone in the call, in `called`. A line goes
+  across, down or from corner to corner. Of several full lines, one that did not count before comes last.
+  If two people call, the first one to reach the server comes first.
+- **`POST …/verdict`** takes `{ "user_id": "<user id>", "counts": true }` about the first line in
+  `called`, or answers `409` if it is another one by now. If it counts, the person goes to the end of
+  `winners`, and can't call again before there are new cards. If not, they keep their card. The others go on.
+- **`POST …/deal`** starts again with new cards for everyone who has one.
+- **The `judge`** is whoever dealt the cards. While they are gone, `kept_seconds` counts down from 60. At 0,
+  the first one to send `PUT …/judge` is the judge from then on.
+- **Whoever runs the server can read the list and the cards.** An app says so before the cards are dealt.
+
+People who only watch a stream can't take part yet.
+
+#### Pick and ban
+
+Two teams take turns to ban and pick names, such as those of maps:
+
+```json
+{
+  "names": ["Old Harbor", "Glassworks", "Cold Storage"],
+  "teams": [
+    { "people": ["<user id>", "<user id>"], "decides": "<user id>" },
+    { "people": ["<user id>"], "decides": "<user id>" }
+  ],
+  "order": [
+    { "what": "ban", "team": "begins" },
+    { "what": "pick", "team": "follows" }
+  ],
+  "has_last": true,
+  "step_seconds": 30
+}
+```
+
+- **It takes 2 to 200 `names`** of up to 60 characters. The same name twice is a `409`, whatever the
+  capitals. The app keeps lists of names and offers the usual orders. The server knows none.
+- **Everyone in a team** has an account and is in the call. Nobody is there twice. One person in each team
+  `decides`, and needs `send_messages` too. Everyone else in the call watches.
+- **The order** has a `ban` or a `pick` for each step. The server tosses a coin for which team
+  `begins`, and the first step is always theirs. With `has_last`, the steps must leave exactly one name, and that
+  one is played too. Without it, there must be a pick, and names can be left over.
+- **A step** takes 10 to 300 seconds. The first one starts 5 seconds after the coin.
+
+The round then has `names`, `has_last` and `step_seconds` as they were sent, and also:
+
+| Field | Meaning |
+| --- | --- |
+| `steps` | `what`, and the `team` as 0 or 1. Once it is done, the `name` by its place in `names`, and `by` with the id of the person. Without `by`, the time was up and chance decided |
+| `current` | The step that is next, or `null` at the end |
+| `seconds_left` | What is left for this step. It stands still while `waits` is there |
+| `starts_in` | Seconds until the first step. Rounded down, so a choice can come up to a second too early at 0 |
+| `waits` | For how many seconds the time still stands still at most, or `null` |
+| `looks_at` | The name that is about to be chosen. Only the team whose turn it is gets it, and `null` goes to everyone else |
+| `teams` | `people`, `decides`, and `free_in`: while whoever decides is gone, the seconds until a teammate can take over |
+| `last` | At the end, the name that was left, if `has_last` |
+
+- **`PUT …/pick-and-ban/choice`** with `{ "step": 3, "name": 2 }` settles a name for good. `step` is the one that the
+  person had in front of them, so a second press doesn't count for the next step. It is a `409` when it is not their turn, the name is gone
+  or the time was up, and a `403` for someone who doesn't decide.
+- **`PUT …/look`** takes the same, or `null` as `name`. The other team gets a `round_changed` in which nothing is new.
+- **When the time is up,** the server takes one of the names that are left, each with the same chance.
+- **When whoever decides leaves the call** during their turn, the time stops for up to a minute in
+  each step. If they are not back by then, the step starts over with its full time. Once they
+  were gone for a minute, a teammate can take over with `PUT …/decider`.
+- **After the last step** the round comes once more with `ended` as `finished`. The server keeps nothing, so
+  an app that wants to post the result sends it as a normal message.
+
+#### Secret roles
 
 A kind of [round](#rounds) for games such as Werewolf. The server deals the roles, collects what
 people pick at night, and mutes everyone who plays meanwhile. It knows no rules, so whoever
@@ -2444,6 +2836,7 @@ start from now. The server then sends:
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
@@ -2719,15 +3112,15 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins, decisions and votes added or removed by one person, together | 20, then 1 a second |
+| Reactions, pins, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
-| Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
+| Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds by one person | 20, then 1 a second |
+| Answers to rounds, spins and moves in games by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
