@@ -261,8 +261,9 @@ first.
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
 - `lib/direct_connection/` connects to a device of someone else without the server in between, as in
-  [direct connections](../docs/direct-connections.md). Nothing uses it yet. Starting one shows our internet
-  address, so whoever does that has to check first that the person allows it.
+  [direct connections](../docs/direct-connections.md). Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it. For private messages,
+  `lib/direct/direct_links.dart` does that, and knows which device has which message.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is

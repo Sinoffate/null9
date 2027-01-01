@@ -57,6 +57,9 @@ class ServerAddress {
   Uri _socket(String path) =>
       api(path).replace(scheme: _isPlain ? 'ws' : 'wss');
 
+  /// Its name or address, without a port.
+  String get host => _base.host;
+
   /// The name that security keys are bound to: that of the server whose certificate was
   /// checked. Null where that is not sure, and for an IP address, which can't have keys.
   String? get keyName {
