@@ -25,6 +25,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
 | What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
 | The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
+| The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -65,6 +66,8 @@ server does:
   passes on for that holds internet addresses, and is neither stored nor logged. The sender can't tell whether it was passed on. A message that then goes directly leaves only its
   size and SHA-256 on the server.
 - **It deletes a sealed file once every device has it,** and after 30 days at the latest.
+- **A [locked backup](direct-messages.md#the-locked-backup) is only kept, never opened.** The server gets neither the backup code
+  nor anything made from it, so nobody can try codes there. Only the person's approved devices can load, replace or delete it.
 - **What it still knows:** who is in which conversation, on how many devices, who sends when and
   roughly how much, and who has blocked whom.
 - **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
@@ -342,12 +345,14 @@ The app shows the start of every text file that people share, and all of it when
 What is in it can be anything.
 
 - **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
-  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+  turns text around shows as a mark with its number, such as `[U+202E, turns text]`. That goes for
+  characters that a terminal acts on, too. The marks have a color that a file can't give to its own
+  words. After 5,000 of them the app shows only a plain sign, so that a file can't make it slow.
 - **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
   themselves". A larger file shows its start. In a private conversation, a larger one shows only its
   name, because all of a file has to be there before the app can tell that nobody changed it.
 - **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
-  pasting the text presses no keys. "Save" gives the file as it was sent.
+  pasting the text presses no keys. The same goes for copying one line. "Save" gives the file as it was sent.
 - **A link to a line** has the server's address and the ids of the message and the file, and for a
   private conversation its id. It has no name and no text, and gives nobody access: the server answers only
   people who can see the message, and a private one opens only on a device that has it. Only the app's own
@@ -501,6 +506,33 @@ picked:
 - **Private messages** are read only if the person turns that on too, and never in
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
+
+## Words in pictures
+
+The app can read the words in a picture that someone is about to send, so that people find it
+later ([#909](https://github.com/Sinoffate/null9/issues/909)). A picture can come from a
+stranger, and what reads it is C and C++ code. So:
+
+- **On the device.** The server never reads a picture. On Android nothing does yet.
+- **The app opens the picture itself,** with the same checks as for every other one, and makes it
+  smaller if it has more than 16.7 million pixels. Only grey pixels go on, never the file. On
+  Windows, Flutter asks the system's own decoder about a picture that its decoder refuses, here and
+  everywhere else in the app. So a damaged picture can open there, and its words are read.
+- **A program of its own reads them,** [null9-words](../app/words_part/README.md). It is new for
+  each picture and locked in before it gets a pixel: no files, no network, no other programs, no
+  new machine code, and at most 384 MB of memory. On Linux it may only use nine calls to the
+  system. On Windows it is in an AppContainer without any permission. Where the lock fails, nothing
+  is read.
+- **After 3 seconds** it is ended from outside, whatever it does.
+- **All or nothing.** An error, a crash or too little time gives no words, never some of them.
+- **Its answer is text from a stranger.** It is checked for size and for characters that nobody
+  can see. It must only ever be shown as plain text, and go into no file, log or command.
+- **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
+  crash leaves no copy of the memory.
+
+What the lock does not stop: on Windows, a picture that takes over Tesseract can still try the
+kernel itself, and services that let such a container in. Wrong words can't be ruled out either,
+so a search result always shows the picture.
 
 ## Streamer mode
 

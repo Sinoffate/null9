@@ -15,7 +15,7 @@ import 'interface_host.dart';
 /// list of channels.
 class SceneCaller {
   SceneCaller._(InterfaceHost host, this.channel, this.id, Caller caller)
-    : name = host.session.nameOf(id),
+    : name = host.session.nameIn(channel.id, id),
       isMe = id == host.session.account.id,
       isInMyCall = channel.id == host.session.callChannel?.id,
       isTalking = host.session.isTalkingIn(channel.id, id),
@@ -94,11 +94,12 @@ class SceneCaller {
   ].join('. ');
 }
 
-/// Everyone in the call in [channel], by name, and this person last.
+/// Everyone in the call in [channel], by name, and this person last. The channel is on the
+/// server on screen, or is that of this person's own call.
 List<SceneCaller> sceneCallers(InterfaceHost host, Channel channel) =>
     [
       for (final MapEntry(key: id, value: caller)
-          in host.session.callers(channel.id).entries)
+          in host.session.callersIn(channel.id).entries)
         SceneCaller._(host, channel, id, caller),
     ]..sort((a, b) {
       if (a.isMe != b.isMe) return a.isMe ? 1 : -1;

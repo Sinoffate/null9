@@ -2,7 +2,7 @@
 
 Ten features that the project owner picked on 30 December 2026. They follow the [first plan](chat-and-hosting.md) for chat and
 hosting, and its rules hold here too. The owner approved this plan the same day. **Only the
-[nightly backups](../self-hosting.md#back-up-every-night) are built,** and the server warns about them. The app doesn't show that yet. The order among everything else is on
+[nightly backups](../self-hosting.md#back-up-every-night) are built,** with their warnings. The order among everything else is on
 [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 
 | Group | Feature | Size | Needs first |

@@ -51,6 +51,9 @@ class _PlanWindowState extends State<PlanWindow> {
   late DateTime? _end = widget.before?.endsAt;
   late String? _channelId = widget.before?.channelId ?? _firstChannel();
 
+  /// The text channel to post it in. Null for none.
+  late String? _postIn = widget.before?.post?.channelId;
+
   /// So that it is seen when the start passes while the window is open.
   late final Timer _clock;
 
@@ -192,6 +195,9 @@ class _PlanWindowState extends State<PlanWindow> {
       startsAt: _start,
       endsAt: _end,
       channelId: _channelId!,
+      postIn: _postIn,
+      // Left out, it stays as it is, also where this person can't see it.
+      setsPost: _postIn != widget.before?.post?.channelId,
     );
     final content = plan.toJson().toString();
     if (_sent != null && _sent != content) _nonce = randomId();
@@ -220,6 +226,15 @@ class _PlanWindowState extends State<PlanWindow> {
     final now = _now;
     final place = channels.where((one) => one.id == _channelId).firstOrNull;
     final end = _end;
+    final before = widget.before?.post?.channelId;
+    // It stays where it is, even if this person may no longer write there.
+    final posts = [
+      ..._session.channelsForPosts,
+      if (_session.channelHere(before) case final channel?
+          when !channel.may('send_messages'))
+        channel,
+    ];
+    final postIn = posts.any((one) => one.id == _postIn) ? _postIn : null;
     return [
       _TextPart(
         label: 'What',
@@ -292,6 +307,22 @@ class _PlanWindowState extends State<PlanWindow> {
         ],
         onChanged: (id) => setState(() => _channelId = id),
       ),
+      if (posts.isNotEmpty)
+        DropdownButtonFormField<String?>(
+          key: ValueKey('post $postIn'),
+          initialValue: postIn,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Tell people in'),
+          items: [
+            const DropdownMenuItem(child: Text('Nobody')),
+            for (final one in posts)
+              DropdownMenuItem(
+                value: one.id,
+                child: Text(one.name, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (id) => setState(() => _postIn = id),
+        ),
       _TextPart(
         label: 'More about it',
         controller: _words,

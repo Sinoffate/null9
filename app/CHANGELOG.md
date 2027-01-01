@@ -125,6 +125,8 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Or sit around a campfire: the people in your call are around the fire, which leans to whoever
   talks. Pick "Campfire" in the same place.
+- Or walk into an arcade hall: every voice channel is a machine, with its people around it and
+  shared screens on its glass. Pick "Arcade hall" in the same place, also on Android.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
   skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
@@ -132,6 +134,8 @@ The first version of the app, for testing calls between a few people.
   repairs. Messages and the buttons of the call never break.
 - Or look out at an eerie street in a cartoon style: voice channels are wires, the people in your
   call stand below yours, and channels are old monitors. Pick "Power lines" in the same place.
+- Or take a seat on the bridge of a starship: channels are decks, your call is the crew, and a
+  shared screen is on the main screen. Pick "Starship bridge" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Turn the whole app into an old role-playing game, under Look in the settings.

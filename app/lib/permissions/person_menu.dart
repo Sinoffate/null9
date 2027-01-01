@@ -26,7 +26,8 @@ import 'timeouts.dart';
 /// What can be done about one person, as entries for a menu. Leaves out what the
 /// viewer cannot do, so it can be empty.
 ///
-/// Give [call] for someone who is in the call in that channel.
+/// Give [call] for someone who is in the call in that channel. If that is not on the server on
+/// screen, there is nothing, because all of this would be done on the wrong server.
 List<Widget> personActions(
   BuildContext context,
   Session session,
@@ -35,7 +36,11 @@ List<Widget> personActions(
 }) {
   final server = session.server;
   final member = session.memberOf(userId);
-  if (server == null || member == null) return const [];
+  if (server == null ||
+      member == null ||
+      call != null && session.channelHere(call.id) == null) {
+    return const [];
+  }
   final may = server.permissions.contains;
   final isBelow = session.outranks(Subject.person(userId));
   // Only where these entries have a place to lead to.
@@ -187,7 +192,10 @@ class PersonMenu extends StatelessWidget {
       personActions(context, session, userId, call: call),
     ]);
     if (items.isEmpty) return child ?? const SizedBox.shrink();
-    final name = session.nameOf(userId);
+    final name = switch (call) {
+      final call? => session.nameIn(call.id, userId),
+      null => session.nameOf(userId),
+    };
     return MenuAnchor(
       controller: controller,
       menuChildren: [
