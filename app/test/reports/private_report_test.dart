@@ -147,8 +147,14 @@ void main() {
     final it = await report(tester, id: 'm3');
     await tapOn(tester, find.text('Harm to a child'));
     has('No message is sent for this reason, only what you describe.');
-    has("Don't delete the conversation");
-    has("Don't warn or confront the person.");
+    // Each on a line of its own.
+    for (final advice in [
+      "Don't delete the conversation, because the authorities may need it.",
+      "Don't warn or confront the person. That can put the child at more risk.",
+      'If a child is in danger right now, contact your local emergency number.',
+    ]) {
+      expect(find.text(advice), findsOneWidget);
+    }
     hasNot('the image');
     expect(find.byType(CheckboxListTile), findsNothing);
     expect(isEnabled(tester, 'Send report'), isFalse);
@@ -160,6 +166,22 @@ void main() {
           'reason: harm_to_child, words: Asked where I live}',
     ]);
   });
+
+  for (final reason in ['Harm to a child', ReportReason.intimateImage.title]) {
+    testWidgets('on a phone, the advice is in sight for $reason', (
+      tester,
+    ) async {
+      await report(tester, id: 'm3', size: phone);
+      await tapOn(tester, find.text(reason));
+      for (final text in [
+        'No message is sent',
+        "Don't delete the conv",
+        'Describe what happened',
+      ]) {
+        expect(find.textContaining(text).hitTestable(), findsOneWidget);
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
 
   testDesktop('needs words when nothing is chosen', (tester) async {
     await report(tester);

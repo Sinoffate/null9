@@ -357,8 +357,36 @@ class _ReportWindowState extends State<_ReportWindow> {
     ReportedPrivate() => _choice(context),
   };
 
+  /// One line for each thing, so that none is missed.
+  static Widget _advice(ReportReason reason) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      const Muted(
+        'No message is sent for this reason, only what you describe.',
+      ),
+      for (final advice in [
+        if (reason == ReportReason.intimateImage) ...[
+          "Don't save, copy or forward the image. Doing so can be against "
+              'the law, and spreads it further.',
+          "Don't delete the conversation, because the authorities may need it.",
+        ] else ...[
+          "Don't delete the conversation, because the authorities may need it.",
+          "Don't warn or confront the person. That can put the child at more "
+              'risk.',
+          'If a child is in danger right now, contact your local emergency '
+              'number.',
+        ],
+        'Describe what happened below.',
+      ])
+        Text(advice, style: const TextStyle(fontSize: 15)),
+    ],
+  );
+
   /// What to send of the private messages, and to which server.
   Widget _choice(BuildContext context) {
+    const from = Muted('From your private messages');
+    if (_reason?.isForHost ?? false) return from;
     final older = _showsOlder
         ? 0
         : (_texts.length - _firstShown).clamp(0, _texts.length);
@@ -366,28 +394,8 @@ class _ReportWindowState extends State<_ReportWindow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        const Muted('From your private messages'),
-        if (_reason?.isForHost ?? false)
-          Muted(
-            [
-              'No message is sent for this reason, only what you describe.',
-              if (_reason == ReportReason.intimateImage) ...[
-                "Don't save, copy or forward the image. Doing so can be against "
-                    'the law, and spreads it further.',
-                "Don't delete the conversation, because the authorities may "
-                    'need it.',
-              ] else ...[
-                "Don't delete the conversation, because the authorities may "
-                    'need it.',
-                "Don't warn or confront the person. That can put the child at "
-                    'more risk.',
-                'If a child is in danger right now, contact your local '
-                    'emergency number.',
-              ],
-              'Describe what happened below.',
-            ].join(' '),
-          )
-        else if (_texts.isEmpty)
+        from,
+        if (_texts.isEmpty)
           Muted('This device has no text from $_name. Describe it below.')
         else ...[
           const SectionTitle('Choose what to send'),
@@ -427,6 +435,19 @@ class _ReportWindowState extends State<_ReportWindow> {
   static const _dontPass =
       "Not shown here. Don't save it or send it to anyone.";
 
+  final _whatIsWrong = GlobalKey();
+
+  void _choose(ReportReason? reason) {
+    setState(() => _reason = reason);
+    if (reason == null || !reason.isForHost) return;
+    // The list of reasons goes, so the advice under it could end up out of sight.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_whatIsWrong.currentContext case final context?) {
+        unawaited(Scrollable.ensureVisible(context));
+      }
+    });
+  }
+
   Widget _reasons() {
     final chosen = _reason;
     if (chosen != null && chosen.isForHost) {
@@ -447,7 +468,7 @@ class _ReportWindowState extends State<_ReportWindow> {
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
     return RadioGroup<ReportReason>(
       groupValue: chosen,
-      onChanged: (reason) => setState(() => _reason = reason),
+      onChanged: _choose,
       child: Column(
         children: [
           for (final reason in ReportReason.values)
@@ -607,6 +628,7 @@ class _ReportWindowState extends State<_ReportWindow> {
       children: [
         _about(context),
         Column(
+          key: _whatIsWrong,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 4,
           children: [
@@ -614,6 +636,8 @@ class _ReportWindowState extends State<_ReportWindow> {
             _reasons(),
           ],
         ),
+        if (_private != null && (_reason?.isForHost ?? false))
+          _advice(_reason!),
         ?_outsideHelp(_reason, widget.openLink),
         if (_private == null) ?_readersOrProblem(context),
         LabelledField(

@@ -281,6 +281,8 @@ notified, so the window is honest about it. Before "Send report", it says:
   For both, the window says not to delete the conversation, because the authorities may need it.
   For harm to a child, which is often only words, it also says not to warn the person, and to call
   for help if the child is in danger. For an intimate image, it says not to save, copy or forward it.
+  Each of these stands on a line of its own right under the reason, and comes into view once the
+  reason is chosen.
   The Security lead wrote these words, and a lawyer has to read them before the release.
   "Report…" is in the menu of each message from someone else, also in a request. That message is
   ticked at first, and the nearest ones can be added, up to 20. Private messages belong to no
