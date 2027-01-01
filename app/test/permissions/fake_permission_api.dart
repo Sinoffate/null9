@@ -87,6 +87,7 @@ class FakePermissionApi implements PermissionApi {
     Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) async => _save(
@@ -105,6 +106,7 @@ class FakePermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (isHiddenInList != null) 'hidden $isHiddenInList',
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
@@ -214,8 +216,12 @@ class FakePermissionApi implements PermissionApi {
       _save('delete channel $channelId');
 
   @override
-  Future<String> createGroup(String serverId, String name) async {
-    _save('make group $name');
+  Future<String> createGroup(
+    String serverId,
+    String name, {
+    String? parentId,
+  }) async {
+    _save(['make group $name', if (parentId != null) 'in $parentId'].join(' '));
     return name;
   }
 
@@ -227,11 +233,22 @@ class FakePermissionApi implements PermissionApi {
   ) async => _save('rename group $groupId $name');
 
   @override
-  Future<void> moveGroup(
+  Future<Effect> tryGroup(
     String serverId,
-    String groupId, {
-    required String? after,
-  }) async => _save('put group $groupId after $after');
+    String groupId,
+    GroupChange change,
+  ) async {
+    _note('try group $groupId ${jsonEncode(change)}');
+    return effect;
+  }
+
+  @override
+  Future<void> saveGroup(
+    String serverId,
+    String groupId,
+    GroupChange change, {
+    String? check,
+  }) async => _save('save group $check $groupId ${jsonEncode(change)}');
 
   @override
   Future<void> deleteGroup(String serverId, String groupId) async =>

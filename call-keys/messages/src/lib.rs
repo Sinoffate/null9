@@ -341,6 +341,7 @@ impl Messages {
     }
 
     /// Deletes everything about a conversation, also its keys. For one that is over.
+    /// Does nothing if it is gone already.
     pub fn forget(&mut self, conversation: Uuid) -> Result<()> {
         self.caught_up.remove(&conversation);
         self.change(|change| change.forget(conversation))
@@ -374,6 +375,12 @@ impl Messages {
     /// and never revoked. It may come back without comparing codes.
     pub fn is_known(&self, offered: &Offered) -> Result<bool> {
         self.store.look(|change| change.is_known(offered))
+    }
+
+    /// Whether this person left the conversation or was taken out, and nobody has added them
+    /// since. Then only the person may add them, whatever the server says.
+    pub fn has_left(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_left(conversation, user))
     }
 
     /// Adds devices, with the key packages that the server just gave out for them.
@@ -424,7 +431,8 @@ impl Messages {
         self.change(|change| change.approve(own, other, now))
     }
 
-    /// The person chose to send even though nobody vouched for this device.
+    /// The person chose to send even though nobody vouched for this device, or lets someone
+    /// stay who had left. See [`Standing::Returned`].
     pub fn send_anyway(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
         self.change(|change| {
             let (_, group) = change.open(conversation)?;

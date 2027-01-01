@@ -39,17 +39,21 @@ pub async fn place_channel(
     Ok(order != old)
 }
 
-/// Puts a group right after another one, or first. Returns whether that changed the order.
+/// Puts a group right after another one in `parent_id`, or first. Returns whether that changed
+/// the order.
 pub async fn place_group(
     db: &mut PgConnection,
     server_id: Uuid,
+    parent_id: Option<Uuid>,
     group_id: Uuid,
     after: Option<Uuid>,
 ) -> Result<bool> {
     let old: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM channel_groups WHERE server_id = $1 ORDER BY position, id",
+        "SELECT id FROM channel_groups
+         WHERE server_id = $1 AND parent_id IS NOT DISTINCT FROM $2 ORDER BY position, id",
     )
     .bind(server_id)
+    .bind(parent_id)
     .fetch_all(&mut *db)
     .await?;
     let mut order = old.clone();
@@ -101,30 +105,54 @@ pub fn number(channels: &mut [Channel], spacers: &mut [Spacer]) {
     }
 }
 
-/// The position after every group.
-pub async fn last_group(db: &mut PgConnection, server_id: Uuid) -> Result<i32> {
+/// The position after every group in `parent_id`, or after every group that lies in none.
+pub async fn last_group(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    parent_id: Option<Uuid>,
+) -> Result<i32> {
     let position = sqlx::query_scalar(
         "SELECT least(coalesce(max(position)::bigint + 1, 0), 2147483647)::integer
-         FROM channel_groups WHERE server_id = $1",
+         FROM channel_groups WHERE server_id = $1 AND parent_id IS NOT DISTINCT FROM $2",
     )
     .bind(server_id)
+    .bind(parent_id)
     .fetch_one(db)
     .await?;
     Ok(position)
 }
 
-/// Call before deleting a group. Its channels go after those outside every group, in the
+/// Call before deleting a group. Takes out its channels, and the groups in it, to where the
+/// group itself is: `parent_id`, or outside every group. They go after what is there, in the
 /// order they had, instead of in between. Its spacers are deleted with it: outside a group
 /// everyone would see them.
-pub async fn before_deleting_group(
+pub async fn empty_group(
     db: &mut PgConnection,
     server_id: Uuid,
+    parent_id: Option<Uuid>,
     group_id: Uuid,
 ) -> Result<()> {
-    let outside = channels(db, server_id, None).await?;
+    let outside = channels(db, server_id, parent_id).await?;
     let inside = channels(db, server_id, Some(group_id)).await?;
     let order: Vec<Uuid> = outside.iter().chain(&inside).map(|row| row.id).collect();
-    save_channels(db, &order).await
+    save_channels(db, &order).await?;
+    let last = last_group(db, server_id, parent_id).await?;
+    sqlx::query("UPDATE channels SET group_id = $2 WHERE group_id = $1")
+        .bind(group_id)
+        .bind(parent_id)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(
+        "UPDATE channel_groups SET parent_id = $2,
+             position = least(position::bigint + $3, 2147483647)::integer
+         WHERE parent_id = $1",
+    )
+    .bind(group_id)
+    .bind(parent_id)
+    .bind(last)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]

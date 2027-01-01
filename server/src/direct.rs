@@ -31,11 +31,11 @@ macro_rules! is_direct {
     };
 }
 
-/// Whether the device `m` of a group still has a sign-in, and its person is still in the
+/// Whether the device `m` of a group still has a sign-in, also one that rests, and its person is still in the
 /// conversation.
 macro_rules! is_there {
     () => {
-        "(EXISTS (SELECT FROM sessions s WHERE s.id = m.session_id AND s.expires_at > now())
+        "(EXISTS (SELECT FROM sessions s WHERE s.id = m.session_id AND s.lasts_until > now())
              AND EXISTS (SELECT FROM conversation_people p
                  WHERE (p.conversation_id, p.user_id) = (m.conversation_id, m.user_id)))"
     };
@@ -54,7 +54,7 @@ macro_rules! is_put_back {
 macro_rules! is_waited_for {
     () => {
         "(EXISTS (SELECT FROM file_waits w
-             JOIN sessions s ON s.id = w.session_id AND s.expires_at > now()
+             JOIN sessions s ON s.id = w.session_id AND s.lasts_until > now()
              JOIN conversation_people p ON p.user_id = s.user_id
              WHERE w.file_id = f.id AND p.conversation_id = f.conversation_id AND NOT p.declined)
          OR EXISTS (SELECT FROM direct_entries e WHERE e.conversation_id = f.conversation_id
@@ -62,6 +62,7 @@ macro_rules! is_waited_for {
     };
 }
 
+mod backup;
 mod calls;
 mod conversations;
 mod devices;
@@ -92,6 +93,11 @@ use crate::{
 };
 
 pub use self::{
+    backup::{
+        announce as announce_part, body_limit as backup_body_limit,
+        check_space as check_backup_space, delete as delete_backup, download as download_part,
+        replace as replace_backup, show as show_backup, upload as upload_part,
+    },
     calls::{
         MOST_DEVICES, RIGHTS as CALL_RIGHTS, is_there, join as join_call, may_call,
         share as share_in_call, share_voice as share_voice_in_call, watch as watch_in_call,

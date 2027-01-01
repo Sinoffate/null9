@@ -217,10 +217,12 @@ void main() {
     await api.updateRole('s1', 'r1', name: 'new');
     await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));
     await api.updateRole('s1', 'r1', color: (to: null));
+    await api.updateRole('s1', 'r1', isHiddenInList: false);
     expect(requests.map((request) => request.$3), [
       {'name': 'new'},
       {'color': '#00ff7f'},
       {'color': null},
+      {'hidden_in_list': false},
     ]);
   });
 
@@ -249,7 +251,7 @@ void main() {
       'c1',
       const ChannelChange.move('g1', after: (id: null)),
     );
-    await api.moveGroup('s1', 'g1', after: null);
+    await api.saveGroup('s1', 'g1', const GroupChange(after: (id: null)));
     expect(requests[0].$3, {'after': 'c2'});
     expect(requests[1].$3, {'group_id': 'g1', 'after': null});
     expect(requests[2].$2, '/servers/s1/groups/g1');

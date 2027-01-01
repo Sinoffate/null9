@@ -46,6 +46,9 @@ pub struct Server {
     camera_limits: CameraLimits,
     /// Where members ask for films and series, or null.
     seerr_address: Option<String>,
+    /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
+    /// no roles that are held in one place.
+    temporary_role_id: Option<Uuid>,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -119,10 +122,18 @@ pub struct Details {
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
+    /// The same, for streams that people plan.
+    has_stream_plans: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// So that an app can tell that groups can lie in other groups.
+    has_inner_groups: bool,
+    /// The same for forms of a channel.
+    has_forms: bool,
+    /// The same for messages that ask when people are free.
+    has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
     /// The same, for messages that are marked as decisions.
@@ -131,6 +142,8 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for who picks next.
+    has_picks: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
@@ -159,6 +172,9 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     seerr_address: Option<Option<String>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    temporary_role_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -170,7 +186,8 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
+             s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -240,7 +257,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
+             s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -273,12 +291,17 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_permission_parts: true,
         has_tournaments: true,
         has_events: true,
+        has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_inner_groups: true,
+        has_forms: true,
+        has_free_times: true,
         has_tasks: true,
         has_decisions: true,
         has_dice: true,
         has_counters: true,
+        has_picks: true,
         away,
         lockdown,
     })
@@ -328,11 +351,18 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_temporary_role: Option<Uuid> =
+        sqlx::query_scalar("SELECT temporary_role_id FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let new_temporary_role = body.temporary_role_id.filter(|role| *role != old_temporary_role);
     let recording = body.recording_allowed.unwrap_or(old_recording);
 
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        || new_temporary_role.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
     }
@@ -354,6 +384,10 @@ pub async fn update(
         | Permissions::SWITCH_RECORDING
         | Permissions::SET_AWAY_CHANNEL;
     require_changes(access.server, needed, any)?;
+    // From then on it is given to people, so choosing it takes the same as giving it.
+    if let Some(Some(role_id)) = new_temporary_role {
+        roles::require_giving(&mut tx, &access, role_id).await?;
+    }
 
     let mut entry = Entry::new("server_updated")
         .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
@@ -401,6 +435,14 @@ pub async fn update(
         sqlx::query("UPDATE servers SET seerr_address = $2 WHERE id = $1")
             .bind(id)
             .bind(address)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(role_id) = new_temporary_role {
+        entry = entry.change("temporary_role_id", old_temporary_role, role_id);
+        sqlx::query("UPDATE servers SET temporary_role_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(role_id)
             .execute(&mut *tx)
             .await?;
     }

@@ -91,6 +91,7 @@ sealed class LiveUpdate {
         _ => null,
       },
       userId: json['user_id'] as String?,
+      tournamentId: json['tournament_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -172,6 +173,11 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'match_ready' => LiveMatchReady(
+      channelId: json['channel_id'] as String,
+      tournamentId: json['tournament_id'] as String,
+      number: json['number'] as int,
+    ),
     'event_notice' => switch (EventNotice.read(json)) {
       final notice? => LiveEventNotice(notice),
       null => null,
@@ -188,6 +194,7 @@ sealed class LiveUpdate {
         when type.startsWith('call_') || type.startsWith('whisper_') =>
       LiveCall(json),
     final String type when type.startsWith('watch_') => LiveWatch(json),
+    final String type when type.startsWith('direct') => LiveDirect(json),
     _ => null,
   };
 
@@ -284,6 +291,12 @@ class LiveWatch extends LiveUpdate {
   final Json message;
 }
 
+/// Something about private messages, as `docs/direct-message-interface.md` describes.
+class LiveDirect extends LiveUpdate {
+  const LiveDirect(this.message);
+  final Json message;
+}
+
 /// Everything that the server warns the people about who run it.
 class LiveHealth extends LiveUpdate {
   const LiveHealth(this.warnings);
@@ -302,6 +315,7 @@ class LiveEvent extends LiveUpdate {
     required this.kind,
     this.message,
     this.userId,
+    this.tournamentId,
   });
 
   final String serverId;
@@ -311,6 +325,9 @@ class LiveEvent extends LiveUpdate {
 
   /// Whom it is about, if it is about someone.
   final String? userId;
+
+  /// The tournament that it is about, if it is about one.
+  final String? tournamentId;
 }
 
 /// Too much was missed: load the server again.
@@ -384,6 +401,19 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// This person can play a match of a tournament now.
+class LiveMatchReady extends LiveUpdate {
+  const LiveMatchReady({
+    required this.channelId,
+    required this.tournamentId,
+    required this.number,
+  });
+
+  final String channelId;
+  final String tournamentId;
+  final int number;
 }
 
 /// News for whoever comes to an event that people planned.

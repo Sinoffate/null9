@@ -16,6 +16,7 @@ use crate::{
     permissions::claims,
     presence::{Media, device},
     profiles::picture,
+    server_log::Log,
     watch::End,
 };
 
@@ -202,7 +203,7 @@ fn addresses() -> Vec<(String, Vec<Method>)> {
 }
 
 /// Open to anyone, with an account or without. They look at no token.
-const FOR_STRANGERS: [&str; 10] = [
+const FOR_STRANGERS: [&str; 15] = [
     "POST /sign-in",
     "POST /register",
     "POST /setup",
@@ -210,6 +211,12 @@ const FOR_STRANGERS: [&str; 10] = [
     "GET /healthz",
     "POST /guest/look",
     "POST /guest/join",
+    // Before a sign-in, there is no token to look at. See `docs/own-login.md`.
+    "GET /own-login/back",
+    "POST /own-login/press",
+    "POST /own-login/logout",
+    "POST /own-login/attempts",
+    "POST /own-login/sign-in",
     // How other machines and apps find out which machine is in charge.
     "GET /takeover",
     "POST /takeover/record",
@@ -1077,4 +1084,15 @@ async fn deleting_the_channel_ends_its_passes(db: PgPool) {
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
     assert_eq!(s.reasons().await, ["channel_deleted"]);
+}
+
+#[sqlx::test]
+async fn the_log_says_why_a_guest_left_and_not_who_it_was(db: PgPool) {
+    let log = Log::start();
+    let s = Scene::start(db).await;
+    let guest = s.guest(&s.code().await, "Gus").await;
+    drop(guest.live().await);
+    let line = log.line(&["live connection ended", "kind=\"guest\""]).await;
+    assert!(line.contains("the app went away") && line.contains("request{id="), "{line}");
+    assert!(!line.contains(&guest.client.id) && !line.contains("Gus"), "{line}");
 }

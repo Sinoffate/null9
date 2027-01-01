@@ -31,7 +31,9 @@ use crate::{
     error::{Error, Result},
     events::Wake,
     keys,
-    live::{self, End, MESSAGE_BYTES, PING_EVERY, RESTARTING, SILENCE_LIMIT, TRY_AGAIN},
+    live::{
+        self, End, LEFT, MESSAGE_BYTES, PING_EVERY, RESTARTING, SILENCE_LIMIT, SILENT, TRY_AGAIN,
+    },
     permissions::Permissions,
     presence::{InCall, Present},
     talking, voice_state,
@@ -131,6 +133,7 @@ pub async fn connect(
 }
 
 async fn run(app: App, guest: GuestCaller, socket: WebSocket) {
+    let opened = clock::Instant::now();
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
     let mut talkers = app.talkers.subscribe();
@@ -155,7 +158,7 @@ async fn run(app: App, guest: GuestCaller, socket: WebSocket) {
                 Ok(()) = presence.changed() => feed.show_people().await?,
                 Ok(()) = talkers.changed() => feed.show_talkers().await?,
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(frame)) => {
                         heard = clock::Instant::now();
                         if let Frame::Text(text) = frame
@@ -175,7 +178,7 @@ async fn run(app: App, guest: GuestCaller, socket: WebSocket) {
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     // Someone may have a new name or picture.
                     feed.show_people().await?;
@@ -188,6 +191,9 @@ async fn run(app: App, guest: GuestCaller, socket: WebSocket) {
     app.talking.forget(session);
     app.voice_states.forget(session, connection);
     keys::disconnect(&app, line).await;
+    if let Err(end) = &ended {
+        end.log("guest", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         live::close(&mut feed.sink, reason).await;
     }

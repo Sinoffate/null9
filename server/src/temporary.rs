@@ -398,7 +398,8 @@ mod tests {
             update_dir: None,
             domain: None,
             guests: true,
-            machine: crate::health::Machine::real(None, None, None),
+            own_login: None,
+            machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
         };
         let app = App::new(db.clone(), config);
