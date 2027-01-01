@@ -5,9 +5,9 @@ game or work that is shown ([#27](https://github.com/Sinoffate/null9/issues/27))
 [share part](../../share_part/README.md) uses it, on Linux only under Wayland so far. Under
 X11, shares are encoded as VP8 on the processor.
 
-**Nothing asks for H.265 or AV1 yet.** Not every viewer can play them, so the rest of
-[#508](https://github.com/Sinoffate/null9/issues/508) and
-[#536](https://github.com/Sinoffate/null9/issues/536) comes first. NVENC and Media Foundation can
+People can choose AV1 for a share ([#536](https://github.com/Sinoffate/null9/issues/536)).
+**Nothing asks for H.265 yet,** because the rest of
+[#508](https://github.com/Sinoffate/null9/issues/508) comes first. NVENC and Media Foundation can
 make both, if the card can: AV1 takes a GeForce RTX 40, a Radeon RX 7000, an Intel Arc, or newer.
 VA-API can't yet, because we have no card of AMD or Intel to try it on under Linux.
 

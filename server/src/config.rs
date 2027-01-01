@@ -1,6 +1,14 @@
-use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
+use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf, sync::Arc};
 
-use crate::{about::About, ai, game_news::Steam, health::Machine, setup::Code};
+use crate::{
+    about::About,
+    ai,
+    game_news::Steam,
+    health::Machine,
+    own_login::service::Settings,
+    setup::Code,
+    spare::{self, Spare},
+};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -12,6 +20,8 @@ pub struct Config {
     pub files: Option<FileConfig>,
     /// For the emoji of each server together.
     pub max_emoji_bytes: i64,
+    /// The same for GIFs.
+    pub max_gif_bytes: i64,
     pub about: About,
     /// Lets its owner make the first account in the app.
     pub setup_code: Option<Code>,
@@ -21,12 +31,18 @@ pub struct Config {
     pub update_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
+    /// Whether members can let in people without an account.
+    pub guests: bool,
+    /// The host's own login service. It stays off until it went through a test.
+    pub own_login: Option<Settings>,
     pub machine: Machine,
     /// The host's own AI. Empty without a model.
     pub ai: Option<ai::Setup>,
     /// Asks Steam for the news of games. Empty unless the host turned that on.
     pub steam: Option<Steam>,
-    /// Whose clock says when people's days are celebrated, as PostgreSQL knows it.
+    /// The other machines with a copy, or that this one has a copy of.
+    pub spare: Option<Arc<Spare>>,
+    /// Whose clock says when a day begins, as PostgreSQL knows it.
     pub time_zone: String,
 }
 
@@ -98,36 +114,49 @@ impl Config {
             None => None,
         };
         let max_emoji_bytes = amount("NULL9_MAX_EMOJI_MB", 50)? * 1_000_000;
+        let max_gif_bytes = amount("NULL9_MAX_GIFS_MB", 500)? * 1_000_000;
         let setup_code = setting("NULL9_SETUP_CODE")?
             .map(|code| {
                 Code::choose(&code).ok_or("NULL9_SETUP_CODE must be at least 16 characters")
             })
             .transpose()?;
         let about = About::read(setting)?;
-        let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
+        let two_factor_key = two_factor_key()?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
+        let guests = match setting("NULL9_GUESTS")?.as_deref() {
+            None | Some("on") => true,
+            Some("off") => false,
+            Some(_) => return Err("NULL9_GUESTS must be on or off".into()),
+        };
+        let own_login = own_login()?;
         let database_disk = setting("NULL9_DATABASE_DISK")?.map(PathBuf::from);
+        let backups = setting("NULL9_BACKUP_STATUS")?.map(PathBuf::from);
         let upload_mbps = match setting("NULL9_UPLOAD_MBPS")? {
             Some(_) => Some(amount("NULL9_UPLOAD_MBPS", 1)?),
             None => None,
         };
         let files_dir = files.as_ref().map(|files| files.dir.clone());
-        let machine = Machine::real(files_dir, database_disk, upload_mbps);
+        let machine = Machine::real(files_dir, database_disk, backups, upload_mbps);
+        let spare = spare()?;
         Ok(Self {
             listen,
             trusted_proxies,
             calls,
             files,
             max_emoji_bytes,
+            max_gif_bytes,
             about,
             setup_code,
             two_factor_key,
             update_dir,
             domain,
+            guests,
+            own_login,
             machine,
             ai: ai_setup()?,
             steam: steam()?,
+            spare,
             time_zone: setting("NULL9_TIME_ZONE")?.unwrap_or_else(|| "UTC".into()),
         })
     }
@@ -167,15 +196,76 @@ pub fn database_url() -> Result<String> {
     setting("DATABASE_URL")?.ok_or_else(|| "Set DATABASE_URL or DATABASE_URL_FILE".into())
 }
 
+fn spare() -> Result<Option<Arc<Spare>>> {
+    let settings = spare_settings()?;
+    settings.map(|settings| Spare::open(settings).map(Arc::new)).transpose()
+}
+
+/// `None` if this machine is the only one.
+pub fn spare_settings() -> Result<Option<spare::Settings>> {
+    let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else {
+        let dir = setting("NULL9_SPARE_DIR")?.map(PathBuf::from);
+        return match dir.map(spare::has_record).transpose()? {
+            // Another machine may be in charge, so a lost setting must not open the door.
+            Some(true) => Err("This machine keeps a record of who is in charge, and can't tell \
+                               whether that is this one. Set NULL9_MACHINE_NUMBER"
+                .into()),
+            _ => Ok(None),
+        };
+    };
+    let machine = machine.parse().ok().filter(|number| *number > 0);
+    let machine = machine.ok_or("NULL9_MACHINE_NUMBER must be a whole number from 1")?;
+    let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
+    let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
+    let database = "spares".into();
+    let roots = setting("NULL9_MOVE_ROOTS")?.map(PathBuf::from);
+    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database, roots }))
+}
+
+/// Where a machine keeps who is in charge.
+pub fn spare_dir() -> Result<PathBuf> {
+    let dir = setting("NULL9_SPARE_DIR")?;
+    dir.map(PathBuf::from).ok_or_else(|| "Set NULL9_SPARE_DIR too".into())
+}
+
+/// Protects the keys of authenticator apps in the database.
+pub fn two_factor_key() -> Result<Option<[u8; 32]>> {
+    key("NULL9_TWO_FACTOR_KEY")
+}
+
+pub fn own_login() -> Result<Option<Settings>> {
+    let Some(issuer) = setting("NULL9_LOGIN_SERVICE")? else { return Ok(None) };
+    let needed = |name: &str| {
+        setting(name)?.ok_or_else(|| format!("Set {name} too, or take out NULL9_LOGIN_SERVICE"))
+    };
+    let client_id = needed("NULL9_LOGIN_CLIENT_ID")?;
+    let client_secret = needed("NULL9_LOGIN_CLIENT_SECRET")?;
+    let address = needed("NULL9_ADDRESS")?;
+    needed("NULL9_TWO_FACTOR_KEY")?;
+    let is_open = match setting("NULL9_LOGIN_NEW_PEOPLE")?.as_deref() {
+        None | Some("invited") => false,
+        Some("everyone") => true,
+        Some(_) => return Err("NULL9_LOGIN_NEW_PEOPLE must be invited or everyone".into()),
+    };
+    let authority = setting("NULL9_LOGIN_CA")?;
+    let authority = authority.as_deref().map(str::as_bytes);
+    Settings::new(&issuer, &client_id, &client_secret, &address, authority, is_open).map(Some)
+}
+
 fn key(name: &str) -> Result<Option<[u8; 32]>> {
     let Some(value) = setting(name)? else { return Ok(None) };
+    let key = read_key(&value);
+    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
+}
+
+/// A key as 64 hexadecimal digits.
+pub fn read_key(value: &str) -> Option<[u8; 32]> {
     let digits = value.as_bytes().chunks(2).map(|pair| {
         let pair = str::from_utf8(pair).ok().filter(|_| pair.iter().all(u8::is_ascii_hexdigit))?;
         u8::from_str_radix(pair, 16).ok()
     });
     let key = digits.collect::<Option<Vec<u8>>>().filter(|_| value.len() == 64);
-    let key = key.and_then(|key| key.try_into().ok());
-    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
+    key?.try_into().ok()
 }
 
 fn amount(name: &str, default: i64) -> Result<i64> {

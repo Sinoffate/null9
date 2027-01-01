@@ -1,6 +1,6 @@
 //! Days of the year that people pick for themselves, and the message about them.
 
-use null9_server::celebrations::{celebrate, known_zone};
+use null9_server::{celebrations::celebrate, clock};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{Date, Month, OffsetDateTime};
@@ -484,12 +484,62 @@ async fn words_stay_out_of_a_channel_where_the_person_may_not_write(db: PgPool) 
 }
 
 #[sqlx::test]
+async fn words_stay_out_of_a_channel_that_only_takes_forms(db: PgPool) {
+    let home = home(db).await;
+    home.add(&home.bob, moving()).await;
+    home.joined(&home.ann, "2037-05-04T12:00:00Z").await;
+    home.turn_years(&home.ann, true).await;
+    let field = json!({ "kind": "line", "name": "What", "required": true });
+    let form = json!({ "name": "Report", "fields": [field] });
+    home.ann.post(&format!("/channels/{}/forms", home.channel), form).await.ok(201);
+    let only = json!({ "form_only": true });
+    home.ann.patch(&format!("/channels/{}", home.channel), only).await.ok(204);
+    home.day_comes(date(YEAR, 5, 4)).await;
+    let people = &home.only_message().await["celebration"]["people"];
+    assert_eq!(
+        people,
+        &json!([{ "user_id": home.ann.id, "name": "ann", "words": null, "years": 3 }])
+    );
+}
+
+#[sqlx::test]
+async fn it_waits_for_the_end_of_a_lockdown_that_keeps_people_from_writing(db: PgPool) {
+    let home = home(db).await;
+    home.add(&home.bob, moving()).await;
+    let path = format!("/servers/{}/lockdown", home.id);
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    home.ann.post(&path, lockdown).await.ok(201);
+    home.day_comes(date(YEAR, 5, 4)).await;
+    assert!(home.messages().await.is_empty());
+    home.ann.delete(&path).await.ok(204);
+    home.day_comes(date(YEAR, 5, 4)).await;
+    assert_eq!(home.only_message().await["celebration"]["people"][0]["words"], "The day I moved");
+}
+
+/// A copy would outlive the day, and even the account.
+#[sqlx::test]
+async fn nothing_can_copy_the_words(db: PgPool) {
+    let home = home(db).await;
+    home.add(&home.bob, moving()).await;
+    home.day_comes(date(YEAR, 5, 4)).await;
+    let id = home.only_message().await["id"].clone();
+    let decision = format!("/messages/{}/decision", text(&id));
+    home.ann.put(&decision, json!({ "line": "The day I moved" })).await.ok(409);
+    let task = json!({ "title": "The day I moved", "message_id": id });
+    home.ann.post(&format!("/channels/{}/tasks", home.channel), task).await.ok(409);
+    let report = json!({ "message_id": id, "reason": "other", "words": "Look" });
+    home.ann.post(&format!("/servers/{}/reports", home.id), report).await.ok(409);
+}
+
+#[sqlx::test]
 async fn an_unknown_time_zone_becomes_utc(db: PgPool) {
-    assert_eq!(known_zone(&db, "Europe/Berlin").await.unwrap(), "Europe/Berlin");
-    assert_eq!(known_zone(&db, "Nowhere/Land").await.unwrap(), "UTC");
+    for known in ["Europe/Berlin", "europe/berlin"] {
+        assert_eq!(clock::zone(&db, known).await.unwrap(), known);
+    }
+    assert_eq!(clock::zone(&db, "Nowhere/Land").await.unwrap(), "UTC");
     // Not known yet, so it is asked again.
     db.close().await;
-    assert!(known_zone(&db, "Nowhere/Land").await.is_err());
+    assert!(clock::zone(&db, "Nowhere/Land").await.is_err());
 }
 
 #[sqlx::test]
@@ -551,7 +601,7 @@ async fn whoever_manages_the_server_picks_a_text_channel_that_they_see(db: PgPoo
 #[test]
 fn nothing_calls_it_a_birthday() {
     let code = include_str!("../../src/celebrations.rs").to_lowercase();
-    let tables = include_str!("../../migrations/0098_celebrations.sql").to_lowercase();
+    let tables = include_str!("../../migrations/0127_celebrations.sql").to_lowercase();
     for text in [code, tables] {
         assert!(!text.contains("birth"));
     }

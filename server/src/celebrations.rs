@@ -18,6 +18,7 @@ use crate::{
     access::Access,
     auth::Caller,
     channels::Kind,
+    clock,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
@@ -305,19 +306,14 @@ pub async fn take_out(
     .bind(matches!(which, Which::Years))
     .fetch_all(&mut *db)
     .await?;
-    for message in changed.into_iter().collect::<BTreeSet<_>>() {
-        let (channel, is_empty): (Uuid, bool) = sqlx::query_as(
-            "SELECT channel_id,
-                 NOT EXISTS (SELECT FROM celebrated_people p WHERE p.message_id = m.id)
-             FROM messages m WHERE id = $1",
-        )
-        .bind(message)
-        .fetch_one(&mut *db)
-        .await?;
-        if is_empty {
-            messages::erase(db, message).await?;
+    let changed: BTreeSet<Uuid> = changed.into_iter().collect();
+    for message in messages::by_ids(db, &Vec::from_iter(changed), None).await? {
+        if message.celebration.as_ref().is_some_and(|left| left.people.is_empty()) {
+            messages::erase(db, server_id, &message).await?;
+        } else {
+            let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
+            events::emit(db, server_id, event).await?;
         }
-        events::emit(db, server_id, Event::MessageUpdated { channel, message }).await?;
     }
     Ok(())
 }
@@ -376,7 +372,7 @@ pub async fn watch(app: App) {
         let looked = async {
             let zone = match zone {
                 Some(zone) => zone,
-                None => *zone.insert(known_zone(&app.db, &app.config.time_zone).await?),
+                None => *zone.insert(clock::zone(&app.db, &app.config.time_zone).await?),
             };
             look(&app.db, zone).await
         };
@@ -384,16 +380,6 @@ pub async fn watch(app: App) {
             tracing::warn!(?error, "could not look for days to celebrate, trying again");
         }
     }
-}
-
-/// The time zone, or UTC if PostgreSQL doesn't know it.
-pub async fn known_zone<'a>(db: &PgPool, zone: &'a str) -> Result<&'a str> {
-    let query = "SELECT EXISTS (SELECT FROM pg_timezone_names WHERE name = $1)";
-    if sqlx::query_scalar(query).bind(zone).fetch_one(db).await? {
-        return Ok(zone);
-    }
-    tracing::error!("NULL9_TIME_ZONE is not a known time zone, so this server uses UTC");
-    Ok("UTC")
 }
 
 async fn look(db: &PgPool, zone: &str) -> Result<()> {
@@ -432,6 +418,9 @@ async fn celebrate_in(db: &PgPool, server_id: Uuid, zone: &str, today: Date) -> 
         "UPDATE servers SET celebrated_on = $2
          WHERE id = $1 AND celebrations_channel_id IS NOT NULL
              AND coalesce(celebrated_on < $2, true)
+             -- Otherwise people's words would be left out, and the day would be over. It waits.
+             AND NOT EXISTS (SELECT FROM lockdowns d
+                 WHERE d.server_id = $1 AND d.read_only AND d.until > clock_timestamp())
          RETURNING celebrations_channel_id",
     )
     .bind(server_id)
@@ -459,10 +448,15 @@ async fn celebrate_in(db: &PgPool, server_id: Uuid, zone: &str, today: Date) -> 
     .await?;
     let ids: Vec<Uuid> = due.iter().map(|(user_id, ..)| *user_id).collect();
     let access = Access::find_all(&mut tx, server_id, &ids).await?;
+    let only_takes_forms: bool = sqlx::query_scalar("SELECT form_only FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&mut *tx)
+        .await?;
     due.retain(|(user_id, day_id, _)| {
         access.get(user_id).is_some_and(|access| {
             // Years hold no words of theirs, so they don't take permission to write.
-            let may_write = access.channel(channel_id).contains(Permissions::SEND_MESSAGES);
+            let may_write = !only_takes_forms
+                && access.channel(channel_id).contains(Permissions::SEND_MESSAGES);
             access.timed_out_until.is_none() && (day_id.is_none() || may_write)
         })
     });
