@@ -9,6 +9,8 @@ import 'package:null9/game_settings/game_settings_section.dart';
 import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/screens/caller_menu.dart';
+import 'package:null9/state/call_volumes.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/voice_input/game_voice.dart';
@@ -327,6 +329,27 @@ void main() {
     await tapOn(tester, find.text('Cancel'));
     await tapOn(tester, find.text('Add a game'));
     expect(find.text('Epic Games'), findsOne);
+  });
+
+  testDesktop('the menu of a person says that a game turns them down', (
+    tester,
+  ) async {
+    final volumes = CallVolumes(it.calls, it.settings);
+    addTearDown(volumes.dispose);
+    final down = find.text('The game that runs turns everyone down to 50%.');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Palette.of(Look.standard).theme,
+        home: Scaffold(
+          body: PersonVolume(volumes: volumes, userId: 'mako', name: 'Mako'),
+        ),
+      ),
+    );
+    expect(down, findsNothing);
+    it.settings.choicesForNow = CallVolumes.forNow(everyone: 0.5);
+    await tester.pumpAndSettle();
+    expect(down, findsOne);
+    expect(find.text('100%'), findsOne);
   });
 
   testDesktop('the call says why the person is muted', (tester) async {

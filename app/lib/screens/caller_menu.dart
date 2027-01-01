@@ -198,6 +198,22 @@ class _PersonVolumeState extends State<PersonVolume> {
                 ),
               ],
             ),
+            ListenableBuilder(
+              listenable: widget.volumes.changes,
+              builder: (context, _) => switch (widget.volumes.everyone) {
+                1 => const SizedBox.shrink(),
+                final everyone => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    everyone == 0
+                        ? 'The game that runs turns everyone off.'
+                        : 'The game that runs turns everyone down to '
+                              '${_inWords(everyone)}.',
+                    style: style,
+                  ),
+                ),
+              },
+            ),
           ],
         ),
       ),

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../call/call_service.dart';
 import 'settings.dart';
 
@@ -62,6 +64,10 @@ class CallVolumes {
   double of(String userId) =>
       _chosen[userId] ??
       (_settings.choice<num>(_name(userId))?.toDouble() ?? 1).clamp(0, loudest);
+
+  /// What a game makes of every volume now. It can change with [changes].
+  double get everyone => _settings.everyoneVolume;
+  Listenable get changes => _settings;
 
   /// Changes it for now, such as while a slider moves.
   void change(String userId, double volume) {
