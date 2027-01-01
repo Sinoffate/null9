@@ -36,7 +36,16 @@ void main() {
     await chat.shows(['Hello', 'Hi Ann']);
     final laptop = signIn(ann, name: 'Laptop');
     await approve(pc, laptop);
-    await until(() => laptop.direct.chats.isNotEmpty, 'it is let in');
+    await until(() => laptop.direct.chats.isNotEmpty, 'it is there');
+    // The PC lets it in a little later, and it can't read what was sent before that.
+    await until(
+      () => server.lines.values.every(
+        (line) =>
+            !line.people.contains(ann.id) ||
+            line.members.contains(laptop.device.sessionId),
+      ),
+      'it is let in',
+    );
     return (pc, laptop, t);
   }
 
