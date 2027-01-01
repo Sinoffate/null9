@@ -234,6 +234,7 @@ def clean_up(saved):
 def clean_up_spare(work):
     if (work / "spare/.env").exists():
         test_spare.Machine(work / "spare", test_spare.SPARE).compose("down", "--volumes", ok=False)
+        test_spare.run("docker", "image", "rm", f"{test_spare.SPARE}-server", ok=False)
     test_spare.network_tool("link", "del", test_spare.INTERFACE, ok=False)
     # Some of it belongs to root.
     subprocess.run(["docker", "run", "--rm", "-v", f"{work}:/work", "--entrypoint", "rm", UPDATER, "-rf", "/work/spare"],
@@ -363,9 +364,9 @@ def main(work):
 
     # From here on, the server has a spare, which follows through all of the updates.
     folder = work / "spare"
-    shutil.copytree(DEPLOY, folder, ignore=shutil.ignore_patterns(*LEFT))
-    main_machine, spare = test_spare.Machine(DEPLOY, PROJECT), test_spare.Machine(folder, test_spare.SPARE)
-    spare("./setup.sh", "localhost", "203.0.113.5")
+    main_machine = test_spare.Machine(DEPLOY, PROJECT)
+    spare = test_spare.Machine.another(folder, test_spare.SPARE, 2, f"{PROJECT}-server")
+    spare.set_up()
     test_spare.make_private_network()
     test_spare.join(main_machine, spare)
     keeps_override()
@@ -537,9 +538,9 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "compose.spare-copy.yaml",
-            "compose.spare-main.yaml", "database-setup.sh", "invite.html", "livekit.yaml", "restore.sh", "setup.sh",
-            "spare-parts.sh", "spare.sh", "try-update.sh") if (DEPLOY / name).exists()))
+            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "compose.spare.yaml",
+            "database-setup.sh", "invite.html", "livekit.yaml", "restore.sh", "setup.sh",
+            "spare-parts.sh", "spare.sh", "spares.sql", "try-update.sh") if (DEPLOY / name).exists()))
     }
     with tempfile.TemporaryDirectory() as temporary:
         SECRET = Path(temporary) / "secret"
