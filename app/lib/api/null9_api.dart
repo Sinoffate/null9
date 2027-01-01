@@ -260,11 +260,13 @@ abstract interface class Null9Api implements FileSource {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   });
 
   /// Only for the person who streams.
@@ -401,6 +403,9 @@ abstract interface class Null9Api implements FileSource {
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
+
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
 
   void close();
 }
