@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'file_list.dart' show sizeText;
+import 'line_link.dart' show countText;
 import 'outgoing_file.dart';
 
 const _mostLines = 25;
@@ -12,9 +14,24 @@ bool isLongPaste(String text) {
   if (text.length > _mostCharacters && text.runes.length > _mostCharacters) {
     return true;
   }
-  final ends = '\n'.allMatches(text).length;
-  return (text.endsWith('\n') ? ends : ends + 1) > _mostLines;
+  return _lineCount(text) > _mostLines;
 }
+
+int _lineCount(String text) {
+  final ends = '\n'.allMatches(text).length;
+  return text.endsWith('\n') ? ends : ends + 1;
+}
+
+/// How many lines a paste has, in words.
+String pasteLines(String text) {
+  final count = _lineCount(text);
+  return count == 1 ? '1 line' : '${countText(count)} lines';
+}
+
+/// How long a paste is, in words. With its [size] if it is too long to count letters.
+String aboutPaste(String text, {int? size}) =>
+    '${pasteLines(text)}, '
+    '${size == null ? '${countText(text.runes.length)} characters' : sizeText(size)}';
 
 final _kinds = {
   'json': RegExp(r'^\s*(?:\{\s*["}]|\[\s*[{"\[\]])'),

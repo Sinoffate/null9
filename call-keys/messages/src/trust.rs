@@ -52,7 +52,7 @@ impl Change<'_> {
         Ok(self.db.prepare_cached(question)?.exists(values)?)
     }
 
-    fn is_me(&self, user: Uuid) -> bool {
+    pub fn is_me(&self, user: Uuid) -> bool {
         user == self.me.identity.user
     }
 
@@ -212,12 +212,25 @@ impl Change<'_> {
         for person in people(group)? {
             let user = person.identity.user;
             if !self.is_me(user) && self.has_left(conversation, user)? {
-                self.db.execute(
-                    "INSERT OR IGNORE INTO returned (conversation, user) VALUES (?1, ?2)",
-                    params![conversation, user],
-                )?;
+                self.set_returned(conversation, user)?;
             }
         }
+        Ok(())
+    }
+
+    pub fn set_returned(&self, conversation: Uuid, user: Uuid) -> Result<()> {
+        self.db.execute(
+            "INSERT OR IGNORE INTO returned (conversation, user) VALUES (?1, ?2)",
+            params![conversation, user],
+        )?;
+        Ok(())
+    }
+
+    pub fn forget_returned(&self, conversation: Uuid, user: Uuid) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM returned WHERE conversation = ?1 AND user = ?2",
+            params![conversation, user],
+        )?;
         Ok(())
     }
 
@@ -340,11 +353,7 @@ impl Change<'_> {
         match self.standing(conversation, person)? {
             // Whether their devices are theirs is another question.
             Standing::Returned => {
-                self.db.execute(
-                    "DELETE FROM returned WHERE conversation = ?1 AND user = ?2",
-                    params![conversation, person.identity.user],
-                )?;
-                return Ok(());
+                return self.forget_returned(conversation, person.identity.user);
             }
             Standing::Unvouched { only_codes: false } => {}
             standing if standing.holds_back() => return Err(Error::OnlyCodes),

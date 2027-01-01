@@ -23,7 +23,8 @@ List<Widget> callActions(
     for (final other in session.server?.channels ?? const <Channel>[])
       if (other.kind == ChannelKind.voice &&
           other.id != channel.id &&
-          other.may('move_members'))
+          other.may('move_members') &&
+          session.outranksIn(Place.channel(other.id), Subject.person(userId)))
         other,
   ];
   return [
@@ -158,7 +159,10 @@ class CallLimits extends StatelessWidget {
                   if (limit.setBy case final by?) 'By ${session.nameOf(by)}',
                 ].join('. '),
                 control:
-                    !session.outranks(Subject.person(limit.userId)) ||
+                    !session.outranksIn(
+                          Place.channel(channel.id),
+                          Subject.person(limit.userId),
+                        ) ||
                         !(limit.isTakenOut ? mayLetIn : mayMute)
                     ? const SizedBox.shrink()
                     : OutlinedButton(
