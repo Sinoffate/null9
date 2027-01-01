@@ -2939,7 +2939,7 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 A round is something short that the people in one call do together. There are eight kinds: the
 ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). Bingo can also be for the
-people who watch a stream. The app does not use rounds yet.
+people who watch a stream. So far the app uses only the ready check, behind the switch for what comes later.
 
 | Request | Needs |
 | --- | --- |
@@ -3411,7 +3411,7 @@ Someone who guessed sees this:
 ### Dice and turns
 
 For playing at a table together: dice that everyone in the call sees, a game master with rolls
-that only they see, and whose turn it is. The app does not use this yet.
+that only they see, and whose turn it is.
 
 | Request | Body | Needs, besides this device in the call |
 | --- | --- | --- |

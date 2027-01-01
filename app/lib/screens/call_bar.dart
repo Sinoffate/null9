@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call_activities/call_activities.dart';
 import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
@@ -21,6 +22,7 @@ import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/ready_card.dart';
 import '../share_check/share_picks.dart';
 import '../soundboard/board_sound.dart';
 import '../soundboard/soundboard.dart';
@@ -34,6 +36,7 @@ import '../start/start_parts.dart';
 import '../start/starter.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../tabletop/table_parts.dart';
 import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -492,8 +495,8 @@ String? _nextShare(Session session, Channel channel) {
       .firstOrNull;
 }
 
-/// The screens and streams that this person can watch, watches or sends during a call. Only
-/// what is there, because each one takes room.
+/// Whose turn it is if it is this person's, and the screens and streams that they can watch,
+/// watch or send during a call. Only what is there, because each one takes room.
 List<Widget> _shares(
   BuildContext context,
   Session session,
@@ -504,7 +507,9 @@ List<Widget> _shares(
 }) {
   final calls = session.calls;
   final next = _nextShare(session, channel);
+  final table = CallPlaces.of(context).table;
   return [
+    if (table.isOn && table.isMyTurn) MyTurnPanel(table: table),
     if (next != null)
       FilledButton.icon(
         onPressed: () => CallPlaces.of(context).watch(channel.id, next),
@@ -526,7 +531,7 @@ List<Widget> _shares(
   ];
 }
 
-/// The part of a [CallBar] about shared screens and streams, for a screen that has it at
+/// The part of a [CallBar] about the own turn, shared screens and streams, for a screen that has it at
 /// another place. Its bar has [CallBar.hasShares] off. It is empty while there is no call,
 /// because the bar then has them in any case.
 class CallShares extends StatelessWidget {
@@ -556,6 +561,7 @@ class CallShares extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        CallPlaces.of(context).table,
       ]),
       builder: (context, _) {
         final shares = _shares(
@@ -606,7 +612,9 @@ class CallBar extends StatelessWidget {
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.hasActivities = true,
     this.hasShares = true,
+    this.asksReady = true,
   });
 
   final Session session;
@@ -650,6 +658,12 @@ class CallBar extends StatelessWidget {
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
 
+  /// Whether "More" leads to the activities. False where the page of the call has a button.
+  final bool hasActivities;
+
+  /// Whether a ready check is asked here. False where the page of the call does it.
+  final bool asksReady;
+
   /// False where the screen has [CallShares] at another place.
   final bool hasShares;
 
@@ -673,6 +687,12 @@ class CallBar extends StatelessWidget {
           icon: breakIcon,
           text: breakText(session.signs),
           onTap: toggle,
+        ),
+      if (hasActivities && activitiesOf(session).isNotEmpty)
+        MoreEntry(
+          icon: Icons.sports_esports_outlined,
+          text: 'Activities',
+          onTap: () => unawaited(showActivities(context, session)),
         ),
       if (hasCamera)
         if (actions.camera case final open?)
@@ -758,9 +778,11 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        CallPlaces.of(context).table,
         sleepTimer,
         starter,
         settings,
+        session.rounds,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -969,6 +991,11 @@ class CallBar extends StatelessWidget {
             if (isLarge && !isPhone) ?more,
           ],
         );
+        final readyCheck = !isIn || !asksReady || session.rounds.round == null
+            ? null
+            : isPhone
+            ? ReadyLine(rounds: session.rounds)
+            : ReadyQuestion(rounds: session.rounds);
         final phone = phoneLine(calls, actions);
         final recorded = !recordings.isShown
             ? null
@@ -1091,6 +1118,7 @@ class CallBar extends StatelessWidget {
                     ArrivalNews(checks: session.codeChecks),
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
+                      ?readyCheck,
                       ?question,
                       ?ownSigns,
                       ?sleeps,
@@ -1229,6 +1257,7 @@ class CallBar extends StatelessWidget {
                   ...shares
                 else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
+                ?readyCheck,
                 if (isSignAbove && !isOneScroll) sign,
                 Row(
                   spacing: isLong ? 12 : 4,
@@ -1267,6 +1296,7 @@ class CallBar extends StatelessWidget {
           // Never out of sight.
           if (!isRoomy) ?recorded,
           ...shares,
+          ?readyCheck,
           ?question,
           // On a phone, large text leaves no room outside of what scrolls.
           if (!isPhone) ?trouble,
@@ -1297,6 +1327,7 @@ class CallBar extends StatelessWidget {
                     if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?readyCheck,
                     ?question,
                     ?seenLine,
                     ?sleeps,

@@ -25,6 +25,7 @@ import '../state/session.dart';
 import '../state/slow_wait.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
+import '../tabletop/dice.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -138,6 +139,7 @@ class _TimelineViewState extends State<TimelineView>
       server?.permissions,
       server?.roles,
       _session.emojiIn(widget.channel.id),
+      _session.triesLater,
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
@@ -444,7 +446,8 @@ class _TimelineViewState extends State<TimelineView>
           isMine &&
               message.poll == null &&
               message.freeTimes == null &&
-              message.form == null
+              message.form == null &&
+              message.roll == null
           ? () => _edit(message)
           : null,
       onShowFreeList:
@@ -838,6 +841,7 @@ class _TimelineViewState extends State<TimelineView>
                                   files: _timeline.draftFiles,
                                   voiceDraft: _timeline.voiceDraft,
                                   wait: _timeline.wait,
+                                  rollProblem: _timeline.rollProblem,
                                   maxFileBytes:
                                       widget.channel.may('attach_files')
                                       ? _session.server?.maxFileBytes
@@ -1042,12 +1046,41 @@ bool sendWritten(
       timeline.wait.isOn) {
     return false;
   }
+  if (rollIn(text) case final dice? when session.rollsInText) {
+    unawaited(_rollWritten(session, timeline, field, dice));
+    return true;
+  }
   field.clear();
   session.typing.stopped(timeline);
   timeline.draftFiles.value = const [];
   final body = writeMentions(text, session.members);
   unawaited(timeline.send(body, files: files, comesBack: true));
   return true;
+}
+
+/// What is written stays until the dice have fallen, so that a mistake can be put right.
+Future<void> _rollWritten(
+  Session session,
+  Timeline timeline,
+  TextEditingController field,
+  String dice,
+) async {
+  if (timeline.draftFiles.value.isNotEmpty) {
+    timeline.rollProblem.value = 'A roll has no files. Take them off first.';
+    return;
+  }
+  final written = field.text;
+  timeline.rollProblem.value = null;
+  try {
+    await timeline.roll(dice);
+  } on ApiException catch (error) {
+    timeline.rollProblem.value = error.message;
+    return;
+  }
+  // The channel may be closed by now.
+  if (timeline.draft != written) return;
+  field.clear();
+  session.typing.stopped(timeline);
 }
 
 /// How many characters [text] is over the server's limit.
@@ -1091,12 +1124,16 @@ class Composer extends StatelessWidget {
     required this.onTyped,
     required this.takesFocus,
     this.wait,
+    this.rollProblem,
   });
 
   final Session session;
 
   /// How long slow mode still lasts. Null where there is none.
   final SlowWait? wait;
+
+  /// Why the last dice were not rolled. Null where there are none.
+  final ValueNotifier<String?>? rollProblem;
 
   /// Whose people can be mentioned. Null where nobody is.
   final String? channelId;
@@ -1182,7 +1219,7 @@ class Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, files, wait]),
+      listenable: Listenable.merge([controller, files, wait, rollProblem]),
       builder: (context, _) {
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
@@ -1191,6 +1228,14 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
+            if (rollProblem?.value case final problem?) Problem(problem),
+            if (channelId == null &&
+                session.triesLater &&
+                rollIn(controller.text) != null)
+              Text(
+                'Dice only work in channels.',
+                style: TextStyle(fontSize: 14, color: palette.muted),
+              ),
             if (over > 0)
               Problem(
                 '$over characters too long to send.'
@@ -1220,7 +1265,10 @@ class Composer extends StatelessWidget {
                     controller: controller,
                     style: ReadingScope.messageStyle(context),
                     focusNode: focusNode,
-                    onChanged: onTyped,
+                    onChanged: (text) {
+                      rollProblem?.value = null;
+                      onTyped(text);
+                    },
                     autofocus: takesFocus && hasKeyboard,
                     minLines: 1,
                     maxLines: 8,

@@ -105,6 +105,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Ready check.** Open "Activities" in a call, or "More" on a phone, and ask everyone whether they
+  are ready. One press answers, from any page, from a notification or with a key that you set under
+  "Hotkeys". The card shows who is missing, and says so after 2 minutes. Each person hears a short sound
+  from their own app, never through the call, and can turn it off. In the command line interface, type
+  `/ready`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -126,6 +131,16 @@ without the switch "Try what comes after 0.5.0", which
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
+
+## At the table
+
+- **Dice in a call.** "Activities" has "Dice and turns". Type dice such as `2d6+3 climbing`, or press them
+  together, and everyone in the call sees what falls. The server rolls, so nobody can cheat with
+  a changed app.
+- **A list of turns.** Put everyone in the call on it, or add any name. The call shows whose turn it is, and
+  tells you when it is yours, also on other pages.
+- **A game master.** One person can keep the turns and roll dice that only they see. Everyone reads who it is.
+- **Dice in text channels.** `/roll 2d6+3` sends what fell as a message.
 
 ## New people
 

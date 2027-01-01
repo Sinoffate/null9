@@ -422,6 +422,15 @@ List<Command> commandsFor(
     }
   }
 
+  Future<Said> roll(String dice) async {
+    try {
+      await session.timeline!.roll(dice);
+      return _did('Rolled in ${session.channel!.name}.');
+    } on ApiException catch (error) {
+      return _cannot(error.message);
+    }
+  }
+
   final own = session.account.status;
   Command status(String name, Availability one, String about, String words) =>
       Command(
@@ -476,6 +485,22 @@ List<Command> commandsFor(
         ),
       ),
     ];
+  }
+
+  final rounds = session.rounds;
+  Future<Said> ready() async {
+    if (rounds.isWaitingForMe) {
+      final problem = await rounds.say(isReady: true);
+      return problem == null ? _did('You are ready.') : _cannot(problem);
+    }
+    if (rounds.isOpen && rounds.isReady) {
+      return _did('You are ready already. ${rounds.waitingInWords}.');
+    }
+    if (rounds.whyNotStart case final reason?) return _cannot('$reason.');
+    final problem = await rounds.start();
+    return problem == null
+        ? _did('You asked everyone whether they are ready.')
+        : _cannot(problem);
   }
 
   Future<Said> openCamera() async {
@@ -690,12 +715,38 @@ List<Command> commandsFor(
       if (!isIn) return _cannot(outside);
       return go(to.openCall, 'This is your call.');
     }, isOffered: isIn),
+    if (rounds.isOffered)
+      Command(
+        'ready',
+        rounds.isWaitingForMe
+            ? 'Say that you are ready'
+            : 'Ask everyone in the call whether they are ready',
+        ready,
+        isOffered: isIn,
+      ),
     if (to.soundboard case final soundboard?)
       Command(
         'soundboard',
         'Open or close your soundboard',
         () => isIn ? go(soundboard, '') : _cannot(outside),
         isOffered: isIn,
+      ),
+    if (session.rollsInText &&
+        session.timeline != null &&
+        (session.channel?.may('send_messages') ?? false))
+      Command.about(
+        'roll',
+        'dice',
+        'Roll dice for everyone in the channel, such as 2d6+3',
+        (typed) => [
+          Suggestion(
+            '/roll $typed',
+            typed.isEmpty ? 'Such as /roll 2d6+3' : 'Roll $typed',
+            () => typed.isEmpty
+                ? _cannot('Type the dice after /roll, such as 2d6+3.')
+                : roll(typed.trim()),
+          ),
+        ],
       ),
     if (session.showsStatuses) ...[
       status(

@@ -7,6 +7,7 @@ import '../cameras/camera_settings.dart';
 import '../control/programs.dart';
 import '../headset/headset_buttons.dart';
 import '../headset/headset_settings.dart';
+import '../rounds/ready_card.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../sound_packs/app_sounds.dart';
@@ -145,6 +146,10 @@ class _SoundPageState extends State<SoundPage> {
             },
             usesButton: voice.usesButton,
             hasSigns: widget.settings.triesLater,
+            readySound: widget.settings.triesLater
+                ? playsReadySound(widget.settings)
+                : null,
+            onReadySound: (isOn) => setReadySound(widget.settings, isOn: isOn),
           ),
           if (VoiceScope.makingWayOf(context) case final way?)
             MakingWaySettings(way: way),

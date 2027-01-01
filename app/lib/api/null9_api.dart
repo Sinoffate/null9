@@ -21,6 +21,9 @@ import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../rounds/round.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -323,6 +326,14 @@ abstract interface class Null9Api implements FileSource {
     List<AskedDay>? freeTimes,
   });
 
+  /// Sends what the server rolls for [dice]. The same [nonce] again rolls nothing new.
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  });
+
   /// The question of a message with what everyone answered.
   Future<FreeTimes> freeTimes(String messageId);
 
@@ -485,6 +496,23 @@ abstract interface class Null9Api implements FileSource {
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
 
+  /// The dice, the game master and the list of turns of the call that this device is in.
+  Future<TableDetails> table(String channelId);
+
+  /// The server rolls. With [hidden], only this person sees it, who has to be the game master.
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  });
+
+  /// Makes this person the game master, or ends the part of whoever is.
+  Future<void> setGameMaster(String channelId, {required bool on});
+
+  /// Fails with [ApiProblem.conflict] if the list is not a change of the newest one.
+  Future<TurnList> setTurns(String channelId, TurnList turns);
+  Future<TurnList> nextTurn(String channelId, {required int revision});
+
   /// Raises or lowers this person's hand in the call that this device is in.
   Future<void> setHand(String channelId, {required bool isUp});
 
@@ -494,6 +522,20 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// What the people in the call that this device is in do together now. Null if nothing.
+  Future<Round?> round(String channelId);
+
+  /// Asks everyone in the call that this device is in whether they are ready.
+  Future<Round> startReadyCheck(String channelId);
+
+  /// Answers a ready check, or takes the answer back.
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  });
+  Future<void> stopRound(String channelId, String roundId);
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.

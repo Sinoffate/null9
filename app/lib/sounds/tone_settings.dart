@@ -41,6 +41,9 @@ class ToneSettings extends StatefulWidget {
   static const signs = [
     [Tone.hand],
   ];
+  static const ready = [
+    [Tone.readyCheck, Tone.everyoneReady],
+  ];
   static const joining = [
     [Tone.join, Tone.arrive, Tone.depart],
   ];

@@ -49,6 +49,7 @@ void main() {
       // Nothing closes or opens with these.
       if (tone == Tone.stillThere || tone == Tone.hand) continue;
       if (ToneSettings.joining.single.contains(tone)) continue;
+      if (ToneSettings.ready.single.contains(tone)) continue;
       final rises = tone == Tone.unmute || tone == Tone.undeafen;
       final samples = tone.samples(style);
       final first = pitch(samples.sublist(0, toneRate ~/ 20));

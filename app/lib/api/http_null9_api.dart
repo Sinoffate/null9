@@ -28,6 +28,9 @@ import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../rounds/round.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -1031,6 +1034,21 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/messages',
+      body: {'roll': dice, 'nonce': nonce, 'thread_root_id': ?threadRootId},
+    ),
+    Message.fromJson,
+  );
+
+  @override
   Future<FreeTimes> freeTimes(String messageId) => readAnswer(
     _ask('GET', '/messages/$messageId/free-times'),
     FreeTimes.fromJson,
@@ -1376,6 +1394,45 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
 
   @override
+  Future<TableDetails> table(String channelId) =>
+      readAnswer(_ask('GET', '/channels/$channelId/table'), readTable);
+
+  @override
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/table/rolls',
+      body: {'dice': dice, if (hidden) 'hidden': true},
+    ),
+    DiceRoll.fromJson,
+  );
+
+  @override
+  Future<void> setGameMaster(String channelId, {required bool on}) =>
+      _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/table/game-master');
+
+  @override
+  Future<TurnList> setTurns(String channelId, TurnList turns) => readAnswer(
+    _ask('PUT', '/channels/$channelId/table/turns', body: turns.toJson()),
+    TurnList.fromJson,
+  );
+
+  @override
+  Future<TurnList> nextTurn(String channelId, {required int revision}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/channels/$channelId/table/turns/next',
+          body: {'revision': revision},
+        ),
+        TurnList.fromJson,
+      );
+
+  @override
   Future<void> setHand(String channelId, {required bool isUp}) =>
       _ask(isUp ? 'PUT' : 'DELETE', '/channels/$channelId/call/hand');
 
@@ -1386,6 +1443,35 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) =>
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
+
+  @override
+  Future<Round?> round(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/round').then((round) => {'round': round}),
+    (json) => switch (json['round']) {
+      final round? => Round.fromJson(round as Json),
+      null => null,
+    },
+  );
+
+  @override
+  Future<Round> startReadyCheck(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/round/ready-check'),
+    Round.fromJson,
+  );
+
+  @override
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  }) => _ask(
+    isReady ? 'PUT' : 'DELETE',
+    '/channels/$channelId/rounds/$roundId/ready',
+  );
+
+  @override
+  Future<void> stopRound(String channelId, String roundId) =>
+      _ask('DELETE', '/channels/$channelId/rounds/$roundId');
 
   @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>

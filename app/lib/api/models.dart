@@ -11,6 +11,7 @@ import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
+import '../tabletop/dice.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -208,6 +209,7 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasDice = false,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
     this.temporaryRoleId,
@@ -255,6 +257,7 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasDice = json['has_dice'] as bool? ?? false,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
@@ -385,6 +388,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether the server is new enough to roll dice and keep a list of turns.
+  final bool hasDice;
+
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
@@ -464,6 +470,7 @@ class ServerDetails extends ServerSummary {
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
+    hasDice: hasDice,
   );
 }
 
@@ -1184,6 +1191,7 @@ class Message {
     this.freeTimes,
     this.form,
     this.emoji = const {},
+    this.roll,
   });
 
   Message.fromJson(Json json)
@@ -1207,6 +1215,14 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      roll = switch (json['roll']) {
+        final Json roll => DiceRoll.fromJson(
+          roll,
+          id: json['id'] as String,
+          userId: json['author_id'] as String,
+        ),
+        _ => null,
+      },
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
         _ => const {},
@@ -1288,6 +1304,9 @@ class Message {
   /// when this was sent.
   final Map<String, String> emoji;
 
+  /// The dice that the server rolled for it. [body] says the same in words.
+  final DiceRoll? roll;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1319,6 +1338,7 @@ class Message {
       freeTimes: freeTimes,
       form: form,
       emoji: emoji,
+      roll: roll,
     );
   }
 }
@@ -1661,13 +1681,17 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.rounds = const {},
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
-      hasSigns = json['has_signs'] as bool? ?? false;
+      hasSigns = json['has_signs'] as bool? ?? false,
+      rounds = {
+        for (final kind in json['rounds'] as List? ?? const []) kind as String,
+      };
 
   final String url;
   final String token;
@@ -1675,6 +1699,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// The kinds of rounds that the server knows, such as a ready check.
+  final Set<String> rounds;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.
