@@ -2481,8 +2481,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are seven kinds: the
-ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
+A round is something short that the people in one call do together. There are eight kinds: the
+ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2504,6 +2504,9 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
 | `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
 | `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
 | `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
+| `POST /channels/{channel}/round/buzzer-quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `POST /channels/{channel}/rounds/{round}/buzzer-quiz/press` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/buzzer-quiz/open`, `…/verdict`, `…/next`, `…/points`, `PUT …/question` | This device in the call, `send_messages`, and being the one who asks |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2530,7 +2533,7 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, `leader_gone`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
   account were left in a ready check, or nobody at a wheel or in a game,
   or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
@@ -2552,7 +2555,7 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
 - A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
-  last move.
+  last move, unless it says something else there.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound. Only the night of a game with secret roles touches the call.
 
@@ -2625,6 +2628,56 @@ The first question opens at once. A round of the kind `quiz` has these too:
 - **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
 - **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
   first. Each right answer is one point. A question that was still open does not count.
+
+#### Quiz with a buzzer
+
+One person asks their questions aloud, and whoever presses first may answer. To start one, send how many `questions`
+there will be, from 1 to 30, or leave it out. With `teams`, lists of user ids, people play in 2 to 10 teams:
+
+```json
+{ "questions": 12, "teams": [["<user id>", "<user id>"], ["<user id>"]] }
+```
+
+Everyone in a team has to be in the call, in one team only, and not be the one who asks. Without `teams`, everyone plays alone.
+A round of the kind `buzzer_quiz` has these too, and everyone in the call gets the same:
+
+```json
+{
+  "number": 5,
+  "questions": 12,
+  "buzzers": "pressed",
+  "first": "<user id>",
+  "wrong": "<user id>",
+  "waits": ["<user id>"],
+  "teams": [],
+  "points": [{ "user_id": "<user id>", "points": 3 }]
+}
+```
+
+- **Whoever started it asks,** and does not play. Each request but `points` names the `question` that the person had in
+  front of them, counted from 1. If the quiz is at another `number` by now, the answer is `409`.
+- **`buzzers`** is `closed` at first. `POST …/open` with `{ "question": 5 }` opens them. Once someone pressed, it is `pressed`, with that
+  person as `first`. After a right answer it is `right`, also with what the answer was `worth`.
+- **`POST …/press`** with `{ "question": 5 }` counts if it is the first one that the server handles while the buzzers are open. The
+  server takes no time from an app, so a slow connection is a small disadvantage, and the app has to say so. A press
+  that is too early, or after someone else's, answers `409` and changes nothing. Nobody is told of it. So does the press of someone who
+  waits. Someone in no team gets `403`.
+- **`POST …/verdict`** takes `{ "question": 5, "user_id": "<user id>", "right": true, "points": 1 }` about whoever is
+  `first`, or answers `409` if that is someone else by now. A right answer gives 1 to 100 `points`, or 1 if they are left out. After a wrong one the
+  buzzers are `open` again. The person is then `wrong`, and is in `waits` until the next question, with their whole team.
+- **If whoever is `first` leaves the call** before the verdict, the buzzers are `open` again, and that person waits.
+- **`POST …/next`** with `{ "question": 5 }` goes on, whether anyone knew it or not. The buzzers are `closed` then. After the last question it ends the quiz
+  with `finished`.
+- **`POST …/points`** with `{ "user_id": "<user id>", "by": -1 }` corrects the points of a person, or of their whole team, until the quiz
+  has ended. Points can go below zero.
+- **Points** are in `points` for people who play alone, the most first, and only for those who ever got any. With teams they are in `teams`:
+  `[{ "people": ["<user id>"], "points": 4 }]`. The last news has them too.
+- **The questions stay on the device** of whoever asks. Only `PUT …/question` with `{ "question": 5, "text": "…" }` sends one, of up to
+  200 characters, and everyone gets it as `question` until the next one. Whoever runs the server could read it then, and the app says so. Nothing takes the
+  answer to a question, so an app must never send it.
+- **It goes on for as long as whoever asks is in the call,** and `seconds_left` stays at 600. Once they are gone, it and `kept_seconds` count
+  down from 60. At 0, the quiz ends with `leader_gone`.
+- **The buzzer has nothing to do with the microphone.** An app must not open it for a press.
 
 #### Bingo
 
