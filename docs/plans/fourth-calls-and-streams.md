@@ -12,7 +12,7 @@ Six features that the project owner picked from a list on 1 January 2027, after 
 | **Livelier streams** | [Share a part of your screen](#share-a-part-of-your-screen) | Medium | The [pause card](calls-and-streams.md#pause-card) |
 | | [Director](#director) | Medium | |
 | **Make it yours** | [Start where you want](#start-where-you-want) | Small | |
-| | [Control Null9 from other programs](#control-null9-from-other-programs) | Medium | An answer from `security-engineer` |
+| | [Control Null9 from other programs](#control-null9-from-other-programs) | Medium | |
 
 One size is larger than on the list: "Blur what is behind you" was medium.
 
@@ -37,7 +37,8 @@ One size is larger than on the list: "Blur what is behind you" was medium.
   [less than 2 meters](https://chuoling.github.io/mediapipe/solutions/selfie_segmentation) from the camera. Our noise removal already has a library that runs such models.
 - **What makes it large:** today the media library takes the camera's pictures and sends them by itself. We have to get in between, on Windows, Linux and
   Android, without making the picture late or a phone hot.
-- **Never a clear picture by mistake.** The camera sends nothing until the effect runs. If it can't keep up or fails, the whole picture is covered, and the app says so.
+- **Never a clear picture by mistake.** The camera sends nothing until the effect runs, and nothing while the effect is late, has failed or starts again, for example when the picture changes its
+  size. The app says so.
 - **It isn't perfect,** and the app says that too. Hair, hands and a second person can come out wrong, and a light blur can still show what something is. The plain color hides more.
 - **The preview shows exactly what the others see.**
 - **The trial decides:** the delay and processor time beside a game on an ordinary computer, the heat of a phone, and how often something of the room shows through.
@@ -52,6 +53,7 @@ One size is larger than on the list: "Blur what is behind you" was medium.
   right half.
 - **You see it while you share.** On Windows, a thin line around the part lies on the screen, and viewers don't see it. Under Wayland an app can't place such a line, so there the
   preview of your own share shows it.
+- **If it isn't sure where the frame is,** nothing is sent, and never the whole screen.
 - **The frame can be moved during the share.** Viewers see the pause card until the new place counts.
 - **If the screen changes,** because its size changes or it is unplugged, viewers see the pause card until you look at the frame again.
 - **It doesn't protect from what moves into the frame,** such as a notification. The window for sharing says so.
@@ -98,6 +100,9 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 - **What a program can read:** whether you are in a call, muted and covered. No names, channels or messages.
 - **You always notice.** Each command makes the usual sound and sign.
 - **It can't protect from a bad program on your computer.** Such a program can press keys already. The app says so, and doesn't call the list of programs a lock.
+  The list is there to see what each program did, to give each only what it needs, and to take one out.
+- **Joining goes by a name that the person typed.** It is looked up only among the channels that they can see and join. A program learns "done" or "refused", and the same "refused" for every reason, so
+  that it can't find hidden channels by trying names.
 - **Never on the list:** starting a share or camera, messages, settings, people, and anything of a server's moderation.
 - **Done when:** a command works within a tenth of a second, a test shows that a page in a browser, another user of the computer and a program that was taken out get nothing, and a flood
   of commands doesn't slow a call.
@@ -109,7 +114,7 @@ One size is larger than on the list: "Blur what is behind you" was medium.
 - **Trial at once,** in a folder of its own: the blur.
 - **After even voices:** night voice, because both change the same part of the microphone's sound.
 - **After the pause card:** sharing a part of the screen, next to zoom and [two sizes](https://github.com/Sinoffate/null9/issues/712), one after the other.
-- **After an answer from `security-engineer`:** control from other programs. It shares its list of commands with the control pad on the phone ([#783](https://github.com/Sinoffate/null9/issues/783)).
+- **Also at once:** control from other programs. It shares its list of commands with the control pad on the phone ([#783](https://github.com/Sinoffate/null9/issues/783)).
 - What changes `app/lib/call/` merges one at a time, as before.
 
 **Open issues:** the drawings ([#932](https://github.com/Sinoffate/null9/issues/932)), night voice ([#933](https://github.com/Sinoffate/null9/issues/933)), the trial of the blur ([#934](https://github.com/Sinoffate/null9/issues/934)), a part
@@ -118,10 +123,7 @@ programs ([#938](https://github.com/Sinoffate/null9/issues/938)). Building the b
 
 ## What needs an answer first
 
-From `security-engineer`:
-
-1. [Control Null9 from other programs](#control-null9-from-other-programs): is allowing each program by itself worth it, or does it promise too much?
-2. May a program join a channel by a name that the person typed, if it learns only "done" or "refused"?
+`security-engineer` has [agreed to all three parts](https://github.com/Sinoffate/null9/pull/947) that touch its work. The conditions are in the texts above. It reviews each when it is built.
 
 From `ux-engineer`: drawings of the frame, the director's view, the choices for the camera and the list of programs.
 
