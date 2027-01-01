@@ -102,15 +102,20 @@ async fn people_in_a_call_guess_and_share_the_points(db: PgPool) {
     assert_eq!((&seen["started_by"], &seen["question"]), (&json!(s.bob.id), &json!("Who wins?")));
     assert_eq!((&seen["in_call"], &seen["points"]), (&json!(true), &json!(100)));
     assert!((50..=60).contains(&seen["seconds_left"].as_u64().unwrap()), "{seen}");
-    hear(&mut s.bobs.live).await;
+    let mut before = hear(&mut s.bobs.live).await;
 
     s.cat.put(&format!("{path}/guess"), on(1, 30)).await.ok(204);
     let cats = hear(&mut s.cats.live).await;
     assert_eq!(cats["prediction"]["own"], json!({ "answer": 1, "points": 30 }));
     // Whoever asked learns only that someone guessed.
-    let bobs = hear(&mut s.bobs.live).await.to_string();
-    assert!(bobs.contains(r#""guessed":1"#) && !bobs.contains(&s.cat.id), "{bobs}");
-    assert!(!bobs.contains("own") && !bobs.contains("30"), "{bobs}");
+    let mut bobs = hear(&mut s.bobs.live).await;
+    assert_eq!(bobs["prediction"]["guessed"], 1);
+    for message in [&mut before, &mut bobs] {
+        let seen = message["prediction"].as_object_mut().unwrap();
+        seen.remove("seconds_left").unwrap();
+        seen.remove("guessed").unwrap();
+    }
+    assert_eq!(bobs, before);
     // Someone who changes their mind hears of it alone.
     s.cat.put(&format!("{path}/guess"), on(0, 100)).await.ok(204);
     let cats = hear(&mut s.cats.live).await;
