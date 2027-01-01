@@ -5,6 +5,10 @@
 //
 // The room is a checkered wall, which a blur wipes out. So a picture with checks is a clear one.
 // Plain stripes from side to side would not do: the model takes them for a person.
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -233,6 +237,11 @@ int main(int count, char** arguments) {
   if (!chosen) Stop("through nothing|added-late|taken-away|never-starts|works|error|panic|too-slow");
   const std::string name = chosen->name;
 
+#ifdef _WIN32
+  // The library leaves this to the program. Without it, the two ends never meet.
+  WSADATA about;
+  if (WSAStartup(MAKEWORD(2, 2), &about) != 0) Stop("the network does not start");
+#endif
   rtc::LibWebRTC::Initialize();
   auto factory = rtc::LibWebRTC::CreateRTCPeerConnectionFactory();
   if (!factory || !factory->Initialize()) Stop("the library does not start");
