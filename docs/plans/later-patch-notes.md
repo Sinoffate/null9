@@ -188,6 +188,11 @@ without the switch "Try what comes after 0.5.0", which
 - **Game news.** When a game gets an update on Steam, a post in a channel says so, with a button to read it in
   your browser. Whoever manages the server chooses the games and their channels under "Game news" in its
   settings. The app offers the Steam games on your computer, and only the one that you choose leaves it.
+- **Game servers.** "Game servers", below "Events", shows which of your group's game servers run and how many
+  people play, if whoever runs your Null9 server set that up.
+- "Join" opens Steam at a game server. For other games, "Copy address" gives you what to paste.
+- People with the new permission "Restart game servers" can restart one that hangs. Null9 first says who is
+  playing, and everyone sees who did it. At first only the owner and administrators have it.
 
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
@@ -273,6 +278,8 @@ without the switch "Try what comes after 0.5.0", which
   internet address of your server and the chosen games, and nothing about people.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- Null9 can show your group's game servers, and restart them if you allow that. It is off until you list them on
+  the machine, as the guide for self-hosting says. Then pick them under "Game servers" in the server's settings.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as
   the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
   is removed there is out of Null9 within an hour, with Authelia within a day.

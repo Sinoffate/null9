@@ -80,6 +80,8 @@ const _labels = {
   'message_deleted': 'The message was deleted',
   'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
+  'game_server': 'Game server',
+  'game_servers': 'Shown game servers',
 };
 
 const _times = {

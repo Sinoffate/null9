@@ -8,6 +8,7 @@ import '../call/voice_sound.dart';
 import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
+import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
@@ -626,6 +627,20 @@ abstract interface class Null9Api implements FileSource {
   Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// What a server shows of the group's game servers. Older servers answer that there is
+  /// nothing.
+  Future<GameServerPanel> gameServers(String serverId);
+
+  /// Everything in the host's list, or null where the host has not turned that on. Only for
+  /// people who run the installation and may manage the server.
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId);
+
+  /// Replaces what the server shows.
+  Future<void> chooseGameServers(String serverId, List<String> ids);
+
+  /// Asks for a restart, which begins within seconds.
+  Future<void> restartGameServer(String serverId, String id);
 
   /// For the reminders of all events.
   Future<void> setEventReminders(bool on);

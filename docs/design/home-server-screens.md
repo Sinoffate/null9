@@ -50,7 +50,7 @@ For [#602](https://github.com/Sinoffate/null9/issues/602).
 - **The order** is that of the host's list. It never changes by itself, so nothing moves
   away under the pointer.
 - **Each one** has its name, the game, its state, and the map if the game tells it.
-- **What a game can't tell** is said once: "This game does not say how many are playing". It never
+- **What a game can't tell** is said once: "Null9 can't see how many are playing", because the host can hide the numbers too. It never
   shows as 0.
 - **"Join"** opens Steam at that game server, for games where that works. For the others, the
   button is "Copy address". If the host gave no address, there is neither.
@@ -119,6 +119,8 @@ For the app part of [#601](https://github.com/Sinoffate/null9/issues/601).
   running game for everyone in it".
 
 ![Nothing set up, without the right to choose, and one that is gone from the list](desktop-game-servers-settings-states.png)
+
+- **One that is gone from the host's list** is not on the page in the app, unlike in the drawing. Nobody sees it, and the next choice drops it.
 
 - **For someone who can't choose,** the page gives no names and no number. Otherwise it would tell them of
   game servers that are hidden from them.

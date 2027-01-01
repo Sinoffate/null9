@@ -84,6 +84,8 @@ const logActions = {
   'event_changed': 'Events changed',
   'event_called_off': 'Events called off',
   'event_post_removed': 'Events taken out of a text channel',
+  'game_servers_chosen': 'Game servers shown',
+  'game_server_restarted': 'Game servers restarted',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -235,6 +237,12 @@ String logText(Session session, LogEntry entry) {
     },
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
+    'game_servers_chosen' => 'chose which game servers the server shows',
+    'game_server_restarted' =>
+      'restarted ${switch (text('game_server')) {
+        final id? => session.gameServers.find(session.serverId, id)?.name ?? 'the game server $id',
+        null => 'a game server',
+      }}',
     'event_post_removed' =>
       'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',

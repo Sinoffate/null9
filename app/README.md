@@ -378,6 +378,8 @@ first.
   `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
+- `lib/game_servers/` shows the group's game servers and asks for their restart. `game_address.dart` alone decides which address
+  may go to Steam or the clipboard.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/picture_words/` reads the words in a picture, with the locked program in

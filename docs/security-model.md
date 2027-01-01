@@ -811,6 +811,9 @@ default. [Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) sa
   once in 10 minutes, and nothing else.** That program keeps those times where the Null9 server can't write.
 - It takes the permission `restart_game_servers`, which only the owner and administrators have at first.
   The server's log says who did it, and members who see the game server see who was last.
+- **The app checks an address before it hands it on.** Only a host and a port get through, and nothing that leads back to the
+  person's own device. Steam gets a numeric address. A name is looked up only when the person presses "Join",
+  so that opening the page tells nobody who looked.
 
 ## Cameras
 

@@ -15,6 +15,7 @@ import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
+import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news_api.dart';
@@ -1881,6 +1882,32 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setAcceptsPokes(bool on) =>
       _ask('PUT', '/me/pokes', body: {'on': on});
+
+  @override
+  Future<GameServerPanel> gameServers(String serverId) => readAnswer(
+    _ask('GET', '/servers/$serverId/game-servers'),
+    GameServerPanel.fromJson,
+  );
+
+  @override
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId) =>
+      readAnswer(
+        _ask('GET', '/servers/$serverId/game-servers/choices'),
+        readGameServerChoices,
+      );
+
+  @override
+  Future<void> chooseGameServers(String serverId, List<String> ids) => _ask(
+    'PUT',
+    '/servers/$serverId/game-servers/choices',
+    body: {'ids': ids},
+  );
+
+  @override
+  Future<void> restartGameServer(String serverId, String id) => _ask(
+    'POST',
+    '/servers/$serverId/game-servers/${Uri.encodeComponent(id)}/restart',
+  );
 
   @override
   Future<List<PlannedEvent>> plannedEvents(String serverId) => readAnswers(

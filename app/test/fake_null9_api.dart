@@ -16,6 +16,7 @@ import 'package:null9/files/shared_filter.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/game_servers/game_server.dart';
 import 'package:null9/free_times/free_times.dart';
 import 'package:null9/game_news/game_news.dart';
 import 'package:null9/health/machine_health.dart';
@@ -2748,6 +2749,50 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       plan.setsPost ? ', told in ${plan.postIn}' : '';
 
   PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
+
+  /// Null as on an older server.
+  GameServerPanel? gameServerPanel;
+
+  /// Null where the host has not turned it on.
+  List<GameServerChoice>? choices;
+
+  /// How often someone asked for [gameServerPanel]. It happens all the time, so it is not in
+  /// the log.
+  int gameServerLooks = 0;
+
+  @override
+  Future<GameServerPanel> gameServers(String serverId) async {
+    gameServerLooks++;
+    if (failure case final failure?) throw failure;
+    return gameServerPanel ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId) async {
+    _check('game server choices $serverId');
+    return choices;
+  }
+
+  @override
+  Future<void> chooseGameServers(String serverId, List<String> ids) async {
+    _check('show game servers $ids on $serverId');
+    choices = [
+      for (final one in choices!)
+        GameServerChoice(
+          id: one.id,
+          name: one.name,
+          game: one.game,
+          isAsked: one.isAsked,
+          canRestart: one.canRestart,
+          isChosen: ids.contains(one.id),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> restartGameServer(String serverId, String id) async =>
+      _check('restart $id on $serverId');
 
   @override
   Future<List<PlannedEvent>> plannedEvents(String serverId) async {

@@ -25,6 +25,7 @@ const commandNames = {
   'roll',
   'search',
   'server',
+  'servers',
   'settings',
   'share',
   'sleep',

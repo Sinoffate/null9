@@ -162,6 +162,7 @@ void main() {
         'Server': ['Server', 'Emoji and GIFs'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
+        'Connections': ['Game servers'],
         'This machine': ['Accounts', 'Health', 'Updates'],
       });
     });

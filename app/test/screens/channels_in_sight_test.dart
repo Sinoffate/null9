@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/friends/friends.dart';
+import 'package:null9/game_servers/game_server.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/call_bar.dart';
@@ -81,6 +82,10 @@ void main() {
           ..look = Look.standard.copyWith(spacing: Spacing.compact);
         it.api
           ..friendLists = const FriendLists()
+          ..gameServerPanel = GameServerPanel(
+            now: DateTime.now(),
+            gameServers: const [GameServer(id: 'world', name: 'World')],
+          )
           ..serverList = [
             _long(
               seerrAddress: 'https://requests.example.org',
@@ -109,6 +114,7 @@ void main() {
       'Requests on Plex',
       'Threads',
       'Events',
+      'Games',
       'Friends',
       'Direct messages',
       'Tess',

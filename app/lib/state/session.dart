@@ -29,6 +29,7 @@ import '../direct/direct_messages.dart';
 import '../guests/models.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
+import '../game_servers/game_servers.dart';
 import '../free_times/own_times.dart';
 import '../game_news/news_lists.dart';
 import '../health/machine_health.dart';
@@ -560,6 +561,23 @@ class Session extends ChangeNotifier {
   /// Whether people can plan streams on the server on screen, and the app shows that.
   bool get showsStreamPlans => showsEvents && (server?.hasStreamPlans ?? false);
 
+  /// The group's game servers, for who runs which at home.
+  late final gameServers = GameServers(
+    api,
+    areShownOn: (serverId) => triesLater && _details.containsKey(serverId),
+  )..addListener(_onGameServers);
+  bool _hadGameServers = false;
+
+  /// The lists of pages change only when the first one is there or the last one is gone.
+  void _onGameServers() {
+    if (hasGameServers == _hadGameServers) return;
+    _hadGameServers = hasGameServers;
+    notifyListeners();
+  }
+
+  /// Whether the server on screen shows this person any.
+  bool get hasGameServers => gameServers.hasAny(_serverId);
+
   /// Whether the page "Events" has anything on it.
   bool get hasEventsPage => showsEvents || showsTournaments;
 
@@ -576,6 +594,7 @@ class Session extends ChangeNotifier {
   /// Asks for the events of the servers whose events are not here yet.
   void lookForEvents() {
     _details.keys.forEach(events.look);
+    _details.keys.forEach(gameServers.look);
     // The switch for them may have changed.
     _onEvents();
   }
@@ -1194,6 +1213,7 @@ class Session extends ChangeNotifier {
             if (_channel(details, channel.id) == null) channel.id,
         });
         unawaited(events.look(serverId));
+        unawaited(gameServers.look(serverId));
         for (final message in _sinceLoad.remove(serverId)!) {
           if (message.seq > details.seq) _count(serverId, message);
         }
@@ -2546,6 +2566,7 @@ class Session extends ChangeNotifier {
     streams.forget(serverId);
     events.forget(serverId);
     gameNews.forget(serverId);
+    gameServers.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
@@ -3904,6 +3925,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     events.dispose();
     gameNews.dispose();
+    gameServers.dispose();
     emojiPictures.dispose();
     banners.dispose();
     typing.dispose();

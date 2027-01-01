@@ -197,6 +197,7 @@ class CommandPlaces {
     required this.threads,
     required this.streams,
     required this.events,
+    required this.gameServers,
     required this.people,
     required this.decisions,
     required this.soundboard,
@@ -243,6 +244,7 @@ class CommandPlaces {
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
+  final void Function() gameServers;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
@@ -864,6 +866,12 @@ List<Command> commandsFor(
         session.tournaments.isOnTab = false;
         return go(to.events, '');
       }),
+    if (session.hasGameServers)
+      Command(
+        'servers',
+        'See the game servers of this group',
+        () => go(to.gameServers, ''),
+      ),
     if (session.showsTournaments)
       Command('tournaments', 'See who plays whom', () {
         session.tournaments.isOnTab = true;

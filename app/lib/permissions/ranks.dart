@@ -336,7 +336,7 @@ extension Ranks on Session {
           (permission) => switch (permission.name) {
             'use_camera' => showsCameras,
             'invite_guests' => triesLater,
-            makeEvents => triesLater,
+            makeEvents || restartGameServers => triesLater,
             'save_copies' => triesLater && (server?.hasCopies ?? false),
             // Without the screens for it, it would do nothing.
             handleReports => triesNext,

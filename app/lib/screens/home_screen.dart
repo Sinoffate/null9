@@ -167,6 +167,8 @@ import 'watched_tiles.dart';
 import 'watching_view.dart';
 import 'share_viewers.dart';
 import 'who_is_here.dart';
+import '../game_servers/game_servers_view.dart';
+import 'page_tab.dart';
 
 /// What takes the place of the channel.
 enum _Pane {
@@ -176,6 +178,7 @@ enum _Pane {
   threads,
   events,
   games,
+  gameServers,
   search,
   settings,
   server,
@@ -1096,7 +1099,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onSettings() {
     _watchScreenshotKey();
     _session.lookForEvents();
-    if (_pane == _Pane.events && !_session.hasEventsPage) {
+    if (_pane == _Pane.events && !_session.hasEventsPage ||
+        _pane == _Pane.gameServers && !_session.triesLater) {
       setState(() => _pane = _Pane.channel);
     }
     final chosen = widget.settings.interface;
@@ -1619,6 +1623,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.games;
     _players = [...people];
   });
+
+  /// The same with the people of this person's call.
+  void _findInCall() => _findGame(switch (_session.callChannel) {
+    final channel? => _session.callers(channel.id).keys,
+    null => const [],
+  });
+
+  /// Which tab of the page "Games" was open last.
+  bool _isInCommon = false;
+
+  /// The tabs of the page "Games", where the server has something for both.
+  Widget? _gameTabs() {
+    final isInCommon = _pane == _Pane.games;
+    if (!isInCommon && _pane != _Pane.gameServers) return null;
+    _isInCommon = isInCommon;
+    if (!_session.hasGameServers || !_session.comparesGames) return null;
+    final inset = context.palette.inset;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+      child: Row(
+        spacing: 4,
+        children: [
+          PageTab(
+            text: 'Servers',
+            isOpen: !isInCommon,
+            onTap: () => _show(_Pane.gameServers),
+          ),
+          PageTab(text: 'In common', isOpen: isInCommon, onTap: _findInCall),
+        ],
+      ),
+    );
+  }
 
   /// Whom the page of games in common starts with.
   List<String> _players = const [];
@@ -2901,7 +2937,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ThreadsView(session: _session, onOpen: _openThread),
       ),
       _Pane.games => (
-        'Games in common',
+        _session.hasGameServers ? 'Games' : 'Games in common',
         'in $name',
         GamesInCommonView(
           // Other people make it start again.
@@ -2935,6 +2971,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           hasButton: !_hasWideHeader,
         ),
+      ),
+      _Pane.gameServers => (
+        _session.comparesGames ? 'Games' : 'Game servers',
+        'in $name',
+        GameServersView(key: ValueKey(_session.serverId), session: _session),
       ),
       _Pane.friends when _session.friends != null => (
         'Friends',
@@ -3000,8 +3041,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
               ? (_isTool ? 'Close this page' : 'Close server settings')
+              : _pane == _Pane.gameServers
+              ? 'Close game servers'
               : 'Close ${_pane.name}',
         ),
+        ?_gameTabs(),
         Expanded(child: body!),
       ],
     );
@@ -3381,6 +3425,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
         InterfacePage.events => _showEvents(),
+        InterfacePage.gameServers => _show(_Pane.gameServers),
         InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
         InterfacePage.serverSettings => _openServerSettings(isPhone: isPhone),
@@ -3499,14 +3544,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInThreads: _pane == _Pane.threads,
       onEvents: _showEvents,
       isInEvents: _pane == _Pane.events,
+      onGameServers: () => _isInCommon && _session.comparesGames
+          ? _findInCall()
+          : _show(_Pane.gameServers),
+      isInGameServers: _pane == _Pane.gameServers,
       onStreams: _showStreams,
       isInStreams: _pane == _Pane.streams || _shownStream != null,
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,
       isInRequests: _pane == _Pane.requests,
-      onGames: () => _findGame(switch (_session.callChannel) {
-        final channel? => _session.callers(channel.id).keys,
-        null => const [],
-      }),
+      onGames: _findInCall,
       onFindGame: (channel) => _findGame(_session.callers(channel.id).keys),
       isInGames: _pane == _Pane.games,
       onSettings: () => _openServerSettings(isPhone: isPhone),

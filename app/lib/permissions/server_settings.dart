@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../badges/badge_parts.dart';
 import '../badges/badges_page.dart';
+import '../game_servers/game_server_words.dart' show gameServersIcon;
+import '../game_servers/game_servers_page.dart';
 import '../gifs/emoji_and_gifs_page.dart';
 import '../game_news/game_news_page.dart';
 import '../game_news/news_post.dart' show newsIcon;
@@ -49,7 +51,13 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
       ('Log', Icons.history, LogPlace()),
     ],
   ),
-  ('Connections', [('Game news', newsIcon, GameNewsPlace())]),
+  (
+    'Connections',
+    [
+      ('Game servers', gameServersIcon, GameServersPlace()),
+      ('Game news', newsIcon, GameNewsPlace()),
+    ],
+  ),
   (
     'This machine',
     [
@@ -207,6 +215,7 @@ class ServerSettingsView extends StatelessWidget {
                 session: session,
                 showsWeek: showsWeek,
               ),
+              GameServersPlace() => GameServersPage(session: session),
               AccountsPlace() => AccountsPage(session: session),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },

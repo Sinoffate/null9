@@ -95,6 +95,11 @@ class AccountsPlace extends ServerPlace {
   const AccountsPlace();
 }
 
+/// Which game servers of the host's list the server shows.
+class GameServersPlace extends ServerPlace {
+  const GameServersPlace();
+}
+
 /// Which version the server runs, for the people who run it.
 class UpdatesPlace extends ServerPlace {
   const UpdatesPlace();
@@ -202,6 +207,7 @@ extension Openable on Session {
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
     HealthPlace() || AccountsPlace() => account.isAdmin && triesLater,
+    GameServersPlace() => triesLater && _mayAny(const {'manage_server'}),
     ChannelsPlace() => manageablePlaces.isNotEmpty,
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
@@ -221,6 +227,7 @@ extension Openable on Session {
     GameNewsPlace() => 'Game news',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     AccountsPlace() => 'Accounts',
+    GameServersPlace() => 'Game servers',
     UpdatesPlace() => 'Updates',
   };
 
@@ -248,6 +255,10 @@ extension Openable on Session {
     HealthPlace() ||
     AccountsPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
+    GameServersPlace() =>
+      'The ones in the list on the machine that runs Null9. The list can only be '
+          'changed there, so nobody who gets into an account can point Null9 at '
+          'something else.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '
           "days. Entries about channels you can't see are not listed.",

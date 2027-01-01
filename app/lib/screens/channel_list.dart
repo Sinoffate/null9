@@ -56,6 +56,8 @@ import 'spacers.dart';
 import 'temporary_channel.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
+import '../game_servers/game_server_watch.dart';
+import '../game_servers/game_server_words.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -105,6 +107,7 @@ class ChannelList extends StatefulWidget {
     required this.onShown,
     required this.onThreads,
     required this.onEvents,
+    required this.onGameServers,
     required this.onStreams,
     required this.onGames,
     required this.onFindGame,
@@ -118,6 +121,7 @@ class ChannelList extends StatefulWidget {
     this.isElsewhere = false,
     this.isInThreads = false,
     this.isInEvents = false,
+    this.isInGameServers = false,
     this.isInStreams = false,
     this.isInGames = false,
     this.isInRequests = false,
@@ -144,6 +148,7 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
   final VoidCallback onEvents;
+  final VoidCallback onGameServers;
 
   /// Opens the list of streams.
   final VoidCallback onStreams;
@@ -179,6 +184,7 @@ class ChannelList extends StatefulWidget {
   final bool isElsewhere;
   final bool isInThreads;
   final bool isInEvents;
+  final bool isInGameServers;
   final bool isInStreams;
   final bool isInGames;
   final bool isInRequests;
@@ -787,6 +793,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isElsewhere &&
         !widget.isInThreads &&
         !widget.isInEvents &&
+        !widget.isInGameServers &&
         !widget.isInStreams &&
         !widget.isInGames &&
         widget.openTool == null &&
@@ -1175,15 +1182,6 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.comparesGames)
-          ListButton(
-            icon: Icons.videogame_asset_outlined,
-            text: 'Games in common',
-            isBold: widget.isInGames,
-            isSelected: widget.isInGames,
-            colour: widget.isInGames ? palette.listText : palette.listMuted,
-            onTap: widget.onGames,
-          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,
@@ -1211,6 +1209,53 @@ class _ChannelListState extends State<ChannelList> {
                         ),
                       ),
                 onTap: widget.onEvents,
+              );
+            },
+          ),
+        if (session.triesLater || session.comparesGames)
+          GameServerWatch(
+            all: session.gameServers,
+            serverId: server.id,
+            every: const Duration(minutes: 2),
+            builder: (context) {
+              final panel = session.hasGameServers
+                  ? session.gameServers.of(server.id)
+                  : null;
+              if (panel == null && !session.comparesGames) {
+                return const SizedBox.shrink();
+              }
+              final playing = panel == null
+                  ? null
+                  : playingText(panel.gameServers);
+              // As the page calls itself, which has a tab for each.
+              final text = panel == null
+                  ? 'Games in common'
+                  : session.comparesGames
+                  ? 'Games'
+                  : 'Game servers';
+              final isOpen = widget.isInGames || widget.isInGameServers;
+              return ListButton(
+                icon: panel == null || session.comparesGames
+                    ? Icons.videogame_asset_outlined
+                    : gameServersIcon,
+                text: text,
+                label: [
+                  text,
+                  if (playing != null) '$playing on the game servers',
+                ].join(', '),
+                isBold: isOpen,
+                isSelected: isOpen,
+                colour: isOpen ? palette.listText : palette.listMuted,
+                trailing: playing == null
+                    ? null
+                    : Text(
+                        playing,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: panel == null ? widget.onGames : widget.onGameServers,
               );
             },
           ),

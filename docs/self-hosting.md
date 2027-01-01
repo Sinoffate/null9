@@ -611,15 +611,15 @@ NULL9_GAME_NEWS=on
 
 If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
 play and which map it is on. People you trust can also restart them from the app.
-**The app part is not built yet.** It is off until you turn it on.
+It is off until you turn it on. So far, only test versions of the app show it.
 
 1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
    example.
 2. Write your game servers into that file, as below.
 3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
    anything yet.
-4. Choose in the app which of them a server shows. That takes an account that can create servers and
-   may manage that server.
+4. In the app, open "Server settings" and then "Game servers", and choose which of them that server shows. That takes an account
+   that can create servers and may manage that server. People then see "Game servers" above the channels.
 
 ```ini
 [friends-world]

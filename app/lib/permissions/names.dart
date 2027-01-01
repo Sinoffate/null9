@@ -147,6 +147,7 @@ class PermissionGroup {
       _camera,
       _guests,
       makeEvents,
+      restartGameServers,
       giveBadges,
       _copies,
       handleReports,
@@ -207,6 +208,7 @@ const _poke = 'poke';
 const giveBadges = 'give_badges';
 const _guests = 'invite_guests';
 const makeEvents = 'make_events';
+const restartGameServers = 'restart_game_servers';
 const _camera = 'use_camera';
 const _copies = 'save_copies';
 
@@ -516,6 +518,15 @@ const _groups = [
       _Reach.serverOnly,
       'Read the log',
       alsoFor: 'audit history view',
+    ),
+  ]),
+  PermissionGroup._(_server, 'Restart game servers', [
+    PermissionInfo._(
+      restartGameServers,
+      _Reach.serverOnly,
+      'Restart game servers',
+      detail: 'They can end a running game for everyone in it',
+      alsoFor: 'reboot',
     ),
   ]),
   PermissionGroup._(_server, 'Handle reports', [
