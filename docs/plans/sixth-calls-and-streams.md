@@ -8,7 +8,7 @@ Five features that the project owner picked from a list on 1 January 2027, after
 | Joins the group | Feature | Size | Needs first |
 | --- | --- | --- | --- |
 | **Livelier streams** | [Help a friend: point](#help-a-friend-point) | Medium | A drawing |
-| | [Help a friend: click](#help-a-friend-click) | Large | Pointing, a yes from `security-engineer`, and a trial |
+| | [Help a friend: click](#help-a-friend-click) | Large | Pointing, and a trial |
 | | [Only the sound of a stream](#only-the-sound-of-a-stream) | Small | |
 | **Phone and couch** | [Keep watching on your phone](#keep-watching-on-your-phone) | Medium | |
 | | [Save battery in long calls](#save-battery-in-long-calls) | Medium | Measuring what a call uses today |
@@ -32,18 +32,20 @@ Two sizes are larger than on the list, where the stream on the phone and the bat
 ## Help a friend: click
 
 - **What it does:** the person who shares can let the one who points also move the mouse, click and scroll.
-- **It comes second, and only if `security-engineer` agrees.** With a mouse, somebody can do almost anything on a computer. That is why [passing the controller](more-game-nights.md#pass-the-controller)
+- **It comes second.** With a mouse, somebody can do almost anything on a computer. That is why [passing the controller](more-game-nights.md#pass-the-controller)
   allows a gamepad and nothing else. Those who pretend to be a helper use such tools too.
-- **What we propose to keep it small:**
+- **`security-engineer` agreed to it in this shape only:**
   - **Mouse only.** Never keys or text, so nobody else can type a password or a command.
-  - **One window,** which the person who shares picks. Null9 checks before each click that it is in front and under the mouse, and does nothing when it isn't sure.
-  - **Never** in Null9 itself, in questions of Windows, or in programs that run as administrator. Windows [blocks the last ones](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) by
+  - **One window,** which the person who shares picks. Null9 checks before each click that it is in front, and that nothing covers it at that place. When it isn't sure, it drops the click.
+  - **Never** in Null9 itself, in questions of Windows, or in programs that run as administrator. The small program that clicks has no special rights, so Windows [blocks the last ones](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) by
     itself.
   - **Only someone whose code was compared.** For a controller Null9 only advises it. Here it is a must.
-  - **Ten minutes,** then it asks again. It is never remembered.
-  - **The person's own mouse always wins,** a sign stays on the screen, and one press or a key stops it at once.
-- **The server can't make up a click.** Each one is encrypted and signed between the two devices, with the same library as calls.
-- **Windows first.** Under Wayland, the [desktop asks the person](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) by itself, but we found no way there to keep clicks to one window.
+  - **Ten minutes,** then the person has to allow it again. It is never remembered.
+  - **It ends at once** when the share stops, the window closes, or who is in the call or watches changes, and when the compared code no longer counts.
+  - **The person's own mouse always wins,** a sign stays on the screen, and one press or a key stops it at once, also in the middle of a click.
+- **The server can't make up a click.** Each one is encrypted and signed between the two devices, with the same library as calls. The small program takes
+  nothing from other programs on the computer.
+- **Windows first.** Under Wayland, the [desktop asks the person](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) by itself, but we found no way there to keep clicks to one window. So it isn't offered there.
 - **Done when:** a trial shows that no click lands outside the window, also while windows move, open and close, that a stop takes less than a tenth of a second, and someone helped somebody
   else with a real task.
 - **Left out:** keys and text, sending files this way, helping while the person is away, and Android.
@@ -104,7 +106,7 @@ Two sizes are larger than on the list, where the stream on the phone and the bat
 - **At once:** gentle on old computers, only the sound of a stream, and measuring the battery.
 - **After only the sound:** keep watching on your phone, because both close a picture and keep its sound.
 - **After its drawing:** pointing.
-- **Last:** clicking, after pointing, and after the answer and a trial. If the answer is no, pointing stays by itself.
+- **Last:** clicking, after pointing and a trial.
 - What changes `app/lib/call/` merges one at a time, as before.
 
 **Open issues:** the drawings ([#1097](https://github.com/Sinoffate/null9/issues/1097)), pointing ([#1098](https://github.com/Sinoffate/null9/issues/1098)), clicking ([#1099](https://github.com/Sinoffate/null9/issues/1099)), only the sound
@@ -113,10 +115,7 @@ Two sizes are larger than on the list, where the stream on the phone and the bat
 
 ## What needs an answer first
 
-From `security-engineer`:
-
-1. May clicking be built with the limits above, or does a mouse stay ruled out?
-2. Is pointing all right with positions sent under the keys of the share's watch group?
+`security-engineer` agreed to pointing and to clicking on 1 January 2027. The conditions are in the texts above. It reviews both when they are built.
 
 From `ux-engineer`: drawings of pointing, the line for only the sound, the small picture, and the offer to keep it light.
 
