@@ -25,6 +25,9 @@ pub struct Machines {
 struct Shown {
     number: i32,
     address: String,
+    /// The server moved away from it, so it is no spare.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    moved: bool,
     /// Only for the people who run this server.
     #[serde(skip_serializing_if = "Option::is_none")]
     is_reached: Option<bool>,
@@ -44,11 +47,13 @@ pub async fn machines(app: FromApp, caller: Caller) -> Result<Json<Machines>> {
         let said = heard.get(&machine.number).filter(|(_, at)| at.elapsed() < SILENCE);
         let copy = said.map(|(status, _)| status).filter(|s| is_admin && s.state == Phase::Waiting);
         Shown {
-            is_reached: is_admin.then_some(machine.number == spare.machine || said.is_some()),
+            is_reached: (is_admin && !machine.moved)
+                .then_some(machine.number == spare.machine || said.is_some()),
             copied_until: copy.and_then(|status| status.copied_until),
             follows: copy.and_then(|status| status.follows),
             number: machine.number,
             address: machine.address,
+            moved: machine.moved,
         }
     };
     let machines = group.machines.into_iter().map(show).collect();
@@ -64,6 +69,8 @@ struct Takeover {
     /// What was written after this may be missing.
     #[serde(with = "time::serde::rfc3339")]
     copied_until: OffsetDateTime,
+    /// The whole server moved to this machine.
+    moved: bool,
     /// Who pressed the button. Only for the people who run this server.
     #[serde(skip_serializing_if = "Option::is_none")]
     user_id: Option<Uuid>,
@@ -80,7 +87,7 @@ pub struct Last {
 pub async fn last(app: FromApp, caller: Caller) -> Result<Json<Last>> {
     of(&app)?;
     let mut takeover: Option<Takeover> = sqlx::query_as(
-        "SELECT t.machine, t.at, t.planned, t.copied_until, t.user_id, u.display_name AS name
+        "SELECT t.machine, t.at, t.planned, t.copied_until, t.moved, t.user_id, u.display_name AS name
          FROM takeovers t LEFT JOIN users u ON u.id = t.user_id ORDER BY t.term DESC LIMIT 1",
     )
     .fetch_optional(&app.db)

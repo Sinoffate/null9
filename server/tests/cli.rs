@@ -431,3 +431,26 @@ async fn only_the_host_reads_the_most_serious_reports(db: PgPool) {
     assert!(out(run(command(&["report", "AB23", "close"]), "").await).starts_with("Closed."));
     std::fs::remove_dir_all(files).unwrap();
 }
+
+#[tokio::test]
+async fn the_commands_for_moving_need_a_machine_with_a_number() {
+    let newest = run(program(&["newest-migration"], &[]), "").await;
+    let newest: i64 = String::from_utf8(newest.stdout).unwrap().trim().parse().unwrap();
+    assert!(newest >= 111);
+    let url = "https://voice.example";
+    for command in [
+        &["standing"][..],
+        &["sign-move", "2"],
+        &["keep-record"],
+        &["arrive", "1", url, "203.0.113.5:443"],
+        &["who-answers"],
+    ] {
+        fails_with(run(program(command, &[]), "a record").await, "has no number");
+    }
+    fails_with(run(program(&["take-back"], &[]), "").await, "Set NULL9_SPARE_DIR");
+    for wrong in
+        [&["sign-move", "two"][..], &["arrive", "1", url, "nowhere"], &["open-door", "now"]]
+    {
+        fails_with(run(program(wrong, &[]), "").await, "Usage:");
+    }
+}

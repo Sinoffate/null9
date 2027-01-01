@@ -204,8 +204,8 @@ other machines, everything here but `spares` in [`about`](#who-runs-the-server) 
 
 | Request | Who | What it does |
 | --- | --- | --- |
-| `GET /machines` | Everyone signed in | `group`, `key` and `machines`, each with its `number` and `address`. The app keeps them, and goes to no other address |
-| `GET /machines/last-takeover` | Everyone signed in | `takeover`: `machine`, `at`, `planned` and `copied_until`, or `null`. What was written after `copied_until` may be missing. Accounts with `is_admin` also get `user_id` and `name` of who pressed the button, unless it was the command |
+| `GET /machines` | Everyone signed in | `group`, `key` and `machines`, each with its `number` and `address`. One with `moved` is where the server [was before](#a-server-that-moved), or moved to: a record may name it, and it is no spare. The app keeps them, and goes to no other address |
+| `GET /machines/last-takeover` | Everyone signed in | `takeover`: `machine`, `at`, `planned`, `copied_until` and `moved`, or `null`. With `moved`, the whole server [moved to this machine](#a-server-that-moved). What was written after `copied_until` may be missing. Accounts with `is_admin` also get `user_id` and `name` of who pressed the button, unless it was the command |
 | `GET /machines/has?change=…` | Everyone signed in | Where a [removal](#removals-and-copies) is by now |
 | `GET /takeover` | Anyone | How this machine stands, see below |
 | `POST /takeover/record` | Anyone | Shows this machine a `record`. If it is higher than the one it knows, it takes that, and shuts if it was in charge. It answers like `GET /takeover`, and `400` to a record that no machine of the group signed |
@@ -227,7 +227,7 @@ and `follows`.
 | `starting` | It asks the other machines whether one took over, for up to 30 seconds |
 | `in_charge` | It serves everyone |
 | `waiting` | A spare. `copied_until` is the last sign of life of the main in its copy, and `follows` says whether more comes in |
-| `opening` | It took over, and still has something to do before it serves |
+| `opening` | It took over, and still has something to do before it serves. Or the server moved here, and the host has not opened it yet |
 | `closed` | Another machine took over. Or one asked it to stop, and then it goes on after a minute if nobody took over |
 
 - In every state but `in_charge`, a machine answers only `/about` and `/takeover`. Everything else answers `503` with the code
@@ -257,6 +257,15 @@ opens a little later: ask `GET /takeover` until it says `in_charge`.
 
 If the main answers, `main_is_off` changes nothing: it stops first, and nothing is lost. Only the
 [command](#running-it) on the spare can go past a machine that answers, when that one hangs while it takes over.
+
+#### A server that moved
+
+`deploy/move.sh` takes a server [to another machine](self-hosting.md#move-to-another-machine). To apps, that is a planned takeover by
+a machine with the same address. The old one answers `closed` with the record, and everything else with `not_in_charge` and
+"This server moved to another machine."
+
+For a day after the door opened, the new one goes on asking the old one, at its address on the network and at the
+server's name. It asks over HTTPS, and the certificate has to be for that name.
 
 #### Removals and copies
 
@@ -4024,7 +4033,8 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
 | `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
 | `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back. If a record lies there and one of the other three settings is missing, the server doesn't start |
-| `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. The server reads it again each time |
+| `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. A machine with `"moved": true` has no `ask`, and only its records count. The server reads the file again each time |
+| `NULL9_MOVE_ROOTS` | A file with certificates in PEM, to trust besides the usual ones when a server that moved asks the old machine. Only for a host with a certificate authority of their own |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach the LiveKit of this machine, such as `wss://voice.example`. It doesn't have to be `NULL9_DOMAIN`, which stays the same on a spare |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |
@@ -4051,6 +4061,14 @@ null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
 null9-server sign-record-again
 null9-server take-over --main-is-off
+null9-server standing
+null9-server newest-migration
+null9-server sign-move 2
+null9-server keep-record
+null9-server arrive 1 https://voice.example 203.0.113.5:443
+null9-server who-answers
+null9-server open-door --word 12ab-34cd
+null9-server take-back --new-was-opened
 null9-server test-own-login
 null9-server untie-all
 null9-server healthcheck
@@ -4073,6 +4091,9 @@ everyone has to sign in again.
 
 `sign-record-again` is for `deploy/spare.sh`. It reads a new `NULL9_SPARE_KEY` from standard input and signs the
 record of who is in charge with it, while the server is stopped.
+
+The ones from `standing` to `take-back` are for `deploy/move.sh`, which asks the host what they need to know. Each of them
+says in `null9-server --help` what it does. None can be reached over the network.
 
 `check-backups` runs until it is stopped, next to the [nightly backups](self-hosting.md#back-up-every-night). When a
 backup was restored into the database that `DATABASE_URL` names and a table `backup_check.answer` is there, it
