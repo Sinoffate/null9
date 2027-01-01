@@ -31,6 +31,7 @@ import '../health/machine_health.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
+import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
@@ -199,6 +200,7 @@ class Session extends ChangeNotifier {
     calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
+    calls.watching.state.addListener(_followPredictions);
     streams.addListener(notifyListeners);
     signs = CallSigns(this);
     voice.onTalkKey = signs.onTalkKey;
@@ -241,6 +243,36 @@ class Session extends ChangeNotifier {
   bool hasStreamReactions(String channelId) =>
       triesLater &&
       (_details[_serverOf(channelId)]?.hasStreamReactions ?? false);
+
+  /// The predictions in the call of this device and on its streams.
+  late final predictions = Predictions(api);
+
+  /// Whether people can guess who wins in a channel, and this person sees what comes after the
+  /// next release.
+  bool hasPredictions(String channelId) =>
+      triesLater && (_details[_serverOf(channelId)]?.hasPredictions ?? false);
+
+  /// Looks where this device can take part now. The server says nothing about predictions that
+  /// started before that.
+  void _followPredictions() {
+    final watching = calls.watching.state.value;
+    final own = watching.own;
+    final places = <PredictionPlace, bool>{
+      if (_callChannelId case final channelId?)
+        (channelId: channelId, streamId: null):
+            calls.state.value.phase == CallPhase.inCall,
+      if (own?.streamId case final streamId?)
+        (channelId: own!.channelId, streamId: streamId): true,
+      for (final share in watching.watched)
+        if (share.streamId case final streamId?)
+          (channelId: share.channelId, streamId: streamId):
+              share.phase == WatchPhase.watching,
+    };
+    predictions.follow({
+      for (final MapEntry(key: place, value: isReady) in places.entries)
+        if (hasPredictions(place.channelId)) place: isReady,
+    });
+  }
 
   final bool Function() _triesNext;
 
@@ -1313,6 +1345,7 @@ class Session extends ChangeNotifier {
         _missEmoji(serverId);
         streams.miss(serverId);
         events.miss(serverId);
+        predictions.reload();
         channelPeople.changed();
         tasks.missed();
         _messageChanges.add(null);
@@ -1372,6 +1405,10 @@ class Session extends ChangeNotifier {
         typing.onNews(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
+      case LivePrediction(:final channelId, :final prediction):
+        if (prediction != null && hasPredictions(channelId)) {
+          predictions.onNews(channelId, prediction);
+        }
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
@@ -1866,6 +1903,7 @@ class Session extends ChangeNotifier {
     // everything is asked for again that shows what a server can do.
     if (_wasReady) {
       _reconnections.add(null);
+      predictions.reconnected();
       unawaited(_loadAccount());
       _friends.changed();
       _members.keys.forEach(_loadMembers);
@@ -3023,6 +3061,7 @@ class Session extends ChangeNotifier {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
     _movedAway = null;
+    _followPredictions();
     _sayWhetherTalking();
     _sayWhatIsClosed();
     notifyListeners();
@@ -3033,6 +3072,7 @@ class Session extends ChangeNotifier {
 
   void _onCallState() {
     _onMicrophone();
+    _followPredictions();
     _sayWhetherTalking();
     _sayWhatIsClosed();
     final state = calls.state.value;
@@ -3204,6 +3244,7 @@ class Session extends ChangeNotifier {
     tasks
       ..removeListener(notifyListeners)
       ..dispose();
+    calls.watching.state.removeListener(_followPredictions);
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
@@ -3224,6 +3265,7 @@ class Session extends ChangeNotifier {
     emojiPictures.dispose();
     typing.dispose();
     streamReactions.dispose();
+    predictions.dispose();
     _friends.dispose();
     _startAgain?.cancel();
     _healthIsOver?.cancel();

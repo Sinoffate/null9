@@ -209,6 +209,7 @@ class ServerDetails extends ServerSummary {
     this.seerrAddress,
     this.knowsSeerr = false,
     this.hasStreamReactions = false,
+    this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -255,6 +256,7 @@ class ServerDetails extends ServerSummary {
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
+      hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -386,6 +388,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
+  /// Whether people can guess who wins, in calls and on streams.
+  final bool hasPredictions;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -449,6 +454,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasStreamReactions: hasStreamReactions,
+    hasPredictions: hasPredictions,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,

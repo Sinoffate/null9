@@ -20,6 +20,7 @@ import '../gifs/gif_picture.dart' show maxGifBytes;
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
@@ -1402,6 +1403,51 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setEventReminders(bool on) =>
       _ask('PUT', '/me/event-reminders', body: {'on': on});
+
+  @override
+  Future<List<Prediction>> predictions(String channelId) async {
+    final found = await readAnswers(
+      _ask('GET', '/channels/$channelId/predictions'),
+      (json) =>
+          (prediction: Prediction.fromJson(json, heardAt: DateTime.now())),
+    );
+    return [for (final one in found) ?one.prediction];
+  }
+
+  @override
+  Future<void> askPrediction(String channelId, NewPrediction asked) =>
+      _ask('POST', '/channels/$channelId/predictions', body: asked.toJson());
+
+  @override
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  }) => _ask(
+    'PUT',
+    '/channels/$channelId/predictions/$predictionId/guess',
+    body: {'answer': answer, 'points': points},
+  );
+
+  @override
+  Future<void> closePrediction(String channelId, String predictionId) =>
+      _ask('POST', '/channels/$channelId/predictions/$predictionId/close');
+
+  @override
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  ) => _ask(
+    'POST',
+    '/channels/$channelId/predictions/$predictionId/result',
+    body: {'answer': answer},
+  );
+
+  @override
+  Future<void> callOffPrediction(String channelId, String predictionId) =>
+      _ask('DELETE', '/channels/$channelId/predictions/$predictionId');
 
   @override
   Future<WhisperChoices> whisperChoices() =>

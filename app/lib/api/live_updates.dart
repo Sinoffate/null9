@@ -9,6 +9,7 @@ import '../activity/game_activity.dart';
 import '../call/call_details.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
+import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -173,6 +174,14 @@ sealed class LiveUpdate {
           count: one['count'] as int,
         ),
     ]),
+    'prediction_changed' => LivePrediction(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      prediction: Prediction.fromJson(
+        json['prediction'] as Json,
+        heardAt: DateTime.now(),
+      ),
+    ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_camera_stopped' => _moderated(json, CallModeration.cameraStopped),
@@ -433,6 +442,21 @@ class LiveStreamReactions extends LiveUpdate {
 
   final String streamId;
   final List<StreamReaction> reactions;
+}
+
+/// A prediction that this device takes part in started, changed or ended.
+class LivePrediction extends LiveUpdate {
+  const LivePrediction({
+    required this.serverId,
+    required this.channelId,
+    required this.prediction,
+  });
+
+  final String serverId;
+  final String channelId;
+
+  /// Null if this version of the app can't show it.
+  final Prediction? prediction;
 }
 
 /// The reports on a server that this person can read are no longer as they were.
