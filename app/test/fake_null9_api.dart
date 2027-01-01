@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/files/file_source.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
@@ -44,7 +45,7 @@ class FakePoll {
 }
 
 /// A Null9 server in memory, as one person sees it.
-class FakeNull9Api implements Null9Api {
+class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   String? token;
   @override
@@ -139,6 +140,9 @@ class FakeNull9Api implements Null9Api {
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),
   ];
+
+  /// Of a server that has others than [memberList].
+  final membersOn = <String, List<Member>>{};
   final List<Message> posted = [];
   final List<String> log = [];
 
@@ -795,7 +799,7 @@ class FakeNull9Api implements Null9Api {
   Future<List<Member>> members(String serverId) async {
     _check('members $serverId');
     await holdMembers?.future;
-    return memberList;
+    return membersOn[serverId] ?? memberList;
   }
 
   /// Who can see a channel. Everyone, if a channel is not in it.
@@ -1467,6 +1471,12 @@ class FakeNull9Api implements Null9Api {
     required Future<void> stopped,
   }) async {}
 
+  @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final all = await readFile(fileId, limit: 1 << 40);
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
+
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
 
@@ -1533,8 +1543,13 @@ class FakeNull9Api implements Null9Api {
       mayChange: old.mayChange,
       people: people ?? old.people,
       reminder: reminder,
+      post: old.post,
     ),
   );
+
+  @override
+  Future<void> removeEventPost(String eventId) async =>
+      _check('remove post $eventId');
 
   PlannedEvent _planned(String id, EventPlan plan) => _replaced(
     PlannedEvent(
@@ -1548,6 +1563,9 @@ class FakeNull9Api implements Null9Api {
       mayChange: true,
     ),
   );
+
+  static String _told(EventPlan plan) =>
+      plan.setsPost ? ', told in ${plan.postIn}' : '';
 
   PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
 
@@ -1563,13 +1581,13 @@ class FakeNull9Api implements Null9Api {
     EventPlan plan, {
     required String nonce,
   }) async {
-    _check('plan $serverId ${plan.title} in ${plan.channelId}');
+    _check('plan $serverId ${plan.title} in ${plan.channelId}${_told(plan)}');
     return _planned(nonce, plan);
   }
 
   @override
   Future<PlannedEvent> changeEvent(String eventId, EventPlan plan) async {
-    _check('change $eventId ${plan.title}');
+    _check('change $eventId ${plan.title}${_told(plan)}');
     return _planned(eventId, plan);
   }
 

@@ -15,7 +15,7 @@ use super::{
     append, full, group, handouts, identity, line, news,
     people::{self, Waiting},
     places::{self, Which},
-    remember, saved, sent_before, server_key, stored, upkeep,
+    remember, ringing, saved, sent_before, server_key, stored, upkeep,
 };
 use crate::{
     App,
@@ -710,6 +710,14 @@ pub async fn mark_read(
     .bind(body.number)
     .fetch_optional(&mut *tx)
     .await?;
+    let saw_calls = ringing::mark_seen(&mut tx, caller.user_id, id).await?;
+    let read = if saw_calls && read.is_none() {
+        let query =
+            "SELECT read FROM conversation_people WHERE conversation_id = $1 AND user_id = $2";
+        sqlx::query_scalar(query).bind(id).bind(caller.user_id).fetch_optional(&mut *tx).await?
+    } else {
+        read
+    };
     if let Some(number) = read {
         news::tell(&mut tx, caller.user_id, News::Read { conversation_id: id, number }).await?;
     }

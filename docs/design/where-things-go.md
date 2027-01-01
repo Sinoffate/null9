@@ -111,6 +111,9 @@ What stands with a voice channel in the list is its line of what is going on, an
 [their signs](everyday-call-screens.md). The mood, the pet, the timer
 and the music are only on the page of the call.
 
+A group of channels can hold other groups, one level deep. "Make a group in" and "Move to a group" are
+in the menu of a group's heading.
+
 **On Android** the order is the same.
 
 ## Top of a channel
@@ -169,7 +172,8 @@ emoji. In the plus, with a line between the groups:
 "Find a time or a game" opens one window with two tabs: "When are you free?" and the vote on games and times. Without the
 permission to plan events it has no tabs, and is called "Find a time".
 
-What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A file that is too large for the
+What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A long paste becomes a file by
+itself, and stands above the box with "Rename" and "Keep it as text". A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
 
 ## Menu of a message

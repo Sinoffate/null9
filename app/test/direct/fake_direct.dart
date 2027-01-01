@@ -158,7 +158,16 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
 
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async =>
-      throw const ApiException(ApiProblem.notFound, 'It is not here.');
+      switch (contents[fileId]) {
+        final content? => Uint8List.fromList(content),
+        null => throw const ApiException(
+          ApiProblem.notFound,
+          'It is not here.',
+        ),
+      };
+
+  /// What is in shared files, by their id.
+  final contents = <String, List<int>>{};
 
   @override
   Future<void> downloadFile(

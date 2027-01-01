@@ -49,7 +49,7 @@ fi
 if [ ! -s .env ] || [ ! -d update/request ]; then
     fail "run setup.sh first, as in the steps for updating"
 fi
-! grep -qs '^ROLE=copy' spare/settings || fail "this machine is a spare, so update it by hand"
+! ./spare.sh is-spare || fail "this machine is a spare, so update it by hand"
 [ "$(uname -m)" = x86_64 ] || fail "there are no ready-made servers for this kind of processor yet"
 keys=${NULL9_TEST_KEYS:-app/release-keys}
 if [ "$channel" = test ]; then

@@ -1,9 +1,10 @@
-//! The small games in a call, as kinds of rounds. Their rules are in `four.rs` and `quiz.rs`.
+//! The small games in a call, as kinds of rounds. Their rules are in `four.rs`, `quiz.rs`,
+//! `bingo.rs` and `pick_ban.rs`.
 
 use sqlx::PgConnection;
 
 use super::*;
-use crate::{access::Access, quiz::Written};
+use crate::{access::Access, bingo::Marks, quiz::Written};
 
 /// Whoever may not write in the channel can only watch.
 const NEEDED: Permissions = Permissions::SEND_MESSAGES;
@@ -170,6 +171,142 @@ pub async fn next_question(app: State, caller: Caller, Path(place): Place) -> Re
     let now = Instant::now();
     app.rounds.play(place, now, |kind| match kind {
         Kind::Quiz(quiz) => quiz.next(caller.user_id, people, now).map(|()| true),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Verdict {
+    /// Whose line it is about.
+    user_id: Uuid,
+    counts: bool,
+}
+
+pub async fn start_bingo(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(written): Json<bingo::Written>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "bingo", |people, _| {
+        let people = people.into_keys().collect();
+        Ok(Kind::Bingo(Bingo::deal(caller.user_id, written, people)?))
+    })
+    .await
+}
+
+pub async fn take_card(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| Ok(bingo.give_card(caller.user_id))).await
+}
+
+pub async fn mark_card(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(marks): Json<Marks>,
+) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.mark(caller.user_id, &marks)).await
+}
+
+pub async fn call_bingo(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.call(caller.user_id)).await
+}
+
+pub async fn judge_bingo(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Verdict { user_id, counts }): Json<Verdict>,
+) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.judge(caller.user_id, user_id, counts)).await
+}
+
+pub async fn become_judge(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, now| bingo.take_over(caller.user_id, now)).await
+}
+
+pub async fn deal_again(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.deal_again(caller.user_id)).await
+}
+
+async fn bingo(
+    app: &App,
+    caller: &Caller,
+    Path(place): Place,
+    change: impl FnOnce(&mut Bingo, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::Bingo(bingo) => change(bingo, now),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tosses the coin at once.
+pub async fn start_pick_ban(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(new): Json<pick_ban::New>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "pick and ban", |people, now| {
+        Ok(Kind::PickAndBan(PickBan::start(new, &people, pick_ban::toss_coin(), now)?))
+    })
+    .await
+}
+
+/// A name, by its place in the list, for the step that the person had in front of them.
+#[derive(Deserialize)]
+pub struct Choice<Name> {
+    step: usize,
+    name: Name,
+}
+
+/// Shows the own team what someone is about to choose.
+pub async fn look(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Choice { step, name }): Json<Choice<Option<usize>>>,
+) -> Result<StatusCode> {
+    app.limits.round_look(caller.user_id)?;
+    pick_ban(&app, &caller, place, |game, now| game.look(caller.user_id, step, name, now)).await
+}
+
+pub async fn choose(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Choice { step, name }): Json<Choice<usize>>,
+) -> Result<StatusCode> {
+    app.limits.round_answer(caller.user_id)?;
+    pick_ban(&app, &caller, place, |game, now| {
+        game.choose(caller.user_id, step, name, now).map(|()| true)
+    })
+    .await
+}
+
+/// Takes over from a teammate who is gone.
+pub async fn decide(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    app.limits.round_answer(caller.user_id)?;
+    pick_ban(&app, &caller, place, |game, now| game.decide(caller.user_id, now).map(|()| true))
+        .await
+}
+
+async fn pick_ban(
+    app: &App,
+    caller: &Caller,
+    Path(place): Place,
+    change: impl FnOnce(&mut PickBan, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::PickAndBan(game) => change(game, now),
         _ => Err(OVER),
     })?;
     Ok(StatusCode::NO_CONTENT)

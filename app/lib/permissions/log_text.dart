@@ -52,6 +52,7 @@ const logActions = {
   'spacer_deleted': 'Spacers deleted',
   'event_changed': 'Events changed',
   'event_called_off': 'Events called off',
+  'event_post_removed': 'Events taken out of a text channel',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -147,12 +148,20 @@ String logText(Session session, LogEntry entry) {
     'channel_updated' => _channelChange(details, place),
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
+    'event_post_removed' =>
+      'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
       (final from, final to) => 'renamed the group $from to $to',
       null when details['reordered'] != null =>
         'moved the group $place in the channel list',
+      null when details['moved'] != null =>
+        'moved the group $place into another group or out of one',
+      null when details['follows_parent'] != null =>
+        (_change(details, 'follows_parent')?.$2 == true)
+            ? 'made the group $place follow the group around it'
+            : 'gave the group $place its own settings',
       null => 'changed the group $place',
     },
     'spacer_created' => 'made ${_spacer(details)} in the channel list',

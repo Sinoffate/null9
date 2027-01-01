@@ -181,6 +181,7 @@ class ServerDetails extends ServerSummary {
     this.maxViewers,
     this.hasPins = false,
     this.hasPolls = false,
+    this.hasInnerGroups = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
@@ -215,6 +216,7 @@ class ServerDetails extends ServerSummary {
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
+      hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
@@ -240,7 +242,13 @@ class ServerDetails extends ServerSummary {
 
   /// The highest first.
   final List<Role> roles;
+
+  /// In the order of the list, where each comes right before the groups in it.
   final List<Group> groups;
+
+  /// The groups that lie in [parentId], or in no other group.
+  Iterable<Group> groupsIn(String? parentId) =>
+      groups.where((group) => group.parentId == parentId);
   final List<Channel> channels;
 
   /// Rows between the channels that nobody can open.
@@ -289,6 +297,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for polls.
   final bool hasPolls;
+
+  /// Whether the server is new enough for groups in groups.
+  final bool hasInnerGroups;
 
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
@@ -341,6 +352,8 @@ class ServerDetails extends ServerSummary {
               Group(
                 id: group.id,
                 name: group.name,
+                parentId: group.parentId,
+                followsParent: group.followsParent,
                 permissions: withParts(group.permissions),
               ),
           ],
@@ -375,6 +388,7 @@ class ServerDetails extends ServerSummary {
     maxViewers: maxViewers,
     hasPins: hasPins,
     hasPolls: hasPolls,
+    hasInnerGroups: hasInnerGroups,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
@@ -449,16 +463,27 @@ class Group {
   const Group({
     required this.id,
     required this.name,
+    this.parentId,
+    this.followsParent = false,
     this.permissions = const {},
   });
 
   Group.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
+      // An older server has no groups in groups.
+      parentId = json['parent_id'] as String?,
+      followsParent = json['follows_parent'] as bool? ?? false,
       permissions = permissionsIn(json['permissions']);
 
   final String id;
   final String name;
+
+  /// The group that this one lies in. That one lies in none itself.
+  final String? parentId;
+
+  /// Whether it has the permissions of that group instead of its own.
+  final bool followsParent;
 
   /// What the person may do here, and in every channel that follows the group.
   final Set<String> permissions;
@@ -566,11 +591,12 @@ class Channel implements ListRow {
     this.isCameraStoppedHere = false,
     this.isTakenOut = false,
     this.readSeq = 0,
-    this.unread = 0,
+    int unread = 0,
+    this.unreadEvents = 0,
     this.mentions = 0,
     this.sound = const VoiceSound(),
     this.permissions = const {},
-  });
+  }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
     : id = json['id'] as String,
@@ -593,7 +619,8 @@ class Channel implements ListRow {
       isCameraStoppedHere = json['camera_stopped'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
-      unread = json['unread'] as int,
+      unreadMessages = json['unread'] as int,
+      unreadEvents = 0,
       mentions = json['mentions'] as int,
       // Older servers have no choice of it.
       sound = switch (json['sound']) {
@@ -632,8 +659,13 @@ class Channel implements ListRow {
   /// Whether a moderator took this person out of the call here.
   final bool isTakenOut;
   final int readSeq;
-  final int unread;
+  final int unreadMessages;
+
+  /// The events posted here after [readSeq]. The session counts them.
+  final int unreadEvents;
   final int mentions;
+
+  int get unread => unreadMessages + unreadEvents;
 
   /// Only voice channels use it.
   final VoiceSound sound;
@@ -644,9 +676,12 @@ class Channel implements ListRow {
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
       _with(readSeq: readSeq, unread: unread, mentions: mentions);
 
+  Channel withUnreadEvents(int count) => _with(unreadEvents: count);
+
   Channel _with({
     int? readSeq,
     int? unread,
+    int? unreadEvents,
     int? mentions,
     Set<String>? permissions,
   }) => Channel(
@@ -664,7 +699,8 @@ class Channel implements ListRow {
     isCameraStoppedHere: isCameraStoppedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
-    unread: unread ?? this.unread,
+    unread: unread ?? unreadMessages,
+    unreadEvents: unreadEvents ?? this.unreadEvents,
     mentions: mentions ?? this.mentions,
     sound: sound,
     permissions: permissions ?? this.permissions,

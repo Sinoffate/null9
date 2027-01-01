@@ -23,7 +23,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    pins, polls,
+    picture_words, pins, polls,
     reactions::{self, Reaction},
     slow_mode, streams, tasks, text, threads,
 };
@@ -120,7 +120,9 @@ macro_rules! select_messages {
                  coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.form, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
-                         'size', f.size) ORDER BY f.position)
+                         'size', f.size, 'has_words',
+                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
+                         ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  (SELECT json_build_object('id', d.id, 'line', d.line, 'marked_by',
@@ -162,6 +164,14 @@ pub struct Messages {
     messages: Vec<Message>,
     /// True when there are more in the direction asked for.
     has_more: bool,
+}
+
+#[derive(Serialize)]
+pub struct Found {
+    #[serde(flatten)]
+    page: Messages,
+    /// The files among them whose words match, instead of or as well as the text.
+    found_in_pictures: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -570,52 +580,67 @@ pub async fn delete(
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
+    // If it was hidden because of a report, nobody can show it again.
+    sqlx::query("DELETE FROM hidden_messages WHERE message_id = $1")
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await?;
+    let deleted = erase(&mut tx, access.server_id, &message).await?;
+    if deleted && message.author_id != caller.user_id {
+        deletion_entry(&message).add(&mut tx, &access).await?;
+    }
+    tx.commit().await?;
+    if deleted {
+        app.wake_file_removal();
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// For the log, when someone deletes another person's message. About the message, never what it
+/// said or what its files were called.
+pub fn deletion_entry(message: &Message) -> Entry {
+    Entry::new("message_deleted")
+        .place(Place::Channel(message.channel_id))
+        .person(message.author_id)
+        .detail("message_id", message.id)
+        .moment("sent_at", message.created_at)
+        .detail("files", message.files.len())
+        .detail("is_reply", message.thread_root_id.is_some())
+}
+
+/// Lock the server first, and call `App::wake_file_removal` after committing. False if the
+/// message was already deleted.
+pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) -> Result<bool> {
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', emoji = NULL, roll = NULL, form = NULL,
              deleted_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
     )
-    .bind(message_id)
-    .execute(&mut *tx)
+    .bind(message.id)
+    .execute(&mut *db)
     .await?;
-    if deleted.rows_affected() > 0 {
-        set_mentions(&mut tx, access.server_id, message_id, "").await?;
-        sqlx::query("DELETE FROM files WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM reactions WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await?;
-        pins::remove(&mut tx, message_id).await?;
-        polls::remove(&mut tx, message_id).await?;
-        free_times::remove(&mut tx, message_id).await?;
-        for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
-            events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
-        }
-        if decisions::forget_messages(&mut tx, &[message_id]).await? {
-            let event = Event::DecisionsChanged { channel: message.channel_id };
-            events::emit(&mut tx, access.server_id, event).await?;
-        }
-        let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
-        events::emit(&mut tx, access.server_id, event).await?;
-        if message.author_id != caller.user_id {
-            // About the message, never what it said or what its files were called.
-            Entry::new("message_deleted")
-                .place(Place::Channel(message.channel_id))
-                .person(message.author_id)
-                .detail("message_id", message_id)
-                .moment("sent_at", message.created_at)
-                .detail("files", message.files.len())
-                .detail("is_reply", message.thread_root_id.is_some())
-                .add(&mut tx, &access)
-                .await?;
-        }
-        tx.commit().await?;
-        app.wake_file_removal();
+    if deleted.rows_affected() == 0 {
+        return Ok(false);
     }
-    Ok(StatusCode::NO_CONTENT)
+    set_mentions(db, server_id, message.id, "").await?;
+    for query in
+        ["DELETE FROM files WHERE message_id = $1", "DELETE FROM reactions WHERE message_id = $1"]
+    {
+        sqlx::query(query).bind(message.id).execute(&mut *db).await?;
+    }
+    pins::remove(db, message.id).await?;
+    polls::remove(db, message.id).await?;
+    free_times::remove(db, message.id).await?;
+    for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
+        events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
+    }
+    if decisions::forget_messages(db, &[message.id]).await? {
+        let event = Event::DecisionsChanged { channel: message.channel_id };
+        events::emit(db, server_id, event).await?;
+    }
+    let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
+    events::emit(db, server_id, event).await?;
+    Ok(true)
 }
 
 /// Marks everything up to `seq` as read. Never moves backwards, so that a slow
@@ -649,13 +674,14 @@ pub async fn mark_read(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Finds messages in the channels the person can see, newest first.
+/// Finds messages in the channels the person can see, newest first, by their text or by the
+/// words in one of their pictures.
 pub async fn search(
     app: State,
     caller: Caller,
     Path(server_id): Path<Uuid>,
     Json(body): Json<Search>,
-) -> Result<Json<Messages>> {
+) -> Result<Json<Found>> {
     app.limits.search(caller.user_id)?;
     let query = text::name("The search", &body.query, 200)?;
     let mut db = app.db.acquire().await?;
@@ -663,12 +689,24 @@ pub async fn search(
     let mut channels = access.visible_channels(&mut db).await?;
     channels.retain(|id| body.channel_id.is_none_or(|only| only == *id));
     let limit = page_size(body.limit);
+    // Two searches put together, so that each can use its own index and stops at the limit.
     let mut messages: Vec<Message> = sqlx::query_as(select_messages!(
-        "WHERE m.search @@ websearch_to_tsquery('simple', $1) AND m.channel_id = ANY($2)
-             AND ($3::uuid IS NULL OR m.author_id = $3) AND m.seq < $4 AND m.deleted_at IS NULL
+        "WHERE m.id = ANY(ARRAY(
+             (SELECT id FROM messages
+              WHERE search @@ websearch_to_tsquery('simple', $1) AND channel_id = ANY($2)
+                  AND ($3::uuid IS NULL OR author_id = $3) AND seq < $4 AND deleted_at IS NULL
+              ORDER BY seq DESC LIMIT $5)
+             UNION ALL
+             (SELECT id FROM messages
+              WHERE id IN (
+                      SELECT f.message_id FROM picture_words w JOIN files f ON f.id = w.file_id
+                      WHERE w.search @@ websearch_to_tsquery('simple', $1))
+                  AND channel_id = ANY($2)
+                  AND ($3::uuid IS NULL OR author_id = $3) AND seq < $4 AND deleted_at IS NULL
+              ORDER BY seq DESC LIMIT $5)))
          ORDER BY m.seq DESC LIMIT $5"
     ))
-    .bind(query)
+    .bind(&query)
     .bind(&channels)
     .bind(body.author_id)
     .bind(body.before.unwrap_or(i64::MAX))
@@ -678,12 +716,14 @@ pub async fn search(
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
     fill(&mut db, &mut messages, Some(caller.user_id)).await?;
-    Ok(Json(Messages { messages, has_more }))
+    let ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
+    let found_in_pictures = picture_words::matching(&mut db, &ids, &query).await?;
+    Ok(Json(Found { page: Messages { messages, has_more }, found_in_pictures }))
 }
 
 /// Records who a message mentions, and returns those it did not mention before. Ids of
 /// people outside the server are ignored.
-async fn set_mentions(
+pub async fn set_mentions(
     db: &mut PgConnection,
     server_id: Uuid,
     message_id: Uuid,

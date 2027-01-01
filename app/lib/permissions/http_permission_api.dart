@@ -258,8 +258,16 @@ class HttpPermissionApi implements PermissionApi {
       _ask('DELETE', '/channels/$channelId');
 
   @override
-  Future<String> createGroup(String serverId, String name) => readAnswer(
-    _ask('POST', '/servers/$serverId/groups', body: {'name': name}),
+  Future<String> createGroup(
+    String serverId,
+    String name, {
+    String? parentId,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/groups',
+      body: {'name': name, 'parent_id': ?parentId},
+    ),
     (json) => json['id'] as String,
   );
 
@@ -268,14 +276,31 @@ class HttpPermissionApi implements PermissionApi {
       _ask('PATCH', '/servers/$serverId/groups/$groupId', body: {'name': name});
 
   @override
-  Future<void> moveGroup(
+  Future<Effect> tryGroup(
     String serverId,
-    String groupId, {
-    required String? after,
+    String groupId,
+    GroupChange change,
+  ) => readAnswer(
+    _ask(
+      'PATCH',
+      '/servers/$serverId/groups/$groupId',
+      query: _trial,
+      body: change.toJson(),
+    ),
+    Effect.fromJson,
+  );
+
+  @override
+  Future<void> saveGroup(
+    String serverId,
+    String groupId,
+    GroupChange change, {
+    String? check,
   }) => _ask(
     'PATCH',
     '/servers/$serverId/groups/$groupId',
-    body: {'after': after},
+    query: {'expect': ?check},
+    body: change.toJson(),
   );
 
   @override

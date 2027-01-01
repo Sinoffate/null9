@@ -209,6 +209,27 @@ A press on a heading closes the channels below it, and another one opens them. "
   which stays closed. Adding a spacer opens the group, so that it can be seen.
 - **Screen readers** read a heading as a button that is expanded or collapsed, with what is new.
 
+### Groups in groups
+
+![Two groups, Discord and TeamSpeak, each with a channel and two groups in it](desktop-inner-groups.png)
+
+A group can hold other groups, for example one for each place that people moved in from. They stand
+below its channels, a little to the right. Nothing changes on a server until someone makes one.
+
+- **One level deep.** More levels would leave no room for names in the list, above all on a phone.
+- **Making one:** "Make a group in Discord" in the menu of the outer group. It follows the
+  permissions of that group until someone changes that.
+- **Moving one:** drag it by its heading to right below another heading or between the groups there.
+  For an empty group, that is the middle of its heading. The line starts further right when the group
+  would go inside. Below all groups is a place to make it the last one.
+  "Move to a group" in its menu does the same without a mouse. Moving asks about permissions the way
+  it does for a channel.
+- **Closing** the outer group closes everything in it, and its heading counts all that is new
+  there. The inner ones keep their own choice for when it opens again.
+- **Deleting** a group keeps its channels. They go to the group around it, or out of every group.
+  Nobody gains or loses access.
+- An older server has no groups in groups, and the app then leaves these entries out.
+
 ### Spacers
 
 ![Lines and headings between the channels](desktop-spacers.png)
@@ -1230,6 +1251,41 @@ least eight letters fit, because the tag has their number. The sign of a warning
 little height is left, the monitors are only names at the top, and the street scrolls.
 
 ![Power lines on a phone, during a call](android-power-lines.png)
+
+### Starship bridge
+
+![The bridge of a starship with four made-up creatures at their desks, and a shared screen on the main screen](desktop-starship-bridge.png)
+
+- Voice channels are the decks of a ship. "Join" on a deck is the only way to join a call, and the
+  deck says first who records. "Look" stands there where a person may not join. The number of a
+  deck is only its place in the list, so a screen reader leaves it out.
+- Everyone in this person's call sits at a desk on the bridge. This person has the red chair. The
+  look of a creature comes only from the account's id. Whoever talks has the sign of sound waves and
+  lights on the desk that move. Mutes, recordings and warnings have the usual signs.
+- They stay there while another server is open, as in every interface with people. Their menu then
+  has only the volume, because the rest of it would act on the server on screen.
+- The desks are as large as the window lets them be. In a full call the places go as on the old
+  radio. A long name is cut on a desk, and is whole when pointed at, for a screen reader and in
+  the menu of the person.
+- What this person watches is on the main screen, with the same picture, checks, questions and
+  buttons as the [usual page](#watching-a-shared-screen). "Watch" is the only way to start, and
+  several screens are in a menu, which also leads to all of them side by side. Without anything to
+  watch, there are stars.
+- Text channels are the log. Amber means something new. The log can be closed for a larger bridge.
+- Mute, deafen and leave stay where they are when someone shares or a warning appears. What is
+  shared has a card between them and the panel about the call, or above both in a narrow window.
+- Stars and lights move only while someone in the call talks, as the fish of the dive.
+
+On a phone the log, the bridge and the decks are below each other. Held sideways during a call, the
+bridge comes first, and the log is one row that slides sideways.
+
+![The starship bridge on a phone, during a call](android-starship-bridge.png)
+
+![The starship bridge on a phone held sideways](android-starship-bridge-sideways.png)
+
+The main screen is `app/lib/interfaces/scene_screen.dart`, and any interface can have one. It asks
+for a stream only through `InterfaceHost.watch`. `CallDock.holdsButtonsStill` keeps the buttons in
+their place.
 
 ## When something is missing or wrong
 

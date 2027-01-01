@@ -274,7 +274,55 @@ class Session extends ChangeNotifier {
     api,
     areShownOn: (serverId) =>
         triesLater && (_details[serverId]?.hasEvents ?? false),
-  );
+  )..addListener(_onEvents);
+
+  void _onEvents() {
+    // Before they count as unread, so that nothing is drawn for that.
+    for (final timeline in inView) {
+      if (timeline.root == null) markRead(timeline);
+    }
+    var hasChanged = false;
+    for (final serverId in [..._details.keys]) {
+      hasChanged = _countPosts(serverId) || hasChanged;
+    }
+    if (hasChanged) notifyListeners();
+  }
+
+  /// Counts the events posted in each channel that this person has not read. Says whether
+  /// that changed something.
+  bool _countPosts(String serverId) {
+    var hasChanged = false;
+    for (final channel in _details[serverId]!.channels) {
+      final count = _unreadPosts(serverId, channel);
+      if (count == channel.unreadEvents) continue;
+      hasChanged = true;
+      _replaceChannel(serverId, channel.withUnreadEvents(count));
+    }
+    return hasChanged;
+  }
+
+  int _unreadPosts(String serverId, Channel channel) =>
+      !events.areShownOn(serverId)
+      ? 0
+      : events
+            .postsIn(serverId, channel.id)
+            .where(
+              (event) =>
+                  event.post!.seq > channel.readSeq &&
+                  event.madeBy != account.id &&
+                  !event.isCalledOff,
+            )
+            .length;
+
+  /// The events that stand between the messages of a channel on the server on screen.
+  List<PlannedEvent> eventsPostedIn(String channelId) =>
+      showsEvents ? events.postsIn(_serverId!, channelId) : const [];
+
+  /// The text channels where this person can post an event.
+  List<Channel> get channelsForPosts => [
+    for (final channel in textChannelsOf(_serverId ?? ''))
+      if (channel.may('send_messages')) channel,
+  ];
 
   /// Whether the app shows events on the server on screen.
   bool get showsEvents => events.areShownOn(_serverId ?? '');
@@ -293,7 +341,12 @@ class Session extends ChangeNotifier {
       channelsForEvents.isNotEmpty;
 
   /// Asks for the events of the servers whose events are not here yet.
-  void lookForEvents() => _details.keys.forEach(events.look);
+  void lookForEvents() {
+    _details.keys.forEach(events.look);
+    // The switch for them may have changed.
+    _onEvents();
+  }
+
   bool _isDisposed = false;
 
   Account account;
@@ -716,6 +769,7 @@ class Session extends ChangeNotifier {
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
         _details[serverId] = details.inParts;
+        _countPosts(serverId);
         _watchTimeout(details);
         if (serverId == _callServerId) {
           _limitShare(details.myScreenLimits);
@@ -1444,6 +1498,16 @@ class Session extends ChangeNotifier {
   Map<String, Caller> get callersInCall =>
       _calls[_callServerId]?[_callChannelId] ?? const {};
 
+  /// Who is in the call in a channel of the server on screen, or in the call that this device
+  /// is in, on whichever server that is.
+  Map<String, Caller> callersIn(String channelId) =>
+      channelId == _callChannelId ? callersInCall : callers(channelId);
+
+  /// The name of someone on the server that has the channel, or on the one on screen if no
+  /// loaded one has it.
+  String nameIn(String channelId, String userId) =>
+      nameOf(userId, serverId: _serverOf(channelId));
+
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
 
@@ -1468,11 +1532,11 @@ class Session extends ChangeNotifier {
         CallPhase.idle || CallPhase.joining => false,
       };
 
-  /// What someone closed for themselves in the call in [channelId], on the server on
-  /// screen. In this person's own call the app sees by itself who is muted, and has the
+  /// What someone closed for themselves in the call in [channelId], as for [callersIn]. In
+  /// this person's own call the app sees by itself who is muted, and has the
   /// server's word only for who is deafened. Changes with [talking] and with the rest.
   Closed closedIn(String channelId, String userId) {
-    final caller = callers(channelId)[userId];
+    final caller = callersIn(channelId)[userId];
     var isMuted = caller?.isSelfMuted ?? false;
     var isDeafened = caller?.isDeafened ?? false;
     if (_isIn(channelId)) {
@@ -1739,7 +1803,7 @@ class Session extends ChangeNotifier {
     _replaceChannel(
       serverId,
       channel.withRead(
-        unread: min(channel.unread + 1, _mostCounted),
+        unread: min(channel.unreadMessages + 1, _mostCounted),
         mentions: min(channel.mentions + mentions, _mostCounted),
       ),
     );
@@ -1756,24 +1820,28 @@ class Session extends ChangeNotifier {
 
   /// The person has seen the newest message of [timeline].
   void markRead(Timeline timeline) {
-    final newest = timeline.messages.lastOrNull;
-    if (_isDisposed || newest == null) return;
+    if (_isDisposed) return;
+    final message = timeline.messages.lastOrNull?.seq ?? 0;
     if (timeline.root case final root?) {
-      if (newest.seq <= (_threadReads[root.id] ?? 0)) return;
-      _threadReads[root.id] = newest.seq;
-      _reads.add(ReadMark(root.id, newest.seq));
-      _ignoreProblems(api.markThreadRead(root.id, newest.seq));
+      if (message <= (_threadReads[root.id] ?? 0)) return;
+      _threadReads[root.id] = message;
+      _reads.add(ReadMark(root.id, message));
+      _ignoreProblems(api.markThreadRead(root.id, message));
       return;
     }
+    final post = eventsPostedIn(timeline.channelId).lastOrNull?.post?.seq ?? 0;
+    final newest = max(message, post);
+    if (newest == 0) return;
     final open = channelHere(timeline.channelId);
     if (open == null) return;
-    if (newest.seq <= open.readSeq && open.unread == 0) return;
+    if (newest <= open.readSeq && open.unread == 0) return;
     _replaceChannel(
       _serverId!,
-      open.withRead(readSeq: max(newest.seq, open.readSeq)),
+      open.withRead(readSeq: max(newest, open.readSeq)),
     );
-    _reads.add(ReadMark(open.id, newest.seq));
-    _ignoreProblems(api.markRead(open.id, newest.seq));
+    _countPosts(_serverId!);
+    _reads.add(ReadMark(open.id, newest));
+    _ignoreProblems(api.markRead(open.id, newest));
     notifyListeners();
   }
 

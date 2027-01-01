@@ -1,13 +1,20 @@
 use std::{
-    io::{BufRead, IsTerminal, Read},
+    io::{BufRead, IsTerminal, Read, Write},
     net::SocketAddr,
     process::ExitCode,
     time::Duration,
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, pool, serve, spare, text,
-    two_factor, update_tables, version,
+    App, MIGRATOR, accounts, auth, config, deletion,
+    error::Error,
+    own_login::{
+        test_run::{self, Pace},
+        ties,
+    },
+    pool,
+    reports::host::{self, Action},
+    serve, spare, text, two_factor, update_tables, version,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
@@ -30,15 +37,27 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
-  reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
+  reports                     List the reports that only you can read
+  report <code>               Show one of them
+  report <code> file <number> Write a copy of a file in it to standard output
+  report <code> hide          Take the message away from everyone
+  report <code> show-again    Bring the message back
+  report <code> close         Mark it as dealt with, and tell whoever sent it
+  report <code> keep <days>   Keep it for this many days from now, and erase it then
+  reseal-two-factor           Protect the keys of authenticator apps, and what sign-ins are
+                              renewed with, with a new key while the server is stopped
+  sign-record-again           Sign the record of who is in charge with a new key, while the
                               server is stopped
+  test-own-login              Test the login service in the settings with you, and turn it on
+  untie-all                   Before another login service: take all accounts off the one until
+                              now, and get a code for each person
   take-over [--main-is-off]   On a spare, take the place of the machine in charge
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
 delete-account reads the username from it once more, to confirm.
-reseal-two-factor reads the new key from it. deploy/spare.sh uses it.
+reseal-two-factor and sign-record-again read the new key from it. deploy/spare.sh uses them.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -60,7 +79,20 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["reports"] => reports().await,
+        ["report", code] => read_report(code).await,
+        ["report", code, "file", number] => copy_reported_file(code, number).await,
+        ["report", code, "hide"] => handle_report(code, Action::Hide).await,
+        ["report", code, "show-again"] => handle_report(code, Action::ShowAgain).await,
+        ["report", code, "close"] => handle_report(code, Action::Close).await,
+        ["report", code, "keep", days] => match days.parse() {
+            Ok(days) => handle_report(code, Action::Keep(days)).await,
+            Err(_) => Err(USAGE.into()),
+        },
         ["reseal-two-factor"] => reseal_two_factor().await,
+        ["test-own-login"] => test_own_login().await,
+        ["untie-all"] => untie_all().await,
+        ["sign-record-again"] => sign_record_again(),
         ["take-over"] => take_over(false).await,
         ["take-over", "--main-is-off"] => take_over(true).await,
         ["healthcheck"] => healthcheck().await,
@@ -224,8 +256,11 @@ async fn reset_password(username: &str) -> Result<(), String> {
     let username = text::username(username).map_err(explain)?;
     let hash = read_password()?;
     let db = database().await?;
-    let id = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
+    let (id, was_tied) = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
     println!("Changed the password for {username}.");
+    if was_tied {
+        println!("The account is no longer tied to your login service.");
+    }
     let mut connection = db.acquire().await.map_err(|e| e.to_string())?;
     if two_factor::is_on(&mut connection, id).await.map_err(explain)? {
         println!(
@@ -249,14 +284,65 @@ async fn turn_off_two_factor(username: &str) -> Result<(), String> {
 
 async fn reseal_two_factor() -> Result<(), String> {
     let old = config::two_factor_key()?.ok_or("Set NULL9_TWO_FACTOR_KEY to the key until now.")?;
+    let new = new_key()?;
+    let (count, renewals) =
+        two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
+    println!("Sealed {count} keys of authenticator apps again.");
+    if renewals > 0 {
+        println!("Sealed what {renewals} sign-ins are renewed with again.");
+    }
+    Ok(())
+}
+
+fn new_key() -> Result<[u8; 32], String> {
     let mut new = String::new();
     std::io::stdin()
         .take(100)
         .read_to_string(&mut new)
         .map_err(|e| format!("Cannot read the new key: {e}"))?;
-    let new = config::read_key(new.trim()).ok_or("The new key must be 64 hexadecimal digits.")?;
-    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
-    println!("Sealed {count} keys of authenticator apps again.");
+    config::read_key(new.trim()).ok_or_else(|| "The new key must be 64 hexadecimal digits.".into())
+}
+
+fn sign_record_again() -> Result<(), String> {
+    let settings = config::spare_settings()?.ok_or("This machine is the only one.")?;
+    if spare::sign_again(settings, &new_key()?)? {
+        println!("Signed the record again.");
+    }
+    Ok(())
+}
+
+async fn test_own_login() -> Result<(), String> {
+    let settings = config::own_login()?.ok_or("Set NULL9_LOGIN_SERVICE first.")?;
+    let input = tokio::io::BufReader::new(tokio::io::stdin());
+    test_run::run(&database().await?, settings, Pace::default(), input, tokio::io::stdout()).await
+}
+
+async fn untie_all() -> Result<(), String> {
+    println!(
+        "This signs out everyone who is tied to your login service. Each of them needs a code \
+         from you to get back in.\nType untie-all again to go on:"
+    );
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .take(100)
+        .read_line(&mut typed)
+        .map_err(|e| format!("Cannot read what you typed: {e}"))?;
+    if typed.trim() != "untie-all" {
+        return Err("That is not it. Nothing was changed.".into());
+    }
+    let codes = ties::untie_all(&database().await?).await.map_err(explain)?;
+    if codes.is_empty() {
+        println!("No account was tied.");
+        return Ok(());
+    }
+    println!(
+        "These codes work once, for 7 days, and are not shown again. Give each person only \
+         their own:"
+    );
+    for (username, code) in codes {
+        println!("  {username}  {code}");
+    }
     Ok(())
 }
 
@@ -316,6 +402,38 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
         "Deleted {username}. A running server removes the files from the disk within minutes."
     );
     Ok(())
+}
+
+async fn reports() -> Result<(), String> {
+    print!("{}", host::list(&database().await?).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn read_report(code: &str) -> Result<(), String> {
+    print!("{}", host::read(&database().await?, code).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn handle_report(code: &str, action: Action) -> Result<(), String> {
+    let app = App::new(database().await?, config::Config::from_env()?);
+    println!("{}", host::act(&app, code, action).await.map_err(explain)?);
+    Ok(())
+}
+
+async fn copy_reported_file(code: &str, number: &str) -> Result<(), String> {
+    let number = number.parse().map_err(|_| USAGE)?;
+    if std::io::stdout().is_terminal() {
+        return Err("Add > and a file name, so that the file does not end up on the screen.".into());
+    }
+    let app = App::new(database().await?, config::Config::from_env()?);
+    let file = host::open_file(&app, code, number).await.map_err(explain)?;
+    let mut file = file.into_std().await;
+    let copied = tokio::task::spawn_blocking(move || {
+        let mut out = std::io::stdout().lock();
+        std::io::copy(&mut file, &mut out).and_then(|_| out.flush())
+    });
+    let copied = copied.await.map_err(|e| e.to_string())?;
+    copied.map_err(|e| format!("Cannot copy the file: {e}"))
 }
 
 fn read_password() -> Result<String, String> {
