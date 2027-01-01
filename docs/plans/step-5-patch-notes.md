@@ -34,6 +34,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   not told.
 - Record voice messages in private conversations too. There only the people in the conversation can
   listen to them.
+- See all files of a private conversation in its details.
 - Notifications about private messages say who wrote, and never what.
 - Only the devices of the people in a private message can read it. Whoever runs the server can
   see who writes to whom and when, but not what. Your messages are kept sealed on your device,

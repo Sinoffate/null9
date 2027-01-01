@@ -27,6 +27,7 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
+  'decision_removed': 'Decisions taken off',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
   'tournament_deleted': 'Tournaments deleted',
@@ -84,6 +85,9 @@ String logText(Session session, LogEntry entry) {
       session.channelOf(entry.channelId)?.name ??
       session.groupOf(entry.groupId)?.name ??
       (entry.groupId != null ? 'a deleted group' : 'a deleted channel');
+  final onlyIn = entry.channelId == null && entry.groupId == null
+      ? ''
+      : ' only in $place';
   return switch (entry.action) {
     'member_joined' when entry.userId == null => 'joined with an invite',
     'member_joined' when entry.userId == entry.actorId =>
@@ -115,6 +119,7 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
@@ -127,8 +132,8 @@ String logText(Session session, LogEntry entry) {
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
-    'role_given' => 'gave $whom the role $role',
-    'role_taken' => 'took the role $role from $whom',
+    'role_given' => 'gave $whom the role $role$onlyIn',
+    'role_taken' => 'took the role $role from $whom$onlyIn',
     // Nobody did this one, so it starts the sentence itself.
     'role_withheld' =>
       '${entry.userId == null ? _capital(whom) : whom} joined without the role $role, because whoever made the invite '
@@ -352,6 +357,8 @@ String _serverChange(Json details) {
       'changed whether people may record calls',
     if (details['max_viewers'] != null)
       'changed how many people outside a call can watch a shared screen',
+    if (details['temporary_role_id'] != null)
+      'changed the role for whoever makes a temporary channel',
   ];
   return parts.isEmpty ? 'changed the server settings' : listed(parts);
 }

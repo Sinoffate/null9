@@ -384,6 +384,23 @@ picture code holds the same link.
 - **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
   used up or has ended, and streamer mode covers it.
 
+## Joining a call at the start
+
+A person can have Null9 join their usual voice channel when they start it. It is off at first.
+
+- **They are always muted,** also if their microphone is usually open. Only they can unmute. A test joins
+  with each kind of microphone and checks that it stays closed.
+- **Others see them in the channel at once.** The settings say so below the choice.
+- **Only a start by the person counts.** A notification, a link, a restart for an update and the start of
+  the phone join nothing. On Android, any other app can open Null9 the way the home screen does. That
+  leads at most to the chosen call, muted.
+- **It never takes a call away.** Null9 first waits until the server says who is in which call. If the
+  person is in one on another device, it only shows the channel.
+- **It tries once.** If that fails or takes more than 20 seconds, it joins nothing later, because the person may
+  have left by then.
+- **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
+  the account is deleted. Signing out keeps it.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place that it contacts for everyone is
@@ -683,6 +700,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open
 - [Looking around in a copy](look-around.md) before an update, which only the real server can reach
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back
 
 ## What we do not promise
 

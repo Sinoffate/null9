@@ -53,6 +53,10 @@ The first version of the app, for testing calls between a few people.
   "Always", which no channel can deny. Press a permission of a role to choose. Before you save,
   Null9 says who loses something and which private channels it opens. The person who runs the
   server has to update it first.
+- Give someone a role in one channel or group only, such as Channel Admin, under "Channel
+  permissions" in the server settings. Null9 says first what they will be able to do there and
+  whom they will rank above. Whoever makes a temporary channel can get such a role in it by
+  itself. The person who runs the server has to update it first.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -108,6 +112,9 @@ The first version of the app, for testing calls between a few people.
 - Pick a profile picture, still or moving, and write a few words about yourself. Click
   someone's picture or their name in the people list to see their profile. Moving pictures
   play when you point at them, always or never, as you choose.
+- New to Null9? After you make an account, a few short notes show you where to talk, write and
+  share your screen. Skip them whenever you like. "Show the tour" in Null9 settings, under
+  Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a

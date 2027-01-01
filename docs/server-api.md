@@ -2489,8 +2489,8 @@ ready check, the wheel, four in a row, the quiz, bingo, pick and ban, and [secre
 | `GET /channels/{channel}/round` | This device in the call |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
-| `POST /channels/{channel}/round/wheel` | This device in the call |
-| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
+| `POST /channels/{channel}/round/wheel` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, `send_messages`, and having started the wheel, or `move_members` |
 | `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
 | `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
 | `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |

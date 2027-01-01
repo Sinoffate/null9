@@ -27,6 +27,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
   copy it. Press a line number to copy a link that leads others to that line. Long lines go on to the
   side, or below each other with "Break long lines". Ctrl+G goes to a line by its number.
+- **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
+  one line what was decided. The channel lists its decisions behind the pin at its top, and each one
+  leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
 
 ## Game nights
 
@@ -71,6 +74,10 @@ without the switch "Try what comes after 0.5.0", which
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
+- **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
+  join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
+  choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
+  A notification, a link or an update joins nothing.
 
 ## For hosts
 
