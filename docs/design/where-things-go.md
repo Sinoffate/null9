@@ -271,7 +271,7 @@ The pages stand under four headings, and new features join a page that exists.
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, car mode, and "Find out why it sounds bad" for when there is no call |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: easier reading, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
+| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: easier reading, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log, "Show the tour" |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
@@ -309,6 +309,7 @@ drawn again for each feature:
 | Several Null9 addresses at once | Each server is a tab in the top bar, whatever its address. "Add a server" adds one |
 | Forum channels | A third kind of channel, in the list like the others. The kind is chosen when a channel is made |
 | Restart notice | The shared notices at the top of the window |
+| The [first tour](main-screens.md#the-first-tour) | A small card beside what it points at, once for someone new. Nothing else points at places this way |
 
 ## For a pull request that adds a feature
 
