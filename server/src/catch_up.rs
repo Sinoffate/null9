@@ -1,5 +1,6 @@
-//! What was meant for someone since they last looked, from all their servers: mentions, and
-//! replies in threads they follow. Ticking something off here leaves its channel unread.
+//! What was meant for someone since they last looked, from all their servers: mentions, replies
+//! in threads they follow, and open polls that they have not answered. Ticking something off
+//! here leaves its channel unread.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -13,6 +14,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    deletion,
     error::{Result, invalid},
     events::{self, Personal},
     extract::{Json, Path, Query},
@@ -54,6 +56,8 @@ enum Kind {
     Reply,
     /// In another thread that they follow.
     Thread,
+    /// Still open, and not answered by the person. Reading it leaves it there.
+    Poll,
 }
 
 /// For ticking off everything, and for taking that back.
@@ -169,6 +173,15 @@ async fn find(
              LEFT JOIN channel_notify n ON n.channel_id = c.id AND n.user_id = $1
              LEFT JOIN read_markers r ON r.channel_id = c.id AND r.user_id = $1
              WHERE c.id = ANY($2)),
+         asked AS (
+             SELECT po.message_id AS id
+             FROM polls po
+             JOIN messages m ON m.id = po.message_id
+             JOIN places p ON p.channel_id = m.channel_id AND NOT p.is_muted
+             WHERE po.ends_at > now() AND m.seq > p.seen_seq AND m.deleted_at IS NULL
+                 AND m.author_id <> $1
+                 AND NOT EXISTS (SELECT FROM poll_votes v
+                     WHERE v.message_id = po.message_id AND v.user_id = $1)),
          mentioned AS (
              SELECT x.message_id AS id
              FROM mentions x
@@ -181,6 +194,8 @@ async fn find(
                  AND x.seq > CASE WHEN m.thread_root_id IS NULL THEN p.read_seq ELSE f.seq END
                  AND NOT EXISTS (SELECT FROM caught_up_mentions c
                      WHERE c.message_id = x.message_id AND c.user_id = $1)
+                 -- A poll is listed once, also when its question mentions the person.
+                 AND x.message_id NOT IN (SELECT id FROM asked)
              ORDER BY x.message_id DESC LIMIT $5),
          replied AS (
              SELECT newest.id, f.root_id, root.author_id IS NOT DISTINCT FROM $1 AS is_own,
@@ -197,10 +212,15 @@ async fn find(
                      -- Those have an entry of their own.
                      AND NOT EXISTS (SELECT FROM mentions x
                          WHERE x.message_id = r.id AND x.user_id = $1)
+                     AND r.id NOT IN (SELECT id FROM asked)
                  ORDER BY r.seq DESC LIMIT 1) newest
              WHERE f.user_id = $1 AND newest.id >= $3 AND newest.id < $4
              ORDER BY newest.id DESC LIMIT $5)
          SELECT 'mention' AS kind, id, 0::bigint AS more, 0::bigint AS seen_seq FROM mentioned
+         UNION ALL
+         SELECT 'poll', id, 0, 0 FROM asked
+         WHERE id >= $3 AND id < $4 AND NOT EXISTS (SELECT FROM caught_up_polls c
+             WHERE c.message_id = asked.id AND c.user_id = $1)
          UNION ALL
          SELECT CASE WHEN is_own THEN 'reply' ELSE 'thread' END, id,
              (SELECT count(*) FROM (
@@ -210,6 +230,7 @@ async fn find(
                      AND r.deleted_at IS NULL AND r.author_id <> $1
                      AND NOT EXISTS (SELECT FROM mentions x
                          WHERE x.message_id = r.id AND x.user_id = $1)
+                     AND r.id NOT IN (SELECT id FROM asked)
                  LIMIT 99) few),
              seen_seq
          FROM replied
@@ -249,6 +270,34 @@ pub async fn set_mention(
          ON CONFLICT DO NOTHING"
     } else {
         "DELETE FROM caught_up_mentions WHERE message_id = $1 AND user_id = $2"
+    })
+    .bind(message_id)
+    .bind(caller.user_id)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() > 0 {
+        tell(&mut tx, caller).await?;
+        tx.commit().await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ticks off a poll without answering it, or takes that back.
+pub async fn set_poll(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+    Json(body): Json<Tick>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    messages::find_visible(&mut tx, message_id, caller.user_id).await?;
+    deletion::hold_off(&mut tx, caller.user_id).await?;
+    let changed = sqlx::query(if body.seen {
+        "INSERT INTO caught_up_polls (message_id, user_id)
+         SELECT message_id, $2 FROM polls WHERE message_id = $1 FOR KEY SHARE
+         ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM caught_up_polls WHERE message_id = $1 AND user_id = $2"
     })
     .bind(message_id)
     .bind(caller.user_id)

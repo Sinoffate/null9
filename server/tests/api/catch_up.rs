@@ -371,11 +371,16 @@ async fn it_goes_back_30_days_and_forgets_ticks_after_that(db: PgPool) {
     assert_eq!(entries(&bob).await[0], entry("reply", "answer", 0));
 
     see_mention(&bob, &json!({ "id": fresh }), true).await;
+    let poll = json!({ "answers": ["yes", "no"], "several": false, "minutes": 60 });
+    let poll = ann.post_message(&channel, json!({ "body": "?", "poll": poll })).await.ok(201);
+    let tick = format!("/me/catch-up/polls/{}", text(&poll["id"]));
+    bob.put(&tick, json!({ "seen": true })).await.ok(204);
     see_thread(&bob, &own, json!({ "seq": answer["seq"] })).await;
     see_all(&bob, json!({ &id: { "seq": answer["seq"] } })).await;
     let left = async || -> i64 {
         sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM caught_up_mentions)
+                 + (SELECT count(*) FROM caught_up_polls)
                  + (SELECT count(*) FROM caught_up_threads)
                  + (SELECT count(*) FROM caught_up_servers)",
         )
@@ -384,14 +389,16 @@ async fn it_goes_back_30_days_and_forgets_ticks_after_that(db: PgPool) {
         .unwrap()
     };
     let age = async |days: i32| {
-        for table in ["caught_up_mentions", "caught_up_threads", "caught_up_servers"] {
+        for table in
+            ["caught_up_mentions", "caught_up_polls", "caught_up_threads", "caught_up_servers"]
+        {
             let query = format!("UPDATE {table} SET at = now() - make_interval(days => $1)");
             sqlx::query(sqlx::AssertSqlSafe(query)).bind(days).execute(&db).await.unwrap();
         }
         null9_server::events::clean_up_once(&db).await.unwrap();
     };
     age(29).await;
-    assert_eq!(left().await, 3);
+    assert_eq!(left().await, 4);
     age(31).await;
     assert_eq!(left().await, 0);
 }
@@ -425,4 +432,67 @@ async fn it_comes_in_pages(db: PgPool) {
         path = format!("/me/catch-up?limit=3&before={}", text(&entries[2]["message"]["id"]));
     }
     assert_eq!(found, expected);
+}
+
+#[sqlx::test]
+async fn open_polls_stay_until_they_are_answered_or_ticked_off(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let own = bob.say(&channel, "question").await;
+    let ask = async |who: &Client, question: &str, root: Value| {
+        let poll = json!({ "answers": ["yes", "no"], "several": false, "minutes": 60 });
+        let message = json!({ "body": question, "poll": poll, "thread_root_id": root });
+        text(&who.post_message(&channel, message).await.ok(201)["id"])
+    };
+    let polls = async |who: &Client| -> Vec<String> {
+        let entries = list(who).await["entries"].clone();
+        let entries = entries.as_array().unwrap().iter();
+        entries
+            .map(|e| {
+                assert_eq!(e["kind"], "poll");
+                text(&e["message"]["id"])
+            })
+            .collect()
+    };
+    let first = ask(&ann, "first", Value::Null).await;
+    // Listed once, although it is a mention and a reply as well.
+    let second = ask(&ann, &format!("<@{}>?", bob.id), own["id"].clone()).await;
+    let third = ask(&ann, "third", own["id"].clone()).await;
+    ask(&bob, "bob's own", Value::Null).await;
+    assert_eq!(polls(&bob).await, [third.clone(), second.clone(), first.clone()]);
+
+    // Reading does not answer them.
+    for path in [format!("/channels/{channel}"), format!("/messages/{}", text(&own["id"]))] {
+        bob.put(&format!("{path}/read"), json!({ "seq": 1000 })).await.ok(204);
+    }
+    assert_eq!(polls(&bob).await.len(), 3);
+    let vote = format!("/messages/{first}/vote");
+    bob.put(&vote, json!({ "answers": [0] })).await.ok(200);
+    assert_eq!(polls(&bob).await, [third.clone(), second.clone()]);
+    bob.put(&vote, json!({ "answers": [] })).await.ok(200);
+    assert_eq!(polls(&bob).await.len(), 3);
+    ann.post(&format!("/messages/{first}/poll/end"), Value::Null).await.ok(200);
+    assert_eq!(polls(&bob).await, [third.clone(), second.clone()]);
+
+    let tick = format!("/me/catch-up/polls/{third}");
+    bob.put(&tick, json!({ "seen": true })).await.ok(204);
+    assert_eq!(polls(&bob).await, std::slice::from_ref(&second));
+    bob.put(&tick, json!({ "seen": false })).await.ok(204);
+    assert_eq!(polls(&bob).await.len(), 2);
+    let marks = list(&bob).await["servers"][&id].clone();
+    see_all(&bob, json!({ &id: { "seq": marks["seq"] } })).await;
+    assert_eq!(polls(&bob).await.len(), 0);
+    let back = json!({ "seq": marks["seen_seq"], "instead_of": marks["seq"] });
+    see_all(&bob, json!({ &id: back })).await;
+    assert_eq!(polls(&bob).await.len(), 2);
+
+    let mute = format!("/channels/{channel}/notifications/mute");
+    bob.put(&mute, json!({ "on": true })).await.ok(204);
+    assert_eq!(entries(&bob).await.len(), 0);
+    bob.put(&mute, json!({ "on": false })).await.ok(204);
+    hide(&ann, &id, &channel).await;
+    assert_eq!(entries(&bob).await.len(), 0);
+    bob.put(&tick, json!({ "seen": true })).await.ok(404);
 }

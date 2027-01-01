@@ -12,6 +12,15 @@ CREATE TABLE caught_up_mentions (
 );
 CREATE INDEX ON caught_up_mentions (at);
 
+CREATE TABLE caught_up_polls (
+    message_id uuid NOT NULL REFERENCES polls ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (message_id, user_id)
+);
+CREATE INDEX ON caught_up_polls (user_id);
+CREATE INDEX ON caught_up_polls (at);
+
 -- Replies up to this event. Someone who stops following the thread has no use for it.
 CREATE TABLE caught_up_threads (
     user_id uuid NOT NULL,
@@ -38,3 +47,6 @@ CREATE INDEX ON caught_up_servers (at);
 -- The ids of messages begin with the time, so this finds someone's newest mentions in every
 -- server at once.
 CREATE INDEX ON mentions (user_id, message_id);
+
+-- For those that are still open.
+CREATE INDEX ON polls (ends_at);

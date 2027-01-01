@@ -40,6 +40,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("caught_up_mentions.user_id", "goes with the row"),
+    ("caught_up_polls.user_id", "goes with the row"),
     ("caught_up_servers.user_id", "goes with the row"),
     ("caught_up_threads.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
@@ -188,6 +189,7 @@ const OTHERS: &str = "
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
     caught_up_mentions: message_id at
+    caught_up_polls: message_id at
     caught_up_servers: server_id seq at
     caught_up_threads: root_id seq at
     certificates: id public_key created_at last_used_at
@@ -419,6 +421,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
         let poll = json!({ "body": "a poll", "poll": poll });
         let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let tick = json!({ "seen": true });
+        voter.put(&format!("/me/catch-up/polls/{poll}"), tick).await.ok(204);
         let answer = json!({ "answers": [0] });
         voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
         let question = free_times::ask(maker, channel).await;

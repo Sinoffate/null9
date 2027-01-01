@@ -423,6 +423,7 @@ fn router(app: App) -> Router {
         .route("/me/pokes", put(pokes::set))
         .route("/me/catch-up", get(catch_up::list))
         .route("/me/catch-up/mentions/{message}", put(catch_up::set_mention))
+        .route("/me/catch-up/polls/{message}", put(catch_up::set_poll))
         .route("/me/catch-up/threads/{message}", put(catch_up::set_thread))
         .route("/me/catch-up/servers", put(catch_up::set_servers))
         .route("/me/settings", get(settings::get).patch(settings::change))

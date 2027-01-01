@@ -2480,6 +2480,7 @@ release of the app shows it yet.
 | --- | --- |
 | `GET /me/catch-up?before=&limit=` | |
 | `PUT /me/catch-up/mentions/{message}` | `seen` |
+| `PUT /me/catch-up/polls/{message}` | `seen` |
 | `PUT /me/catch-up/threads/{message}` | `seq`, `instead_of`? |
 | `PUT /me/catch-up/servers` | `servers`: by id, each with `seq` and `instead_of`? |
 
@@ -2489,12 +2490,15 @@ release of the app shows it yet.
   - `mention`: the message mentions the person. Each mention is an entry of its own.
   - `reply` and `thread`: the newest reply in a followed thread, that the person started or that
     someone else did. It stands for `more` older replies as well, which stops at 99.
+  - `poll`: an open poll of someone else that the person has not answered. It is listed once, also
+    when it mentions them.
 - **Only what they can see now** is there, and only what they have not read. Reading the channel or
-  thread takes an entry out, and so does no longer following the thread.
+  thread takes an entry out, and so does no longer following the thread. A poll stays until the
+  person answers it or it ends.
 - **Where the level is `nothing`,** and in muted channels and servers, only mentions are listed.
-- **Ticking off** changes nothing about what is read. Tick off a `mention` with `seen`. For the
-  others, send the `seq` of the entry's `message` for the message that started the thread, which
-  covers all replies up to there but no mentions among them.
+- **Ticking off** changes nothing about what is read. Tick off a `mention` or `poll` with `seen`.
+  For the others, send the `seq` of the entry's `message` for the message that started the thread,
+  which covers all replies up to there but no mentions among them.
 - **"All seen":** `servers` in the answer has a `seq` and a `seen_seq` for each server. Send back
   each `seq` of the first page. What came in after that page stays.
 - **Taking back** a tick: send `seen` as `false`. For threads and servers, send the `seen_seq` that
