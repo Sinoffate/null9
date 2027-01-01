@@ -81,6 +81,8 @@ without the switch "Try what comes after 0.5.0", which
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
+- Bring both your Discord and your TeamSpeak server into one Null9 server. Each goes into a group of its
+  own with its old groups inside, so they stay apart.
 
 ## Streams
 

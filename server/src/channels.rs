@@ -786,7 +786,8 @@ pub async fn create_group(
     if count >= GROUPS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channel groups."));
     }
-    let id = insert_group(&mut tx, server_id, body.parent_id, &name).await?;
+    let follows = body.parent_id.is_some();
+    let id = insert_group(&mut tx, server_id, body.parent_id, follows, &name).await?;
     group_created(id, &name).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     let group = one_group(&mut tx, server_id, id, caller).await?;
@@ -794,23 +795,25 @@ pub async fn create_group(
     Ok((StatusCode::CREATED, Json(group)))
 }
 
-/// Adds a group after all others, in `parent_id` if there is one, which it then follows. The name
-/// and whether the outer one can hold groups are checked already.
+/// Adds a group after all others, in `parent_id` if there is one. The name and whether the outer
+/// one can hold groups are checked already.
 pub async fn insert_group(
     db: &mut PgConnection,
     server_id: Uuid,
     parent_id: Option<Uuid>,
+    follows_parent: bool,
     name: &str,
 ) -> Result<Uuid> {
     let position = order::last_group(&mut *db, server_id, parent_id).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channel_groups (id, server_id, parent_id, follows_parent, name, position)
-         VALUES ($1, $2, $3, $3 IS NOT NULL, $4, $5)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(server_id)
     .bind(parent_id)
+    .bind(follows_parent)
     .bind(name)
     .bind(position)
     .execute(db)

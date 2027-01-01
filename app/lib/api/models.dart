@@ -34,6 +34,7 @@ class Account {
     this.status = const PersonStatus(),
     this.hasStatuses = true,
     this.knowsMovingIn = true,
+    this.movesInTogether = true,
   });
 
   Account.fromJson(Json json)
@@ -47,7 +48,8 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
-      knowsMovingIn = json['moves_in'] == true;
+      knowsMovingIn = json['moves_in'] == true,
+      movesInTogether = json['moves_in_inner_groups'] == true;
 
   final String id;
   final String username;
@@ -77,6 +79,9 @@ class Account {
   /// Whether the server takes what comes from an old one. False for one that is too old.
   final bool knowsMovingIn;
 
+  /// Whether that can have groups in groups.
+  final bool movesInTogether;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -89,6 +94,7 @@ class Account {
     status: status,
     hasStatuses: hasStatuses,
     knowsMovingIn: knowsMovingIn,
+    movesInTogether: movesInTogether,
   );
 }
 

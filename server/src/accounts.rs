@@ -38,6 +38,8 @@ pub struct Account {
     pub status: Option<sqlx::types::Json<Status>>,
     /// Always true. An older server says nothing, and would take no notice of `move_in`.
     pub moves_in: bool,
+    /// The same for groups in groups.
+    pub moves_in_inner_groups: bool,
 }
 
 #[derive(Serialize)]
@@ -103,6 +105,7 @@ pub async fn insert(
         join_sound: None,
         status: None,
         moves_in: true,
+        moves_in_inner_groups: true,
     };
     let inserted = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin)
@@ -207,7 +210,7 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
              u.name_effect, u.frame, b.id AS banner, s.id AS join_sound, st.status,
-             TRUE AS moves_in
+             TRUE AS moves_in, TRUE AS moves_in_inner_groups
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
          LEFT JOIN shown_statuses st ON st.user_id = u.id
          LEFT JOIN banners b ON b.user_id = u.id
