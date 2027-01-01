@@ -54,18 +54,23 @@ has 10 entries again, and the next one needs another group.
   with one press, and Null9 draws a winner.
 - **The server never gets the key.** It stays on the giver's device. After the draw, the giver's app sends it to the
   winner as a private message, which the server can't read.
+- **It goes by itself only to a device that the giver's app has verified.** If the winner's device is new, changed or not
+  verified, the app asks the giver first. The giver always sees who won.
+- **The key is deleted from the giver's device** once the winner's device says that it has it. If nobody wins or it is
+  called off, it stays with the giver.
 - **If the giver is offline** at the end, the winner reads that the key comes when the giver is back.
 - **The card in the channel** shows who gave the key and who got it, never the key itself.
 - **Before entering,** the app says that the giver may send one private message to whoever wins.
-- **The server draws** from the people who entered and can still see the channel. The giver can't enter. Whoever
-  runs the server could cheat here, and the app says so.
+- **The server draws** from the people who entered and can still see the channel. The giver can't enter. The app says that
+  the server picks the winner and passes the key on, so whoever runs it could name a friend.
 - **If a key is used up or nobody entered,** the giver can draw again or end it. Null9 can't check whether a key works.
 - **Up to 5 keys at once,** each for another winner.
 - **Always free.** Entering costs nothing, also no points from predictions.
 - **For a gift without a key,** such as one in Steam, the giver picks "I hand it over myself".
 - **Left out:** public giveaways outside the server, rules for who may enter, and trading.
 
-`security-engineer` was asked about this design, and has not answered yet. Nobody builds it before that.
+`security-engineer` [agreed to this design](https://github.com/Sinoffate/null9/pull/946), and its conditions are in the
+points above.
 
 ## Same mods?
 
@@ -77,6 +82,8 @@ has 10 entries again, and the next one needs another group.
   compared".
 - **What the app reads:** only the folder of mods for that one game, on a computer. It reads names and versions, and never runs or
   changes anything. The list is gone after the check, and nobody outside of it gets it.
+- **Files of mods are strangers' files.** The app opens archives only in memory, with limits on size, number and
+  depth, as for [shared saves](saves-looks-and-extensions.md#shared-save-games). It cleans every name, and skips a file that is broken.
 - **First games:** Minecraft, Factorio, Valheim and Terraria. Each keeps its mods in its own way, so each is its own piece of
   work. For other games from Steam, it compares only the version of the game.
 - **Some differences don't matter.** Minecraft mods can say that they are [only for one's own
@@ -91,7 +98,8 @@ has 10 entries again, and the next one needs another group.
 - **What it does:** a list for shared costs, such as a game server or pizza. Someone writes what it was, how much, who
   paid and who shares it. Null9 adds up who owes whom, with as few payments as possible.
 - **It never touches money.** There are no payments, no bank details and no links to pay.
-- **A list has its own people.** Only they see it. Nothing in the channel tells the others that there is one. Everyone joins
+- **A list has its own people.** Only they see it. Nothing in the channel tells the others that there is one, and amounts
+  are in no log. Everyone joins
   with their own yes, so nobody can be given a debt without knowing of it.
 - **"This is not right"** is there for everyone on an entry. Then it doesn't count until it is changed or
   the person takes that back.
@@ -141,7 +149,7 @@ has 10 entries again, and the next one needs another group.
 | --- | --- | --- |
 | [#939](https://github.com/Sinoffate/null9/issues/939) Design the screens | `ux-engineer` | Nothing |
 | [#940](https://github.com/Sinoffate/null9/issues/940) Tell signs apart without color | `software-engineer` | #939 for the sets of colors |
-| [#941](https://github.com/Sinoffate/null9/issues/941) Give away a spare key | `software-engineer` | `security-engineer`'s answer, private messages, #939 |
+| [#941](https://github.com/Sinoffate/null9/issues/941) Give away a spare key | `software-engineer` | Private messages, #939 |
 | [#942](https://github.com/Sinoffate/null9/issues/942) Compare mods | `software-engineer` | The ready check, #939. Reading the lists can start now |
 | [#943](https://github.com/Sinoffate/null9/issues/943) Shared costs | `software-engineer` | #939 for the app part |
 | [#944](https://github.com/Sinoffate/null9/issues/944) Pins on a map | `software-engineer` | The game shelf and its page, #939 |
@@ -154,4 +162,3 @@ has 10 entries again, and the next one needs another group.
 - **Nothing was tried.** How each game names its mods needs a look at real folders, also of mod managers that keep them
   elsewhere.
 - **Whether the version that Steam gives** is enough to tell that two people can't play together.
-- **What `security-engineer` says** about giving away a key, reading mods, and who sees costs.

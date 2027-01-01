@@ -142,7 +142,7 @@ Android it is a page. Without this, a text channel would have up to eight button
 | Files | Always in a text channel. Files, links and voice messages |
 | Tasks | Once there is one |
 | Decisions | Once there is one |
-| Counters | Once there is one, also in a voice channel |
+| Counters | Once there is one, also in a voice channel. Goals are in it too, and it is called "Goals" or "Counters and goals" by what is there |
 | Notes | Once there is one, from step 6 |
 | Costs | In a text channel, only for people on a list of [shared costs](../plans/mods-maps-and-seasons.md#who-paid-for-what). Nothing tells the others that there is one |
 | Boards | In a voice channel, once one was kept |
@@ -164,7 +164,7 @@ emoji. In the plus, with a line between the groups:
 1. Add files, Take a screenshot
 2. Make a poll, Ask for players, Find a time or a game, Give away a key
 3. Add a time, Hide as a spoiler
-4. Keep in this channel: a group with Add a task, Add a counter and Write down a cost
+4. Keep in this channel: a group with Add a task, Add a counter, Set a goal and Write down a cost
 5. Something broke…
 
 That is 10 entries, so the plus is full. The next new one needs another group.
@@ -205,7 +205,7 @@ The page has five parts, from the top. None of them grows into another.
 | Part | What it holds |
 | --- | --- |
 | **Title** | The name, the line of what is going on, "Kept here" and the settings |
-| **One row of signs** | Timer, run timer, whose turn, who picks next, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
+| **One row of signs** | Timer, run timer, whose turn, who picks next, who is next in from the waiting list, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
 | **One large thing** | A share, a camera, watching together, a whiteboard, a game, the wheel, a pull request or a terminal. Others that are open stand as small tiles, as with several shared screens |
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
@@ -248,6 +248,8 @@ the call panel.
 
 - **A new thing to do in a call** goes here, and nowhere else.
 - **"Ready check"** has the choice to compare mods. The mods of a game on the shelf lead there too.
+- **"Split into teams"** has "Waiting list" as its second tab.
+- **"Your evenings"** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
 - **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
   both ways to play it, and bingo.
 - **Someone who streams without a call** has the same button beside the preview of their own stream, with only prediction,
