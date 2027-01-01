@@ -27,6 +27,7 @@ import '../reports/report_api.dart';
 import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../stand_ins/stand_in_api.dart';
 import '../status/person_status.dart';
 import '../tasks/task_api.dart';
 import 'models.dart';
@@ -68,6 +69,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final StandInApi standIns = HttpStandInApi(_ask);
 
   @override
   void Function()? onSignedOut;
@@ -236,6 +240,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
+          'not_yet' => ApiProblem.notYet,
+          'second_step_first' => ApiProblem.secondStepFirst,
+          'app_too_old' => ApiProblem.appTooOld,
+          'way_back' => ApiProblem.wayBack,
           'not_approved' => ApiProblem.notApproved,
           'not_reachable' => ApiProblem.notReachable,
           'not_accepted' => ApiProblem.notAccepted,

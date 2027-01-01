@@ -44,6 +44,7 @@ class InterfaceHost {
     required this.openCall,
     required this.openPage,
     required this.showDecisions,
+    required this.standIn,
     required this.closePage,
     required this.toggleSoundboard,
     required this.pick,
@@ -92,6 +93,10 @@ class InterfaceHost {
 
   /// Shows what was decided in a channel. Null where nothing of it is shown.
   final void Function(Channel channel)? showDecisions;
+
+  /// Opens what this person has to do with a stand-in on the server on screen. Null without a
+  /// part in it.
+  final VoidCallback? standIn;
   final VoidCallback closePage;
 
   /// Null where there is no soundboard.

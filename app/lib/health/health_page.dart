@@ -166,6 +166,20 @@ class _HealthPageState extends State<HealthPage> {
         )
       else
         week,
+      const SectionTitle("If you can't look after it"),
+      const Muted(
+        'A page to print, with what runs here, where the backups are and the '
+        'first three commands.',
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton(
+          onPressed: () => ServerNavigation.of(context)(
+            const HealthPlace(showsLetter: true),
+          ),
+          child: const Text('Look at the page'),
+        ),
+      ),
     ];
   }
 

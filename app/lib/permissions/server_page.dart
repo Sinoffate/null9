@@ -7,6 +7,7 @@ import '../move_in/move_in_page.dart';
 import '../message_body/message_body.dart' show openInBrowser;
 import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
+import '../stand_ins/away_section.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/covered.dart';
@@ -25,9 +26,12 @@ final hostReportsGuide = Uri.https(
 /// The server's name, how much people may send when they share a screen, whether they may
 /// record calls, and where those go who are away.
 class ServerPage extends StatefulWidget {
-  const ServerPage({super.key, required this.session});
+  const ServerPage({super.key, required this.session, this.showsAway = false});
 
   final Session session;
+
+  /// Whether to go to who takes over if the owner is away.
+  final bool showsAway;
 
   @override
   State<ServerPage> createState() => _ServerPageState();
@@ -477,6 +481,15 @@ class _ServerPageState extends State<ServerPage> {
                 child: const Text('How to look for them'),
               ),
             ],
+            ListenableBuilder(
+              listenable: widget.session.standIns,
+              builder: (context, _) => showsAwaySection(widget.session)
+                  ? AwaySection(
+                      session: widget.session,
+                      isWanted: widget.showsAway,
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ],
         ),
       ),

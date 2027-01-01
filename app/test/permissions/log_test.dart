@@ -333,6 +333,23 @@ void main() {
       // Whoever runs the server handed it over, before deleting an account.
       entry('owner_changed', by: null, byServer: true, user: 'tess'):
           'The server made Tess the owner',
+      entry('stand_in_asked', by: 'ann', user: 'mako'):
+          'You asked Mako to be the stand-in',
+      entry('stand_in_accepted', user: 'mako'):
+          'Mako said yes to being the stand-in',
+      entry(
+        'step_in_called_off',
+        by: 'ann',
+        user: 'mako',
+        details: {'why': 'owner_is_back'},
+      ): 'You stopped Mako from stepping in, because the owner is back',
+      entry(
+        'owner_changed',
+        by: null,
+        byServer: true,
+        user: 'mako',
+        details: {'how': 'stepped_in'},
+      ): 'The server made Mako the owner, because the owner was away for a long time',
       // Neither is known, so it may not have been their own.
       entry('invite_deleted', by: null): 'Deleted account deleted an invite',
     };

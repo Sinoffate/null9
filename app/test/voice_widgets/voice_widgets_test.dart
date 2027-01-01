@@ -73,6 +73,7 @@ class _World {
       connect: (_, _, {required withStreams}) => quiet.connect(),
       onNotices: (_, _) {},
       onEvents: (_) {},
+      onStandIns: (_) {},
       onTurnedOff: () {},
     );
     app.addListener(() {

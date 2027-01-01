@@ -59,6 +59,7 @@ class AppModel extends ChangeNotifier {
     this.recordingFiles = const SystemRecordingFiles(),
     this.playRecordingSound,
     this.idleTime,
+    this.uses = const Stream.empty(),
     this.askStillThere,
     this.now = DateTime.now,
     this.sayHandUp,
@@ -122,6 +123,9 @@ class AppModel extends ChangeNotifier {
   /// How long nobody has used this computer. Null on a system that never says so, where
   /// nobody is moved for being away.
   final Future<Duration?> Function()? idleTime;
+
+  /// Hears when someone uses Null9 on this device. See `AppUse`.
+  final Stream<({bool isFirst})> uses;
 
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
@@ -308,6 +312,7 @@ class AppModel extends ChangeNotifier {
       account: account,
       connectLive: () => connectLive(address, token),
       voice: voice,
+      uses: uses,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
       knownDevices: knownDevices,

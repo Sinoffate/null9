@@ -9,6 +9,7 @@ import '../api/null9_api.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
+import '../stand_ins/stand_in_news.dart';
 import '../state/session.dart';
 import '../tasks/task_news.dart';
 import 'direct_notice.dart';
@@ -30,6 +31,7 @@ class QuietConnection {
     required this._onNotices,
     required this._onEvents,
     required this._onWarnings,
+    required this._onStandIns,
     required this._onSignedOut,
     required this._onAccountDeleted,
     this._onConnected,
@@ -54,6 +56,9 @@ class QuietConnection {
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
+
+  /// What to know about who gets which server.
+  final void Function(List<StandInNews> news) _onStandIns;
   final void Function() _onSignedOut;
   final void Function() _onAccountDeleted;
   final void Function()? _onConnected;
@@ -135,6 +140,7 @@ class QuietConnection {
             _onNotices(notices);
             _onEvents(readEventNotices(json));
             _onWarnings(HealthWarning.readAll(json['warnings']));
+            _onStandIns(StandInNews.readAll(json['stand_ins']));
           }
           if (json['calls'] case final Json calls) _onCalls?.call(calls);
         } on Object {

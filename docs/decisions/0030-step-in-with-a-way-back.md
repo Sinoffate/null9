@@ -1,6 +1,6 @@
 # 0030: Let a picked member step in, slowly and with a way back
 
-**Status:** Accepted, 2027-01-01. The project owner approved the feature and its rules. The server part is built, and the app part is not.
+**Status:** Accepted, 2027-01-01. The project owner approved the feature and its rules. It is built. The app shows it behind the switch for what comes after 0.5.0.
 
 ## Context
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +20,7 @@ import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/soundboard/sound_files.dart';
+import 'package:null9/stand_ins/models.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -110,8 +113,12 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasStandIns = false,
+  OwnerChange? ownerChange,
 }) => ServerDetails(
   hasForms: hasForms,
+  hasStandIns: hasStandIns,
+  ownerChange: ownerChange,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
@@ -193,6 +200,9 @@ class OpenApp {
   final live = FakeLive();
   final calls = FakeCallService();
   final releases = FakeReleases();
+
+  /// Each time that someone uses the app, which a tap in a test doesn't say by itself.
+  final uses = StreamController<({bool isFirst})>.broadcast();
 
   /// Null as on a phone, where a button on the screen opens the microphone. Set before the
   /// app opens.
@@ -304,6 +314,7 @@ class OpenApp {
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (_) => api,
+      uses: uses.stream,
       connectLive: (_, _) => live.connect(),
       settings: settings,
       recordingFiles: recordingFiles,

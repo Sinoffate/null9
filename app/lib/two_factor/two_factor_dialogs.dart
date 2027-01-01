@@ -509,7 +509,8 @@ mixin _Asking<T extends StatefulWidget> on State<T> {
     String code,
     Future<void> Function(Proof? proof) action, {
     CardPurpose purpose = CardPurpose.change,
-  }) => ask(() async {
+    String Function(ApiException error) explain = explainCode,
+  }) => ask(explain: explain, () async {
     if (!status.isOn) return action(null);
     if (code.trim().isNotEmpty || status.devices == 0) {
       return action(CodeProof(code));
@@ -555,21 +556,45 @@ class PasswordAndProof extends StatefulWidget {
     required this.session,
     required this.status,
     required this.title,
-    required this.text,
     required this.action,
     required this.onAction,
+    this.text,
+    this.about = const [],
+    this.below = const [],
     this.purpose = CardPurpose.change,
+    this.explain = explainCode,
+    this.cancel = 'Cancel',
+    this.onCancel,
+    this.actsOnEnter = true,
+    this.frame,
   });
 
   final Session session;
   final TwoFactorStatus status;
   final String title;
-  final String text;
+  final String? text;
+
+  /// What to read before the fields, after [text].
+  final List<Widget> about;
+
+  /// What stands after the fields.
+  final List<Widget> below;
   final String action;
 
   /// What the server takes the second step for.
   final CardPurpose purpose;
   final Future<void> Function(String password, Proof? proof) onAction;
+  final String Function(ApiException error) explain;
+  final String cancel;
+
+  /// What [cancel] does, if it does more than close the window.
+  final Future<void> Function()? onCancel;
+
+  /// Whether Enter in the last field does the same as the button.
+  final bool actsOnEnter;
+
+  /// Another window to put it all in.
+  final Widget Function(List<Widget> children, List<Widget> buttons)? frame;
 
   @override
   State<PasswordAndProof> createState() => _PasswordAndProofState();
@@ -592,6 +617,7 @@ class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
     _code.text,
     (proof) => widget.onAction(_password.text, proof),
     purpose: widget.purpose,
+    explain: widget.explain,
   );
 
   @override
@@ -601,23 +627,32 @@ class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
     isBusy: isBusy,
     problem: problem,
     onAction: _act,
+    cancel: widget.cancel,
+    onCancel: switch (widget.onCancel) {
+      final onCancel? => () => ask(onCancel, explain: widget.explain),
+      null => null,
+    },
+    frame: widget.frame,
     children: [
-      Text(widget.text),
+      if (widget.text case final text?) Text(text),
+      ...widget.about,
       LabelledField(
         label: 'Password',
         controller: _password,
         isEnabled: !isBusy,
         isSecret: true,
-        autofocus: true,
+        // What stands above it has to be read first.
+        autofocus: widget.about.isEmpty,
         autofillHints: const [AutofillHints.password],
-        onSubmitted: widget.status.isOn ? null : _act,
+        onSubmitted: widget.status.isOn || !widget.actsOnEnter ? null : _act,
       ),
       ..._proofFields(
         widget.status,
         _code,
         isEnabled: !isBusy,
-        onSubmitted: _act,
+        onSubmitted: widget.actsOnEnter ? _act : null,
       ),
+      ...widget.below,
     ],
   );
 }
@@ -705,6 +740,9 @@ class _Step extends StatelessWidget {
     required this.problem,
     required this.onAction,
     required this.children,
+    this.cancel = 'Cancel',
+    this.onCancel,
+    this.frame,
   });
 
   final String title;
@@ -713,33 +751,46 @@ class _Step extends StatelessWidget {
   final String? problem;
   final VoidCallback onAction;
   final List<Widget> children;
+  final String cancel;
+
+  /// Null closes the window.
+  final VoidCallback? onCancel;
+  final Widget Function(List<Widget> children, List<Widget> buttons)? frame;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(title),
-    scrollable: true,
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 14,
-        children: [
-          ...children,
-          if (problem case final problem?) Problem(problem),
-        ],
+  Widget build(BuildContext context) {
+    final all = [
+      ...children,
+      if (problem case final problem?) Problem(problem),
+    ];
+    final close = isBusy ? null : onCancel ?? () => Navigator.pop(context);
+    final act = FilledButton(
+      onPressed: isBusy ? null : onAction,
+      child: Text(isBusy ? 'One moment…' : action),
+    );
+    if (frame case final frame?) {
+      return frame(all, [
+        OutlinedButton(onPressed: close, child: Text(cancel)),
+        act,
+      ]);
+    }
+    return AlertDialog(
+      title: Text(title),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: all,
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: isBusy ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: isBusy ? null : onAction,
-        child: Text(isBusy ? 'One moment…' : action),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(onPressed: close, child: Text(cancel)),
+        act,
+      ],
+    );
+  }
 }
 
 /// Shows the codes, which nobody can show again.

@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../emoji/emoji_page.dart';
 import '../gifs/gifs_page.dart';
 import '../health/health_page.dart';
+import '../health/letter_page.dart';
 import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
+import '../stand_ins/away_section.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../updates/server_updates.dart';
@@ -66,6 +68,7 @@ extension ServerSettings on Session {
 /// Whether [place] is found under [part] of the list.
 bool _isIn(ServerPlace part, ServerPlace? place) => switch (place) {
   WhyPlace() || PreviewPlace() => part is ChannelsPlace,
+  StandInPlace() => part is OverviewPlace,
   null => false,
   _ => part.runtimeType == place.runtimeType,
 };
@@ -154,7 +157,10 @@ class ServerSettingsView extends StatelessWidget {
       session.serverId,
       place.runtimeType,
       switch (place) {
-        HealthPlace(:final showsWeek) => showsWeek,
+        HealthPlace(:final showsWeek, :final showsLetter) => (
+          showsWeek,
+          showsLetter,
+        ),
         _ => false,
       },
     )),
@@ -168,7 +174,11 @@ class ServerSettingsView extends StatelessWidget {
               style: TextStyle(fontSize: 16),
             )
           : switch (place) {
-              OverviewPlace() => ServerPage(session: session),
+              OverviewPlace(:final showsAway) => ServerPage(
+                session: session,
+                showsAway: showsAway,
+              ),
+              StandInPlace() => StandInPicker(session: session),
               RolesPlace(:final roleId) => RolesPage(
                 session: session,
                 roleId: roleId,
@@ -196,6 +206,7 @@ class ServerSettingsView extends StatelessWidget {
               InvitesPlace() => InvitesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
+              HealthPlace(showsLetter: true) => LetterPage(session: session),
               HealthPlace(:final showsWeek) => HealthPage(
                 session: session,
                 showsWeek: showsWeek,

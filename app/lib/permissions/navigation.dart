@@ -13,7 +13,15 @@ sealed class ServerPlace {
 }
 
 class OverviewPlace extends ServerPlace {
-  const OverviewPlace();
+  const OverviewPlace({this.showsAway = false});
+
+  /// Whether to go to who takes over if the owner is away.
+  final bool showsAway;
+}
+
+/// Where the owner picks who takes over if they are away.
+class StandInPlace extends ServerPlace {
+  const StandInPlace();
 }
 
 class RolesPlace extends ServerPlace {
@@ -78,10 +86,13 @@ class ReportsPlace extends ServerPlace {
 
 /// How the machine of the server does, for the people who run it.
 class HealthPlace extends ServerPlace {
-  const HealthPlace({this.showsWeek = false});
+  const HealthPlace({this.showsWeek = false, this.showsLetter = false});
 
   /// Whether a phone shows the charts, which have a page of their own there.
   final bool showsWeek;
+
+  /// Whether to show the page to print, for when nobody can look after the machine.
+  final bool showsLetter;
 }
 
 /// Which version the server runs, for the people who run it.
@@ -158,6 +169,10 @@ extension Openable on Session {
       'switch_recording',
       'set_away_channel',
     }),
+    StandInPlace() =>
+      triesLater &&
+          (server?.hasStandIns ?? false) &&
+          server?.ownerId == account.id,
     RolesPlace() => _mayAny(const {'manage_roles'}),
     PreviewPlace() => _mayAny(const {'explain_access'}),
     PeoplePlace() => _mayAny(const {
@@ -183,6 +198,7 @@ extension Openable on Session {
 
   String titleOf(ServerPlace place) => switch (place) {
     OverviewPlace() => 'Server',
+    StandInPlace() => 'Stand-in',
     RolesPlace() => 'Roles',
     ChannelsPlace() => 'Channel permissions',
     WhyPlace() => 'Why can they do this?',
@@ -193,6 +209,7 @@ extension Openable on Session {
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
+    HealthPlace(showsLetter: true) => "If I can't look after it",
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     UpdatesPlace() => 'Updates',
   };
@@ -200,6 +217,7 @@ extension Openable on Session {
   String detailOf(ServerPlace place) => switch (place) {
     OverviewPlace() =>
       'Its name, limits for shared screens, and the away channel.',
+    StandInPlace() => 'Who takes over if you are away.',
     RolesPlace() => 'A role higher in the list outranks those below it.',
     ChannelsPlace() => 'What roles and people can do in one place.',
     WhyPlace() =>

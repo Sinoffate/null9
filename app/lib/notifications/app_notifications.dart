@@ -13,6 +13,7 @@ import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
+import '../stand_ins/stand_in_news.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -92,11 +93,19 @@ class AppNotifications {
           connect: connectQuiet,
           onNotices: _onNotices,
           onEvents: _onQuietEvents,
+          onStandIns: (news) => _standIns?.hear(news),
           onTurnedOff: _onTurnedOff,
         );
       }
     }
     if (_notifier case final notifier?) {
+      _standIns = StandInNotices(
+        device: _device,
+        mayShow: _mayTellOfStandIn,
+        show: _showStandIn,
+        clear: (news) => unawaited(notifier.clearOther(news.place)),
+      );
+      _device.addListener(_standIns!.tell);
       _warnings = HostWarnings(
         device: _device,
         mayShow: _mayWarn,
@@ -162,6 +171,41 @@ class AppNotifications {
       !_app.streamerMode.holdsBack &&
       (phone?.isQuiet == true ||
           _store.isLoaded.value && !_store.settings.value.doNotDisturb);
+
+  /// Null where the app shows no notifications.
+  StandInNotices? _standIns;
+  final _openedStandIns = _Clicks<StandInNews>();
+
+  /// The switch holds back only what begins all this. Whoever picked a stand-in on one device
+  /// hears of it on all of them.
+  bool _mayTellOfStandIn(StandInNews news) =>
+      phone?.isOn != false &&
+      (news.isForOwner || !_app.streamerMode.holdsBack) &&
+      (news.kind != StandInNewsKind.asked || _device.triesLater);
+
+  void _onStandIns() {
+    final Session(:standIns, :account) = _session!;
+    if (!standIns.isKnown) return;
+    _standIns?.hear(StandInNews.of(standIns.all, ownId: account.id));
+  }
+
+  void _showStandIn(StandInNews news) {
+    final isSeenByOthers = _app.streamerMode.holdsBack;
+    unawaited(
+      _notifier!.showOther(
+        news.place,
+        title: isSeenByOthers ? StandInNews.lockedTitle : news.title,
+        body: isSeenByOthers ? StandInNews.lockedBody : news.body,
+        lockedTitle: StandInNews.lockedTitle,
+        lockedBody: StandInNews.lockedBody,
+        actions: const [NoticeAction.open],
+        onAction: (_) => _openedStandIns.add(news),
+      ),
+    );
+  }
+
+  /// News about a stand-in whose notification was clicked.
+  Stream<StandInNews> get openedStandIns => _openedStandIns.stream;
 
   void _onWarnings() => _warnings?.hear(_session!.healthWarnings.value);
 
@@ -236,6 +280,8 @@ class AppNotifications {
     _session?.calls.watching.state.removeListener(_onWatching);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
+    _session?.standIns.removeListener(_onStandIns);
+    _standIns?.forget();
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
@@ -248,6 +294,7 @@ class AppNotifications {
     _openedEvents.forget();
     _openedMatches.forget();
     _openedTasks.forget();
+    _openedStandIns.forget();
     taskNews?.dispose();
     taskNews = null;
     if (_session != null) {
@@ -262,6 +309,7 @@ class AppNotifications {
     session.addListener(_onCall);
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
+    session.standIns.addListener(_onStandIns);
     session.calls.watching.state.addListener(_onWatching);
     taskNews = TaskNews(
       session,
@@ -408,18 +456,22 @@ class AppNotifications {
   }
 
   bool _wasQuiet = false;
+  bool _wasHeldBack = false;
 
   void _onStreamerMode() {
     taskNews?.refresh();
     final mode = _app.streamerMode;
     if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
+      if (!_wasHeldBack) _standIns?.showAgain();
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
     } else {
+      _standIns?.tell();
       _events?.showHeld();
     }
+    _wasHeldBack = mode.holdsBack;
     if (!mode.isOn) return;
     _liveNews.value = [
       for (final news in _liveNews.value)
@@ -643,6 +695,8 @@ class AppNotifications {
     }
     _app.streamerMode.removeListener(_onStreamerMode);
     _mayWarnNow?.removeListener(_warnings!.tell);
+    if (_standIns case final notices?) _device.removeListener(notices.tell);
+    _session?.standIns.removeListener(_onStandIns);
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
     _session?.removeListener(_onCall);
@@ -660,6 +714,7 @@ class AppNotifications {
     _openedMatches.close();
     _healthOpened.close();
     _openedTasks.close();
+    _openedStandIns.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
   }

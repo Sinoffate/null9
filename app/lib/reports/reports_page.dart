@@ -14,6 +14,7 @@ import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
+import '../stand_ins/old_owner.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -467,6 +468,7 @@ class _ReportDetail extends StatelessWidget {
         userId != null &&
         session.memberOf(userId) != null &&
         session.outranks(Subject.person(userId));
+    final way = userId == null ? null : oldOwnerHere(session, userId);
     final mayRemove = canReach && may.contains('kick_members');
     final mayBan = canReach && may.contains('ban_members');
     return [
@@ -517,17 +519,23 @@ class _ReportDetail extends StatelessWidget {
                   icon: Icons.person_remove_outlined,
                   text: 'Remove…',
                   isHarmful: true,
-                  onPressed: () =>
-                      unawaited(showRemoveDialog(context, session, userId)),
+                  onPressed: way != null
+                      ? null
+                      : () => unawaited(
+                          showRemoveDialog(context, session, userId),
+                        ),
                 ),
               if (mayBan)
                 MenuRow(
                   icon: Icons.block,
                   text: 'Ban…',
                   isHarmful: true,
-                  onPressed: () =>
-                      unawaited(showBanDialog(context, session, userId)),
+                  onPressed: way != null
+                      ? null
+                      : () =>
+                            unawaited(showBanDialog(context, session, userId)),
                 ),
+              if (way != null) WayBackReason(way),
             ],
             builder: (context, menu, _) => OutlinedButton(
               onPressed: () => menu.isOpen ? menu.close() : menu.open(),

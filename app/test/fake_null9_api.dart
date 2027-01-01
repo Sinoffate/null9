@@ -29,6 +29,7 @@ import 'package:null9/updates/server_version.dart';
 import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
+import 'stand_ins/fake_stand_in_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 import 'tasks/fake_task_api.dart';
 
@@ -111,6 +112,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeStandInApi standIns = FakeStandInApi(this);
 
   static const ann = Account(
     id: 'ann',

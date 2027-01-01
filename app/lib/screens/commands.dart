@@ -153,6 +153,7 @@ class CommandPlaces {
     required this.decisions,
     required this.soundboard,
     required this.sleepTimer,
+    required this.standIn,
     required this.settings,
     required this.normal,
     this.fillIn,
@@ -195,6 +196,9 @@ class CommandPlaces {
 
   /// Null without the switch for what comes after 0.5.0.
   final SleepTimer? sleepTimer;
+
+  /// Opens what this person has to do with a stand-in here. Null without a part in it.
+  final void Function()? standIn;
   final void Function() settings;
 
   /// Goes back to the normal view.
@@ -695,6 +699,12 @@ List<Command> commandsFor(
         return go(to.events, '');
       }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
+    if (to.standIn case final standIn?)
+      Command(
+        'standin',
+        'See who takes over if the owner is away',
+        () => go(standIn, ''),
+      ),
     if (to.decisions case final decisions?)
       Command(
         'decisions',

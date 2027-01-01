@@ -50,6 +50,7 @@ import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
 import 'sounds/tones.dart';
+import 'stand_ins/here_signal.dart';
 import 'start/start_channel.dart';
 import 'start/start_choice.dart';
 import 'state/app_model.dart';
@@ -201,6 +202,7 @@ Future<void> main(List<String> arguments) async {
     idleTime: phone == null
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
+    uses: AppUse().uses,
     askStillThere: sounds.askStillThere,
     makingWay: switch (PhoneSystem.forThisSystem()) {
       null => null,

@@ -8,8 +8,10 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/command_line.dart';
 import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/stand_ins/models.dart';
 
 import '../permissions/open_app.dart';
+import '../stand_ins/samples.dart';
 import '../voice_input/fake_watcher.dart';
 
 final line = find.descendant(
@@ -81,6 +83,22 @@ void main() {
     expect(written(tester), '/etc/hosts is wrong');
     await run(tester, ' /etc/hosts is wrong');
     expect(it.api.posted.single.body, '/etc/hosts is wrong');
+  });
+
+  testDesktop('/standin is there only for someone with a part in it', (
+    tester,
+  ) async {
+    await it.open(tester);
+    await run(tester, '/standin');
+    expect(find.textContaining('There is no command /standin'), findsOne);
+
+    it.api.standIns.list = StandInList(
+      standIns: [standIn(StandInPart.standIn, StandInPhase.waiting)],
+    );
+    it.live.push({'type': 'stand_ins_changed'});
+    await tester.pumpAndSettle();
+    await run(tester, '/standin');
+    expect(find.text('Stand-in for nullHybrid'), findsOne);
   });
 
   testDesktop('Each channel keeps what was begun there', (tester) async {
