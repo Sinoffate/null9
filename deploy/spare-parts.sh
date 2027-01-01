@@ -172,13 +172,19 @@ beat)
 fetch)
     ask() { psql -qAtX -F ' ' -h /run/postgresql -U null9 -d null9 -v ON_ERROR_STOP=1 -c "$1" 2> /dev/null; }
     name_of() { echo "/files/${1#"${1%??}"}/$1"; }
+    # A GIF of a server is on the disk once, however many messages it is in. While this machine
+    # was updated and the other one not yet, there are none.
+    which="SELECT CASE WHEN to_regclass('public.gifs') IS NULL
+        THEN 'SELECT id, size FROM files WHERE uploaded'
+        ELSE 'SELECT id, size FROM files WHERE uploaded AND gif_id IS NULL
+            UNION ALL SELECT id, size FROM gifs' END"
     while true; do
         # The first list comes before the second, and only a database that follows counts, so
         # nothing is deleted by mistake.
         find /files -mindepth 2 -maxdepth 2 -type f -path '/files/[0-9a-f][0-9a-f]/*' \
             -exec stat -c '%n %s' {} + | sed 's|.*/||' | LC_ALL=C sort > /tmp/here
         if [ "$(ask 'SELECT pg_is_in_recovery()')" = t ] &&
-            ask "SELECT id, size FROM files WHERE uploaded" > /tmp/unsorted; then
+            stored=$(ask "$which") && ask "$stored" > /tmp/unsorted; then
             LC_ALL=C sort /tmp/unsorted > /tmp/named
             fetched=0 deleted=0 failed=0
             LC_ALL=C comm -23 /tmp/here /tmp/named > /tmp/extra

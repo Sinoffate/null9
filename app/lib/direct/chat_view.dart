@@ -177,6 +177,7 @@ class _ChatViewState extends State<ChatView> {
           voiceDraft: _chat.voiceDraft,
           maxFileBytes: _session.server?.maxFileBytes,
           onMakePoll: null,
+          onSendGif: null,
           onFindTime: null,
           onAddTask: null,
           onSend: _send,

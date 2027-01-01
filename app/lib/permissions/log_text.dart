@@ -40,6 +40,9 @@ const logActions = {
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'gif_added': 'GIFs added',
+  'gif_renamed': 'GIFs renamed',
+  'gif_removed': 'GIFs removed',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -136,6 +139,9 @@ String logText(Session session, LogEntry entry) {
     'task_deleted' => 'deleted a task that $whom made in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
+    'gif_added' => 'added a GIF',
+    'gif_renamed' => 'renamed a GIF',
+    'gif_removed' => 'removed a GIF',
     'report_hidden' =>
       'hid the message in report ${text('code') ?? ''}, by $whom',
     'report_shown' =>

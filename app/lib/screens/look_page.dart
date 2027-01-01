@@ -424,6 +424,9 @@ class _LookPageState extends State<LookPage> {
         Text(
           MediaQuery.disableAnimationsOf(context)
               ? 'Your system asks apps to move less, so they stay still.'
+              : _settings.triesNext
+              ? 'They also move in an open profile, unless you choose Never. That also '
+                    'holds emoji and GIFs still until you play one.'
               : 'They also move in an open profile, unless you choose Never.',
           style: TextStyle(fontSize: 14, color: context.palette.muted),
         ),

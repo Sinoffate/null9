@@ -725,7 +725,12 @@ status() {
         echo "It was in charge before, and serves nobody now. To follow the other one: $0 copy"
         exit 1
     fi
-    waiting=$(postgres -d null9 -c "SELECT id FROM files WHERE uploaded" < /dev/null | while read -r id; do
+    # As in spare-parts.sh.
+    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL
+        THEN 'SELECT id FROM files WHERE uploaded'
+        ELSE 'SELECT id FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id FROM gifs'
+        END" < /dev/null)
+    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r id; do
         [ -e "files/${id#"${id%??}"}/$id" ] || echo "$id"
     done | wc -l)
     echo "Shared files that are not here yet: $waiting"

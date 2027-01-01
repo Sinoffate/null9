@@ -212,6 +212,21 @@ pictures.
 - They hold still for people who turned off moving pictures, or whose system asks for less
   motion.
 
+## GIFs of a server
+
+- The app takes notes, and anything else that is not part of the picture, out of a GIF before it
+  sends it to the server. The server checks what is left against a short list of parts, with
+  limits for its size and frames, and never decodes it.
+- Apps treat one in a message like any file from others: they check the format and the size before
+  decoding, and only show GIFs up to the limits for pictures.
+- Only members of a server can load its GIFs. Sending one makes a file in one channel, and only
+  people who can see that channel can load that.
+- The same permission as for emoji covers adding, renaming and removing them. The log says who did
+  it, without the name of the GIF.
+- Removing one erases it, also from messages. So does deleting the account that added it. Only a
+  report of a message with it keeps a copy, as with other files.
+- Null9 has no search for GIFs on the internet, because each search would go to another company.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.

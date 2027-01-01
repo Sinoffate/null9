@@ -61,6 +61,8 @@ mod forms;
 mod four;
 mod free_times;
 mod friends;
+mod gif;
+mod gifs;
 mod guests;
 pub mod health;
 mod home_screen;
@@ -483,6 +485,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
+        .route("/servers/{server}/gifs/{gif}", patch(gifs::rename).delete(gifs::remove))
+        .route("/gifs/{gif}", get(gifs::content))
         .route(
             "/servers/{server}/lockdown",
             post(lockdown::start).patch(lockdown::change).delete(lockdown::end),
@@ -697,6 +701,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
         .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
+        .route("/channels/{channel}/gifs", post(gifs::choose))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route(
             "/files/{file}/words",
@@ -764,6 +769,7 @@ fn router(app: App) -> Router {
             get(sound_packs::list).post(sound_packs::share),
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

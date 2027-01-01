@@ -240,6 +240,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         calls: None,
         files: None,
         max_emoji_bytes: 0,
+        max_gif_bytes: 0,
         about: Default::default(),
         setup_code: None,
         two_factor_key: None,
