@@ -15,6 +15,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'kit_share.dart';
 import 'own_share.dart';
+import 'phone_screen.dart';
 import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
@@ -23,6 +24,7 @@ import 'share_preview.dart';
 import 'share_sound.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 import 'streaming.dart';
 import 'watch_agreement.dart';
 import 'watching_shares.dart';
@@ -56,7 +58,7 @@ class StreamSender implements Streaming {
   final String? _sharePart;
   final CardEncoders _encoders;
 
-  final Future<GatedScreen> Function(
+  final Future<GatedScreen?> Function(
     ScreenShareCaptureOptions options,
     bool Function() isAllowed,
   )
@@ -100,6 +102,7 @@ class StreamSender implements Streaming {
       height: height,
       maxKbps: maxKbps,
     ))..wantsSound = withSound;
+    _isHeld = false;
     _refresh();
     try {
       await _watching.prepare();
@@ -151,6 +154,17 @@ class StreamSender implements Streaming {
   };
 
   @override
+  Stream<StreamDetails?>? measure({required Duration every}) {
+    final stream = _now;
+    if (stream == null || stream.part != null) return null;
+    return measureStream(
+      isMine: true,
+      every: every,
+      reports: () async => await stream.track?.sender?.getStats() ?? const [],
+    );
+  }
+
+  @override
   Future<void> limit(ShareLimits limits) async {
     _limits = limits;
     _limitPart();
@@ -183,6 +197,7 @@ class StreamSender implements Streaming {
     final keys = stream?.keys;
     if (stream == null || keys == null) return;
     stream.own?.update();
+    stream.part?.fitViewers(keys.formats);
     if (keys.isStarted) stream.wake();
     if (keys.end case final end?) {
       unawaited(_end(stream, whyStreamEnded(end)));
@@ -199,7 +214,8 @@ class StreamSender implements Streaming {
         mostKbps: stream.wish.maxKbps,
       );
 
-  ShareEncoding _encodingFor(_Stream stream, PictureSize? source) {
+  ShareEncoding _encodingFor(_Stream stream, PictureSize? size) {
+    final source = size != null && _support.isPhone ? sideways(size) : size;
     final wanted = _wantedFor(stream, stream.source = source);
     return ShareEncoding(
       frameRate: wanted.frameRate,
@@ -220,11 +236,17 @@ class StreamSender implements Streaming {
       ),
       () => stream.mayShow,
     );
+    if (track == null) return false;
     if (stream.isOver) {
       await track.stop();
       return false;
     }
     stream.track = track;
+    unawaited(
+      track.endedByPhone?.then(
+        (end) => _end(stream, whyScreenEnded(end, 'stream')),
+      ),
+    );
     return true;
   }
 
@@ -609,12 +631,21 @@ class StreamSender implements Streaming {
     }
   }
 
+  /// Whether nothing of the screen may go out now. See [CallService.makeWay].
+  bool get isHeld => _isHeld;
+  var _isHeld = false;
+  set isHeld(bool isHeld) {
+    if (isHeld == _isHeld) return;
+    _isHeld = isHeld;
+    _refresh();
+  }
+
   /// Opens or closes the picture as its keys and its encryption say, then updates [state].
   void _refresh() {
     final stream = _now;
     if (stream == null) return;
     final isOut = stream.part?.isEncrypted ?? stream.mayShow;
-    stream.track?.mediaStreamTrack.enabled = isOut;
+    stream.track?.mediaStreamTrack.enabled = isOut && !_isHeld;
     stream.sound?.check();
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
@@ -632,10 +663,12 @@ class StreamSender implements Streaming {
       encoder: _support.encodesOnCard
           ? stream.part?.encoder ?? ShareEncoder.processor
           : null,
+      format: stream.part?.format,
       hasSound: stream.part == null
           ? stream.sound != null
           : stream.wantsSound && isLive,
       soundNotice: stream.soundNotice,
+      isHeld: _isHeld,
     );
   }
 }

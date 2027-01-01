@@ -5,16 +5,21 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_details.dart';
+import 'check_microphone.dart';
 import 'cameras.dart';
+import 'microphone_trouble.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
+import 'stream_speaker.dart';
 import 'streaming.dart';
 import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
+
+export 'microphone_trouble.dart' show MicrophoneTrouble;
 
 /// Everything the app needs from a call.
 ///
@@ -49,13 +54,27 @@ abstract interface class CallService {
   Future<void> setMuted(bool muted);
 
   /// Stops all sound from the call and mutes too. Undoing it brings back the
-  /// mute setting from before.
-  Future<void> setDeafened(bool deafened);
+  /// mute setting from before, or leaves the person muted with [staysMuted].
+  Future<void> setDeafened(bool deafened, {bool staysMuted = false});
 
   /// Opens or closes the microphone for push to talk and voice activation.
   ///
   /// Nobody sees this as muting. It never opens a muted microphone.
   Future<void> setMicrophoneOpen(bool open);
+
+  /// The phone of this person rings or is in use. Closes the microphone and silences the
+  /// others at once, and holds back a shared screen and a stream. Nothing opens any of them
+  /// before [endWay]. It turns the camera off too.
+  void makeWay();
+
+  /// The phone is free again. The person hears the others, unless they were deafened before.
+  ///
+  /// The microphone stays closed. Only with [opensAfter] it opens once that is done, and only
+  /// if nothing but [makeWay] closed it. The camera and what is shared wait for the person.
+  Future<void> endWay({Future<void> Function()? opensAfter});
+
+  /// Goes on with a shared screen and a stream that [makeWay] held back.
+  void goOnSharing();
 
   /// Does what helps against [CallState.microphoneProblem]: lets the system ask again, or
   /// opens its settings. The person stays muted until they unmute themselves.
@@ -90,6 +109,18 @@ abstract interface class CallService {
     Set<String> userIds, {
     required double others,
   });
+
+  /// Whether to bring loud and quiet people closer to the same volume, on this device only,
+  /// for this call and later ones. What [setVolume] set counts on top. Whispers, sounds and
+  /// channels for music are left alone.
+  void setEvenVoices(bool isOn);
+
+  /// Whether to look for [CallState.microphoneTrouble], for this call and later ones. A
+  /// closed microphone is never listened to for that, and nothing leaves this device.
+  void setMicrophoneAlerts(bool isOn);
+
+  /// The person has read [CallState.microphoneTrouble]. It does not come back in this call.
+  void closeMicrophoneTrouble();
 
   /// Whether this device can play sounds into a call.
   bool get canPlaySounds;
@@ -149,6 +180,14 @@ abstract interface class CallService {
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);
 
+  /// Whether streams and the soundboard can have another speaker than the voices.
+  bool get canSplitSpeakers;
+
+  /// Plays streams and the soundboard there from now on, or where the voices play if
+  /// [device] is null.
+  Future<void> useStreamSpeaker(AudioDevice? device);
+  Future<StreamSpeakerState> lookAtStreamSpeaker();
+
   ShareSupport get shareSupport;
 
   /// The screens and windows to choose from. On some desktops this makes the
@@ -157,7 +196,7 @@ abstract interface class CallService {
 
   /// The encoders of the graphics card that work on this computer, the best first. Empty
   /// where a share can't use them.
-  Future<List<ShareEncoder>> shareEncoders();
+  Future<CardFormats> shareEncoders();
 
   /// Shares at most [height] lines, or the full size if that is null. With [width] too, the
   /// picture gets small enough to fit into both, and keeps its shape. Sends at most
@@ -248,6 +287,9 @@ abstract interface class CallService {
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
+
+  /// Lends the microphone to a check for bad sound.
+  CheckMicrophone get check;
 }
 
 /// How long after the sign a recording begins.
@@ -316,8 +358,11 @@ class CallState {
     this.isDeafened = false,
     this.maySpeak = true,
     this.microphoneProblem,
+    this.microphoneTrouble,
     this.isMicrophoneOpen = false,
     this.isForMusic = false,
+    this.isChecking = false,
+    this.opensAfterCheck = false,
     this.people = const [],
     this.shares = const [],
     this.overdue = const {},
@@ -336,7 +381,9 @@ class CallState {
     this.isSharingSound = false,
     this.isStreaming = false,
     this.shareEncoder,
+    this.shareFormat,
     this.heardByViewers = const {},
+    this.phone = const PhoneBreak(),
   });
 
   final CallPhase phase;
@@ -350,11 +397,21 @@ class CallState {
   /// They can listen meanwhile, and are muted. They stay muted when it is over.
   final MicrophoneProblem? microphoneProblem;
 
+  /// Why others may hear this person badly. Comes once in a call, and stays until
+  /// [CallService.closeMicrophoneTrouble].
+  final MicrophoneTrouble? microphoneTrouble;
+
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;
 
   /// Whether the channel wants music, so that no noise is taken out.
   final bool isForMusic;
+
+  /// Whether they are muted because they check their sound. See [CheckMicrophone].
+  final bool isChecking;
+
+  /// Whether the microphone comes back after that.
+  final bool opensAfterCheck;
 
   final List<CallPerson> people;
 
@@ -415,9 +472,59 @@ class CallState {
   /// What encodes the screen or window that this person shares, where they can choose that.
   final ShareEncoder? shareEncoder;
 
+  /// What it goes out as. Null unless this person chose a newer format.
+  final FormatInUse? shareFormat;
+
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.
   final Set<String> heardByViewers;
+
+  /// What a phone call of this person did to this call.
+  final PhoneBreak phone;
+}
+
+/// What a phone call took from a call. See [CallService.makeWay].
+@immutable
+class PhoneBreak {
+  const PhoneBreak({
+    this.isBusy = false,
+    this.wasDeafened = false,
+    this.microphone = PhoneMicrophone.asItWas,
+    this.isShareHeld = false,
+  });
+
+  /// Whether the phone rings or is in use now.
+  final bool isBusy;
+
+  /// While [isBusy], whether the person had deafened themselves before.
+  final bool wasDeafened;
+
+  final PhoneMicrophone microphone;
+
+  /// Whether a shared screen waits for the person since then.
+  final bool isShareHeld;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhoneBreak &&
+      other.isBusy == isBusy &&
+      other.wasDeafened == wasDeafened &&
+      other.microphone == microphone &&
+      other.isShareHeld == isShareHeld;
+
+  @override
+  int get hashCode => Object.hash(isBusy, wasDeafened, microphone, isShareHeld);
+}
+
+enum PhoneMicrophone {
+  /// Nothing to say about it, also if it was closed before the phone rang.
+  asItWas,
+
+  /// The phone call closed it, and the person has not opened it since.
+  closed,
+
+  /// It opened by itself just now, because the person chose that.
+  openAgain,
 }
 
 @immutable

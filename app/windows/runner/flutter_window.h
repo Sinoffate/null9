@@ -9,10 +9,12 @@
 #include <memory>
 
 #include "edge_window.h"
+#include "headset_buttons.h"
 #include "links.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "win32_window.h"
+#include "window_frame.h"
 #include "window_memory.h"
 
 // A window that does nothing but host a Flutter view.
@@ -43,9 +45,13 @@ class FlutterWindow : public Win32Window {
   // The windows with streams. They must be gone before the engine is.
   std::unique_ptr<StreamWindows> stream_windows_;
 
+  // Must be gone before the engine is, too.
+  std::unique_ptr<HeadsetButtons> headset_buttons_;
+
   WindowMemory memory_;
   EdgeWindow edge_{memory_};
   Tray tray_;
+  WindowFrame frame_;
   Links links_;
 };
 

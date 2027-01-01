@@ -17,11 +17,23 @@ enum InterfacePage {
   search,
   threads,
   streams,
+  events,
   requests,
   settings,
   serverSettings,
   people,
 }
+
+/// A message or warning of the app. It has no height while it has nothing to say.
+typedef HostNotice = ({
+  Widget child,
+
+  /// Whether it has a button that closes it.
+  bool canClose,
+
+  /// Changes when it has something else to say. Only for one that can't be closed.
+  Object? news,
+});
 
 /// What the app gives to an interface.
 ///
@@ -42,19 +54,23 @@ class InterfaceHost {
     required this.open,
     required this.openCall,
     required this.openPage,
+    required this.showDecisions,
     required this.closePage,
     required this.toggleSoundboard,
     required this.closeBoard,
     required this.pick,
+    required this.watch,
     required this.isChannelOpen,
     required this.middle,
     required this.threadBeside,
     required this.channels,
     required this.channelPart,
     required this.callBar,
+    required this.callShares,
     required this.notifications,
     required this.bar,
     required this.notices,
+    required this.noticeList,
     required this.board,
     required this.giveUp,
   });
@@ -86,6 +102,9 @@ class InterfaceHost {
   /// Shows the channel of the call, with everything about it.
   final VoidCallback openCall;
   final void Function(InterfacePage page) openPage;
+
+  /// Shows what was decided in a channel. Null where nothing of it is shown.
+  final void Function(Channel channel)? showDecisions;
   final VoidCallback closePage;
 
   /// Null where there is no soundboard.
@@ -96,6 +115,11 @@ class InterfaceHost {
 
   /// Runs [CallActions.share], unless its window is open already.
   final Future<void> Function(Future<void> Function() share) pick;
+
+  /// Starts to watch what someone shares in a channel, or their stream with [streamId], unless
+  /// this person does already. The interface stays, so that it can show the picture itself.
+  final void Function(String channelId, String userId, {String? streamId})
+  watch;
 
   /// Whether a channel is on screen. On a phone, false while the list stands in its place.
   final bool isChannelOpen;
@@ -122,8 +146,13 @@ class InterfaceHost {
   channelPart;
 
   /// The call as the normal view has it, with every sign and warning about it. An interface
-  /// that shows the buttons in its own way, from [callControls], leaves those out here.
-  final Widget Function({bool hasButtons}) callBar;
+  /// that shows the buttons in its own way, from [callControls], leaves those out here. One
+  /// that leaves out the shared screens must show [callShares].
+  final Widget Function({bool hasButtons, bool hasShares}) callBar;
+
+  /// What the [callBar] says about shared screens and streams during a call, for another
+  /// place.
+  final Widget Function() callShares;
 
   /// What the person wants to be told about, with news of its own.
   final NotificationSettingsStore notifications;
@@ -159,6 +188,10 @@ class InterfaceHost {
   /// Every warning, such as about a recording or the encryption. It has no height while there
   /// is none.
   final Widget notices;
+
+  /// The same one by one, the most serious first, for an interface that shows them itself. A
+  /// lost connection is not among them.
+  final List<HostNotice> Function() noticeList;
 
   /// The soundboard while it is open. Only an edge bar has to find a place for it.
   final Widget? board;

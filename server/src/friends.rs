@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::Caller,
-    deletion,
+    deletion, direct,
     error::{Error, Result, invalid},
     events::{self, Personal},
     extract::{Json, Path},
@@ -133,6 +133,7 @@ pub async fn add(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Resul
             .execute(&mut *tx)
             .await?;
         forget_requests(&mut tx, me, user_id).await?;
+        direct::open_for_friends(&app, &mut tx, me, user_id).await?;
     } else {
         if !now.has_asked && now.sent >= MOST_SENT {
             return Err(Error::Conflict("Too many of your requests wait for an answer."));

@@ -20,8 +20,9 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
-    this.hasCameras = false,
     this.showsLater = false,
+    this.hasCameras = false,
+    this.hasSigns = false,
   });
 
   final Hotkeys hotkeys;
@@ -36,11 +37,20 @@ class HotkeySettings extends StatefulWidget {
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
 
+  /// Whether to list the actions that come after 0.5.0.
+  final bool showsLater;
+
   /// Whether the person sees anything about cameras.
   final bool hasCameras;
 
-  /// Whether to list the actions that come after 0.5.0.
-  final bool showsLater;
+  /// Whether they see anything about raised hands and breaks.
+  final bool hasSigns;
+
+  bool _shows(HotkeyAction action) => switch (action) {
+    HotkeyAction.camera => hasCameras,
+    HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    _ => true,
+  };
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -193,7 +203,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     if (trigger is HoldButton && action.reach == HotkeyReach.app) {
       return _refuse('${action.title} only takes keys. Press one.');
     }
-    if (_onWayland && action.reach == HotkeyReach.call) {
+    if (_onWayland && action.reach != HotkeyReach.app) {
       if (trigger is! HoldKey || trigger.shortcutName == null) {
         return _refuse(
           "Your desktop can't use ${trigger.label} for this. Try a key such "
@@ -339,8 +349,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                   ),
                   for (final action in HotkeyAction.values)
                     if (action.reach == HotkeyReach.call &&
-                        (action != HotkeyAction.camera || widget.hasCameras) &&
-                        (widget.showsLater || !action.isLater))
+                        (widget.showsLater || !action.isLater) &&
+                        widget._shows(action))
                       _row(action),
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -529,7 +539,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// The window hears about keys only, and so do Wayland's desktops.
   bool _takesButtons(HotkeyUse action) =>
-      action.reach == HotkeyReach.call && !_onWayland;
+      action.reach != HotkeyReach.app && !_onWayland;
 
   Widget _choice() {
     final held = _withHeld(HoldKey.f9);

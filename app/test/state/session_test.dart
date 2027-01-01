@@ -72,6 +72,62 @@ void main() {
     expect(session.nameOf(benId), 'Ben');
   });
 
+  group('counters', () {
+    const deaths = {
+      'id': 'd',
+      'name': 'Deaths',
+      'number': 5,
+      'changed_by': null,
+      'changed_by_name': null,
+      'can_undo': false,
+    };
+    Json news(String serverId) => {
+      'type': 'counters',
+      'server_id': serverId,
+      'channel_id': 'netcode',
+      'counters': [deaths],
+    };
+
+    test('come live, from servers that the person is on', () async {
+      await start();
+      live.push(news('another'));
+      await pumpEventQueue();
+      expect(session.counters.of('netcode'), isNull);
+      live.push(news('s1'));
+      await pumpEventQueue();
+      expect(session.counters.of('netcode')!.single.number, 5);
+    });
+
+    test('are asked for again after a lost connection', () async {
+      await start();
+      session.counters.show('netcode');
+      await pumpEventQueue();
+      api.log.clear();
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(api.log, contains('counters netcode'));
+    });
+
+    test('are asked for again when too much was missed', () async {
+      await start();
+      session.counters.show('netcode');
+      await pumpEventQueue();
+      api.log.clear();
+      live.push({'type': 'resync', 'server_id': 's1', 'seq': 200});
+      await pumpEventQueue();
+      expect(api.log, contains('counters netcode'));
+    });
+
+    test('go away with their channel', () async {
+      await start();
+      live.push(news('s1'));
+      await pumpEventQueue();
+      live.push({'type': 'removed', 'server_id': 's1'});
+      await pumpEventQueue();
+      expect(session.counters.of('netcode'), isNull);
+    });
+  });
+
   test('keeps trying when it starts offline', () async {
     api.failure = ApiException.offline;
     session.start();
@@ -1192,7 +1248,7 @@ void main() {
       await start();
       await session.joinCall(channel('workshop'));
       final stream = (await calls.joined!.beginStream!())!;
-      expect(api.log, contains('stream  in workshop'));
+      expect(api.log, contains('stream  in workshop, not the planned one'));
       expect(session.streams.find(stream.id)!.channelId, 'workshop');
       stream.end();
       await pumpEventQueue();
@@ -1292,6 +1348,19 @@ void main() {
         await session.joinCall(channel('lounge'));
         expect(calls.state.value.isDeafened, isFalse);
         expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('stay muted after a phone call, but hear again', () async {
+        for (final wasDeafened in [false, true]) {
+          calls.showPhone(
+            PhoneBreak(isBusy: true, wasDeafened: wasDeafened),
+            isMuted: true,
+            isDeafened: true,
+          );
+          await session.joinCall(channel(wasDeafened ? 'workshop' : 'lounge'));
+          expect(calls.state.value.isMuted, isTrue);
+          expect(calls.state.value.isDeafened, wasDeafened);
+        }
       });
 
       test('keep a mute from while the server was asked', () async {

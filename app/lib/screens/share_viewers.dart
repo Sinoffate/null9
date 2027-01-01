@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
+import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
-import '../ui/share_dialog.dart' show encoderName;
+import '../ui/share_dialog.dart' show encodingInWords;
 import 'call_places.dart';
 import 'own_preview.dart';
 import 'stream_microphone.dart';
@@ -42,8 +44,12 @@ class OwnSharePanel extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         minimumSize: const Size(48, 44),
       );
-      final CallState(:isStreaming, :isSharingSound, :shareEncoder) =
-          session.calls.state.value;
+      final CallState(
+        :isStreaming,
+        :isSharingSound,
+        :shareEncoder,
+        :shareFormat,
+      ) = session.calls.state.value;
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -91,10 +97,11 @@ class OwnSharePanel extends StatelessWidget {
                   ),
               ],
             ),
-            OwnPreview(calls: session.calls),
+            OwnPreview(session: session),
+            OwnReactions(session: session),
             if (shareEncoder != null)
               Text(
-                'Encoder: ${encoderName(shareEncoder)}',
+                encodingInWords(shareEncoder, shareFormat),
                 style: TextStyle(fontSize: 14, color: palette.listMuted),
               ),
             StreamMicrophone(session: session),
@@ -314,9 +321,11 @@ class ViewerQuestion extends StatelessWidget {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  FilledButton(
-                    onPressed: () => watching.answer(device, mayWatch: false),
-                    child: const Text('Keep out'),
+                  Careful(
+                    child: FilledButton(
+                      onPressed: () => watching.answer(device, mayWatch: false),
+                      child: const Text('Keep out'),
+                    ),
                   ),
                   OutlinedButton(
                     onPressed: () => watching.answer(device, mayWatch: true),
