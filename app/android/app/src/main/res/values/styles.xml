@@ -15,4 +15,14 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- The colours of the look that Null9 starts with, whatever the phone uses. -->
+    <style name="ChooseChannels" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/widget_row</item>
+        <item name="android:navigationBarColor">@color/widget_row</item>
+        <item name="android:statusBarColor">@color/widget_row</item>
+        <item name="android:colorAccent">@color/widget_accent</item>
+        <item name="android:textColorPrimary">@color/widget_text</item>
+        <item name="android:textColorSecondary">@color/widget_muted</item>
+        <item name="android:colorControlNormal">@color/widget_muted</item>
+    </style>
 </resources>

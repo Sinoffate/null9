@@ -70,6 +70,20 @@ void main() {
     });
   });
 
+  test('even voices and microphone alerts reach the calls at once', () {
+    run(const VoiceSettings(), (async) {
+      expect((calls.evensVoices, calls.hasMicrophoneAlerts), (false, true));
+      input.change(input.settings.withEvenVoices(true));
+      expect((calls.evensVoices, calls.hasMicrophoneAlerts), (true, true));
+      input.change(input.settings.withMicrophoneAlerts(false));
+      expect((calls.evensVoices, calls.hasMicrophoneAlerts), (true, false));
+      expect(saved.last.evenVoices, isTrue);
+    });
+    run(const VoiceSettings(evenVoices: true, microphoneAlerts: false), (_) {
+      expect((calls.evensVoices, calls.hasMicrophoneAlerts), (true, false));
+    });
+  });
+
   test('joining ends a microphone test first', () {
     run(talkKey, (async) {
       microphoneTest.start();

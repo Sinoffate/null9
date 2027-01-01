@@ -1,0 +1,42 @@
+name: Voice effects
+
+on:
+  pull_request:
+    paths: ["app/packages/voice_effects/rust/**", ".github/workflows/voice-effects.yml"]
+  push:
+    branches: [main]
+    paths: ["app/packages/voice_effects/rust/**", ".github/workflows/voice-effects.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: app/packages/voice_effects/rust
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RUST_VERSION: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Check for mistakes
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --release --locked
+      # A release build leaves out debug_assert! and the checks for overflow.
+      - name: Test with every check on
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+        run: cargo test --release --locked

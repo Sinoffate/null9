@@ -28,7 +28,7 @@ The first version of the app, for testing calls between a few people.
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
-  games to show. Discord may miss a game's details while this is on.
+  games to show, one by one or all at once. Discord may miss a game's details while this is on.
 - Poke someone who is online, with a few words if you like: right-click them in the list of
   people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
   pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
@@ -36,6 +36,10 @@ The first version of the app, for testing calls between a few people.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
+- When something goes wrong, open the debug log under Updates, also before you sign in. The app
+  writes down errors and how it is doing, but never messages, names, keys or sound. You can read
+  all of it, and save it to a file to give to someone. Null9 never sends it anywhere, and you can
+  turn it off in the settings.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
@@ -43,6 +47,20 @@ The first version of the app, for testing calls between a few people.
   Press a permission to see its parts, or look for one by name. Copy what another role says,
   or the permissions of another channel or group. The person who runs the server has to
   update it first. Nobody gains or loses anything with that.
+- Set how much a role's people may do: their longest timeout or ban, the size of their files,
+  how many temporary channels they have at once, how far their invites go, and the quality of
+  what they share. With several roles, the most generous limit counts. The person who runs the
+  server has to update it first.
+- Choose when a ban ends by itself, for example after 3 days. That needs the server update too.
+- Let a role say "Never" about a permission, for example to make a role for people who may not
+  write or talk. It beats their other roles and every channel. Administrators can also choose
+  "Always", which no channel can deny. Press a permission of a role to choose. Before you save,
+  Null9 says who loses something and which private channels it opens. The person who runs the
+  server has to update it first.
+- Give someone a role in one channel or group only, such as Channel Admin, under "Channel
+  permissions" in the server settings. Null9 says first what they will be able to do there and
+  whom they will rank above. Whoever makes a temporary channel can get such a role in it by
+  itself. The person who runs the server has to update it first.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -52,11 +70,15 @@ The first version of the app, for testing calls between a few people.
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
+- Find your own call in a long list of channels: when you join, the list scrolls to your channel
+  and the first people in it, unless you scroll away.
+- Find a page of the settings faster: they stand under headings, in Null9 settings and in the
+  settings of a server.
 - Find your way in menus faster: they are smaller, say at the top who or what they are about,
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Close a group of channels with a press on its heading, and open it again the same way. Null9
-  remembers it on this device. A closed group still shows the channel you have open and the
+  remembers it on all your devices. A closed group still shows the channel you have open and the
   call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
@@ -76,11 +98,16 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- See what is being built, what is planned and new ideas: "Open the feature list" on the
+  Updates page opens it in your browser.
 - Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
+- Mute the notifications of one text channel, or of all text channels at once: right-click a
+  channel or the "Text" heading, or press the bell at the top of a channel. Unmuting brings your
+  earlier choices back. The person who runs the server has to update it first.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
 - Click a voice channel to join it, and click another one to move there, as muted as you
@@ -89,8 +116,16 @@ The first version of the app, for testing calls between a few people.
 - Pick a profile picture, still or moving, and write a few words about yourself. Click
   someone's picture or their name in the people list to see their profile. Moving pictures
   play when you point at them, always or never, as you choose.
+- New to Null9? After you make an account, a few short notes show you where to talk, write and
+  share your screen. Skip them whenever you like. "Show the tour" in Null9 settings, under
+  Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Use the same settings on all your devices. Your look, your themes, the interface you picked and
+  similar choices follow your account to every computer and phone where you sign in. The
+  microphone, hotkeys and privacy choices stay on each device, and so do the pictures in
+  themes. Turn it off for a device in Null9 settings, under Account. The person who runs the
+  server has to update it first.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
 - See the themes that people shared on a server, and share yours there, with "Themes on" at
@@ -106,6 +141,8 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Or sit around a campfire: the people in your call are around the fire, which leans to whoever
   talks. Pick "Campfire" in the same place.
+- Or walk into an arcade hall: every voice channel is a machine, with its people around it and
+  shared screens on its glass. Pick "Arcade hall" in the same place, also on Android.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
   skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
@@ -113,6 +150,8 @@ The first version of the app, for testing calls between a few people.
   repairs. Messages and the buttons of the call never break.
 - Or look out at an eerie street in a cartoon style: voice channels are wires, the people in your
   call stand below yours, and channels are old monitors. Pick "Power lines" in the same place.
+- Or take a seat on the bridge of a starship: channels are decks, your call is the crew, and a
+  shared screen is on the main screen. Pick "Starship bridge" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Turn the whole app into an old role-playing game, under Look in the settings.
@@ -140,6 +179,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Android, a call goes on while the screen is off or another app is in front. A notification
+  says meanwhile whether your microphone is open.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
   says so and helps you allow it, without leaving the call.
 - When you can't join a call, see whether the server's calls are down, it refused you, or a
@@ -162,10 +203,19 @@ The first version of the app, for testing calls between a few people.
 - Open a second channel, call or shared screen beside the first in a wide window, with the
   button at the top of a channel or a right click in the list.
 - Give roles a color. People's names have the color of their highest role that has one.
+- People who are online stand under their highest role in the people list. A switch in each role
+  hides it there, and its people then stand under their next role. The person who runs the server
+  has to update it first to hide roles.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
   on them on a phone.
+- Even out voices: quiet and loud people come closer to the same volume, only for you. It is off
+  until you turn it on in Null9 settings, under Voice and sound. The volume you set for a
+  person still counts.
+- Null9 tells you once in a call when you are hard to hear, or when your voice is distorted. It
+  checks that on your device, and never while you are muted. You can turn it off in the same
+  place. On Android it only notices when you are hard to hear.
 - Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
   quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
   get for you is in Null9 settings, under Voice and sound. This needs the newest server.
@@ -232,12 +282,19 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- Find out why a call sounds bad: press the button behind the ping, or the one in Null9
+  settings, under Voice and sound. Say a sentence, and hear it come back from the server the way
+  others would. Null9 then says in one sentence what is wrong and what to do. Nobody in the call
+  hears you meanwhile, and the server can't listen. The person who runs the server has to update
+  it first. Without that, your voice only goes around in your own device.
 - As the owner or an administrator of a server, see the ping and packet loss of everyone in a
   call: below their name in the call, and behind a right click in the list of channels. A sign
   there marks a bad connection. Their app has to be new enough too, and the person who runs the
   server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
+- Handing a server over to someone else, or deleting it, asks for your password, and for your
+  second step if you have one.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
@@ -256,6 +313,8 @@ The first version of the app, for testing calls between a few people.
   with who is in the call and the call buttons. Not under Wayland.
 - The settings, search, streams and every menu and window now match the interface you chose,
   with its colors, headings and backdrop.
+- The title bar of the window has the colors of your theme too, or the look of your interface.
+  To get the system's own back, go to Window in Null9 settings.
 
 ### For people who run a server
 
@@ -269,6 +328,10 @@ The first version of the app, for testing calls between a few people.
 - Updating from the app no longer tries to install an older version on a server that you built by
   hand, if its machine is set to a time zone west of Greenwich. To get this, update by hand and
   turn updates from the app on again.
+- Let the server back itself up every night, to a second disk too if you like. Once a week it
+  tries whether the newest backup works. It is off until you turn it on: "Back up every night"
+  in the guide for running your own server says how. If you update from the app, turn that on
+  again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
 - The server needs less memory, and gives the machine it runs on less to do, above all while

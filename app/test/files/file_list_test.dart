@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/file_list.dart';
+import 'package:null9/files/file_names.dart';
 import 'package:null9/files/file_saver.dart';
 import 'package:null9/files/file_settings.dart';
 import 'package:null9/files/shared_picture.dart';
@@ -111,6 +112,7 @@ void main() {
       WidgetTester tester,
       List<SharedFile> files, {
       bool loadsPictures = true,
+      bool isSmall = false,
     }) async {
       final settings = Settings(FakeSettingsStore());
       if (!loadsPictures) {
@@ -128,7 +130,9 @@ void main() {
           home: Scaffold(
             body: FileSettings(
               settings: settings,
-              child: FileList(api: api, files: files, saver: saver),
+              child: isSmall
+                  ? FileNames(api: api, files: files)
+                  : FileList(api: api, files: files, saver: saver),
             ),
           ),
         ),
@@ -147,6 +151,14 @@ void main() {
 
     Finder picture(String name) =>
         find.bySemanticsLabel('Picture $name. Open larger');
+
+    testWidgets('names a voice message by its length where room is small', (
+      tester,
+    ) async {
+      await show(tester, [file('voice-message-1m05s.ogg')], isSmall: true);
+      expect(find.text('Voice message, 1 minute 5 seconds'), findsOneWidget);
+      expect(find.textContaining('.ogg'), findsNothing);
+    });
 
     testWidgets('names other files and does not load them', (tester) async {
       await show(tester, [file('notes.pdf'), file('huge.png', size: 30000000)]);
@@ -251,6 +263,31 @@ void main() {
       await tester.tap(find.text('Show'));
       await settle(tester);
       expect(picture('a.png'), findsOneWidget);
+    });
+
+    testWidgets('shows a small picture, and the names of the rest', (
+      tester,
+    ) async {
+      api.contents['a.png'] = _picture('notes.png');
+      api.contents['b.png'] = _picture('notes.png').sublist(0, 60);
+      final files = [file('a.png'), file('b.png'), file('notes.pdf')];
+      await show(tester, files, isSmall: true);
+      await settle(tester);
+      final small = find.bySemanticsLabel('Picture a.png');
+      expect(small, findsOneWidget);
+      expect(tester.getSize(small).longestSide, lessThanOrEqualTo(96));
+      expect(find.text('b.png'), findsOneWidget);
+      expect(find.text('notes.pdf'), findsOneWidget);
+    });
+
+    testWidgets('loads no small picture unless the person wants that', (
+      tester,
+    ) async {
+      final files = [file('a.png')];
+      await show(tester, files, loadsPictures: false, isSmall: true);
+      await settle(tester);
+      expect(api.log, isEmpty);
+      expect(find.text('a.png'), findsOneWidget);
     });
   });
 }

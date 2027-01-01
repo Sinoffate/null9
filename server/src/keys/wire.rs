@@ -30,9 +30,27 @@ impl<'de> Deserialize<'de> for Bytes {
     }
 }
 
+/// Where a call is. Each place has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Room {
+    #[serde(rename = "channel_id")]
+    Channel(Uuid),
+    /// Between the people of a private conversation.
+    #[serde(rename = "conversation_id")]
+    Conversation(Uuid),
+}
+
+impl Room {
+    pub fn id(self) -> Uuid {
+        let (Self::Channel(id) | Self::Conversation(id)) = self;
+        id
+    }
+}
+
 #[derive(Deserialize)]
 pub struct FromApp {
-    pub channel_id: Uuid,
+    #[serde(flatten)]
+    pub room: Room,
     #[serde(flatten)]
     pub ask: Ask,
 }
@@ -122,6 +140,24 @@ impl Ask {
             Self::CallRecordStop { .. } => 9,
             Self::CallRecordSeen { .. } => 10,
         }]
+    }
+}
+
+impl Ask {
+    /// Whether a guest's app may ask for it. New ones have to be opened for them.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::CallJoin { .. }
+            | Self::CallLeave
+            | Self::CallGroupCreated { .. }
+            | Self::CallCommit { .. }
+            | Self::CallReady { .. }
+            | Self::CallRejected { .. }
+            | Self::CallOutOfStep { .. }
+            | Self::CallResume { .. }
+            | Self::CallRecordSeen { .. } => true,
+            Self::CallRecord { .. } | Self::CallRecordStop { .. } => false,
+        }
     }
 }
 
@@ -294,7 +330,8 @@ pub struct WatchFromApp {
 #[allow(clippy::enum_variant_names)] // The names in the document.
 pub enum WatchAsk {
     WatchStart {
-        channel_id: Uuid,
+        #[serde(flatten)]
+        room: Room,
         group_info: Bytes,
         /// The people that the sharer took out of this share before.
         #[serde(default)]
@@ -361,6 +398,23 @@ impl WatchAsk {
     }
 }
 
+impl WatchAsk {
+    /// Whether a guest's app may ask for it. The others are for whoever shares.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::WatchAsk { .. }
+            | Self::WatchReady { .. }
+            | Self::WatchLeave
+            | Self::WatchResume { .. } => true,
+            Self::WatchStart { .. }
+            | Self::WatchLetIn { .. }
+            | Self::WatchTakeOut { .. }
+            | Self::WatchCommit { .. }
+            | Self::WatchSending { .. } => false,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct WatchToApp {
     pub group_id: Uuid,
@@ -419,6 +473,25 @@ pub enum WatchSay {
     },
 }
 
+impl WatchSay {
+    /// Whether a guest hears it. The others are for whoever shares.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::WatchCommit { .. }
+            | Self::WatchWelcome { .. }
+            | Self::WatchEveryoneReady { .. }
+            | Self::WatchSending { .. }
+            | Self::WatchResumed { .. }
+            | Self::WatchEnded { .. }
+            | Self::WatchRefused { .. } => true,
+            Self::WatchStarted
+            | Self::WatchOffer { .. }
+            | Self::WatchOfferEnded { .. }
+            | Self::WatchProposals { .. } => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WatchEnd {
@@ -435,7 +508,8 @@ pub enum WatchEnd {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ToApp {
-    pub channel_id: Uuid,
+    #[serde(flatten)]
+    pub room: Room,
     #[serde(flatten)]
     pub say: Say,
 }
@@ -500,6 +574,27 @@ pub enum Say {
         about: &'static str,
         code: Code,
     },
+}
+
+impl Say {
+    /// Whether a guest hears it. New ones have to be opened for them.
+    pub fn is_for_guests(&self) -> bool {
+        match self {
+            Self::CallCreateGroup { .. }
+            | Self::CallWait { .. }
+            | Self::CallProposals { .. }
+            | Self::CallCommit { .. }
+            | Self::CallWelcome { .. }
+            | Self::CallEveryoneReady { .. }
+            | Self::CallResumed { .. }
+            | Self::CallRejoin { .. }
+            | Self::CallEnded { .. }
+            | Self::CallRecordings { .. }
+            | Self::CallRefused { .. } => true,
+            // They can't record.
+            Self::CallRecordSeen { .. } => false,
+        }
+    }
 }
 
 /// That someone records.
