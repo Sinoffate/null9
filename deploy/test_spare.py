@@ -556,6 +556,10 @@ def away(main, spare, ann):
     time.sleep(3)
     done = spare("./spare.sh", "status", ok=False)
     check("a copy that lost its place doesn't look fine", "does NOT follow" in done.stdout, done.stdout + done.stderr)
+    # It tries again every 5 seconds, and looks like one that follows until the main refuses it.
+    looks = spare("sh", "-c", "timeout 12 yes \"SELECT follows() FROM pg_stat_wal_receiver WHERE status = 'streaming';\" | "
+                  "docker compose exec -T database psql -qAtX -U postgres -d spares | sort | uniq -c").stdout
+    check("not even while it tries again", " t\n" not in looks, looks)
     spare("./spare.sh", "copy")
     check("the spare copies everything again", spare("./spare.sh", "status").returncode == 0)
     wait_for("and the main knows", lambda: "Spare 4 (spare2.example.org): follows" in main("./spare.sh", "status").stdout)

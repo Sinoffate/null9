@@ -608,9 +608,12 @@ in the list of ./spare.sh status there? To try again: $0 copy"
     echo "next minutes. Look now and then: $0 status"
 }
 
-# Not whether it runs: a copy that lost its place runs on and looks fine.
+# Not whether it runs: a copy that lost its place runs on and looks fine. Every few seconds it also
+# says "streaming" for a moment, until the main refuses it. The two times are the same until the
+# main has sent something.
 follows() {
-    [ "$(postgres -d postgres -c "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming' AND pg_is_in_recovery()" < /dev/null 2> /dev/null)" = 1 ]
+    [ "$(postgres -d postgres -c "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming' AND
+        last_msg_send_time <> last_msg_receipt_time AND pg_is_in_recovery()" < /dev/null 2> /dev/null)" = 1 ]
 }
 
 take_over() {
