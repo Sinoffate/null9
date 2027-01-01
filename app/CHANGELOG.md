@@ -36,6 +36,10 @@ The first version of the app, for testing calls between a few people.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
+- When something goes wrong, open the debug log under Updates, also before you sign in. The app
+  writes down errors and how it is doing, but never messages, names, keys or sound. You can read
+  all of it, and save it to a file to give to someone. Null9 never sends it anywhere, and you can
+  turn it off in the settings.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
@@ -284,8 +288,8 @@ The first version of the app, for testing calls between a few people.
   server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
-- Handing a server over to someone else asks for your password, and for your second step if you
-  have one.
+- Handing a server over to someone else, or deleting it, asks for your password, and for your
+  second step if you have one.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or

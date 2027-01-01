@@ -36,7 +36,7 @@ async fn outsiders_cannot_tell_that_a_server_exists(db: PgPool) {
     eve.patch(&format!("/messages/{message}"), json!({ "body": "x" })).await.ok(404);
     eve.delete(&format!("/messages/{message}")).await.ok(404);
     eve.delete(&format!("/channels/{channel}")).await.ok(404);
-    eve.delete(&format!("/servers/{id}")).await.ok(404);
+    eve.delete_server(&id).await.ok(404);
     eve.put(&format!("/servers/{id}/members/{}/roles/{id}", eve.id), Value::Null).await.ok(404);
 }
 
@@ -50,7 +50,7 @@ async fn members_cannot_do_what_their_roles_do_not_allow(db: PgPool) {
     let message = text(&ann.say(&channel, "hello").await["id"]);
 
     bob.patch(&format!("/servers/{id}"), json!({ "name": "Bob's" })).await.ok(403);
-    bob.delete(&format!("/servers/{id}")).await.ok(403);
+    bob.delete_server(&id).await.ok(403);
     bob.give_server(&id, &bob.id).await.ok(403);
     bob.post(&format!("/servers/{id}/roles"), json!({ "name": "x" })).await.ok(403);
     bob.post(&format!("/servers/{id}/invites"), json!({})).await.ok(403);
@@ -259,7 +259,7 @@ async fn kicks_and_bans_respect_rank_and_a_ban_lasts(db: PgPool) {
     ann.delete(&member(&ann)).await.ok(409);
     ann.give_server(&id, &bob.id).await.ok(204);
     ann.delete(&member(&ann)).await.ok(204);
-    bob.delete(&format!("/servers/{id}")).await.ok(204);
+    bob.delete_server(&id).await.ok(204);
 }
 
 #[sqlx::test]

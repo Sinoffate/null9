@@ -98,7 +98,9 @@ class ReceivedShares implements ShareReceiver {
         before != null &&
         before.sender == person &&
         _encryption.isReceiving(name);
-    if (hasKeys && before.publication == publication) return;
+    // On a rebuilt connection the same share is a new object, which nobody has asked for.
+    // The kit calls the two equal.
+    if (hasKeys && identical(before.publication, publication)) return;
     if (!hasKeys && publication.subscribed) {
       // It is on its way out from before. This runs again once it has gone.
       publication.unsubscribe().ignore();

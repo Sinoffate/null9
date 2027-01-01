@@ -61,6 +61,8 @@ mod forms;
 mod four;
 mod free_times;
 mod friends;
+mod gif;
+mod gifs;
 mod guests;
 pub mod health;
 mod home_screen;
@@ -90,18 +92,22 @@ mod picks;
 mod picture_words;
 mod pins;
 mod place_roles;
+mod places;
 mod planned;
 mod png;
 mod pokes;
 mod polls;
+mod predictions;
 mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod protection;
 mod quality;
 mod quiz;
 mod reactions;
 pub mod reports;
+mod role_givers;
 mod role_limits;
 mod roles;
 mod rounds;
@@ -116,6 +122,7 @@ mod sound_check;
 mod sound_packs;
 mod spacers;
 pub mod spare;
+pub mod stand_ins;
 mod statuses;
 mod stream_follows;
 mod stream_reactions;
@@ -176,6 +183,7 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     rounds: rounds::Rounds,
+    predictions: predictions::Predictions,
     tables: table::Tables,
     signs: call_signs::Signs,
     lines: call_lines::Lines,
@@ -213,6 +221,7 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             rounds: rounds::Rounds::default(),
+            predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             lines: call_lines::Lines::default(),
@@ -302,11 +311,14 @@ pub async fn serve(
     background.spawn(direct::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
     background.spawn(rounds::watch(app.clone()));
+    background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
+    background.spawn(stand_ins::tell_what_started_anew(app.clone()));
+    background.spawn(stand_ins::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -377,6 +389,8 @@ fn router(app: App) -> Router {
         .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))
+        .route("/me/here", post(stand_ins::here))
+        .route("/me/stand-ins", get(stand_ins::show))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))
@@ -422,9 +436,18 @@ fn router(app: App) -> Router {
         )
         .route(
             "/servers/{server}",
-            get(servers::get).patch(servers::update).delete(servers::delete),
+            get(servers::get).patch(servers::update).delete(servers::delete_without_proof),
         )
+        .route("/servers/{server}/delete", post(servers::delete))
         .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/stand-in", put(stand_ins::pick).delete(stand_ins::remove))
+        .route("/servers/{server}/stand-in/accept", post(stand_ins::accept))
+        .route(
+            "/servers/{server}/stand-in/step-in",
+            post(stand_ins::step_in).delete(stand_ins::stop_stepping_in),
+        )
+        .route("/servers/{server}/stand-in/seen", post(stand_ins::seen))
+        .route("/servers/{server}/take-back", post(stand_ins::take_back))
         .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
         .route("/servers/{server}/search", post(messages::search))
@@ -475,6 +498,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
+        .route("/servers/{server}/gifs/{gif}", patch(gifs::rename).delete(gifs::remove))
+        .route("/gifs/{gif}", get(gifs::content))
         .route(
             "/servers/{server}/lockdown",
             post(lockdown::start).patch(lockdown::change).delete(lockdown::end),
@@ -585,6 +610,11 @@ fn router(app: App) -> Router {
             "/channels/{channel}/rounds/{round}/ready",
             put(rounds::say_ready).delete(rounds::take_back),
         )
+        .route("/channels/{channel}/predictions", get(predictions::list).post(predictions::ask))
+        .route("/channels/{channel}/predictions/{prediction}", delete(predictions::call_off))
+        .route("/channels/{channel}/predictions/{prediction}/guess", put(predictions::guess))
+        .route("/channels/{channel}/predictions/{prediction}/close", post(predictions::close))
+        .route("/channels/{channel}/predictions/{prediction}/result", post(predictions::settle))
         .route("/channels/{channel}/table", get(table::get))
         .route("/channels/{channel}/table/rolls", post(table::roll))
         .route(
@@ -648,7 +678,7 @@ fn router(app: App) -> Router {
         .route("/decisions/{decision}", delete(decisions::remove))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
-        .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
+        .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))
@@ -662,6 +692,7 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/streams/{stream}/round", get(rounds::get_beside))
         .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
         .route("/servers/{server}/tournaments", get(tournaments::list_all))
         .route(
@@ -683,6 +714,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
         .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
+        .route("/channels/{channel}/gifs", post(gifs::choose))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route(
             "/files/{file}/words",
@@ -750,6 +782,7 @@ fn router(app: App) -> Router {
             get(sound_packs::list).post(sound_packs::share),
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

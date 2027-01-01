@@ -13,11 +13,13 @@ import 'package:null9/free_times/free_times.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
 
 import '../health/health_samples.dart';
+import '../predictions/samples.dart';
 
 const _message = {
   'id': 'm1',
@@ -857,6 +859,60 @@ void main() {
     });
   });
 
+  group('the GIFs of a server', () {
+    const dance = {
+      'id': 'g1',
+      'name': 'Happy dance',
+      'size': 3,
+      'added_by': 'u1',
+      'created_at': '2026-12-30T08:00:00Z',
+    };
+
+    test('are listed, and an older server has none', () async {
+      answer = (request, _) => reply(request, 200, {
+        'gifs': [dance],
+        'max_bytes': 50,
+      });
+      final list = (await api.serverGifs('s1'))!;
+      expect((list.all.single.name, list.maxBytes), ('Happy dance', 50));
+      expect(requests.single.$2, '/api/v1/servers/s1/gifs');
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverGifs('s1'), isNull);
+    });
+
+    test('are added, renamed and removed', () async {
+      answer = (request, _) => reply(request, 201, dance);
+      final added = await api.addGif(
+        's1',
+        'Happy dance',
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect(added.id, 'g1');
+      expect(requests.last.$3, {'name': 'Happy dance', 'file': 'AQID'});
+      answer = (request, _) => reply(request, 200, dance);
+      await api.renameGif('s1', 'g1', 'Rave');
+      expect(requests.last.$1, 'PATCH');
+      expect(requests.last.$2, '/api/v1/servers/s1/gifs/g1');
+      expect(requests.last.$3, {'name': 'Rave'});
+      await api.removeGif('s1', 'g1');
+      expect(requests.last.$1, 'DELETE');
+      expect(requests.last.$2, '/api/v1/servers/s1/gifs/g1');
+    });
+
+    test('become a file for a message without an upload', () async {
+      answer = (request, _) => reply(request, 201, {
+        'id': 'f1',
+        'name': 'Happy dance.gif',
+        'size': 3,
+      });
+      expect(await api.shareGif('c1', 'g1'), 'f1');
+      expect(requests.single.$2, '/api/v1/channels/c1/gifs');
+      expect(requests.single.$3, {'gif_id': 'g1'});
+    });
+  });
+
   group('reading a file', () {
     Future<void> send(HttpRequest request, List<int> bytes) async {
       request.response.add(bytes);
@@ -1503,6 +1559,48 @@ void main() {
     );
   });
 
+  test('reads predictions and takes part in them', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, [
+            predictionJson(),
+            // This version of the app can't show it.
+            predictionJson({'id': 'p2', 'answers': 'many'}),
+          ])
+        : reply(request, 204);
+    expect((await api.predictions('c1')).single.id, 'p1');
+    requests.clear();
+    await api.askPrediction(
+      'c1',
+      const NewPrediction(
+        question: 'Who wins?',
+        answers: ['Red', 'Blue'],
+        seconds: 60,
+      ),
+    );
+    await api.guess('c1', 'p1', answer: 1, points: 25);
+    await api.closePrediction('c1', 'p1');
+    await api.settlePrediction('c1', 'p1', 0);
+    await api.callOffPrediction('c1', 'p1');
+    const all = '/api/v1/channels/c1/predictions';
+    expect(
+      [for (final (how, where, _, _) in requests) (how, where)],
+      [
+        ('POST', all),
+        ('PUT', '$all/p1/guess'),
+        ('POST', '$all/p1/close'),
+        ('POST', '$all/p1/result'),
+        ('DELETE', '$all/p1'),
+      ],
+    );
+    expect(requests[0].$3, {
+      'question': 'Who wins?',
+      'answers': ['Red', 'Blue'],
+      'seconds': 60,
+    });
+    expect(requests[1].$3, {'answer': 1, 'points': 25});
+    expect(requests[3].$3, {'answer': 0});
+  });
+
   test('reads and changes events', () async {
     final event = {
       'id': 'e1',
@@ -1896,7 +1994,7 @@ void main() {
     answer = (request, _) => reply(request, 204);
     await api.deleteAccount('long enough');
     await api.handOver('s1', 'u2', 'long enough', proof: const CodeProof('1'));
-    await api.deleteServer('s1');
+    await api.deleteServer('s1', 'long enough', proof: const CodeProof('2'));
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -1906,7 +2004,11 @@ void main() {
           '/api/v1/servers/s1/owner',
           '{user_id: u2, password: long enough, code: 1}',
         ),
-        ('DELETE', '/api/v1/servers/s1', 'null'),
+        (
+          'POST',
+          '/api/v1/servers/s1/delete',
+          '{password: long enough, code: 2}',
+        ),
       ],
     );
   });

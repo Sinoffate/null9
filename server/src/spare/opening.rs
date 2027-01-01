@@ -94,8 +94,8 @@ async fn prepare(
     takeover: &Takeover,
 ) -> Result<()> {
     let noted = sqlx::query(
-        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
-         VALUES ($1, $2, $3, $4, $5, $6::pg_lsn, (SELECT id FROM users WHERE id = $7))
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id, moved)
+         VALUES ($1, $2, $3, $4, $5, $6::pg_lsn, (SELECT id FROM users WHERE id = $7), $8)
          ON CONFLICT DO NOTHING",
     )
     .bind(takeover.term)
@@ -105,6 +105,7 @@ async fn prepare(
     .bind(takeover.copied_until)
     .bind(&takeover.place)
     .bind(takeover.user_id)
+    .bind(takeover.moved)
     .execute(&mut *tx)
     .await?;
     if noted.rows_affected() == 0 {
@@ -113,6 +114,8 @@ async fn prepare(
     two_factor::note_used(&mut tx, &takeover.used).await?;
     // Someone who was taken out of a call would get back into the old group.
     sqlx::query("DELETE FROM call_groups").execute(&mut *tx).await?;
+    // Also after a planned one: every count of days starts anew on another machine.
+    sqlx::query("SELECT stand_ins_start_anew()").execute(&mut *tx).await?;
     if !takeover.planned {
         // Otherwise the numbers of what was lost would be given out again, and apps that saw
         // those would skip the new ones.

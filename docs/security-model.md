@@ -12,7 +12,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
-| Calls, messages and files between two people who [connect directly](direct-connections.md) (the server's part is built, the app's comes with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -26,11 +26,13 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
+| [Predictions](server-api.md#predictions): the question, who guessed what, and the points of an evening | Encrypted in transit, never stored or logged. Only people in the call or watching the stream get the question. Each person gets their own guess, and the sums without names once it closed. After the result, those who took part get the names of all who guessed in that channel that evening, with what they won or lost there | Yes, until the next morning at the latest |
 | What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
 | The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
 | Who asks, presses first and has which points in a [quiz with a buzzer](server-api.md#quiz-with-a-buzzer), its teams, and a question that whoever asks shows to everyone | Encrypted in transit, never stored or logged. Only people with an account in the call get them. The other questions, and all answers, stay on the device of whoever asks | Yes, while the quiz goes on |
 | The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
 | Who plays a game with [secret roles](server-api.md#secret-roles), their roles and what they pick at night | Encrypted in transit, never stored or logged. Each person gets their own role and what their group knows. Only whoever leads gets all of it, and at the end everyone who played gets the roles | Yes, during the game. The server deals the roles, and the app has to say so before someone joins |
+| [Bingo](server-api.md#bingo): the list, the cards and what is marked | Encrypted in transit, never stored or logged. Only people with an account in the call or watching the stream get anything. Each person gets their own card, and of the others only how many marked a thing. People who only watch are named once they call bingo | Yes, until 10 minutes after the last mark. The server shuffles the cards |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -101,8 +103,9 @@ Then a stolen password is not enough to sign in.
 - That person can use up those tries, and then the owner's codes are refused too. Recovery codes
   still work then, because they are too long to guess and are limited only for each address.
 - Turning it off, or making new recovery codes, takes the password and a code. So does
-  [giving a server away](server-api.md#giving-a-server-away), because that can't be undone. An
-  answer from a key or a card counts for that one server only.
+  [giving a server away](server-api.md#giving-a-server-away) or
+  [deleting it](server-api.md#deleting-a-server), because neither can be undone. An answer from a
+  key or a card counts for that one server and step only.
 - For everything else, it does not protect a device that is already signed in. Turning it on offers
   to sign out the others.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
@@ -208,6 +211,21 @@ pictures.
   shared.
 - They hold still for people who turned off moving pictures, or whose system asks for less
   motion.
+
+## GIFs of a server
+
+- The app takes notes, and anything else that is not part of the picture, out of a GIF before it
+  sends it to the server. The server checks what is left against a short list of parts, with
+  limits for its size and frames, and never decodes it.
+- Apps treat one in a message like any file from others: they check the format and the size before
+  decoding, and only show GIFs up to the limits for pictures.
+- Only members of a server can load its GIFs. Sending one makes a file in one channel, and only
+  people who can see that channel can load that.
+- The same permission as for emoji covers adding, renaming and removing them. The log says who did
+  it, without the name of the GIF.
+- Removing one erases it, also from messages. So does deleting the account that added it. Only a
+  report of a message with it keeps a copy, as with other files.
+- Null9 has no search for GIFs on the internet, because each search would go to another company.
 
 ## Join sounds
 
@@ -432,6 +450,13 @@ A person can have Null9 join their usual voice channel when they start it. It is
   have left by then.
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
+
+## The app's debug log
+
+The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
+of its own. The file is not encrypted, and says when this device was in a call. It takes no free text,
+so it can't hold messages, names, keys or addresses. The app never sends it. Turning the log off,
+signing out or deleting the account deletes it. [Debug logs](debug-logs.md) has the rules.
 
 ## What the app contacts
 
@@ -747,6 +772,8 @@ lists the commands. This part comes after 0.5.0.
   also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
   still give away that there was a channel to ask for, which the person can join anyway.
 - **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **On Windows, scripts start the app in any folder.** So the app tells Windows first of all to look for no DLLs in
+  the folder that it was started in. Its own stand next to it, and Windows looks there first.
 - **The link of an invite is never a command,** because a web page chooses what stands in it.
 - **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
   a channel it joined. Nothing of it goes to the server or into a log.
@@ -855,7 +882,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open
 - [Looking around in a copy](look-around.md) before an update, which only the real server can reach
-- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back. The server part is built, the app is not
 
 ## What we do not promise
 

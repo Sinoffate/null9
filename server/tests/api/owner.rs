@@ -1,4 +1,4 @@
-//! Giving a server to someone else, which asks who is there.
+//! Giving a server to someone else and deleting it. Both ask who is there.
 
 use std::time::Duration;
 
@@ -112,4 +112,42 @@ async fn it_locks_the_server_before_the_account(db: PgPool) {
         .expect("the account is free while the server is not");
     other.rollback().await.unwrap();
     giving.await.ok(204);
+}
+
+#[sqlx::test]
+async fn deleting_takes_the_password(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (path, delete) = (format!("/servers/{id}"), format!("/servers/{id}/delete"));
+
+    // What an app from before this sends.
+    let old = ann.delete(&path).await.ok(400);
+    assert!(text(&old["error"]["message"]).contains("Update Null9"), "{old}");
+    is_refused(bob.delete(&path).await, "forbidden");
+    is_refused(ann.post(&delete, json!({ "password": "not the password" })).await, "forbidden");
+    // Their own password helps nobody who is not the owner.
+    is_refused(bob.delete_server(&id).await, "forbidden");
+    ann.get(&path).await.ok(200);
+
+    ann.delete_server(&id).await.ok(204);
+    ann.get(&path).await.ok(404);
+}
+
+#[sqlx::test]
+async fn deleting_takes_the_second_step_of_an_account_that_has_one(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let (_, codes) = turn_on(&ann).await;
+    let delete = async |code: &str| {
+        let body = json!({ "password": PASSWORD, "code": code });
+        ann.post(&format!("/servers/{id}/delete"), body).await
+    };
+    is_refused(ann.delete_server(&id).await, "two_factor_needed");
+    is_refused(delete("aaaa-aaaa-aaaa-aaaa").await, "two_factor_wrong");
+    ann.get(&format!("/servers/{id}")).await.ok(200);
+    delete(&codes[0]).await.ok(204);
+    ann.get(&format!("/servers/{id}")).await.ok(404);
 }

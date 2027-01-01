@@ -166,6 +166,7 @@ pub enum LineKind {
     Commit,
     Message,
     Erased,
+    Ended,
 }
 
 /// One entry of the line, as the server gives it. Times are milliseconds since 1970.
@@ -189,6 +190,7 @@ impl LineEntry {
                 LineKind::Commit => library::EntryKind::Commit,
                 LineKind::Message => library::EntryKind::Message,
                 LineKind::Erased => library::EntryKind::Erased,
+                LineKind::Ended => library::EntryKind::Ended,
             },
             group_id: id(&self.group_id)?,
             epoch: number(self.epoch)?,
@@ -842,6 +844,10 @@ impl MessageStore {
     ) -> Answer<()> {
         let number = self::number(number)?;
         Ok(self.library()?.accepted(id(&conversation)?, id(&nonce)?, number, sent_at)?)
+    }
+
+    pub fn sealed(&self, conversation: String, nonce: String) -> Answer<Option<Vec<u8>>> {
+        Ok(self.library()?.sealed(id(&conversation)?, id(&nonce)?)?)
     }
 
     pub fn stale(&mut self, conversation: String) -> Answer<()> {

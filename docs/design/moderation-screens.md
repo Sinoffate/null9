@@ -272,11 +272,26 @@ notified, so the window is honest about it. Before "Send report", it says:
 
 ![The menu, the window, a private message, and the reports someone sent](android-report.png)
 
-- **From private messages,** the person ticks what to send. The app says that only this is sent,
-  that the server can't check it, and that whoever handles it will know who sent it, because the
-  words come from their conversation. In a group, it says "will know that it was one of you". This
+- **From private messages,** the person ticks what to send. The app says that nothing else
+  from the conversation is sent, that the server can't check it, and that whoever handles it will
+  know who sent it. It names them, as in "the moderators will know that it was you", so that nobody
+  takes it for the person they report. In a group, it says "will know that it was one of you". This
   stands above the button and can't be missed or turned off. For the two reasons
   above, only a description goes out, and no message can be ticked.
+  For both, the window says not to delete the conversation, because the authorities may need it.
+  For harm to a child, which is often only words, it also says not to warn the person, and to call
+  for help if the child is in danger. For an intimate image, it says not to save, copy or forward it.
+  Each of these stands on a line of its own right under the reason, and comes into view once the
+  reason is chosen.
+  The Security lead wrote these words, and a lawyer has to read them before the release.
+  "Report…" is in the menu of each message from someone else, also in a request. That message is
+  ticked at first, and the nearest ones can be added, up to 20. Private messages belong to no
+  server. If the two share several, the person chooses which one gets the report. None is chosen
+  at first, and the button waits for it, because this decides who learns who sent it. The box
+  names the readers of that server. Without a shared server, nobody can take a
+  report. The window says so as it opens. Instead of a report it offers the contact of whoever
+  runs the server, "Where to get help" for the two serious reasons, and "Block", in this order. It
+  leaves out the youngest age, which could keep a younger person from asking for help.
 - **"Reports you sent"** is on the page "Account" of the person's own settings, and says
   whether someone has looked at each.
   It never says what was decided about someone else. One notification comes at the end, with

@@ -13,7 +13,7 @@ use crate::{
     direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
-    free_times,
+    free_times, gifs,
     keys::Phone,
     looks::banner,
     picks,
@@ -58,6 +58,11 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("certificates.name", "goes with the row"),
     ("certificates.user_id", "goes with the row"),
     ("given_badges.given_by", "emptied"),
+    ("owner_changes.new_owner_id", "goes with the row"),
+    ("owner_changes.old_owner_id", "goes with the row"),
+    ("owner_changes.way_back_id", "goes with the row"),
+    ("stand_ins.owner_id", "goes with the row"),
+    ("stand_ins.stand_in_id", "goes with the row"),
     ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
     ("given_badges.user_id", "goes with the row"),
     ("free_time_answers.user_id", "goes with the row"),
@@ -100,6 +105,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("poll_answers.text", "goes with their poll"),
     ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
+    ("gifs.added_by", "goes with the row, and the picture with it"),
+    ("gifs.name", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -199,7 +206,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
-        in_backup
+        gif_id in_backup
     hidden_messages: message_id report_id emoji free_times
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -228,6 +235,7 @@ const OTHERS: &str = "
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
+    owner_changes: server_id by_host hours old_owner_saw new_owner_saw
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
     picture_words: file_id
@@ -235,6 +243,7 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         posted_in posted_seq stream_id
     emoji: id server_id name image created_at
+    gifs: id server_id size created_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
     poll_answers: message_id position
@@ -250,6 +259,7 @@ const OTHERS: &str = "
     reports: id code server_id for_host kind username rank_role_id channel_id was_open
         message_id file_id sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
     roles: id server_id name position permissions always never color hidden_in_list
+        own_only givers protect_remove protect_time_out protect_mute protect_move protect_whisper
         limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
@@ -257,15 +267,16 @@ const OTHERS: &str = "
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address temporary_role_id
-    sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until
+    sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until says_here
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
+    stand_ins: server_id phase days hours ended owner_saw stand_in_saw ask_again is_untold
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at may_be_planned
-    takeovers: term machine at planned copied_until place
+    takeovers: term machine at planned copied_until place moved
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -365,6 +376,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
     ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
+    let waves = gifs::add(zan, id, "Zanzibar waves").await;
+    let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
+    ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
@@ -580,6 +594,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ] {
         let query = sqlx::query(query).bind(zan.id.parse::<Uuid>().unwrap());
         query.execute(&server.db).await.unwrap();
+    }
+    // In one server they stand in and can take it back. In the other one, it is Ann.
+    for (server_id, one, two) in [(id, &ann.id, &zan.id), (&other, &zan.id, &ann.id)] {
+        for query in [
+            "INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days)
+             VALUES ($1, $2, $3, 'waiting', 30)",
+            "INSERT INTO owner_changes (server_id, new_owner_id, old_owner_id, by_host)
+             VALUES ($1, $2, $3, false)",
+        ] {
+            let mut query = sqlx::query(query);
+            for value in [server_id, one, two] {
+                query = query.bind(value.parse::<Uuid>().unwrap());
+            }
+            query.execute(&server.db).await.unwrap();
+        }
     }
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())

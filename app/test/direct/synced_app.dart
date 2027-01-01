@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:null9/state/known_devices.dart';
 import '../fake_null9_api.dart';
 import '../fake_secret_store.dart';
 import 'fake_direct_server.dart';
+import 'fake_ways.dart';
 
 const ann = Account(
   id: '11111111-1111-4111-8111-111111111111',
@@ -54,6 +56,7 @@ class DeviceApi extends FakeNull9Api {
   DeviceApi(this._server, this._device) {
     askDirect = (method, path, {body, query}) =>
         _server.ask(_device, method, path, body: body, query: query);
+    sendDirect = (_, path, bytes) => _server.fill(_device, path, bytes);
   }
 
   final FakeDirectServer _server;
@@ -135,6 +138,9 @@ class DirectApp {
       news: device.news.stream,
       reconnections: _reconnections.stream,
       onProblem: problems.add,
+      ways: ways,
+      isBlocked: blocked.contains,
+      blocks: blocks,
       temporary: () async => disk.folder,
     );
     direct.arrivals.listen((one) => arrived.add(one.message.body));
@@ -174,6 +180,9 @@ class DirectApp {
   final arrived = <String>[];
   final cleared = <String>[];
   final problems = <String>[];
+  final ways = FakeWays();
+  final blocked = <String>{};
+  final blocks = ChangeNotifier();
   bool _isClosed = false;
 
   Future<void> close({bool erases = false}) async {

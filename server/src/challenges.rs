@@ -41,13 +41,43 @@ pub enum Purpose {
         session_id: Uuid,
         server_id: Uuid,
     },
+    /// Deleting a server, from this session.
+    DeleteServer {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Asking a member of this server to be the stand-in, from this session.
+    PickStandIn {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Saying yes to that.
+    AcceptStandIn {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Stepping in for the owner.
+    StepIn {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+    /// Taking a server back from the stand-in who got it.
+    TakeBack {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
 }
 
 impl Purpose {
     /// The server that this changes.
     pub fn server(self) -> Option<Uuid> {
         match self {
-            Self::GiveServer { server_id, .. } => Some(server_id),
+            Self::GiveServer { server_id, .. }
+            | Self::DeleteServer { server_id, .. }
+            | Self::PickStandIn { server_id, .. }
+            | Self::AcceptStandIn { server_id, .. }
+            | Self::StepIn { server_id, .. }
+            | Self::TakeBack { server_id, .. } => Some(server_id),
             _ => None,
         }
     }
@@ -58,7 +88,12 @@ impl Purpose {
             Self::Change(id) | Self::Update(id) | Self::StartOver(id) | Self::Delete(id) => {
                 Some(id)
             }
-            Self::GiveServer { session_id, .. } => Some(session_id),
+            Self::GiveServer { session_id, .. }
+            | Self::DeleteServer { session_id, .. }
+            | Self::PickStandIn { session_id, .. }
+            | Self::AcceptStandIn { session_id, .. }
+            | Self::StepIn { session_id, .. }
+            | Self::TakeBack { session_id, .. } => Some(session_id),
             Self::Add(_) | Self::Tie(_) | Self::SignIn | Self::TakeOver => None,
         }
     }

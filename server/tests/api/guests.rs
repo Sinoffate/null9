@@ -161,7 +161,7 @@ async fn people(live: &mut Live, is_right: impl Fn(&Value) -> bool) -> Value {
 }
 
 /// Reads every route that the server has from the only place where it lists them.
-fn addresses() -> Vec<(String, Vec<Method>)> {
+pub fn addresses() -> Vec<(String, Vec<Method>)> {
     let source = include_str!("../../src/lib.rs");
     let start = source.find("fn router(app: App)").unwrap();
     let routes = &source[start..start + source[start..].find("\n}\n").unwrap()];
@@ -881,6 +881,8 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     earlier(10).await;
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
+    // The log hears of it at the next look, which can be after the guest is out.
+    s.look_around().await;
     assert_eq!(s.reasons().await, ["nobody_there"]);
 }
 
@@ -1004,6 +1006,12 @@ async fn a_ready_check_goes_on_without_guests(db: PgPool) {
     s.look_around().await;
     let ready = format!("/channels/{}/rounds/{}/ready", s.lounge, text(&round["id"]));
     gus.client.put(&ready, Value::Null).await.ok(401);
+    // Nor do they take part in a prediction.
+    let predictions = format!("/channels/{}/predictions", s.lounge);
+    let ask = json!({ "question": "Who wins?", "answers": ["Red", "Blue"] });
+    s.ann.post(&predictions, ask.clone()).await.ok(201);
+    gus.client.get(&predictions).await.ok(401);
+    gus.client.post(&predictions, ask).await.ok(401);
     bob.put(&ready, Value::Null).await.ok(204);
     let last = loop {
         let told = anns.wait_for("round_changed").await;
@@ -1020,6 +1028,7 @@ async fn a_ready_check_goes_on_without_guests(db: PgPool) {
     loop {
         let message = phone.live.next_of_any().await;
         assert_ne!(message["type"], "round_changed");
+        assert_ne!(message["type"], "prediction_changed");
         if message["type"] == "call_refused" {
             break;
         }

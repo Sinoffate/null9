@@ -11,6 +11,8 @@ import '../events/event_post.dart';
 import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
+import '../gifs/gif_chooser.dart';
+import '../gifs/gif_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
 import '../files/line_link.dart' show countText;
@@ -791,6 +793,12 @@ class _TimelineViewState extends State<TimelineView>
                                       ),
                                     )
                                   : null,
+                              onSendGif: (gif) => unawaited(
+                                _timeline.send(
+                                  '',
+                                  files: [gifToSend(_session.api, gif)],
+                                ),
+                              ),
                               onSend: _send,
                               // Otherwise it would take the keyboard from the command line.
                               takesFocus:
@@ -1011,6 +1019,7 @@ class Composer extends StatelessWidget {
     required this.voiceDraft,
     required this.maxFileBytes,
     required this.onMakePoll,
+    required this.onSendGif,
     required this.onFindTime,
     required this.onAddTask,
     required this.onSend,
@@ -1036,6 +1045,9 @@ class Composer extends StatelessWidget {
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
 
+  /// Sends a GIF at once and by itself. Null when none can be sent here.
+  final ValueChanged<ServerGif>? onSendGif;
+
   /// The same for asking when people are free.
   final VoidCallback? onFindTime;
 
@@ -1055,6 +1067,12 @@ class Composer extends StatelessWidget {
       title: 'Add an emoji',
       own: own,
       serverName: session.server?.name,
+      onGifs: switch (onSendGif) {
+        final send? when maxFileBytes != null => () => unawaited(
+          _chooseGif(context, send),
+        ),
+        _ => null,
+      },
     );
     if (chosen == null || !context.mounted) return;
     final TextEditingValue(:text, :selection) = controller.value;
@@ -1068,6 +1086,17 @@ class Composer extends StatelessWidget {
       selection: TextSelection.collapsed(offset: before.length),
     );
     focusNode.requestFocus();
+  }
+
+  /// What someone has written stays in the box.
+  Future<void> _chooseGif(
+    BuildContext context,
+    ValueChanged<ServerGif> send,
+  ) async {
+    final gif = await chooseGif(context, session);
+    if (gif == null) return;
+    send(gif);
+    if (context.mounted) focusNode.requestFocus();
   }
 
   @override

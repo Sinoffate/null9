@@ -34,7 +34,7 @@ use crate::{
     error::{Error, Result, invalid},
     events,
     extract::Json,
-    invites, lockdown, setup, text,
+    invites, lockdown, setup, stand_ins, text,
     two_factor::{self, Change, Proof, Step},
 };
 
@@ -174,8 +174,13 @@ enum Aim {
     ChangeSecondStep,
     UpdateServer,
     StartOver,
-    /// With the id of that server.
+    /// With the id of that server, as all of the next ones.
     GiveServer(Uuid),
+    DeleteServer(Uuid),
+    PickStandIn(Uuid),
+    AcceptStandIn(Uuid),
+    StepIn(Uuid),
+    TakeBack(Uuid),
 }
 
 impl Aim {
@@ -187,6 +192,15 @@ impl Aim {
             Aim::UpdateServer => Purpose::Update(session),
             Aim::StartOver => Purpose::StartOver(session),
             Aim::GiveServer(server_id) => Purpose::GiveServer { session_id: session, server_id },
+            Aim::DeleteServer(server_id) => {
+                Purpose::DeleteServer { session_id: session, server_id }
+            }
+            Aim::PickStandIn(server_id) => Purpose::PickStandIn { session_id: session, server_id },
+            Aim::AcceptStandIn(server_id) => {
+                Purpose::AcceptStandIn { session_id: session, server_id }
+            }
+            Aim::StepIn(server_id) => Purpose::StepIn { session_id: session, server_id },
+            Aim::TakeBack(server_id) => Purpose::TakeBack { session_id: session, server_id },
         }
     }
 }
@@ -502,6 +516,7 @@ pub async fn sign_in(
     tx.commit().await?;
     held.use_up();
     app.limits.own_login_finished(address);
+    stand_ins::owner_is_here(&app.db, user_id).await?;
     Ok(Json(SignedIn { account, token }))
 }
 
@@ -635,6 +650,7 @@ pub async fn confirm(app: State, caller: Caller, Json(body): Json<Confirm>) -> R
     let held = check_fresh(&app, &mut tx, caller, Some(body.handed), purpose).await?;
     tx.commit().await?;
     drop(held);
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
