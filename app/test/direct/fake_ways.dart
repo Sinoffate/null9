@@ -19,6 +19,12 @@ class FakeWays implements DirectWays {
   /// Whether messages go out and never arrive.
   bool losesAll = false;
 
+  /// Which pieces get lost.
+  bool Function(Uint8List piece)? drops;
+
+  /// Hears of each piece that this app sends, and that it gets.
+  void Function(Uint8List piece)? onSend, onArrive;
+
   int get open =>
       all.where((one) => one.state.value == DirectState.open).length;
 
@@ -90,10 +96,13 @@ class FakeWay implements DirectWay {
   Future<void> send(Uint8List sealed) async {
     if (state.value != DirectState.open) throw StateError('Not open.');
     sent.add(sealed);
-    if (_ways.losesAll) return;
+    _ways.onSend?.call(sealed);
+    if (_ways.losesAll || (_ways.drops?.call(sealed) ?? false)) return;
     final other = _other!;
     scheduleMicrotask(() {
-      if (!other._received.isClosed) other._received.add(sealed);
+      if (other._received.isClosed) return;
+      other._ways.onArrive?.call(sealed);
+      other._received.add(sealed);
     });
   }
 

@@ -73,6 +73,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   asks you first, because the other person can then see your internet address. You can change it
   under "Direct messages" in the settings. If someone is away, the server keeps the message, sealed,
   until they are back.
+- Files in private messages stay on your device. The server deletes them once everyone has them, or after 30 days. Files
+  over 25 MB come only when you save them, and Null9 says until when you can.
 - Report a message, a file or a person: right-click it, or hold it on a phone. You choose what is
   wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
   about harm to a child, about intimate images or about the server's owner go only to whoever runs

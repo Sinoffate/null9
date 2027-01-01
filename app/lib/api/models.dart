@@ -993,12 +993,20 @@ class Reaction {
 /// A file that came with a message.
 @immutable
 class SharedFile {
-  const SharedFile({required this.id, required this.name, required this.size});
+  const SharedFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    this.loadBy,
+    this.isGone = false,
+  });
 
   SharedFile.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
-      size = json['size'] as int;
+      size = json['size'] as int,
+      loadBy = null,
+      isGone = false;
 
   final String id;
 
@@ -1007,6 +1015,12 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+
+  /// When the server deletes it, if this device has to have it before then.
+  final DateTime? loadBy;
+
+  /// Whether nobody can give it to this device any more.
+  final bool isGone;
 }
 
 /// A picture of a server's own, for messages and reactions there.
