@@ -336,6 +336,14 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<StartedGroup>> unanswered();
 
+  /// Messages with files, but no voice messages, the newest first. Fewer than `most` means
+  /// that there are no more.
+  Future<List<StoredMessage>> withFiles({
+    required String conversation,
+    PlatformInt64? before,
+    required int most,
+  });
+
   Future<void> writeDelete({
     required String conversation,
     required String message,

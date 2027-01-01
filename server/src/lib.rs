@@ -96,6 +96,7 @@ pub mod reports;
 mod role_limits;
 mod roles;
 mod rounds;
+mod secret_roles;
 mod security_keys;
 mod seerr;
 mod servers;
@@ -516,6 +517,23 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/rounds/{round}/pick-and-ban/look", put(games::look))
         .route("/channels/{channel}/rounds/{round}/pick-and-ban/choice", put(games::choose))
         .route("/channels/{channel}/rounds/{round}/pick-and-ban/decider", put(games::decide))
+        .route("/channels/{channel}/round/secret-roles", post(rounds::start_secret_roles))
+        .route("/channels/{channel}/rounds/{round}/roles", put(rounds::change_roles))
+        .route("/channels/{channel}/rounds/{round}/deal", post(rounds::deal))
+        .route(
+            "/channels/{channel}/rounds/{round}/night",
+            put(rounds::start_night).delete(rounds::end_night),
+        )
+        .route("/channels/{channel}/rounds/{round}/pick", put(rounds::pick))
+        .route(
+            "/channels/{channel}/rounds/{round}/player",
+            put(rounds::join_game).delete(rounds::leave_game),
+        )
+        .route("/channels/{channel}/rounds/{round}/players/{user}", delete(rounds::take_out))
+        .route(
+            "/channels/{channel}/rounds/{round}/players/{user}/out",
+            put(rounds::set_out).delete(rounds::set_in),
+        )
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",
@@ -590,6 +608,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))
         .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/post", delete(planned::remove_post))
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))

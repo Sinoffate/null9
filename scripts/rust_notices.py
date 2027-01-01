@@ -33,6 +33,7 @@ LIBRARIES = {
     "app/packages/call_recorder/rust": COMPUTERS,
     "app/packages/voice_messages/rust": COMPUTERS + PHONES,
     "app/share_part": COMPUTERS,
+    "app/words_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
 KIT = ROOT / "app/share_part/kit"
@@ -89,9 +90,12 @@ BUILT_IN = {
     "sqlcipher-src": ("SQLCipher", ["sqlcipher/LICENSE-sqlcipher"]),
 }
 
-# The notice of Opus stays out of the repository. scripts/opus_notice.sh puts this very text
-# into the app.
-OPUS_NOTICE = "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
+# The notices of Opus and seccompiler stay out of the repository. scripts/opus_notice.sh puts
+# these very texts into the app.
+ADDED_LATER = {
+    "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551",
+    "051a73a9b3811f17c6b6ba5659d0258cee303a47af0e79ec4b05e6566e021750",
+}
 
 STANDARD_LIBRARY = "Rust standard library"
 # Parts of it with notices of their own, from the folder of its source.
@@ -203,7 +207,7 @@ def collect():
             if package["source"] is None and not is_from_kit:
                 continue  # Our own.
             for text in notices_of(package, unused):
-                if hashlib.sha256(text.encode()).hexdigest() != OPUS_NOTICE:
+                if hashlib.sha256(text.encode()).hexdigest() not in ADDED_LATER:
                     add(package["name"], text)
             if "MPL" in (package["license"] or ""):
                 source_wanted.add((package["name"], package["version"]))

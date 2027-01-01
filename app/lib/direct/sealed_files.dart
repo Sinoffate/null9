@@ -45,6 +45,37 @@ class SealedFiles {
       await out.close();
       sealer.dispose();
     }
+    return SealedFile(
+      id: await _send(conversationId, sealed, onProgress),
+      name: file.name,
+      size: size,
+      mediaType: 'application/octet-stream',
+      key: key,
+    );
+  });
+
+  /// The same for a copy of the history. [pack] writes it to a path, sealed already.
+  Future<SealedFile> uploadSealed(
+    String conversationId,
+    Future<PackedHistory> Function(String path) pack, {
+    void Function(double part)? onProgress,
+  }) => _withFolder((folder) async {
+    final sealed = File(path.join(folder.path, 'sealed'));
+    final packed = await pack(sealed.path);
+    return SealedFile(
+      id: await _send(conversationId, sealed, onProgress),
+      name: 'history',
+      size: packed.size,
+      mediaType: 'application/octet-stream',
+      key: packed.key,
+    );
+  });
+
+  Future<String> _send(
+    String conversationId,
+    File sealed,
+    void Function(double part)? onProgress,
+  ) async {
     final sealedSize = await sealed.length();
     final id = await _api.direct.announceFile(conversationId, sealedSize);
     var sent = 0;
@@ -66,13 +97,24 @@ class SealedFiles {
       }
       rethrow;
     }
-    return SealedFile(
-      id: id,
-      name: file.name,
+    return id;
+  }
+
+  /// Loads a sealed file and runs [work] with its path. It stays sealed, and is gone after.
+  Future<T> withSealed<T>(
+    SealedFile file,
+    Future<T> Function(String path) work, {
+    void Function(double part)? onProgress,
+  }) => _withFolder((folder) async {
+    final sealed = File(path.join(folder.path, 'sealed'));
+    final size = sealedFileSize(size: file.size);
+    await _api.downloadFile(
+      file.id,
+      sealed,
       size: size,
-      mediaType: 'application/octet-stream',
-      key: key,
+      onProgress: (received) => onProgress?.call(received / size),
     );
+    return work(sealed.path);
   });
 
   /// The content of a sealed file, all in memory.

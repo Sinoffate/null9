@@ -47,7 +47,7 @@ impl Scene {
     }
 }
 
-async fn joined(host: &mut Phone, person: &Client, channel: &str) -> Phone {
+pub async fn joined(host: &mut Phone, person: &Client, channel: &str) -> Phone {
     let mut phone = Phone::new(person, channel).await;
     phone.join().await;
     host.commit().await;
@@ -254,6 +254,24 @@ async fn everyone_sees_the_same_wheel(db: PgPool) {
     let told = &s.cats.wait_for("round_changed").await["round"];
     assert_eq!(told["taken_out"], json!([started["entries"][chosen]]));
     assert_eq!((told["entries"].as_array().unwrap().len(), &told["spins"]), (2, &json!(2)));
+}
+
+#[sqlx::test]
+async fn whoever_may_not_write_has_no_wheel(db: PgPool) {
+    let s = Scene::start(db).await;
+    let entries = json!({ "entries": [{ "text": "Valheim" }, { "text": "Bingo" }] });
+    let quiet = format!("/channels/{}/overrides/members/{}", s.channel, s.bob.id);
+    let deny = json!({ "deny": ["send_messages"] });
+    s.ann.put(&quiet, deny.clone()).await.ok(204);
+    s.bob.post(&s.path("/wheel"), entries.clone()).await.ok(403);
+    s.ann.put(&quiet, json!({})).await.ok(204);
+    let round = s.bob.post(&s.path("/wheel"), entries).await.ok(201);
+    s.ann.put(&quiet, deny).await.ok(204);
+    let path = s.path(&format!("s/{}", text(&round["id"])));
+    s.bob.post(&format!("{path}/spin"), json!({})).await.ok(403);
+    // They still see it, and can end what is theirs.
+    assert_eq!(s.bob.get(&s.path("")).await.ok(200)["id"], round["id"]);
+    s.bob.delete(&path).await.ok(204);
 }
 
 /// Skips to the first news in which `is_it` is true, and answers with its round.

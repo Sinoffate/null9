@@ -9,6 +9,7 @@ import '../interfaces/scene_fonts.dart';
 import '../interfaces/scene_theme.dart';
 import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
+import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
@@ -101,24 +102,27 @@ class _Null9State extends State<Null9> {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: ReadingScope(
-          reading: reading,
-          child: StreamerScope(
-            mode: app.streamerMode,
-            child: ListenableBuilder(
-              listenable: app,
-              child: _windows(switch (widget.frame) {
-                final frame? => FramedWindow(
-                  frame: frame,
-                  interface: interface,
+        child: LiveFollowsScope(
+          follows: notifications.follows,
+          child: ReadingScope(
+            reading: reading,
+            child: StreamerScope(
+              mode: app.streamerMode,
+              child: ListenableBuilder(
+                listenable: app,
+                child: _windows(switch (widget.frame) {
+                  final frame? => FramedWindow(
+                    frame: frame,
+                    interface: interface,
+                    child: child!,
+                  ),
+                  null => child!,
+                }),
+                builder: (_, child) => ProfileScope(
+                  session: app.session,
+                  motion: settings.pictureMotion,
                   child: child!,
                 ),
-                null => child!,
-              }),
-              builder: (_, child) => ProfileScope(
-                session: app.session,
-                motion: settings.pictureMotion,
-                child: child!,
               ),
             ),
           ),

@@ -63,7 +63,7 @@ void main() {
       device: device,
       system: system,
       phone: phone,
-      connectQuiet: (_, _) => quiet.connect(),
+      connectQuiet: (_, _, {required withStreams}) => quiet.connect(),
       isInFront: () => true,
     );
     addTearDown(() {
@@ -278,7 +278,7 @@ void main() {
         device: device,
         system: system,
         phone: FakePhone(),
-        connectQuiet: (_, _) => quiet.connect(),
+        connectQuiet: (_, _, {required withStreams}) => quiet.connect(),
       );
       await pumpEventQueue();
       await hearAll([notice('n1', kind: 'moved')]);

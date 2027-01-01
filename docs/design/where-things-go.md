@@ -89,7 +89,7 @@ these, in this order:
   are listed there too, with a mark. Their home is the Streams page.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are its notes, its mods, the choice
-  to post its updates in a channel (patch day), and the journal of a campaign.
+  to post its updates in a channel (patch day), the journal of a campaign, and a map with pins.
 - **People can hide a line** for themselves, with "Arrange the app". It is then still in "Search".
   "Moderation" and "Direct messages" can't be hidden, because they say what waits for the person.
 - **"Something broke"** is also on the page of game servers, beside a server that doesn't answer.
@@ -142,8 +142,9 @@ Android it is a page. Without this, a text channel would have up to eight button
 | Files | Always in a text channel. Files, links and voice messages |
 | Tasks | Once there is one |
 | Decisions | Once there is one |
-| Counters | Once there is one, also in a voice channel |
+| Counters | Once there is one, also in a voice channel. Goals are in it too, and it is called "Goals" or "Counters and goals" by what is there |
 | Notes | Once there is one, from step 6 |
+| Costs | In a text channel, only for people on a list of [shared costs](../plans/mods-maps-and-seasons.md#who-paid-for-what). Nothing tells the others that there is one |
 | Boards | In a voice channel, once one was kept |
 
 - A voice channel without anything kept has no such button.
@@ -161,16 +162,18 @@ The box has at most four buttons: the plus, emoji, a voice message and "Send". G
 emoji. In the plus, with a line between the groups:
 
 1. Add files, Take a screenshot
-2. Make a poll, Ask for players, Find a time or a game
+2. Make a poll, Ask for players, Find a time or a game, Give away a key
 3. Add a time, Hide as a spoiler
-4. Add a task, Add a counter
+4. Keep in this channel: a group with Add a task, Add a counter, Set a goal and Write down a cost
 5. Something broke…
+
+That is 10 entries, so the plus is full. The next new one needs another group.
 
 "Find a time or a game" opens one window with two tabs: "When are you free?" and the vote on games and times. Without the
 permission to plan events it has no tabs, and is called "Find a time".
 
 What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A long paste becomes a file by
-itself, and stands above the box with "Rename" and "Keep it as text". A file that is too large for the
+itself, and stands above the box with its name to type over and "Keep it as text". A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
 
 ## Menu of a message
@@ -202,7 +205,7 @@ The page has five parts, from the top. None of them grows into another.
 | Part | What it holds |
 | --- | --- |
 | **Title** | The name, the line of what is going on, "Kept here" and the settings |
-| **One row of signs** | Timer, run timer, whose turn, who picks next, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
+| **One row of signs** | Timer, run timer, whose turn, who picks next, who is next in from the waiting list, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
 | **One large thing** | A share, a camera, watching together, a whiteboard, a game, the wheel, a pull request or a terminal. Others that are open stand as small tiles, as with several shared screens |
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
@@ -244,6 +247,9 @@ the call panel.
 | Run timer | Pick and ban | |
 
 - **A new thing to do in a call** goes here, and nowhere else.
+- **"Ready check"** has the choice to compare mods. The mods of a game on the shelf lead there too.
+- **"Split into teams"** has "Waiting list" as its second tab.
+- **"Your evenings"** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
 - **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
   both ways to play it, and bingo.
 - **Someone who streams without a call** has the same button beside the preview of their own stream, with only prediction,
@@ -271,7 +277,7 @@ The pages stand under four headings, and new features join a page that exists.
 | **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, car mode, and "Find out why it sounds bad" for when there is no call |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: easier reading, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
+| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log, "Show the tour" |
 
 The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
@@ -309,6 +315,7 @@ drawn again for each feature:
 | Several Null9 addresses at once | Each server is a tab in the top bar, whatever its address. "Add a server" adds one |
 | Forum channels | A third kind of channel, in the list like the others. The kind is chosen when a channel is made |
 | Restart notice | The shared notices at the top of the window |
+| The [first tour](main-screens.md#the-first-tour) | A small card beside what it points at, once for someone new. Nothing else points at places this way |
 
 ## For a pull request that adds a feature
 
