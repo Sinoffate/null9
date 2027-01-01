@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e settings.env ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -36,7 +36,7 @@ clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
-    rm -rf .env secrets files settings.env "$work"
+    rm -rf .env secrets files nightly settings.env "$work"
 }
 # Two network interfaces with one address, which nothing else uses.
 twins() {
@@ -168,13 +168,14 @@ echo "ok: starts with HTTPS, also when two network interfaces have the same addr
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
 echo "ok: people can see who runs the server, exactly as typed"
 
 expect "the admin API is not public" 404 "https://$site/twirp/livekit.RoomService/ListRooms"
+expect "an invite has a page to open" 200 "https://$site/invite"
 expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-a-token"
 
 keys_before=$(cat secrets/livekit-keys.yaml)
@@ -251,6 +252,34 @@ if docker compose logs | grep -q "$setup_code"; then
 fi
 echo "ok: only the setup code makes the first account, and only once"
 sign_in
+
+# The numbers have to be those of the machine, read from inside the container.
+tries=0
+until curl -s --fail --cacert "$work/ca.crt" -H "Authorization: Bearer $session" \
+    "https://$site/api/v1/health" > "$work/health"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 10 ] || { echo "FAIL: the server does not say how the machine does" >&2; exit 1; }
+    sleep 1
+done
+docker compose exec -T database df -kP /var/lib/postgresql/data | tail -n 1 > "$work/df-database"
+df -kP files | tail -n 1 > "$work/df-files"
+cat /proc/meminfo > "$work/meminfo"
+python3 -I - "$work" <<'EOF'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+health = json.loads((work / "health").read_text())
+kilobytes = dict(line.split(":") for line in (work / "meminfo").read_text().splitlines())
+machine = {"memory": int(kilobytes["MemAvailable"].split()[0]) * 1024}
+for name in ("files", "database"):
+    machine[name] = int((work / f"df-{name}").read_text().split()[3]) * 1024
+for name, free in machine.items():
+    found = (health[name] or {}).get("free")
+    # Other programs use some meanwhile.
+    if found is None or abs(found - free) > 1_000_000_000:
+        sys.exit(f"FAIL: {name} has {free} bytes free, but the server says {found}")
+EOF
+echo "ok: the server knows how full the machine is, also the disk of the database"
+
 server=$(api POST /servers id '{"name":"Test"}')
 channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')
 call=$(api POST "/channels/$channel/call" token '{}')
@@ -284,7 +313,7 @@ api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$fi
 
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > "$work/backup"
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > "$work/backup"
 tar -cf "$work/files.tar" -C files --exclude=./partial .
 rm -rf files/??
 expect "a lost file is reported as lost" 410 "https://$site/api/v1/files/$file" "$session"
@@ -309,10 +338,22 @@ restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "
 echo "ok: shared files are restored too"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
+kept_leftover=files/kept/00000000-0000-4000-8000-0000000000fe
+reported=files/kept/00000000-0000-4000-8000-0000000000fd
 stray=files/zz/$file
-mkdir -p files/ff files/zz files/partial
+mkdir -p files/ff files/zz files/partial files/kept
 echo stray > "$stray"
 echo left > "$leftover"
+echo left > "$kept_leftover"
+echo reported > "$reported"
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+    VALUES ('00000000-0000-4000-8000-000000000001', 'TEST', true, 'file', 'someone',
+        now() + interval '1 day', '', '{}');
+INSERT INTO report_files (report_id, file_id, position, name, size, kept)
+    VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000fd', 0,
+        'reported.txt', 9, true);
+EOF
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
     echo "FAIL: clear-files.sh went on without a yes" >&2
@@ -330,11 +371,14 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ -e "$kept_leftover" ] || [ ! -e "$reported" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi
 expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
+copy=$(docker compose exec -T server /null9-server report TEST file 1)
+[ "$copy" = reported ] || { echo "FAIL: a reported file could not be read, got '$copy'" >&2; exit 1; }
+echo "ok: whoever runs the machine can read a reported file"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {
@@ -346,6 +390,9 @@ if ! as_server null9 || as_server postgres; then
     exit 1
 fi
 echo "ok: the Null9 server is not the database's administrator"
+
+# shellcheck source=deploy/test_backups.sh
+. ./test_backups.sh
 
 echo "$password" | docker compose exec -T server /null9-server create-admin leaver >/dev/null
 if echo tester | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1 ||

@@ -41,7 +41,7 @@ class PersonInCall {
 
   CodeChecks get checks => session.codeChecks;
 
-  late final Caller? _caller = session.callers(channel.id)[person.userId];
+  late final Caller? _caller = session.callersIn(channel.id)[person.userId];
   late final bool isTalking = person.isTalking && !person.isMuted;
   late final bool isPriority = priority.isOne(person.userId);
   late final bool isRecording = recordings.isRecording(person.userId);
@@ -125,11 +125,12 @@ class PersonInCall {
     ].join('. ');
   }
 
-  /// The icons beside their name.
-  List<Widget> signs(BuildContext context) {
+  /// The icons beside their name, which can stand on the dark colour of the call bar.
+  List<Widget> signs(BuildContext context, {bool isOnBar = false}) {
     final palette = context.palette;
     return [
-      if (hasTrustSign) TrustIcon(trust, place: SignPlace.window),
+      if (hasTrustSign)
+        TrustIcon(trust, place: isOnBar ? SignPlace.list : SignPlace.window),
       ...closedSigns(
         isDeafened
             ? Closed.everything
@@ -137,8 +138,8 @@ class PersonInCall {
             ? Closed.microphone
             : Closed.nothing,
         isMutedByModerator: isMutedByModerator,
-        colour: palette.muted,
-        moderatorColour: palette.danger,
+        colour: isOnBar ? palette.listMuted : palette.muted,
+        moderatorColour: isOnBar ? palette.listDanger : palette.danger,
       ),
     ];
   }

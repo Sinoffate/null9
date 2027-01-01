@@ -293,3 +293,19 @@ async fn whoever_runs_the_server_can_turn_it_off(db: PgPool) {
     assert!(!two_factor::turn_off_for(&db, "ann").await.unwrap());
     sign_in(&server, None).await.ok(200);
 }
+
+#[sqlx::test]
+async fn the_servers_key_can_be_replaced(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let (app, _) = turn_on(&server.admin("ann").await).await;
+    let (old, new) = ([8; 32], [9; 32]);
+    // The wrong old key changes nothing.
+    assert_eq!(two_factor::reseal(&db, new, [7; 32]).await.unwrap(), 0);
+    assert_eq!(two_factor::reseal(&db, old, new).await.unwrap(), 1);
+    // As when it was cut short and runs again.
+    assert_eq!(two_factor::reseal(&db, old, new).await.unwrap(), 0);
+    // This server still has the old one.
+    sign_in(&server, Some(&app.code(0))).await.ok(503);
+    assert_eq!(two_factor::reseal(&db, new, old).await.unwrap(), 1);
+    sign_in(&server, Some(&app.code(0))).await.ok(200);
+}

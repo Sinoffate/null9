@@ -5,7 +5,10 @@ name: WebRTC build
 # the finished files, which app/native/webrtc/built.json names with their hashes.
 on:
   pull_request:
-    paths: ["app/native/webrtc/*.patch", ".github/workflows/webrtc-build.yml"]
+    paths:
+      - "app/native/webrtc/*.patch"
+      - "app/native/av1_frames/av1_*.h"
+      - ".github/workflows/webrtc-build.yml"
   push:
     branches: [main]
     paths: ["app/native/webrtc/built.json"]
@@ -35,7 +38,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "$ACTION" = synchronize ] && git cat-file -e "$BEFORE^{commit}" &&
-            git diff --quiet "$BEFORE" HEAD -- app/native/webrtc/*.patch .github/workflows/webrtc-build.yml
+            git diff --quiet "$BEFORE" HEAD -- app/native/webrtc/*.patch \
+              app/native/av1_frames/av1_*.h .github/workflows/webrtc-build.yml
           then
             echo "::notice::Nothing here changes the library, so the last build still counts."
           else
@@ -96,6 +100,8 @@ jobs:
           git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/no_h265.patch"
           git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/newest_opus.patch"
           git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/decoder.patch"
+          git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/av1.patch"
+          cp app/native/av1_frames/av1_frames.h app/native/av1_frames/av1_steps.h libwebrtc/src/
       - name: Make room and install the build tools
         if: matrix.system == 'linux'
         run: |

@@ -1,7 +1,8 @@
 # Direct connections
 
 How calls, messages and files between two people go straight from one device to the other, without
-passing through the Null9 server. Planned for release 0.5.0. Nothing of it is built yet. It adds to
+passing through the Null9 server. Planned for release 0.5.0. The server's part is built. The app can
+connect two devices, and nothing uses that yet. This adds to
 [direct messages](direct-messages.md): keys, codes, devices, blocking and history stay as they are there.
 [Decision 0017](decisions/0017-direct-connections.md) has the choices behind it.
 
@@ -113,7 +114,7 @@ a sign when something is missing.
 
 - **A place can stay empty** if the sender's device goes away between the steps. The server ends such a place after 30 seconds, or at once when
   a commit comes, so that nobody can hold up a removal. The others go on. The sender then sends the message again under a new number, with the same id. Whoever had it
-  already ignores the second one.
+  already ignores the second one. So this message can stand a few places apart on the two devices.
 - **The server checks for an old place** in the same lock as the next request in that conversation, not only by a timer. The number of a
   place that ended stays, and every device says `have` for it, also one that got the contents.
 - **The server saves storage, not much traffic, for text.** A place is about 200 bytes, and a short sealed message about 320. For
@@ -155,12 +156,18 @@ the server.
 | --- | --- | --- |
 | `GET /me/direct`, `PUT /me/direct` | One more field, `connect_directly`: `null` until the person chose, then `true` or `false` | |
 | `POST /conversations/{id}/signal` | `to`: a session id, `connection`: a UUID, `data`: up to 16 KB | `204`, always the same |
-| `POST /conversations/{id}/messages` | `sha256` and `size` in the place of `message` | `number`, `sent_at` |
+| `POST /conversations/{id}/messages` | `sha256` and `size` in the place of `message` | `number`, `sent_at`, or `409` with `stale` while `direct` is `false` |
 | `PUT /conversations/{id}/entries/{number}/message` | The sealed bytes. Only from the device that has that place, and only with that hash | `204`, or `409` with `stale` when the place has ended |
 
+- [The interface](direct-message-interface.md#direct-connections) has the details, and what was added when it was built.
+- `POST /files/{file}/have` says that a device has a file or doesn't want it. The server deletes the file after the last one.
+- A file is announced before the message is sealed, because its id is inside. If its contents reach the server later than the message,
+  `direct_file` on `/live` tells the devices.
 - An entry whose contents travel directly has `data: null`, `sha256` and `size`. One that ended has the kind `ended`.
 - `direct_signal` on `/live` carries `conversation_id`, `from`: a session id, `connection` and `data`. It is never stored. `POST` answers
   `204` whether or not it was passed on, so it says nothing about blocks or who is there.
+- A signal can also go to another device of the same person in that conversation, because a message goes directly only if every device
+  is connected.
 - The server passes a signal on only in a pair that is open, that both accepted, and where both have `connect_directly` on. Both
   devices must be approved. The app checks the same. At most 60, then 2 a second.
 - A conversation has `direct`: whether the server would pass signals on. It is `false` in the same way for a block, a closed pair and either
@@ -178,6 +185,14 @@ A throwaway test on 2026-12-30 in the app's own media library, `flutter_webrtc` 
 | Does the sound come back once the receiver has that key? | Yes |
 | What is sent without a key? | No packets at all |
 | Can a file go over the same connection? | Yes. 20 MB arrived whole in 4.6 seconds, and sound was decoded afterwards |
+
+An app takes only addresses in numbers from the other side, because the media library would look up a name at somebody outside.
+
+The part of the app that connects two devices, `app/lib/direct_connection/`, has shown more in its own tests, on Linux:
+
+- **WebRTC notices a break only after 5 seconds.** It then came back within 1.5 seconds once the network did. That is fine for messages. A call has to
+  notice sooner, by the sound that stops arriving, or people hear nothing for 10 seconds before it goes through the server.
+- **When UDP is blocked,** the two devices find each other over TCP if their networks let them.
 
 Not tried yet, and the first steps of the build:
 

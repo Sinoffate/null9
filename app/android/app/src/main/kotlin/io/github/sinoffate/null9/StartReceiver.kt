@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** Starts the background service with the phone and after an update, and hears its alarm. */
+/**
+ * Starts the background service with the phone and after an update, and hears its alarm and
+ * the buttons of notifications.
+ */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -15,10 +18,13 @@ class StartReceiver : BroadcastReceiver() {
                     BackgroundService.startIfWanted(context)
                 }
             }
+            // After the app was closed there is no call left that it could be about.
+            NOTICE_ACTION -> AppEngine.notices?.onAction(intent)
         }
     }
 
     companion object {
         const val WAKE = "io.github.sinoffate.null9.WAKE"
+        const val NOTICE_ACTION = "io.github.sinoffate.null9.NOTICE_ACTION"
     }
 }

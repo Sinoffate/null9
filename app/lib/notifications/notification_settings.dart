@@ -17,8 +17,10 @@ class NotificationSettings {
     this.doNotDisturb = false,
     this.hideText = false,
     this.acceptsPokes,
+    this.eventReminders,
     this.servers = const {},
     this.channels = const {},
+    this.mutes,
   });
 
   /// Reads the server's answer. It does not know [hideText].
@@ -26,8 +28,16 @@ class NotificationSettings {
     : doNotDisturb = json['do_not_disturb'] as bool,
       hideText = false,
       acceptsPokes = json['accepts_pokes'] as bool?,
+      eventReminders = json['event_reminders'] as bool?,
       servers = _levels(json['servers'] as Json),
-      channels = _levels(json['channels'] as Json);
+      channels = _levels(json['channels'] as Json),
+      mutes = switch ((json['muted_servers'], json['muted_channels'])) {
+        (final List<Object?> servers, final List<Object?> channels) => (
+          servers: servers.cast<String>().toSet(),
+          channels: channels.cast<String>().toSet(),
+        ),
+        _ => null,
+      };
 
   /// Leaves out a level that only a newer app knows.
   static Map<String, NotifyLevel> _levels(Json json) => {
@@ -43,28 +53,77 @@ class NotificationSettings {
   /// Whether others can poke this person. Null on a server that knows no pokes.
   final bool? acceptsPokes;
 
+  /// Whether this person is reminded of events that they come to. Null on a server that
+  /// knows no events.
+  final bool? eventReminders;
+
   /// Levels by server id. A server that is not listed is on [NotifyLevel.mentions].
   final Map<String, NotifyLevel> servers;
 
   /// Levels by channel id. A channel that is not listed follows its server.
   final Map<String, NotifyLevel> channels;
 
+  /// Ids of what notifies about nothing, whatever its level. Null on a server that knows no
+  /// mutes.
+  final ({Set<String> servers, Set<String> channels})? mutes;
+
+  /// Whether every channel of a server is muted at once.
+  bool isServerMuted(String serverId) =>
+      mutes?.servers.contains(serverId) ?? false;
+
+  /// Whether a channel is muted by itself.
+  bool isChannelMuted(String channelId) =>
+      mutes?.channels.contains(channelId) ?? false;
+
   NotifyLevel serverLevel(String serverId) =>
       servers[serverId] ?? NotifyLevel.mentions;
 
   NotifyLevel levelFor({required String serverId, required String channelId}) =>
-      channels[channelId] ?? serverLevel(serverId);
+      isServerMuted(serverId) || isChannelMuted(channelId)
+      ? NotifyLevel.nothing
+      : channels[channelId] ?? serverLevel(serverId);
 
   NotificationSettings copyWith({
     bool? doNotDisturb,
     bool? hideText,
     bool? acceptsPokes,
+    bool? eventReminders,
   }) => NotificationSettings(
     doNotDisturb: doNotDisturb ?? this.doNotDisturb,
     hideText: hideText ?? this.hideText,
     acceptsPokes: acceptsPokes ?? this.acceptsPokes,
+    eventReminders: eventReminders ?? this.eventReminders,
     servers: servers,
     channels: channels,
+    mutes: mutes,
+  );
+
+  NotificationSettings withServerMuted(String serverId, bool on) => _withMutes((
+    servers: _toggled(mutes?.servers, serverId, on),
+    channels: mutes?.channels ?? const {},
+  ));
+
+  NotificationSettings withChannelMuted(String channelId, bool on) =>
+      _withMutes((
+        servers: mutes?.servers ?? const {},
+        channels: _toggled(mutes?.channels, channelId, on),
+      ));
+
+  static Set<String> _toggled(Set<String>? old, String id, bool on) => {
+    for (final other in old ?? const <String>{})
+      if (other != id) other,
+    if (on) id,
+  };
+
+  NotificationSettings _withMutes(
+    ({Set<String> servers, Set<String> channels}) mutes,
+  ) => NotificationSettings(
+    doNotDisturb: doNotDisturb,
+    hideText: hideText,
+    acceptsPokes: acceptsPokes,
+    servers: servers,
+    channels: channels,
+    mutes: mutes,
   );
 
   NotificationSettings withServer(String serverId, NotifyLevel level) =>
@@ -72,8 +131,10 @@ class NotificationSettings {
         doNotDisturb: doNotDisturb,
         hideText: hideText,
         acceptsPokes: acceptsPokes,
+        eventReminders: eventReminders,
         servers: {...servers, serverId: level},
         channels: channels,
+        mutes: mutes,
       );
 
   /// A [level] of null makes the channel follow its server again.
@@ -82,12 +143,14 @@ class NotificationSettings {
         doNotDisturb: doNotDisturb,
         hideText: hideText,
         acceptsPokes: acceptsPokes,
+        eventReminders: eventReminders,
         servers: servers,
         channels: {
           for (final entry in channels.entries)
             if (entry.key != channelId) entry.key: entry.value,
           channelId: ?level,
         },
+        mutes: mutes,
       );
 }
 
@@ -105,8 +168,15 @@ abstract interface class NotificationSettingsStore {
 
   Future<void> setAcceptsPokes(bool on);
 
+  Future<void> setEventReminders(bool on);
+
   Future<void> setServer(String serverId, NotifyLevel level);
 
   /// A [level] of null makes the channel follow its server.
   Future<void> setChannel(String channelId, NotifyLevel? level);
+
+  /// Mutes every channel of a server at once, also those with a level of their own.
+  Future<void> muteServer(String serverId, bool on);
+
+  Future<void> muteChannel(String channelId, bool on);
 }

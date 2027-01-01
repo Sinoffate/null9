@@ -28,6 +28,10 @@ pub enum Purpose {
     Add(Uuid),
     /// An update of the server, from this session.
     Update(Uuid),
+    /// Starting over with private messages, from this session.
+    StartOver(Uuid),
+    /// Letting a spare server take over. It has no sessions of its own.
+    TakeOver,
 }
 
 struct Waiting<T> {

@@ -3262,11 +3262,21 @@ void main() {
         expect(releases.checks, 1);
         expect(find.text('Null9 9999.0.0 is out.'), findsOneWidget);
         await tapOn(tester, button('See'));
-        expect(find.text('Patch notes'), findsOneWidget);
         // The page names it too, with its notes, without another check.
         expect(find.text('Null9 9999.0.0 is out'), findsOneWidget);
         expect(find.text('Null9 9999.0.0 is out.'), findsNothing);
         expect(releases.checks, 1);
+        // On a phone the notes of this version are further down.
+        await tester.scrollUntilVisible(
+          find.text('Patch notes'),
+          200,
+          scrollable: find
+              .ancestor(
+                of: find.text('Null9 9999.0.0 is out'),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
       });
     }
 
@@ -4330,7 +4340,7 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
       final last = find.text('Paste a theme');
-      for (var n = 0; n < 20 && last.evaluate().isEmpty; n++) {
+      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

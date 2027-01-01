@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notifier.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/state/session.dart';
@@ -70,6 +71,20 @@ void main() {
     await notifier.start();
   });
 
+  test('no kind of notification takes the place of another', () async {
+    await notifier.tookOutOfCall();
+    await notifier.askedToWatch();
+    await notifier.askStillThere(isHeard: true);
+    await notifier.poked('Ana', '');
+    await notifier.leavingToSleep(isWholeMinute: true);
+    for (final about in HealthPart.values) {
+      await notifier.warned(
+        HealthWarning(about: about, id: about.name, level: HealthState.act),
+      );
+    }
+    expect(system.visible, hasLength(5 + HealthPart.values.length));
+  });
+
   Future<bool> shows(ArrivedMessage arrival) async {
     system.visible.clear();
     await notifier.arrived(arrival);
@@ -133,6 +148,20 @@ void main() {
       expect(await shows(_message(channel: 'other')), isFalse);
       settings.value = settings.value.withChannel('general', null);
       expect(await shows(_message()), isFalse);
+    });
+
+    test('a mute counts more than any level', () async {
+      final levels = settings.value.withChannel('general', NotifyLevel.all);
+      for (final muted in [
+        levels.withChannelMuted('general', true),
+        levels.withServerMuted('home', true),
+      ]) {
+        settings.value = muted;
+        expect(await shows(_message(mention: true)), isFalse);
+        expect(await shows(_message(thread: 't', followed: true)), isFalse);
+      }
+      settings.value = levels.withChannelMuted('other', true);
+      expect(await shows(_message()), isTrue);
     });
 
     test('do not disturb silences everything', () async {
