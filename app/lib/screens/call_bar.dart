@@ -912,7 +912,7 @@ class CallBar extends StatelessWidget {
             WhoSign(checks: session.codeChecks),
             cameraProblems,
             if (isSeen && !hasButtons) SeenSign(session: session),
-            backgroundNote,
+            if (backgroundNote.hasNews) backgroundNote,
             if (isIn &&
                 isTyping &&
                 (!maySpeak ||
@@ -995,7 +995,7 @@ class CallBar extends StatelessWidget {
             WhisperPanel(whispers: whispers, session: session),
           // Never out of sight.
           if (!isRoomy) ?recorded,
-          backgroundNote,
+          if (backgroundNote.hasNews) backgroundNote,
           ...shares,
         ];
         final roomyPart = switch ((isPhone, recorded == null)) {

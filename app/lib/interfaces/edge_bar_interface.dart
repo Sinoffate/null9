@@ -606,6 +606,11 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     final isIn = session.callChannel != null;
     void openCall() => _toggle(const _Call());
     final hasIcons = _isFolded || isLow;
+    final background = BackgroundNote(
+      session: session,
+      settings: _host.settings,
+      onChange: _host.call.changeCamera,
+    );
     Widget sign(Widget child, {bool isIcon = false}) => _isFolded || isIcon
         ? _OnlyIcon(child: child)
         : Padding(
@@ -694,14 +699,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
             _microphone(palette, (child) => sign(child, isIcon: hasIcons)),
           if (session.isCameraOn)
             sign(SeenSign(session: session), isIcon: hasIcons),
-          if (!_isFolded)
-            sign(
-              BackgroundNote(
-                session: session,
-                settings: _host.settings,
-                onChange: _host.call.changeCamera,
-              ),
-            ),
+          if (background.hasNews && !_isFolded) sign(background),
           for (final control in callControls(
             _host.call,
             session,

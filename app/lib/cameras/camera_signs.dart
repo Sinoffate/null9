@@ -58,8 +58,8 @@ class SeenSign extends StatelessWidget {
   }
 }
 
-/// Why nobody sees this person while their camera is on, and what they can do. Empty while
-/// others see them.
+/// Why nobody sees this person while their camera is on, and what they can do. Leave it out
+/// unless it [hasNews], because an empty one still takes the gap between two lines.
 class BackgroundNote extends StatelessWidget {
   const BackgroundNote({
     super.key,
@@ -74,25 +74,23 @@ class BackgroundNote extends StatelessWidget {
   /// Shows the person their own picture, where they can choose something else.
   final VoidCallback? onChange;
 
+  bool get hasNews =>
+      session.isCameraOn &&
+      switch (session.calls.cameras.background) {
+        BackgroundState.runs || BackgroundState.starting => false,
+        BackgroundState.tooSlow || BackgroundState.stopped => true,
+      };
+
   @override
   Widget build(BuildContext context) {
+    if (!hasNews) return const SizedBox.shrink();
     final cameras = session.calls.cameras;
-    if (!session.isCameraOn) return const SizedBox.shrink();
     final name = nameOfBehind(settings.behindMe);
-    final (title, text) = switch (cameras.background) {
-      BackgroundState.runs || BackgroundState.starting => (null, ''),
-      BackgroundState.tooSlow => (
-        "The $name can't keep up",
-        'Your picture comes back with it.',
-      ),
-      BackgroundState.stopped => (
-        'The $name has stopped',
-        'Nobody sees you until it works again.',
-      ),
-    };
-    if (title == null) return const SizedBox.shrink();
-    final palette = context.palette;
     final hasStopped = cameras.background == BackgroundState.stopped;
+    final (title, text) = hasStopped
+        ? ('The $name has stopped', 'Nobody sees you until it works again.')
+        : ("The $name can't keep up", 'Your picture comes back with it.');
+    final palette = context.palette;
     const change = Text('Change it', textAlign: TextAlign.center);
     return Semantics(
       container: true,
