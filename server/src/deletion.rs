@@ -71,7 +71,8 @@ pub async fn look_up(db: &PgPool, username: &str) -> Result<Summary> {
         "SELECT id, password_hash,
              (SELECT count(*) FROM messages WHERE author_id = u.id AND deleted_at IS NULL)
                  AS messages,
-             (SELECT count(*) FROM files WHERE uploader_id = u.id) AS files,
+             (SELECT count(*) FROM files WHERE uploader_id = u.id AND in_backup IS NULL)
+                 AS files,
              (SELECT count(*) FROM reactions WHERE user_id = u.id) AS reactions,
              ARRAY(SELECT name FROM servers WHERE owner_id = u.id ORDER BY name) AS owns
          FROM users u WHERE username = $1",

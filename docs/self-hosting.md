@@ -698,6 +698,9 @@ NULL9_MAX_PERSON_FILES_GB=2
 NULL9_MAX_FILES_GB=10
 ```
 
+The locked backup of someone's private messages can take up to 500 MB more, or 1 GB for a moment
+while an app replaces it. It counts in the space for all, not in that for each person.
+
 If another web proxy is in front, it may have an upload limit of its own.
 
 The emoji that people add to a server are in the database, with 50 MB for each server. The

@@ -79,6 +79,7 @@ pub mod own_login;
 mod permissions;
 mod phones;
 mod picks;
+mod picture_words;
 mod pins;
 mod place_roles;
 mod planned;
@@ -151,6 +152,7 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    rings: direct::Rings,
     signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
@@ -225,6 +227,7 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            rings: direct::Rings::default(),
             signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
@@ -600,6 +603,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))
         .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/post", delete(planned::remove_post))
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
@@ -625,10 +629,22 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route(
+            "/files/{file}/words",
+            get(picture_words::show).put(picture_words::set).delete(picture_words::remove),
+        )
         .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
+        .route(
+            "/me/direct/backup",
+            get(direct::show_backup)
+                .put(direct::replace_backup)
+                .delete(direct::delete_backup)
+                .layer(direct::backup_body_limit()),
+        )
+        .route("/me/direct/backup/parts", post(direct::announce_part))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
         .route("/me/direct/devices/{session}/approve", post(direct::approve))
@@ -650,7 +666,13 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
-        .route("/conversations/{conversation}/files", post(direct::announce_file));
+        .route("/conversations/{conversation}/files", post(direct::announce_file))
+        .route("/conversations/{conversation}/call", post(direct::join_call))
+        .route("/conversations/{conversation}/call/decline", post(direct::decline_call))
+        .route("/conversations/{conversation}/call/have", post(direct::have_call))
+        .route("/conversations/{conversation}/share", post(direct::share_in_call))
+        .route("/conversations/{conversation}/share-voice", post(direct::share_voice_in_call))
+        .route("/conversations/{conversation}/watch", post(direct::watch_in_call));
     Router::new()
         .route("/healthz", get(health))
         .nest("/api/v1", api)
@@ -663,6 +685,10 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route(
+            "/api/v1/me/direct/backup/parts/{part}/content",
+            get(direct::download_part).put(direct::upload_part),
+        )
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route(
             "/api/v1/servers/{server}/sound-packs",

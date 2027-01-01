@@ -166,7 +166,7 @@ impl Device {
     }
 
     /// Someone's next device, which this one lets in.
-    async fn approve(&mut self, client: Client) -> Device {
+    pub async fn approve(&mut self, client: Client) -> Device {
         let mut new = Device::new(client).await;
         new.publish(5).await;
         new.client.post("/me/direct/ask", Value::Null).await.ok(204);
@@ -311,7 +311,7 @@ impl Device {
     }
 
     /// A commit of every open proposal, and of these that are written out.
-    fn commit(&mut self, id: &str, add: &Value, remove: &[Identity]) -> Value {
+    pub fn commit(&mut self, id: &str, add: &Value, remove: &[Identity]) -> Value {
         let mut body = self.stands(id);
         let add = self.packages(add);
         let places: Vec<LeafNodeIndex> = remove.iter().map(|who| self.place(id, *who)).collect();
@@ -340,7 +340,7 @@ impl Device {
     }
 
     /// Sends a commit of its own, and uses it if it was taken.
-    async fn send_commit(&mut self, id: &str, body: Value) -> Reply {
+    pub async fn send_commit(&mut self, id: &str, body: Value) -> Reply {
         let reply = self.client.post(&format!("/conversations/{id}/commits"), body).await;
         let group = self.groups.get_mut(id).unwrap();
         if reply.status == 200 {
@@ -359,13 +359,13 @@ impl Device {
     }
 
     /// Uses every open proposal, and adds everyone that waits and that it may add.
-    async fn add_waiting(&mut self, id: &str) -> Reply {
+    pub async fn add_waiting(&mut self, id: &str) -> Reply {
         let devices = self.packages_for(id, &[]).await.ok(200)["devices"].clone();
         let body = self.commit(id, &devices, &[]);
         self.send_commit(id, body).await
     }
 
-    async fn leave(&mut self, id: &str) -> Reply {
+    pub async fn leave(&mut self, id: &str) -> Reply {
         let mut body = self.stands(id);
         let group = self.groups.get_mut(id).unwrap();
         let proposal = group.leave_group(&self.provider, &self.signer).unwrap();
@@ -399,11 +399,11 @@ pub async fn setup(db: PgPool) -> Setup {
     Setup { server, id, ann, tess }
 }
 
-async fn accept(device: &Device, id: &str) {
+pub async fn accept(device: &Device, id: &str) {
     device.client.post(&format!("/conversations/{id}/accept"), Value::Null).await.ok(204);
 }
 
-async fn next_of(live: &mut Live, kind: &str) -> Value {
+pub async fn next_of(live: &mut Live, kind: &str) -> Value {
     loop {
         let message = live.next().await;
         if message["type"] == kind {
@@ -413,7 +413,7 @@ async fn next_of(live: &mut Live, kind: &str) -> Value {
 }
 
 /// Waits for something that the server does by itself.
-async fn wait_until(mut is_done: impl AsyncFnMut() -> bool) {
+pub async fn wait_until(mut is_done: impl AsyncFnMut() -> bool) {
     for _ in 0..200 {
         if is_done().await {
             return;
@@ -423,7 +423,7 @@ async fn wait_until(mut is_done: impl AsyncFnMut() -> bool) {
     panic!("it did not happen");
 }
 
-async fn count(db: &PgPool, table: &str) -> i64 {
+pub async fn count(db: &PgPool, table: &str) -> i64 {
     let query = sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
     sqlx::query_scalar(query).fetch_one(db).await.unwrap()
 }
@@ -1239,7 +1239,7 @@ async fn restore_backup(db: &PgPool) {
     .fetch_all(db)
     .await
     .unwrap();
-    assert_eq!(tables.len(), 8);
+    assert_eq!(tables.len(), 10);
     let empty = format!("TRUNCATE {} CASCADE; DELETE FROM sessions", tables.join(", "));
     sqlx::raw_sql(sqlx::AssertSqlSafe(empty)).execute(db).await.unwrap();
 }
@@ -1330,6 +1330,8 @@ async fn files_belong_to_the_conversation(db: PgPool) {
     body["file_ids"] = json!([file]);
     assert_eq!(code(desk.send(&id, body.clone()).await, 400), "invalid");
     assert_eq!(ann.upload(&file, b"12345".to_vec()).await, 204);
+    // The words in a private picture are never for the server.
+    ann.put(&format!("/files/{file}/words"), json!({ "words": "x" })).await.ok(404);
     tess.get(&format!("/files/{file}")).await.ok(404);
     desk.send(&id, body.clone()).await.ok(200);
     // Once is enough.
@@ -1991,4 +1993,189 @@ async fn a_file_goes_once_every_device_has_it(db: PgPool) {
     age(31).await;
     clean().await;
     assert_eq!(count(&db, "files").await, 0);
+}
+
+const BACKUP: &str = "/me/direct/backup";
+
+/// Announces and uploads one part.
+async fn part(client: &Client, contents: &[u8]) -> String {
+    let made = client.post("/me/direct/backup/parts", json!({ "size": contents.len() })).await;
+    let id = text(&made.ok(201)["id"]);
+    assert_eq!(upload_part(client, &id, contents).await, 204);
+    id
+}
+
+async fn upload_part(client: &Client, id: &str, contents: &[u8]) -> u16 {
+    let request = client.raw(reqwest::Method::PUT, &format!("{BACKUP}/parts/{id}/content"));
+    request.body(contents.to_vec()).send().await.unwrap().status().as_u16()
+}
+
+async fn load_part(client: &Client, id: &str) -> (u16, Vec<u8>) {
+    let request = client.raw(reqwest::Method::GET, &format!("{BACKUP}/parts/{id}/content"));
+    let reply = request.send().await.unwrap();
+    (reply.status().as_u16(), reply.bytes().await.unwrap().to_vec())
+}
+
+async fn index(client: &Client, replaces: u64, index: &str, parts: &[&String]) -> Reply {
+    let body = json!({ "replaces": replaces, "index": base64(index), "parts": parts });
+    client.put(BACKUP, body).await
+}
+
+/// A backup with one part, and another part that no index names.
+pub async fn back_up(device: &Device) {
+    let first = part(&device.client, b"sealed").await;
+    index(&device.client, 0, "sealed too", &[&first]).await.ok(200);
+    part(&device.client, b"next").await;
+}
+
+#[sqlx::test]
+async fn a_locked_backup_is_there_for_its_owner_alone(db: PgPool) {
+    let Setup { mut server, ann, tess, .. } = setup(db.clone()).await;
+    let new = server.sign_in("ann").await;
+    let bodies = json!({ "replaces": 0, "index": base64("x"), "parts": [] });
+    // Only an approved device may do any of it.
+    let id = Uuid::new_v4();
+    for reply in [
+        new.get(BACKUP).await,
+        new.post(&format!("{BACKUP}/parts"), json!({ "size": 5 })).await,
+        new.put(BACKUP, bodies).await,
+        new.delete(BACKUP).await,
+    ] {
+        assert_eq!(code(reply, 403), "not_approved");
+    }
+    assert_eq!(upload_part(&new, &id.to_string(), b"12345").await, 403);
+    assert_eq!(load_part(&new, &id.to_string()).await.0, 403);
+
+    Device::first(ann.clone()).await;
+    Device::first(tess.clone()).await;
+    ann.get(BACKUP).await.ok(404);
+    let one = part(&ann, b"part one").await;
+    let two = part(&ann, b"part two!").await;
+    assert_eq!(index(&ann, 0, "index", &[&one, &two]).await.ok(200), json!({ "version": 1 }));
+    let shown = ann.get(BACKUP).await.ok(200);
+    assert_eq!((&shown["version"], &shown["index"]), (&json!(1), &base64("index")));
+    assert_eq!(shown["size"], 5 + 8 + 9);
+    assert_eq!(load_part(&ann, &one).await, (200, b"part one".to_vec()));
+    // Doing it twice is fine, and changes nothing.
+    assert_eq!(upload_part(&ann, &one, b"something").await, 204);
+    assert_eq!(load_part(&ann, &one).await, (200, b"part one".to_vec()));
+
+    // Nobody else gets to it, and it is no file like the others.
+    tess.get(BACKUP).await.ok(404);
+    assert_eq!(load_part(&tess, &one).await.0, 404);
+    assert_eq!(upload_part(&tess, &one, b"part one").await, 404);
+    assert_eq!(code(index(&tess, 0, "mine", &[&one]).await, 400), "invalid");
+    for client in [&ann, &tess] {
+        client.get(&format!("/files/{one}")).await.ok(404);
+        client.delete(&format!("/files/{one}")).await.ok(404);
+        assert_eq!(client.upload(&one, b"part one".to_vec()).await, 404);
+    }
+    let (_, channel) = ann.create_server().await;
+    ann.post_message(&channel, json!({ "file_ids": [one] })).await.ok(400);
+
+    // Whoever is second has to look first.
+    assert_eq!(code(index(&ann, 0, "other", &[&two]).await, 409), "stale");
+    let three = part(&ann, b"3").await;
+    let waiting = part(&ann, b"for later").await;
+    assert_eq!(code(index(&ann, 1, "x", &[&two, &two]).await, 400), "invalid");
+    assert_eq!(code(index(&ann, 1, "x", &[&two, &id.to_string()]).await, 400), "invalid");
+    assert_eq!(ann.get(BACKUP).await.ok(200), shown);
+    assert_eq!(index(&ann, 1, "new", &[&two, &three]).await.ok(200)["version"], 2);
+    assert_eq!(load_part(&ann, &one).await.0, 404);
+    for part in [&two, &three, &waiting] {
+        assert_eq!(load_part(&ann, part).await.0, 200);
+    }
+
+    // After a day, only what the index names is still there.
+    sqlx::query("UPDATE files SET created_at = now() - interval '2 days'")
+        .execute(&db)
+        .await
+        .unwrap();
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    assert_eq!(count(&db, "files").await, 2);
+    assert_eq!(load_part(&ann, &waiting).await.0, 404);
+    server.stop().await;
+    let server = TestServer::start(db.clone()).await;
+    let ann = ann.on(&server);
+
+    // Turned off, and on again. An app that still holds the old one can't replace the new one.
+    part(&ann, b"never used").await;
+    ann.delete(BACKUP).await.ok(204);
+    ann.get(BACKUP).await.ok(404);
+    assert_eq!(count(&db, "files").await, 0);
+    assert_eq!(code(index(&ann, 2, "old", &[]).await, 409), "stale");
+    assert_eq!(index(&ann, 0, "again", &[]).await.ok(200)["version"], 4);
+    ann.delete(BACKUP).await.ok(204);
+}
+
+/// The tidying and a new index can want the same part at the same moment.
+#[sqlx::test]
+async fn no_index_names_a_part_that_is_being_deleted(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    Device::first(ann.clone()).await;
+    let gone = part(&ann, b"gone").await;
+    let mut tidying = db.begin().await.unwrap();
+    sqlx::query("DELETE FROM files").execute(&mut *tidying).await.unwrap();
+    let parts = [&gone];
+    let (reply, ()) = tokio::join!(index(&ann, 0, "x", &parts), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tidying.commit().await.unwrap();
+    });
+    assert_eq!(code(reply, 400), "invalid");
+
+    let used = part(&ann, b"used").await;
+    let old = "UPDATE files SET created_at = now() - interval '2 days'";
+    sqlx::query(old).execute(&db).await.unwrap();
+    let mut using = db.begin().await.unwrap();
+    sqlx::query("UPDATE files SET in_backup = true").execute(&mut *using).await.unwrap();
+    // It doesn't wait either.
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    using.commit().await.unwrap();
+    assert_eq!(load_part(&ann, &used).await.0, 200);
+}
+
+#[sqlx::test]
+async fn a_locked_backup_has_limits_of_its_own(db: PgPool) {
+    // 200,000 bytes for each person's files, and 250,000 for everyone's together.
+    let server = TestServer::start_with_space(db.clone(), 100_000).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    Device::first(ann.clone()).await;
+    let announce =
+        async |size: i64| ann.post(&format!("{BACKUP}/parts"), json!({ "size": size })).await;
+    announce(0).await.ok(400);
+    announce(50_000_001).await.ok(400);
+    // It takes nothing from the space for files, but the disk is there for both.
+    for _ in 0..2 {
+        ann.announce(&channel, "a", 100_000).await;
+    }
+    let part = part(&ann, &[7; 40_000]).await;
+    announce(10_001).await.ok(409);
+
+    let sized = async |bytes: i64, waits: bool| {
+        sqlx::query("UPDATE files SET size = $1, in_backup = NOT $2 WHERE in_backup IS NOT NULL")
+            .bind(bytes)
+            .bind(waits)
+            .execute(&db)
+            .await
+            .unwrap();
+    };
+    sized(499_999_999, true).await;
+    assert_eq!(code(announce(2).await, 409), "full");
+    // Those in the index leave room for a whole new backup.
+    sized(500_000_000, false).await;
+    assert_ne!(code(announce(2).await, 409), "full");
+    index(&ann, 0, "x", &[&part]).await.ok(200);
+    sized(500_000_001, true).await;
+    assert_eq!(code(index(&ann, 1, "x", &[&part]).await, 409), "full");
+
+    let large = "x".repeat(1_000_001);
+    assert_eq!(code(index(&ann, 1, &large, &[]).await, 400), "invalid");
+    index(&ann, 1, &large[1..], &[]).await.ok(200);
+    let mut last = 0;
+    for _ in 0..10 {
+        last = index(&ann, 0, "x", &[]).await.status;
+    }
+    assert_eq!(last, 429);
 }

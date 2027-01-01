@@ -1164,6 +1164,10 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('DELETE', '/events/$eventId');
 
   @override
+  Future<void> removeEventPost(String eventId) =>
+      _ask('DELETE', '/events/$eventId/post');
+
+  @override
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing}) =>
       readAnswer(
         _ask('PUT', '/events/$eventId/answer', body: {'coming': isComing}),

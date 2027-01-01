@@ -278,7 +278,8 @@ pub async fn account_closes(db: &mut PgConnection, user: Uuid) -> Result<()> {
         "UPDATE direct_entries SET kind = 'erased', user_id = NULL, session_id = NULL,
              nonce = NULL, data = '', sha256 = NULL, size = NULL, file_ids = '{}'
          WHERE user_id = $1 AND kind = 'message'",
-        "DELETE FROM files WHERE uploader_id = $1 AND conversation_id IS NOT NULL",
+        "DELETE FROM files WHERE uploader_id = $1 AND channel_id IS NULL",
+        "DELETE FROM locked_backups WHERE user_id = $1",
         "DELETE FROM conversations c USING conversation_people p
          WHERE p.conversation_id = c.id AND p.user_id = $1 AND c.kind <> 'group'",
         "DELETE FROM conversation_people WHERE user_id = $1",
@@ -317,6 +318,7 @@ pub async fn clean_up(db: &PgPool) -> sqlx::Result<()> {
          WHERE welcome IS NOT NULL AND added_at < now() - interval '30 days'",
         "DELETE FROM direct_handouts WHERE made_at < now() - interval '10 minutes'",
         "DELETE FROM direct_key_packages WHERE expires_at < now()",
+        "DELETE FROM direct_missed_calls WHERE called_at < now() - interval '30 days'",
         // Copies of the history for a new device.
         "DELETE FROM files f USING conversations c WHERE c.id = f.conversation_id
              AND c.kind = 'own' AND f.created_at < now() - interval '7 days'",

@@ -1161,6 +1161,7 @@ void main() {
       'people': ['u2', 'u1'],
       'reminder': true,
       'may_change': true,
+      'post': {'channel_id': 'c2', 'seq': 7, 'may_remove': true},
     };
     answer = (request, _) => request.method == 'DELETE'
         ? reply(request, 204)
@@ -1172,6 +1173,8 @@ void main() {
     expect(read.oldStartsAt?.toUtc(), DateTime.utc(2027, 1, 8, 19));
     expect(read.people, ['u2', 'u1']);
     expect(read.isComing, isTrue);
+    expect((read.post!.channelId, read.post!.seq), ('c2', 7));
+    expect(read.post!.mayRemove, isTrue);
     final plan = EventPlan(
       title: 'Raid',
       startsAt: read.startsAt,
@@ -1179,6 +1182,16 @@ void main() {
     );
     await api.planEvent('s1', plan, nonce: 'n1');
     await api.changeEvent('e1', plan);
+    await api.changeEvent(
+      'e1',
+      EventPlan(
+        title: 'Raid',
+        startsAt: read.startsAt,
+        channelId: 'c1',
+        setsPost: true,
+      ),
+    );
+    await api.removeEventPost('e1');
     await api.callOffEvent('e1');
     await api.answerEvent('e1', isComing: true);
     await api.setEventReminder('e1', on: false);
@@ -1196,6 +1209,9 @@ void main() {
         ('GET', '/api/v1/servers/s1/events', 'null'),
         ('POST', '/api/v1/servers/s1/events', '${{...sent, 'nonce': 'n1'}}'),
         ('PUT', '/api/v1/events/e1', '$sent'),
+        // Null takes it away, and left out it stays.
+        ('PUT', '/api/v1/events/e1', '${{...sent, 'post_in': null}}'),
+        ('DELETE', '/api/v1/events/e1/post', 'null'),
         ('DELETE', '/api/v1/events/e1', 'null'),
         ('PUT', '/api/v1/events/e1/answer', '{coming: true}'),
         ('PUT', '/api/v1/events/e1/reminder', '{on: false}'),

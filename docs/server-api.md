@@ -818,7 +818,7 @@ or name of a person.
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
 | `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
-| `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
+| `event_changed`, `event_called_off`, `event_post_removed` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
 | `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
@@ -1495,6 +1495,9 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+  It also looks at the [words in pictures](#words-in-pictures). The text and each picture are searched
+  on their own, so words from two of them don't add up. `found_in_pictures` in the answer has the ids of the files
+  whose words match, also when the text matches too.
 
 ### Polls
 
@@ -1922,6 +1925,9 @@ whoever runs the machine stay whole until their end date.
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel` |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
+| `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
+| `GET /files/{file}/words` | | `view_channel` |
+| `DELETE /files/{file}/words` | | Having sent it, and `view_channel` |
 
 To share a file:
 
@@ -1932,7 +1938,8 @@ To share a file:
 3. Send a message with the id in `file_ids`, up to 10 for each message. `body` may then
    be left out.
 
-- A message lists its `files`, each with `id`, `name` and `size`.
+- A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
+  [words](#words-in-pictures) to ask for.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -1944,6 +1951,24 @@ To share a file:
 
 Files in [private messages](#private-messages) work the same, with a few
 [differences](direct-message-interface.md#files).
+
+### Words in pictures
+
+The app can read the words in a picture on the person's own device, and give them to the server
+before it sends the message. Search then finds the picture. The server never reads a picture itself.
+
+- `PUT` takes plain text with line breaks, up to 8,000 characters for each picture. Cut longer text at a
+  word. Empty text takes the words out again. Signs that nobody can see are left out.
+- Once the picture is sent, its words can't change, and `PUT` answers `404`. Whoever sent it can still take
+  them out with `DELETE`. Then the message arrives again as `message_updated`.
+- Without words, or if `PUT` fails, send the picture anyway. A server from before this answers `404`.
+- `GET` answers with `words`, for anyone who can see the picture, or `404` if there are none.
+- **They are for searching and for screen readers only.** Programs misread, and a changed app can send
+  other words. So show the picture with them, and show them as plain text without links. They mention
+  and notify nobody, are not in the message or what arrives live, and never go to the host's [own AI](own-ai.md).
+- File names and paths are found whole and in parts: `services` finds `/registry/services`.
+- They go with the picture. In a private message they belong inside the sealed message, so the server
+  refuses them there.
 
 ## Tournaments
 
@@ -2021,7 +2046,8 @@ limit.
 - An app that never sends key packages, such as one of 0.4, gets none of it: no live message, no notice,
   and nobody can write to it.
 - It needs `NULL9_CALL_SIGNING_KEY`, like calls. Without it, the answer is `503`.
-- The locked backup and calls from a conversation are not built yet.
+- The locked backup is not built yet. [Calls from a conversation](direct-message-interface.md#calls) are built here, and
+  not in the app.
 
 ### Blocked people
 
@@ -2170,9 +2196,10 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `post_in`?, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
 | `PUT /events/{event}` | The same without `nonce` and `from_message` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
+| `DELETE /events/{event}/post` | | Having planned it, `make_events`, or `manage_messages` in the text channel |
 | `PUT /events/{event}/answer` | `coming` | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
 
@@ -2198,7 +2225,8 @@ An event looks like this:
   "people": ["<user id>"],
   "reminder": true,
   "may_change": false,
-  "is_stream": false
+  "is_stream": false,
+  "post": { "channel_id": "<text channel id>", "seq": 1042, "may_remove": false }
 }
 ```
 
@@ -2245,6 +2273,22 @@ what is said above holds for it too, apart from this:
   them away by itself.
 - An app shows those of the next two weeks on the page with the streams. "Remind me" there is
   `PUT /events/{event}/answer`.
+
+### Posting an event in a text channel
+
+`post_in` puts the event into a text channel. That needs `send_messages` there, and slow mode counts
+it as a message. The app shows a card at the place that `seq` has among the messages.
+
+- **It is not a message.** No page of messages, search, pin, thread or notification has it, so none
+  of them can give it to someone who can't see the event's voice channel. Nobody can answer it or react
+  to it, and older apps don't show it.
+- `post` is `null` for an event that is in no text channel, and for someone who can't see that channel.
+- In a `PUT`, `post_in` can be left out for no change, or `null` to take the card away. Another channel
+  moves the card there, after everything that was written before. Other changes keep its place.
+- `DELETE` takes only the card away. Doing that to someone else's event goes into the log.
+- `unread` of the channel doesn't count the card. An app adds those after `read_seq` from the list of
+  events. [Reading](#messages) the channel up to the `seq` of a card works as for a message.
+- The card goes when the event leaves the list, and when either channel is deleted.
 
 ### Notices about events
 
@@ -3270,7 +3314,7 @@ nobody else, not even the person themselves:
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji added by one person | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
-| Files announced by one person | 50, then 1 a second |
+| Files announced by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |

@@ -106,9 +106,13 @@ pub struct Limits {
     /// From the first person, for the devices of the second.
     key_packages: Bucket<(Uuid, Uuid)>,
     new_key_packages: Bucket<Uuid>,
+    rings: Bucket<Uuid>,
+    /// From this person, in this conversation.
+    rings_in_one: Bucket<(Uuid, Uuid)>,
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     signals: Bucket<Uuid>,
+    backups: Bucket<Uuid>,
     direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
@@ -182,9 +186,12 @@ impl Default for Limits {
             direct_commits: Bucket::new(200.0, 1.0),
             key_packages: Bucket::new(10.0, 1.0 / 3600.0),
             new_key_packages: Bucket::new(20.0, 0.1),
+            rings: Bucket::new(10.0, 1.0 / 60.0),
+            rings_in_one: Bucket::new(5.0, 1.0 / 60.0),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             // Each address that a device finds can be one.
             signals: Bucket::new(60.0, 2.0),
+            backups: Bucket::new(10.0, 1.0 / 300.0),
             // Everyone whom this person writes with may be told.
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
@@ -377,6 +384,12 @@ impl Limits {
         self.temporary_channels.take(user)
     }
 
+    /// For a private call, which rings on every device of the others.
+    pub fn ring(&self, user: Uuid, conversation: Uuid) -> Result<()> {
+        self.rings_in_one.take((user, conversation))?;
+        self.rings.take(user)
+    }
+
     pub fn move_in(&self, user: Uuid) -> Result<()> {
         self.move_ins.take(user)
     }
@@ -466,6 +479,11 @@ impl Limits {
     /// Everyone whom this person writes with is warned about it.
     pub fn start_over(&self, user: Uuid) -> Result<()> {
         self.start_over.take(user)
+    }
+
+    /// Changing or deleting the locked backup.
+    pub fn backup(&self, user: Uuid) -> Result<()> {
+        self.backups.take(user)
     }
 
     pub fn direct_settings(&self, user: Uuid) -> Result<()> {

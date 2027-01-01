@@ -44,6 +44,7 @@ pub const FILES_PER_MESSAGE: usize = 10;
 /// Files one person may have announced or uploaded without sending them yet.
 const WAITING_PER_PERSON: i64 = 20;
 const UPLOADS_PER_PERSON: usize = 5;
+const LARGEST_BACKUP_PART: i64 = 50_000_000;
 const STALLED: Duration = Duration::from_secs(30);
 
 /// A file as it appears in a message.
@@ -52,6 +53,10 @@ pub struct File {
     pub id: Uuid,
     pub name: String,
     pub size: i64,
+    /// Whether it is a picture with words that the app can ask for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[sqlx(default)]
+    pub has_words: bool,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +158,15 @@ pub enum Place {
     Channel(Uuid),
     /// Sealed, and without a name.
     Conversation(Uuid),
+    /// A sealed part of someone's locked backup, also without a name.
+    Backup,
+}
+
+/// Which files a request is for. The parts of a backup have addresses of their own.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Shared,
+    BackupPart,
 }
 
 /// Reserves space for a file, so that a full disk shows up before the upload.
@@ -228,6 +242,7 @@ pub async fn reserve(
     let (channel_id, conversation_id, most) = match place {
         Place::Channel(id) => (Some(id), None, config.max_file_bytes),
         Place::Conversation(id) => (None, Some(id), sealed_size(config.max_file_bytes)),
+        Place::Backup => (None, None, LARGEST_BACKUP_PART),
     };
     text::at_most("The file size in bytes", size, most)?;
     deletion::hold_off(db, caller.user_id).await?;
@@ -239,16 +254,20 @@ pub async fn reserve(
                  SELECT coalesce(sum(size), 0)::bigint FROM (
                      SELECT DISTINCT file_id, size FROM report_files k
                      WHERE k.kept AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id)) kept),
-             coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
-             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct) FROM files",
+             coalesce(sum(size) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL), 0)::bigint,
+             count(*) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
+                 AND message_id IS NULL AND NOT sent_direct)
+         FROM files",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *db)
     .await?;
-    if waiting >= WAITING_PER_PERSON {
+    let is_part = matches!(place, Place::Backup);
+    if is_part {
+        direct::check_backup_space(db, caller.user_id, size).await?;
+    } else if waiting >= WAITING_PER_PERSON {
         return Err(Error::Conflict("Send or cancel the files you already added first."));
-    }
-    if own.saturating_add(size) > config.max_person_bytes {
+    } else if own.saturating_add(size) > config.max_person_bytes {
         return Err(Error::Conflict("You have used all the space you have for files here."));
     }
     // An upload that was cancelled still takes up space until it has stopped.
@@ -265,8 +284,8 @@ pub async fn reserve(
         return Err(Error::Conflict("This server has no space left for files."));
     }
     let file = sqlx::query_as(
-        "INSERT INTO files (id, channel_id, conversation_id, uploader_id, name, size)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, size",
+        "INSERT INTO files (id, channel_id, conversation_id, uploader_id, name, size, in_backup)
+         VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN false END) RETURNING id, name, size",
     )
     .bind(Uuid::now_v7())
     .bind(channel_id)
@@ -274,6 +293,7 @@ pub async fn reserve(
     .bind(caller.user_id)
     .bind(name)
     .bind(size)
+    .bind(is_part)
     .fetch_one(db)
     .await?;
     Ok(file)
@@ -292,12 +312,24 @@ pub async fn upload(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<StatusCode> {
-    let store = store(&app)?;
+    take(&app, caller, id, Kind::Shared, request).await
+}
+
+pub async fn take(
+    app: &App,
+    caller: Caller,
+    id: Uuid,
+    kind: Kind,
+    request: Request,
+) -> Result<StatusCode> {
+    let store = store(app)?;
     let size: i64 = sqlx::query_scalar(
-        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL",
+        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
+             AND (in_backup IS NOT NULL) = $3",
     )
     .bind(id)
     .bind(caller.user_id)
+    .bind(kind == Kind::BackupPart)
     .fetch_one(&app.db)
     .await?;
     let arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
@@ -416,7 +448,6 @@ pub async fn download(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response> {
-    let store = store(&app)?;
     let mut db = app.db.acquire().await?;
     let (channel_id, conversation_id, name, sent, uploader_id): (
         Option<Uuid>,
@@ -427,7 +458,7 @@ pub async fn download(
     ) = sqlx::query_as(
         "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
              uploader_id
-         FROM files WHERE id = $1 AND uploaded",
+         FROM files WHERE id = $1 AND uploaded AND in_backup IS NULL",
     )
     .bind(id)
     .fetch_one(&mut *db)
@@ -444,7 +475,13 @@ pub async fn download(
         return Err(Error::NotFound);
     }
     drop(db);
-    let name = if name.is_empty() { id.to_string() } else { name };
+    serve(&app, id, &name, request).await
+}
+
+/// Whether the person may have it has to be checked already.
+pub async fn serve(app: &App, id: Uuid, name: &str, request: Request) -> Result<Response> {
+    let store = store(app)?;
+    let name = if name.is_empty() { id.to_string() } else { name.to_owned() };
 
     // Handles requests for part of a file, so that a download can resume.
     let served = ServeFile::new(store.path(id)).try_call(request).await;
@@ -493,7 +530,7 @@ pub fn wake_remover(app: &App) {
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let store = store(&app)?;
     let cancelled =
-        sqlx::query("DELETE FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL")
+        sqlx::query("DELETE FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND in_backup IS NULL")
             .bind(id)
             .bind(caller.user_id)
             .execute(&app.db)

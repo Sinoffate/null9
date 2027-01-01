@@ -10,10 +10,11 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
-    direct::Device,
+    direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
     free_times,
+    keys::Phone,
     looks::banner,
     picks,
     planned::{make, plan},
@@ -50,6 +51,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("decisions.marked_by", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
+    ("direct_missed_calls.from_id", "goes with the row"),
     ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
@@ -72,6 +74,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("login_ties.subject", "goes with the row"),
     ("login_ties.user_id", "goes with the row"),
     ("log.actor_id", "emptied"),
@@ -89,6 +92,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("picks.choice", "goes with the row"),
     ("picks.user_id", "goes with the row"),
+    ("picture_words.search", "follows the words"),
+    ("picture_words.words", "goes with the picture"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("poll_answers.text", "goes with their poll"),
@@ -156,7 +161,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 
 /// Columns that say nothing about a person, or nothing without one from the list above in
 /// the same row. `call_groups.state` names the people in a call, in a form that this test
-/// cannot search. It has a test of its own in `keys.rs`. So do the groups, entries and key
+/// cannot search, and so does `direct_call_groups.state`. It has a test of its own in `keys.rs`. So do the groups, entries and key
 /// packages of private messages, in `direct.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go. `reports.username` is only there in a
 /// report to the host, which stays whole until its end date. That has a test in `reports.rs`.
@@ -186,11 +191,14 @@ const OTHERS: &str = "
     direct_key_packages: reference session_id package is_last_resort expires_at
     direct_members: conversation_id session_id joined_at have last_key_change is_going added_at
         welcome welcome_epoch welcome_tag
+    direct_call_groups: conversation_id state
+    direct_missed_calls: call_id session_id conversation_id called_at is_over seen
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+        in_backup
     hidden_messages: message_id report_id emoji free_times
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -205,6 +213,7 @@ const OTHERS: &str = "
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    locked_backups: version index updated_at
     login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
         server_errors ends_at
     login_services: issuer client_id passed_at
@@ -219,9 +228,10 @@ const OTHERS: &str = "
         emoji
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
+    picture_words: file_id
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
-        stream_id
+        posted_in posted_seq stream_id
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
@@ -420,6 +430,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for name in ["zanzibar.txt", "zanzibar 2.txt"] {
         let file = zan.announce(channel, name, 5).await;
         assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
+        let words = json!({ "words": "zanzibar in a picture" });
+        zan.put(&format!("/files/{file}/words"), words).await.ok(204);
         files.push(file);
     }
     let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
@@ -438,12 +450,16 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.delete(&format!("/events/{event}")).await.ok(204);
     // Two pairs: the older account of the two has the lower id.
     let mut zans = Device::first(zan.clone()).await;
+    direct::back_up(&zans).await;
     Device::first(ann.clone()).await;
     let cy = server.join(ann, id, "cy").await;
-    Device::first(cy.clone()).await;
-    for other in [ann, &cy] {
-        zans.pair_with(other).await;
-    }
+    let cys = Device::first(cy.clone()).await;
+    zans.pair_with(ann).await;
+    let pair = zans.pair_with(&cy).await;
+    accept(&cys, &pair).await;
+    let mut calling = Phone::private(zan, &pair).await;
+    calling.join().await;
+    calling.hear_of("call_create_group").await;
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;

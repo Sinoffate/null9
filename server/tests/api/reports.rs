@@ -515,6 +515,35 @@ async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn the_words_in_a_hidden_picture_are_hidden_with_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let mut files = Vec::new();
+    for words in ["Error 1204", "Retry"] {
+        let file = s.dan.announce(&s.channel, "beach.png", 1).await;
+        assert_eq!(s.dan.upload(&file, b"x".to_vec()).await, 204);
+        s.dan.put(&format!("/files/{file}/words"), json!({ "words": words })).await.ok(204);
+        files.push(file);
+    }
+    let sent = s.dan.post_message(&s.channel, json!({ "file_ids": files })).await.ok(201);
+    let found = async || {
+        let search = format!("/servers/{}/search", s.id);
+        s.bob.post(&search, json!({ "query": "1204" })).await.ok(200)["found_in_pictures"].clone()
+    };
+    let code = s.report(&s.bob, json!({ "message_id": sent["id"], "reason": "spam" })).await;
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    assert_eq!(found().await, json!([]));
+    s.bob.get(&format!("/files/{}/words", files[0])).await.ok(404);
+
+    s.mo.delete(&hidden).await.ok(204);
+    assert_eq!(found().await, json!([files[0]]));
+    for (file, words) in files.iter().zip(["Error 1204", "Retry"]) {
+        let shown = s.bob.get(&format!("/files/{file}/words")).await.ok(200);
+        assert_eq!(shown, json!({ "words": words }));
+    }
+}
+
+#[sqlx::test]
 async fn a_role_that_says_never_keeps_reports_away(db: PgPool) {
     let s = Scene::start(db).await;
     let roles = format!("/servers/{}/roles", s.id);
