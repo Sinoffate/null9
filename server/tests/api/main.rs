@@ -75,6 +75,7 @@ mod spare;
 mod statuses;
 mod stream_follows;
 mod stream_plans;
+mod stream_reactions;
 mod streams;
 mod table;
 mod talking;
