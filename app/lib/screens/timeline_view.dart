@@ -7,10 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../events/event_post.dart';
+import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
+import '../files/line_link.dart' show countText;
 import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
@@ -21,6 +24,7 @@ import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
+import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'mention_picker.dart';
@@ -67,6 +71,7 @@ class TimelineView extends StatefulWidget {
     this.whenEmpty,
     this.isInWindow = false,
     this.writer,
+    this.onJoin,
   });
 
   final Session session;
@@ -81,6 +86,9 @@ class TimelineView extends StatefulWidget {
 
   /// Where messages are written, if that is not here.
   final LineWriter? writer;
+
+  /// Joins the call of an event that was posted here.
+  final ValueChanged<Channel>? onJoin;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -160,6 +168,15 @@ class _TimelineViewState extends State<TimelineView>
   Timeline get _timeline => widget.timeline;
   bool get _isThread => _timeline.root != null;
 
+  /// The events posted here. They are not messages, so each stands below the message before it.
+  List<PlannedEvent> get _posts =>
+      _isThread ? const [] : _session.eventsPostedIn(widget.channel.id);
+
+  int get _newestSeq => max(
+    _timeline.messages.lastOrNull?.seq ?? 0,
+    _posts.lastOrNull?.post?.seq ?? 0,
+  );
+
   /// Plays the voice messages here.
   VoicePlayer? _player;
 
@@ -172,6 +189,7 @@ class _TimelineViewState extends State<TimelineView>
       _text.addListener(() => _timeline.draft = _text.text);
     }
     _timeline.addListener(_onChange);
+    _session.events.addListener(_onChange);
     _onChange();
   }
 
@@ -201,6 +219,7 @@ class _TimelineViewState extends State<TimelineView>
     _session.inView.remove(_timeline);
     if (_watchesTasks) _session.tasks.hide(widget.channel.id);
     _timeline.removeListener(_onChange);
+    _session.events.removeListener(_onChange);
     if (_player case final player?
         when _timeline.messages.any(
           (message) => message.files.any((file) => file.id == player.playing),
@@ -273,7 +292,7 @@ class _TimelineViewState extends State<TimelineView>
     final isReadingBack = position.pixels > 80;
     if (isReadingBack == (_heldAt != null)) return;
     setState(() {
-      _heldAt = isReadingBack ? _timeline.messages.lastOrNull?.seq : null;
+      _heldAt = isReadingBack ? _newestSeq : null;
     });
     _markRead();
   }
@@ -464,8 +483,43 @@ class _TimelineViewState extends State<TimelineView>
         ? _timeline.pending
         : const <PendingMessage>[];
     final root = _timeline.root;
+    final posts = [
+      for (final event in _posts)
+        if (held == null || event.post!.seq <= held) event,
+    ];
+
+    /// Those after the message at [at] of [shown], and before the next one.
+    List<PlannedEvent> postsAfter(int at) {
+      final isLast = at == shown.length - 1;
+      if (isLast ? _timeline.hasNewer : at < 0 && _timeline.hasOlder) {
+        return const [];
+      }
+      final from = at < 0 ? 0 : shown[at].seq;
+      return [
+        for (final event in posts)
+          if (event.post!.seq > from &&
+              (isLast || event.post!.seq < shown[at + 1].seq))
+            event,
+      ];
+    }
+
+    Widget cards(List<PlannedEvent> posts) => Column(
+      children: [
+        for (final event in posts)
+          Padding(
+            key: ValueKey(event.id),
+            padding: EdgeInsets.only(top: palette.gap),
+            child: EventPost(
+              session: _session,
+              event: event,
+              onJoin: widget.onJoin,
+            ),
+          ),
+      ],
+    );
+    final first = postsAfter(-1);
     // The page of a stream has its title already.
-    final hasTop = root != null || _timeline.hasOlder;
+    final hasTop = root != null || _timeline.hasOlder || first.isNotEmpty;
     final count = pending.length + shown.length;
     final target = _target;
     // What came after the target goes on the other side of the center.
@@ -487,6 +541,14 @@ class _TimelineViewState extends State<TimelineView>
       target,
       ownId: _session.account.id,
     );
+    if (posts.isNotEmpty) {
+      for (var at = -1; at < shown.length; at++) {
+        if (postsAfter(at).isEmpty) continue;
+        followers.remove(
+          at + 1 < shown.length ? shown[at + 1] : pending.firstOrNull,
+        );
+      }
+    }
     // Without this, a new message would give every other one a new place, and Flutter would
     // make them all again.
     late final places = {
@@ -506,7 +568,8 @@ class _TimelineViewState extends State<TimelineView>
         if (_timeline.hasOlder) {
           return const Center(child: Text('Loading older messages…'));
         }
-        if (root!.isStream) return const _AboutChat();
+        if (root == null) return cards(first);
+        if (root.isStream) return const _AboutChat();
         return _ThreadTop(
           count: _timeline.messages.length,
           child: _tile(root, isInThread: true),
@@ -546,6 +609,7 @@ class _TimelineViewState extends State<TimelineView>
                 isInThread: _isThread,
                 follows: followers.contains(message),
               ),
+            if (posts.isNotEmpty) cards(postsAfter(at)),
           ],
         ),
       );
@@ -615,7 +679,10 @@ class _TimelineViewState extends State<TimelineView>
               ),
       );
     }
-    final isEmpty = _timeline.messages.isEmpty && _timeline.pending.isEmpty;
+    final isEmpty =
+        _timeline.messages.isEmpty &&
+        _timeline.pending.isEmpty &&
+        _posts.isEmpty;
     if (isEmpty && !_isThread) {
       return Center(
         child:
@@ -636,8 +703,7 @@ class _TimelineViewState extends State<TimelineView>
   Widget build(BuildContext context) {
     _watchTasks();
     final held = _heldAt;
-    final hasNewer =
-        held != null && (_timeline.messages.lastOrNull?.seq ?? 0) > held;
+    final hasNewer = held != null && _newestSeq > held;
     final isAway =
         held != null || (_target != null && (_timeline.hasNewer || !_isLow));
     final inset = _isThread
@@ -682,8 +748,8 @@ class _TimelineViewState extends State<TimelineView>
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: widget.channel.may('send_messages')
-                ? VoiceBar(
-                    timeline: _timeline,
+                ? VoiceBar.of(
+                    _timeline,
                     onSent: _toNewest,
                     orElse: needsForm
                         ? FormNeeded(
@@ -702,7 +768,7 @@ class _TimelineViewState extends State<TimelineView>
                                 ? 'Reply'
                                 : 'Message ${widget.channel.name}',
                             files: _timeline.draftFiles,
-                            timeline: _timeline,
+                            voiceDraft: _timeline.voiceDraft,
                             maxFileBytes: widget.channel.may('attach_files')
                                 ? _session.server?.maxFileBytes
                                 : null,
@@ -936,7 +1002,7 @@ class Composer extends StatelessWidget {
     required this.focusNode,
     required this.hint,
     required this.files,
-    this.timeline,
+    required this.voiceDraft,
     required this.maxFileBytes,
     required this.onMakePoll,
     required this.onFindTime,
@@ -955,8 +1021,8 @@ class Composer extends StatelessWidget {
   final String hint;
   final ValueNotifier<List<OutgoingFile>> files;
 
-  /// Where a voice message can be recorded. Null for none.
-  final Timeline? timeline;
+  /// Where a voice message is recorded. A [VoiceBar] has to show it.
+  final ValueNotifier<VoiceDraft?> voiceDraft;
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
@@ -1007,11 +1073,7 @@ class Composer extends StatelessWidget {
     builder: _box,
   );
 
-  Widget _box(
-    BuildContext context,
-    List<TextInputFormatter> formatters,
-    VoidCallback? Function(OutgoingFile file) asText,
-  ) {
+  Widget _box(BuildContext context, PasteChoices pastes) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
@@ -1024,11 +1086,17 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
-            if (over > 0) Problem('$over characters too long to send.'),
+            if (over > 0)
+              Problem(
+                '$over characters too long to send.'
+                '${maxFileBytes == null ? " You can't attach files here, and a "
+                          'message holds ${countText(_longest)} characters.' : ''}',
+              ),
+            ?pastes.note(),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: asText),
+              AttachedFiles(files: files, asText: pastes.asText),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -1052,7 +1120,7 @@ class Composer extends StatelessWidget {
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
-                    inputFormatters: formatters,
+                    inputFormatters: pastes.formatters,
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
@@ -1080,12 +1148,9 @@ class Composer extends StatelessWidget {
                                 icon: const Icon(Icons.emoji_emotions_outlined),
                                 onPressed: () => _addEmoji(context, own),
                               ),
-                          if ((timeline, maxFileBytes) case (
-                            final timeline?,
-                            final max?,
-                          ))
+                          if (maxFileBytes case final max?)
                             RecordVoiceButton(
-                              timeline: timeline,
+                              draft: voiceDraft,
                               maxFileBytes: max,
                             ),
                           IconButton(

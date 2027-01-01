@@ -7,6 +7,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/two_factor/models.dart';
+import 'package:null9/voice_messages/voice_draft.dart';
 
 const tess = DirectPerson(id: 'tess', name: 'Tess', username: 'tess');
 const mako = DirectPerson(id: 'mako', name: 'Mako', username: 'mako');
@@ -147,6 +148,18 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   final letIn = <String, List<OwnDevice>>{};
 
   @override
+  List<DirectCopy> copies = const [];
+
+  @override
+  Future<void> copyTo(OwnDevice device) => did('copy to ${device.sessionId}');
+
+  @override
+  Future<void> closeCopy(DirectCopy copy) async {
+    await did('close copy ${copy.sessionId}');
+    change(() => copies = [...copies]..remove(copy));
+  }
+
+  @override
   Future<void> startOver({required String password, Proof? proof}) =>
       did('start over with $password');
 
@@ -243,6 +256,8 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   String draft = '';
   @override
   final draftFiles = ValueNotifier<List<OutgoingFile>>([]);
+  @override
+  final voiceDraft = ValueNotifier<VoiceDraft?>(null);
   @override
   DirectHold? hold;
   @override

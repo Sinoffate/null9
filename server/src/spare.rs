@@ -205,6 +205,24 @@ fn read_group(list: &PathBuf) -> Result<Group, String> {
     }
 }
 
+/// Signs the record that this machine keeps with a new key. Doing it twice changes nothing, so
+/// it can be done again after a power cut. Returns whether there is a record.
+pub fn sign_again(settings: Settings, new: &[u8; 32]) -> Result<bool, String> {
+    let group = read_group(&settings.list)?.group;
+    let shelf = Shelf::new(settings.dir);
+    let failed = |e| format!("cannot use what this machine keeps about takeovers: {e}");
+    let Some(token) = shelf.record().map_err(failed)? else { return Ok(false) };
+    let new = Key::new(new);
+    if new.read_record(group, token.trim()).is_some() {
+        return Ok(true);
+    }
+    let record = Key::new(&settings.key).read_record(group, token.trim());
+    let record = record.ok_or("The record of who is in charge was signed with another key.")?;
+    let token = new.sign_record(&record).map_err(|e| format!("{e:?}"))?;
+    shelf.keep_record(&token).map_err(failed)?;
+    Ok(true)
+}
+
 impl Spare {
     pub fn open(settings: Settings) -> Result<Self, String> {
         let key = Key::new(&settings.key);

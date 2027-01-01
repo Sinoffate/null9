@@ -34,4 +34,11 @@ void main() {
     expect(rows.every((row) => row.length < 5000), isTrue);
     expect(rows.join(), hasLength(5001));
   });
+
+  test('knows how wide the widest row is', () {
+    expect(TextRows(['ab', 'abcd', ''], 10).widest, 4);
+    expect(TextRows(['a' * 25], 10).widest, 10);
+    // These take the room of two letters each.
+    expect(TextRows(['你好吗'], 10).widest, 6);
+  });
 }

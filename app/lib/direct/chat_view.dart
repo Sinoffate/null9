@@ -4,11 +4,13 @@ import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/attach_files.dart';
+import '../files/outgoing_file.dart';
 import '../screens/page_header.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../voice_messages/record_voice.dart';
 import 'chat_details.dart';
 import 'chat_holds.dart';
 import 'chat_messages.dart';
@@ -118,6 +120,13 @@ class _ChatViewState extends State<ChatView> {
     _writing.requestFocus();
   }
 
+  void _sendVoice(OutgoingFile file) {
+    final replyTo = _replyTo?.id;
+    setState(() => _replyTo = null);
+    _chat.send('', replyTo: replyTo, files: [file]);
+    _messages.currentState?.toNewest();
+  }
+
   void _reply(DirectMessage message) {
     setState(() => _replyTo = message);
     _writing.requestFocus();
@@ -146,21 +155,29 @@ class _ChatViewState extends State<ChatView> {
             ),
           ],
         ),
-      Composer(
-        session: _session,
-        channelId: null,
-        controller: _text,
-        focusNode: _writing,
-        hint: 'Message ${nameOfChat(_chat)}',
-        files: _chat.draftFiles,
-        maxFileBytes: _session.server?.maxFileBytes,
-        onMakePoll: null,
-        onFindTime: null,
-        onAddTask: null,
-        onSend: _send,
-        // Nobody sees who is typing in a private conversation.
-        onTyped: (_) {},
-        takesFocus: _holdBefore == null && !_hasBeenHeld,
+      VoiceBar(
+        place: _chat.voiceDraft,
+        whoCanListen: _chat.isGroup
+            ? 'Only the people in this group can listen to this.'
+            : 'Only ${nameOfChat(_chat)} and you can listen to this.',
+        onSend: _sendVoice,
+        orElse: Composer(
+          session: _session,
+          channelId: null,
+          controller: _text,
+          focusNode: _writing,
+          hint: 'Message ${nameOfChat(_chat)}',
+          files: _chat.draftFiles,
+          voiceDraft: _chat.voiceDraft,
+          maxFileBytes: _session.server?.maxFileBytes,
+          onMakePoll: null,
+          onFindTime: null,
+          onAddTask: null,
+          onSend: _send,
+          // Nobody sees who is typing in a private conversation.
+          onTyped: (_) {},
+          takesFocus: _holdBefore == null && !_hasBeenHeld,
+        ),
       ),
     ],
   );

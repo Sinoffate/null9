@@ -88,7 +88,8 @@ void main() {
     ]) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
-    expect(find.text('Fine'), findsNWidgets(4));
+    // With three about the backups.
+    expect(find.text('Fine'), findsNWidgets(7));
     expect(
       find.textContaining(
         'The disk for files has 14% left. At this pace it is full in about '
@@ -124,6 +125,55 @@ void main() {
     expect(find.text('Act now'), findsNWidgets(2));
   });
 
+  testDesktop('shows how the nightly backups do', (tester) async {
+    final last = DateTime.now().subtract(const Duration(hours: 9));
+    it.api.health = _now({
+      'backups': backupsJson({
+        'last': last.toUtc().toIso8601String(),
+        'last_test': '2020-06-01T12:00:00Z',
+        'test_problem': 'restore',
+        'copy': null,
+        'lost_files': 2,
+      }),
+      'warnings': [warningJson(about: 'backup_test', level: 'act')],
+    });
+    await it.openSettings(tester, 'Health');
+    expect(find.text('Backups'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\w{3} \d+:\d\d')), findsOneWidget);
+    expect(find.text('Jun 1, 2020'), findsOneWidget);
+    expect(find.text('Act now'), findsOneWidget);
+    expect(
+      find.text('A broken disk takes the backups with it'),
+      findsOneWidget,
+    );
+    for (final text in [
+      'did not pass its test. It could not be restored.',
+      'The server lost 2 shared files.',
+    ]) {
+      expect(find.textContaining(text, findRichText: true), findsOneWidget);
+    }
+    expect(find.textContaining('for up to 4 weeks'), findsOneWidget);
+  });
+
+  testDesktop('tells how to turn backups on, if the server can', (
+    tester,
+  ) async {
+    it.api.health = _now({'backups': null});
+    await it.openSettings(tester, 'Health');
+    expect(
+      find.textContaining('Nightly backups are off.', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('Second folder'), findsNothing);
+
+    // Before this, servers said nothing about it.
+    it.api.health = MachineHealth.fromJson(healthJson()..remove('backups'));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Backups'), findsNothing);
+  });
+
   testDesktop('says what it can not know', (tester) async {
     it.api.health = _now({
       'database': {'used': 588 * gb, 'free': 412 * gb, 'state': 'fine'},
@@ -142,8 +192,8 @@ void main() {
     expect(find.text('To be warned, set NULL9_UPLOAD_MBPS'), findsOneWidget);
     expect(find.text('1 person'), findsOneWidget);
     expect(find.text('1 stream'), findsOneWidget);
-    // The disk and the memory. The line has no word without its limit.
-    expect(find.text('Fine'), findsNWidgets(2));
+    // The disk, the memory and the backups. The line has no word without its limit.
+    expect(find.text('Fine'), findsNWidgets(5));
   });
 
   testDesktop('waits for the first look, and looks again by itself', (

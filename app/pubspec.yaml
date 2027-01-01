@@ -67,12 +67,15 @@ flutter:
     - licenses/rust.txt
     # WebRTC and the parts inside it. A test checks its version.
     - licenses/webrtc.txt
-    # Only says how to get the notice. scripts/opus_notice.sh replaces it before a build.
+    # These only say how to get the notices. scripts/opus_notice.sh replaces them before a build.
     - licenses/opus.txt
+    - licenses/seccompiler.txt
     # The description of NVIDIA's encoder, which the Windows share part is built with.
     - licenses/nvenc.txt
     # The voice in the Linux app.
     - licenses/flite.txt
+    # What reads the words in pictures, in the apps for Windows and Linux.
+    - licenses/tesseract.txt
 
   assets:
     # The patch notes shown in the app.
@@ -110,6 +113,8 @@ flutter:
     - fonts/OFL-DotGothic16.txt
     - fonts/ZenOldMincho-Medium.ttf
     - fonts/OFL-ZenOldMincho.txt
+    - fonts/ChakraPetch.ttf
+    - fonts/OFL-ChakraPetch.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next
