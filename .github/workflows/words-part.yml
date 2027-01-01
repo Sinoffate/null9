@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run before it. Runs on main all finish.
+concurrency:
+  group: words-part-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     # The settings for the build on Windows are in this folder too.

@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   # A pull request starts this workflow at every push, whatever the push changed.
+  # A new push must not end a build that runs: if it changes nothing here, that build counts.
   look:
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
