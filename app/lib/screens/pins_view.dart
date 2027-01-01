@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/file_names.dart';
+import '../free_times/free_view.dart';
 import '../message_body/message_body.dart';
 import '../permissions/ranks.dart';
 import '../polls/poll_view.dart';
@@ -340,6 +341,8 @@ class _PinCard extends StatelessWidget {
                   ),
                   if (message.poll != null && session.showsPolls)
                     PollName(session: session, message: message)
+                  else if (message.freeTimes != null && session.showsFreeTimes)
+                    FreeName(session: session, message: message)
                   else if (message.body.isNotEmpty)
                     FirstLines(
                       child: MessageBody(

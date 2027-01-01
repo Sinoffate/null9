@@ -6,7 +6,10 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart';
+import '../events/planned_event.dart';
+import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
+import '../phone_call/making_way.dart';
 import '../share_check/share_picks.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -17,6 +20,7 @@ import '../theme/reading.dart';
 import '../ui/share_dialog.dart';
 import '../permissions/person_menu.dart';
 import 'call_bar.dart';
+import 'message_tile.dart' show timeOf;
 import 'parts.dart';
 
 /// The voice channels of the server on screen that this person may stream in.
@@ -34,19 +38,25 @@ List<Channel> channelsToStreamIn(Session session) {
   ];
 }
 
-/// Asks what to stream, and where. Answers with the stream once it has begun.
+/// Asks what to stream, and where. Answers with the stream once it has begun. With [plan],
+/// its title and channel are filled in.
 Future<Message?> startStream(
   BuildContext context,
   Session session,
-  Settings settings,
-) async {
+  Settings settings, {
+  PlannedEvent? plan,
+}) async {
   final channels = channelsToStreamIn(session);
   final server = session.server;
   if (channels.isEmpty || server == null) return null;
   var channel =
-      channels.where((one) => one.id == session.callChannel?.id).firstOrNull ??
+      channels
+          .where(
+            (one) => one.id == (plan?.channelId ?? session.callChannel?.id),
+          )
+          .firstOrNull ??
       channels.first;
-  final title = TextEditingController();
+  final title = TextEditingController(text: plan?.title);
   final tellsFollowers = LiveFollowsScope.isOffered(context);
   try {
     final choice = await showDialog<ShareChoice>(
@@ -54,6 +64,7 @@ Future<Message?> startStream(
       builder: (_) => StatefulBuilder(
         builder: (context, setState) => ShareDialog(
           calls: session.calls,
+          makesWay: MakingWay.isOnIn(settings),
           limits: Session.shareLimitsOf(server.myScreenLimits),
           limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,
@@ -64,6 +75,10 @@ Future<Message?> startStream(
           maySendSound: channel.may('share_sound'),
           title: 'Start a stream',
           tellsFollowers: tellsFollowers ? true : null,
+          plannedFor: switch (ownPlanAbout(session, channel.id)) {
+            final plan? => timeOf(context, plan.startsAt),
+            null => null,
+          },
           aboutFollowers:
               'They hear of it only if they can see ${channel.name}.',
           button: 'Start streaming',
@@ -96,6 +111,7 @@ Future<Message?> startStream(
         encoder: choice.encoder ?? const EncoderChoice(),
         withSound: choice.withSound ?? false,
         tellFollowers: choice.tellsFollowers,
+        isPlanned: choice.isPlanned,
       );
     });
     return made;
@@ -161,6 +177,7 @@ class StreamsView extends StatefulWidget {
     required this.onOpen,
     required this.onWatch,
     required this.onWindow,
+    required this.onStart,
     this.start,
   });
 
@@ -174,6 +191,9 @@ class StreamsView extends StatefulWidget {
 
   /// Starts to watch in a window of its own.
   final void Function(Message stream) onWindow;
+
+  /// Asks what to show for a stream that the person planned. Null while they can't stream.
+  final ValueChanged<PlannedEvent>? onStart;
 
   /// The button that starts one, where it has no room above.
   final Widget? start;
@@ -394,6 +414,7 @@ class _StreamsViewState extends State<StreamsView> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
       _session,
+      _session.events,
       _session.calls.watching.state,
       _session.calls.streaming.state,
     ]),
@@ -445,6 +466,13 @@ class _StreamsViewState extends State<StreamsView> {
                 );
               },
             ),
+          StreamPlans(
+            session: _session,
+            onStart: _session.calls.streaming.state.value.isOn
+                ? null
+                : widget.onStart,
+            hasButton: widget.start != null,
+          ),
           if (ended.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 32, 0, 12),

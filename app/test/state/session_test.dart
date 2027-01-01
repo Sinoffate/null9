@@ -1192,7 +1192,7 @@ void main() {
       await start();
       await session.joinCall(channel('workshop'));
       final stream = (await calls.joined!.beginStream!())!;
-      expect(api.log, contains('stream  in workshop'));
+      expect(api.log, contains('stream  in workshop, not the planned one'));
       expect(session.streams.find(stream.id)!.channelId, 'workshop');
       stream.end();
       await pumpEventQueue();

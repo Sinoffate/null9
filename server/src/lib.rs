@@ -38,6 +38,7 @@ mod batches;
 mod bingo;
 mod brackets;
 mod buzzer;
+mod call_lines;
 mod call_signs;
 mod calls;
 mod cameras;
@@ -174,6 +175,7 @@ pub struct Shared {
     rounds: rounds::Rounds,
     tables: table::Tables,
     signs: call_signs::Signs,
+    lines: call_lines::Lines,
     knocks: knocks::Knocks,
     knock_news: broadcast::Sender<knocks::Told>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -210,6 +212,7 @@ impl App {
             rounds: rounds::Rounds::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
+            lines: call_lines::Lines::default(),
             knocks: knocks::Knocks::default(),
             knock_news: broadcast::Sender::new(256),
             presence: watch::Sender::default(),
@@ -590,6 +593,7 @@ fn router(app: App) -> Router {
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
         )
+        .route("/channels/{channel}/call/line", put(call_lines::write).delete(call_lines::remove))
         .route("/channels/{channel}/call/knock", put(knocks::knock).delete(knocks::take_back))
         .route("/channels/{channel}/call/knocks", get(knocks::list))
         .route("/channels/{channel}/call/knocks/{user}/let-in", post(knocks::let_in))

@@ -57,6 +57,9 @@ pub struct Call {
     /// The kinds of rounds that this server knows. Left out in the same cases.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     rounds: &'static [&'static str],
+    /// Whether this server knows the line on a voice channel. Missing in the same cases.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_line: bool,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -128,6 +131,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
     call.rounds = rounds::KINDS;
+    call.has_line = true;
     Ok(Json(call))
 }
 
@@ -160,8 +164,15 @@ pub fn let_in(
         },
     };
     let token = media::sign(config, &grant)?;
-    let url = config.public_url.clone();
-    Ok(Call { url, room, token, screen_limits: None, has_signs: false, rounds: &[] })
+    Ok(Call {
+        url: config.public_url.clone(),
+        room,
+        token,
+        screen_limits: None,
+        has_signs: false,
+        rounds: &[],
+        has_line: false,
+    })
 }
 
 /// The same for a guest, for the only call that they may be in.
