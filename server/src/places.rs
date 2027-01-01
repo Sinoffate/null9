@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::{App, auth::Caller};
 
 /// Who takes part: the people in the call of a channel, those who watch a stream, or both.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Place {
     pub server_id: Uuid,
     pub channel_id: Uuid,
@@ -20,10 +20,7 @@ impl Place {
         if self.in_call && app.keys.is_in_call(device, self.channel_id) {
             return true;
         }
-        let audience = self.stream_id.and_then(|stream_id| app.keys.audience(stream_id));
-        audience.is_some_and(|audience| {
-            audience.sharer == caller.session_id || audience.viewers.contains(&caller.session_id)
-        })
+        self.stream_id.is_some_and(|stream_id| sees_stream(app, caller, stream_id))
     }
 
     /// Whether some of the same people would be asked twice at once.
@@ -31,4 +28,11 @@ impl Place {
         self.in_call && other.in_call && self.channel_id == other.channel_id
             || self.stream_id.is_some() && self.stream_id == other.stream_id
     }
+}
+
+/// Whether this device watches or shares that stream right now.
+pub fn sees_stream(app: &App, caller: &Caller, stream_id: Uuid) -> bool {
+    app.keys.audience(stream_id).is_some_and(|audience| {
+        audience.sharer == caller.session_id || audience.viewers.contains(&caller.session_id)
+    })
 }

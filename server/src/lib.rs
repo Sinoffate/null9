@@ -629,6 +629,7 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/streams/{stream}/round", get(rounds::get_beside))
         .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
         .route("/servers/{server}/tournaments", get(tournaments::list_all))
         .route(

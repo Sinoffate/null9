@@ -73,7 +73,10 @@ pub struct Bingo {
     deal: u32,
     /// Also of people who left, so that nobody can tell from the numbers what those had marked.
     cards: HashMap<Uuid, Card>,
+    /// Who is in the call.
     here: HashSet<Uuid>,
+    /// Who else can play, because they watch the stream or stream it.
+    watching: HashSet<Uuid>,
     /// Says whether a line counts. At first this is whoever dealt the cards.
     judge: Uuid,
     /// Since when the judge is not there.
@@ -96,8 +99,11 @@ pub struct Shown {
     /// How long until someone else can be the judge, if they are gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_seconds: Option<u64>,
-    /// Who has a card and is there.
-    players: Vec<Uuid>,
+    /// How many people have a card and are there, in the call or watching the stream.
+    playing: usize,
+    /// Who of them is in the call. Only for the people in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    players: Option<Vec<Uuid>>,
     /// The whole list, only for people with a card and for the judge.
     #[serde(skip_serializing_if = "Option::is_none")]
     things: Option<Vec<Thing>>,
@@ -191,6 +197,7 @@ impl Bingo {
             deal: 1,
             cards: HashMap::new(),
             here,
+            watching: HashSet::new(),
             judge: user_id,
             gone: None,
             called: Vec::new(),
@@ -208,6 +215,9 @@ impl Bingo {
         }
         let card = Card::shuffled(self.size, self.things.len());
         self.cards.insert(user_id, card);
+        if !self.here.contains(&user_id) {
+            self.watching.insert(user_id);
+        }
         true
     }
 
@@ -256,8 +266,11 @@ impl Bingo {
         Ok(true)
     }
 
-    /// Makes someone else the judge, once the last one is gone for long enough.
+    /// Makes someone else in the call the judge, once the last one is gone for long enough.
     pub fn take_over(&mut self, user_id: Uuid, now: Instant) -> Result<bool> {
+        if !self.here.contains(&user_id) {
+            return Err(Error::Conflict("Only people in the call can do that."));
+        }
         let is_free = self.gone.is_some_and(|gone| now.saturating_duration_since(gone) >= KEPT);
         if !is_free {
             return Err(Error::Conflict("Someone else says whether a line counts."));
@@ -283,17 +296,30 @@ impl Bingo {
         self.judge == user_id
     }
 
-    /// Notices who is there now.
-    pub fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
-        if self.here == *here {
-            return false;
-        }
+    /// Notices who is in the call, and who watches the stream if it is for them too.
+    pub fn follow(&mut self, here: &HashSet<Uuid>, watching: &HashSet<Uuid>, now: Instant) -> bool {
+        let before = (self.playing(), self.gone.is_some());
+        let changed = self.here != *here;
         self.here.clone_from(here);
-        self.gone = match here.contains(&self.judge) {
-            true => None,
-            false => self.gone.or(Some(now)),
-        };
-        true
+        self.watching.clone_from(watching);
+        self.gone = if self.is_there(&self.judge) { None } else { self.gone.or(Some(now)) };
+        changed || before != (self.playing(), self.gone.is_some())
+    }
+
+    /// Takes out everything about someone whose account was deleted.
+    pub fn forget(&mut self, user_id: Uuid) -> bool {
+        self.called.retain(|one| one.user_id != user_id);
+        self.winners.retain(|one| *one != user_id);
+        self.cards.remove(&user_id).is_some()
+    }
+
+    fn is_there(&self, user_id: &Uuid) -> bool {
+        self.here.contains(user_id) || self.watching.contains(user_id)
+    }
+
+    /// How many people have a card and are there.
+    fn playing(&self) -> usize {
+        self.cards.keys().filter(|one| self.is_there(one)).count()
     }
 
     /// The only way to what is in it, so that nobody is sent more than they may see.
@@ -310,7 +336,10 @@ impl Bingo {
             kept_seconds: self
                 .gone
                 .map(|gone| (gone + KEPT).saturating_duration_since(now).as_secs()),
-            players: self.cards.keys().filter(|one| self.here.contains(one)).copied().collect(),
+            playing: self.playing(),
+            players: self.here.contains(&user_id).then(|| {
+                self.cards.keys().filter(|one| self.here.contains(one)).copied().collect()
+            }),
             things: may_read.then(|| (0..self.things.len()).map(|n| self.thing(n)).collect()),
             your_card: card.map(|card| ShownCard {
                 fields: card.fields.clone(),
@@ -447,7 +476,7 @@ mod tests {
         let seen = s.see(s.cat);
         assert!(seen.things.is_none() && seen.your_card.is_none());
         assert_eq!((seen.count, seen.size, seen.judge), (12, 3, s.ann));
-        assert_eq!(HashSet::from_iter(seen.players), HashSet::from([s.ann, s.bob]));
+        assert_eq!(HashSet::from_iter(seen.players.unwrap()), HashSet::from([s.ann, s.bob]));
     }
 
     #[test]
@@ -474,11 +503,12 @@ mod tests {
         let mut s = scene();
         s.mark(s.bob, &[0], true);
         let before = s.marks(s.ann);
-        assert!(s.bingo.follow(&[s.ann, s.cat].into(), s.start));
-        assert_eq!(s.see(s.ann).players, [s.ann]);
+        assert!(s.bingo.follow(&[s.ann, s.cat].into(), &HashSet::new(), s.start));
+        assert_eq!(s.see(s.ann).players.unwrap(), [s.ann]);
+        assert_eq!(s.see(s.ann).playing, 1);
         assert_eq!(s.marks(s.ann), before);
         // Back again, with the same card.
-        assert!(s.bingo.follow(&[s.ann, s.bob].into(), s.start));
+        assert!(s.bingo.follow(&[s.ann, s.bob].into(), &HashSet::new(), s.start));
         assert!(s.card(s.bob).marked[0]);
     }
 
@@ -596,8 +626,8 @@ mod tests {
         let at = |second| s.start + Duration::from_secs(second);
         let (early, late, back) = (at(69), at(70), at(80));
         assert!(s.bingo.take_over(s.bob, late).is_err(), "Ann is there");
-        assert!(s.bingo.follow(&[s.bob, s.cat].into(), at(10)));
-        assert!(!s.bingo.follow(&[s.bob, s.cat].into(), at(20)));
+        assert!(s.bingo.follow(&[s.bob, s.cat].into(), &HashSet::new(), at(10)));
+        assert!(!s.bingo.follow(&[s.bob, s.cat].into(), &HashSet::new(), at(20)));
         assert_eq!(s.bingo.seen_by(s.bob, at(20)).kept_seconds, Some(50));
         assert!(s.bingo.take_over(s.bob, early).is_err());
         assert!(s.bingo.take_over(s.cat, late).unwrap());
@@ -607,15 +637,15 @@ mod tests {
         assert_eq!((seen.judge, seen.kept_seconds), (s.cat, None));
         assert!(seen.things.is_some(), "the judge can read the list");
         // Ann plays on, but no longer judges.
-        assert!(s.bingo.follow(&[s.ann, s.bob, s.cat].into(), back));
+        assert!(s.bingo.follow(&[s.ann, s.bob, s.cat].into(), &HashSet::new(), back));
         assert_eq!(s.bingo.seen_by(s.ann, back).judge, s.cat);
     }
 
     #[test]
     fn a_judge_who_comes_back_in_time_stays_the_judge() {
         let mut s = scene();
-        s.bingo.follow(&[s.bob].into(), s.start);
-        assert!(s.bingo.follow(&[s.ann, s.bob].into(), s.start + KEPT / 2));
+        s.bingo.follow(&[s.bob].into(), &HashSet::new(), s.start);
+        assert!(s.bingo.follow(&[s.ann, s.bob].into(), &HashSet::new(), s.start + KEPT / 2));
         assert_eq!(s.see(s.bob).kept_seconds, None);
         assert!(s.bingo.take_over(s.bob, s.start + KEPT * 2).is_err());
     }
@@ -640,6 +670,83 @@ mod tests {
         assert!(s.bingo.mark(s.bob, &Marks { deal: 1, set: old, clear: vec![] }).is_err());
         s.mark(s.ann, &[0, 1, 2], true);
         assert!(s.bingo.call(s.ann).unwrap(), "she can win again");
+    }
+
+    #[test]
+    fn whoever_only_watches_plays_without_seeing_who_else_does() {
+        let mut s = scene();
+        let dan = Uuid::new_v4();
+        assert!(s.bingo.give_card(dan));
+        // At once, before anyone looked who is there.
+        assert_eq!((s.see(s.ann).playing, s.see(dan).playing), (3, 3));
+        s.bingo.follow(&[s.ann, s.bob].into(), &[dan].into(), s.start);
+        s.mark(dan, &[0, 1, 2], true);
+        s.mark(s.bob, &[0], true);
+        let seen = s.see(dan);
+        assert!(seen.players.is_none() && seen.things.is_some());
+        let sent = serde_json::to_string(&seen).unwrap();
+        assert!(!sent.contains(&s.bob.to_string()), "{sent}");
+        // The people in the call don't see who watches, only how many play.
+        let seen = s.see(s.ann);
+        assert_eq!((seen.playing, seen.players.as_ref().unwrap().len()), (3, 2));
+        let sent = serde_json::to_string(&seen).unwrap();
+        assert!(!sent.contains(&dan.to_string()), "{sent}");
+        // Until they call.
+        s.bingo.call(dan).unwrap();
+        assert_eq!(s.see(s.bob).called[0].user_id, dan);
+        assert!(s.bingo.judge(s.ann, dan, true).unwrap());
+        assert_eq!(s.see(s.bob).winners, [dan]);
+    }
+
+    #[test]
+    fn only_someone_in_the_call_takes_over() {
+        let mut s = scene();
+        let dan = Uuid::new_v4();
+        s.bingo.give_card(dan);
+        s.bingo.follow(&[s.bob].into(), &[dan].into(), s.start);
+        assert!(s.bingo.take_over(dan, s.start + KEPT).is_err());
+        assert!(s.bingo.take_over(s.bob, s.start + KEPT).unwrap());
+    }
+
+    #[test]
+    fn whoever_streams_is_there_without_being_in_the_call() {
+        let mut s = scene();
+        let (none, ann) = (HashSet::new(), HashSet::from([s.ann]));
+        s.bingo.follow(&none, &ann, s.start);
+        let seen = s.see(s.ann);
+        assert_eq!((seen.kept_seconds, seen.playing), (None, 1));
+        s.bingo.follow(&none, &none, s.start);
+        assert_eq!(s.see(s.ann).kept_seconds, Some(60));
+    }
+
+    #[test]
+    fn only_people_with_a_card_are_news_when_they_come_or_stop_watching() {
+        let mut s = scene();
+        let (here, dan) = (HashSet::from([s.ann, s.bob, s.cat]), Uuid::new_v4());
+        assert!(!s.bingo.follow(&here, &[dan].into(), s.start));
+        s.bingo.give_card(dan);
+        s.mark(dan, &[0], true);
+        let before = s.marks(s.ann);
+        assert!(!s.bingo.follow(&here, &[dan].into(), s.start));
+        assert!(s.bingo.follow(&here, &HashSet::new(), s.start));
+        assert_eq!(s.see(s.ann).playing, 2);
+        assert_eq!(s.marks(s.ann), before);
+    }
+
+    #[test]
+    fn a_deleted_account_leaves_nothing_behind() {
+        let mut s = scene();
+        s.bingo.judge = s.cat;
+        for person in [s.ann, s.bob] {
+            s.mark(person, &[0, 1, 2], true);
+            s.bingo.call(person).unwrap();
+        }
+        s.bingo.judge(s.cat, s.ann, true).unwrap();
+        assert!(s.bingo.forget(s.ann) && s.bingo.forget(s.bob));
+        assert!(!s.bingo.forget(s.bob));
+        let seen = s.see(s.cat);
+        assert!(seen.winners.is_empty() && seen.called.is_empty());
+        assert_eq!((seen.playing, s.marks(s.cat)), (0, vec![0; 12]));
     }
 
     #[test]

@@ -386,10 +386,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     };
                     for news in news {
-                        let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
-                        let device = (user_id, feed.wire.caller.session_id);
-                        if app.keys.is_in_call(device, channel_id)
-                            && let Some(round) = news.seen_by(user_id)
+                        let channel_id = news.channel_id;
+                        if news.is_for(&app, &feed.wire.caller)
+                            && let Some(round) = news.seen_by(feed.wire.caller.user_id)
                         {
                             let round = Box::new(round);
                             feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;

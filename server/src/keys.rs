@@ -41,7 +41,7 @@ use crate::{
     guests,
     limits::Limits,
     permissions::Permissions,
-    streams,
+    rounds, streams,
 };
 
 pub use self::{group::ServerKey, wire::Bytes};
@@ -805,8 +805,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
-    app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
-    app.rounds.notice(channel_id, &app.keys.connected_in(channel_id), Instant::now());
+    rounds::follow(app, channel_id, &HashSet::new());
     app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
     app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));

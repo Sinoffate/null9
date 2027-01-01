@@ -2464,11 +2464,13 @@ While a priority speaker talks, each app plays the others more quietly for its o
 ### Rounds
 
 A round is something short that the people in one call do together. There are eight kinds: the
-ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
+ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). Bingo can also be for the
+people who watch a stream. The app does not use rounds yet.
 
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/round` | This device in the call |
+| `GET /streams/{stream}/round` | This device watching or sharing the stream |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call, and `send_messages` |
@@ -2479,11 +2481,11 @@ ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-
 | `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
 | `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
 | `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
-| `POST /channels/{channel}/round/bingo` | This device in the call, `send_messages`, and someone else with an account there |
-| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/round/bingo` | `send_messages`, and this device in the call with someone else who has an account, or [streaming there](#bingo-beside-a-stream) |
+| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | `send_messages`, and this device in the call or watching the stream, whichever it is for |
 | `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
 | `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
-| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
+| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | This device in the call, `send_messages`, and the judge being gone for a minute |
 | `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
 | `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
 | `POST /channels/{channel}/round/buzzer-quiz` | This device in the call, `send_messages`, and someone else with an account there |
@@ -2511,9 +2513,9 @@ ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-
   older servers, and then the app offers none.
 - **An app that does not know the `kind`** shows the `text`. Apps from before there were rounds
   show nothing.
-- **There is one round at a time** in a channel. Starting another answers `409`.
+- **There is one round at a time** in a channel, and one beside each stream. Starting another answers `409`.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
-  does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
+  does but those that [watch the stream](#bingo-beside-a-stream) it is for. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
   `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, `leader_gone`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
@@ -2676,6 +2678,7 @@ shuffles a card for each person.
   "deal": 1,
   "count": 18,
   "judge": "<user id>",
+  "playing": 2,
   "players": ["<user id>", "<user id>"],
   "things": [{ "text": "A cat scares someone", "marks": 2 }],
   "your_card": {
@@ -2695,7 +2698,8 @@ A person is sent this and nothing more:
 - **How many marked a thing,** as `marks`, and never who. Those of people who left stay in it, because
   a number that goes down would say what they had marked.
 - **`things` only with a card,** or as the judge. Others get `count`, how many there are.
-- **`players`,** the people with a card who are in the call.
+- **`playing`,** how many people have a card and are there, in the call or watching.
+- **`players`,** those of them who are in the call. It is missing for people who only watch a stream.
 
 How it goes on:
 
@@ -2704,7 +2708,7 @@ How it goes on:
 - **`PATCH …/card`** marks things and takes marks back: `{ "deal": 1, "set": [4], "clear": [0] }`, by
   their places in `things`. An app that was offline can send many at once. If there are new cards
   since then, `deal` is another one, and the answer is `409`.
-- **`POST …/call`** shows a full line of the person to everyone in the call, in `called`. A line goes
+- **`POST …/call`** shows a full line of the person to everyone who takes part, in `called`. A line goes
   across, down or from corner to corner. Of several full lines, one that did not count before comes last.
   If two people call, the first one to reach the server comes first.
 - **`POST …/verdict`** takes `{ "user_id": "<user id>", "counts": true }` about the first line in
@@ -2715,7 +2719,23 @@ How it goes on:
   the first one to send `PUT …/judge` is the judge from then on.
 - **Whoever runs the server can read the list and the cards.** An app says so before the cards are dealt.
 
-People who only watch a stream can't take part yet.
+##### Bingo beside a stream
+
+With `stream_id`, a running stream of this device in that channel, everyone who watches the stream can play too.
+If the device is in the channel's call, the round is for both. The round then has the `stream_id`, and `in_call` says
+whether it is for the call too. Both are missing in any other round.
+
+- **`GET /streams/{stream}/round`** answers with it, or `null` if there is none. Load it after starting to watch or stream,
+  a lost connection or a `resync`. A `404` for a stream that the app can see means that the server is older and
+  does not know bingo beside a stream.
+- **Watching is what counts,** as it does for the picture. Whoever can't see the channel gets a `404`, and
+  a device that does not watch gets a `409`. Taking part gives no right in the call.
+- **Nobody is sent the names of those who play from the stream,** until one of them calls bingo. They
+  don't get `players` either. They do get the ids of whoever started it, the judge, and those who called or won.
+- **People who only watch can't become the judge.** Whoever streams is there for as long as the stream goes on.
+- **When the stream ends,** the round ends too, or goes on in the call without `stream_id` if it was for both. People who
+  watched hear nothing more, so their app closes it with the stream. The marks they made stay counted.
+- **When the call ends,** a round for both goes on beside the stream.
 
 #### Pick and ban
 
