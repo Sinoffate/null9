@@ -41,7 +41,7 @@ pub async fn get(app: State, caller: Caller) -> Result<Json<Settings>> {
         .into_iter()
         .map(|(name, value)| Ok((name, serde_json::from_str(&value)?)))
         .collect::<serde_json::Result<_>>()
-        .map_err(|e| Error::Internal(e.to_string()))?;
+        .map_err(|_| Error::Internal("a stored setting is not valid JSON".into()))?;
     Ok(Json(Settings { settings }))
 }
 
