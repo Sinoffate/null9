@@ -73,7 +73,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), and `moves_in` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), `moves_in` and `moves_in_inner_groups` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -1602,6 +1602,8 @@ key or password of the old one.
   that are there, and so do the groups. A spacer has the same fields as [elsewhere](#spacers).
 - A channel in a group follows it if `overrides` is left out. Otherwise it has exactly those, even
   when there are none, and gets nothing from its group. A voice channel can have a `sound`.
+- A group can have `groups` of its own, one level deep. Such a group has the same fields, but follows
+  the one around it if its `overrides` are left out.
 - An override always says who it is for. The same role twice in one place is refused.
 - It takes `manage_roles` for `everyone` and `roles`, `make_channels` for channels,
   `arrange_channels` for groups and spacers, `change_channel_sound` for a sound other than the
@@ -1613,6 +1615,7 @@ key or password of the old one.
 
 `moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
 would make a new server without any of this, so apps offer it only with the field.
+`moves_in_inner_groups` says the same about groups in groups.
 
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 

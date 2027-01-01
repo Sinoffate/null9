@@ -227,6 +227,27 @@ void main() {
     expect(find.text('Now bring the people'), findsOneWidget);
   });
 
+  testDesktop('keeps it together in one group', (tester) async {
+    await open(tester, toNewServer: false);
+    await preview(tester);
+    await tester.enterText(field('Name of the group'), 'Old Discord');
+    await tester.pumpAndSettle();
+    await tapOn(tester, button('Move in'));
+    final outer = (it.api.movedIn!['groups'] as List).single as Json;
+    expect(outer['name'], 'Old Discord');
+    expect((outer['groups'] as List).single, containsPair('name', 'Raids'));
+  });
+
+  testDesktop('is not kept together unless that is ticked', (tester) async {
+    await open(tester, toNewServer: false);
+    await preview(tester);
+    await tapOn(tester, find.text('Keep it together in one group'));
+    expect(field('Name of the group'), findsNothing);
+    await tapOn(tester, button('Move in'));
+    final group = (it.api.movedIn!['groups'] as List).single as Json;
+    expect(group['name'], 'Raids');
+  });
+
   testDesktop('waits while something is in the way', (tester) async {
     it.api.serverList = [
       serverWith(ownerId: 'mako', held: {'view_channel', 'manage_server'}),
