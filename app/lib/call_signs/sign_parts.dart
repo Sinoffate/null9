@@ -6,15 +6,13 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
+import '../screens/sign_ground.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'call_signs.dart';
 
 const handIcon = Icons.back_hand_outlined;
 const breakIcon = Icons.local_cafe_outlined;
-
-/// Blue, because a break asks nobody for anything.
-const _breakBlue = Color(0xFF9CCBFF);
 
 /// The hand and the break of someone, which stand before the signs about their microphone.
 /// Whoever places these also says [signWords], for screen readers.
@@ -53,20 +51,20 @@ class HandSign extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: palette.accent,
+          color: palette.talkingFill,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 4,
           children: [
-            Icon(handIcon, size: 14, color: palette.onAccent),
+            Icon(handIcon, size: 14, color: palette.onTalkingFill),
             Text(
               '$place',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
-                color: palette.onAccent,
+                color: palette.onTalkingFill,
               ),
             ),
           ],
@@ -92,22 +90,21 @@ class BreakSign extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final colour = isOnBar
-        ? palette.onList(_breakBlue)
-        : palette.onMain(_breakBlue);
+    final colour = isOnBar ? palette.onSignGround.listCalm : palette.calm;
     final time = hasTime ? awayTime(minutes) : null;
+    final sign = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Icon(breakIcon, size: 16, color: colour),
+        if (time != null)
+          Text(time, style: TextStyle(fontSize: 13, color: colour)),
+      ],
+    );
     return Tooltip(
       message: breakWords(minutes),
       excludeFromSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
-        children: [
-          Icon(breakIcon, size: 16, color: colour),
-          if (time != null)
-            Text(time, style: TextStyle(fontSize: 13, color: colour)),
-        ],
-      ),
+      child: isOnBar ? SignGround(child: sign) : sign,
     );
   }
 }

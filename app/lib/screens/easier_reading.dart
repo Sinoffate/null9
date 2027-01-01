@@ -6,6 +6,7 @@ import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import 'segments.dart';
+import 'sign_colour_choice.dart';
 
 /// Where a person chooses the space and the font that are easier for them to read. It says
 /// nothing about why somebody would want it, and promises nothing.
@@ -159,6 +160,8 @@ class _EasierReadingState extends State<EasierReading> {
               ),
             ),
           ),
+        const Divider(height: 32),
+        SignColourChoice(settings: widget.settings),
         const Divider(height: 32),
       ],
     );

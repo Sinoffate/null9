@@ -206,12 +206,12 @@ class _GameOptionState extends State<GameOption> {
                 Tooltip(
                   message: sign,
                   excludeFromSemantics: true,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Icon(
                       recordingIcon,
                       size: 18,
-                      color: GameColours.danger,
+                      color: GameColours.warningIn(context),
                     ),
                   ),
                 ),

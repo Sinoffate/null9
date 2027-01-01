@@ -97,11 +97,11 @@ class _EncryptionSignState extends State<EncryptionSign> {
       EncryptionStep.checking => (null, palette.listText),
       EncryptionStep.reconnecting => (
         hasShapes ? Icons.sync_problem_outlined : Icons.warning_amber_rounded,
-        palette.listAccent,
+        palette.listTrouble,
       ),
       EncryptionStep.testKey => (
         hasShapes ? Icons.key_off_outlined : Icons.warning_amber_rounded,
-        palette.listAccent,
+        palette.listTrouble,
       ),
       EncryptionStep.failing => (
         Icons.warning_amber_rounded,

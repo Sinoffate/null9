@@ -117,7 +117,7 @@ class CallDetailsButton extends StatelessWidget {
     return [
       DetailWords(
         _advice(problem),
-        colour: problem == null ? null : context.palette.warning,
+        colour: problem == null ? null : context.palette.trouble,
       ),
       const SizedBox(height: 8),
       for (final (name, value) in [

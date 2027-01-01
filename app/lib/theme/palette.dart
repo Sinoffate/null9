@@ -7,6 +7,7 @@ import 'lettering.dart';
 import 'look.dart';
 import 'people_look.dart';
 import 'raised_border.dart';
+import 'sign_colours.dart';
 
 /// Every colour and size that the screens use, worked out from a [Look].
 ///
@@ -26,19 +27,19 @@ class Palette extends ThemeExtension<Palette> {
     required this.text,
     required this.muted,
     required this.warning,
-    required this.danger,
     required this.list,
     required this.bar,
     required this.selection,
     required this.listText,
     required this.listMuted,
     required this.listAccent,
-    required this.listDanger,
     required this.accent,
     required this.onAccent,
     required this.art,
     required this.artAccent,
     required this.pictureStrength,
+    required this._signs,
+    this._ownSigns,
     this._font,
     this._usual,
   });
@@ -72,6 +73,9 @@ class Palette extends ThemeExtension<Palette> {
     final listText = _readable(_ink(list), [list]);
     final selection = _shade(list, listText, 0.16);
     bar ??= _darker(list, listText);
+    final warning = _readable(look.accent, backs);
+    final onBars = [list, bar, selection];
+    final accentOnList = _readable(listAccent ?? look.accent, [list, bar]);
     return Palette._(
       look: look,
       showsRoleColours: showsRoleColours,
@@ -84,22 +88,135 @@ class Palette extends ThemeExtension<Palette> {
       line: _mix(main, text, 0.2),
       text: text,
       muted: _readable(_mix(text, main, 0.28), backs),
-      warning: _readable(look.accent, backs),
-      danger: _readable(leaveColour, backs),
+      warning: warning,
       list: list,
       bar: bar,
       selection: selection,
       listText: listText,
-      listMuted: _readable(_mix(listText, list, 0.25), [list, bar, selection]),
-      listAccent: _readable(listAccent ?? look.accent, [list, bar]),
-      listDanger: _readable(listDanger, [list, bar, selection]),
+      listMuted: _readable(_mix(listText, list, 0.25), onBars),
+      listAccent: accentOnList,
       accent: look.accent,
       onAccent: _readable(_ink(look.accent), [look.accent]),
       art: art,
       artAccent: artAccent,
       pictureStrength: strength,
+      signs: (
+        colours: SignColours.theme,
+        talking: warning,
+        fill: look.accent,
+        trouble: warning,
+        danger: _readable(leaveColour, backs),
+        calm: _readable(_calmBlue, [main, panel]),
+        listTalking: accentOnList,
+        listTrouble: accentOnList,
+        listDanger: _readable(listDanger, onBars),
+        listCalm: _readable(_calmBlue, onBars),
+      ),
     );
   }
+
+  /// The same with the signs in other [colours]. Made once, because a new theme makes every
+  /// button fade.
+  Palette withSigns(SignColours colours) {
+    if (colours == _signs.colours) return this;
+    if (_usual case final usual?) {
+      return usual.withSigns(colours).withFont(_font);
+    }
+    final own = _ownSigns ?? this;
+    if (colours == SignColours.theme) return own;
+    return (_withSigns[own] ??= {})[colours] ??= own._copy(
+      signs: own._signsIn(colours),
+      ownSigns: own,
+    );
+  }
+
+  static final _withSigns = Expando<Map<SignColours, Palette>>();
+
+  _Signs _signsIn(SignColours colours) {
+    final backs = [main, panel, art, artAccent];
+    final onBars = [list, bar, selection];
+    final page = colours.on(dark: _isDark(main));
+    final side = colours.on(dark: _isDark(list));
+    final talking = _readable(page?.talking ?? text, backs);
+    final danger = _readable(page?.warning ?? text, backs);
+    final listDanger = _readable(side?.warning ?? listText, onBars);
+    return (
+      colours: colours,
+      talking: talking,
+      fill: talking,
+      trouble: danger,
+      danger: danger,
+      calm: _readable(page?.calm ?? text, backs),
+      listTalking: _readable(side?.talking ?? listText, onBars),
+      listTrouble: listDanger,
+      listDanger: listDanger,
+      listCalm: _readable(side?.calm ?? listText, onBars),
+    );
+  }
+
+  /// Whether the picked colours can't be seen on the channel list as they are, because it is
+  /// neither dark nor light. Signs there then stand on a ground of their own.
+  bool get needsSignGround {
+    final set = _signs.colours.on(dark: _isDark(list));
+    return set != null &&
+        ![set.talking, set.warning].every((one) => _isReadable(one, [list]));
+  }
+
+  /// For what stands on that ground. This one itself where none is needed.
+  Palette get onSignGround {
+    if (!needsSignGround) return this;
+    if (_usual case final usual?) return usual.onSignGround.withFont(_font);
+    return _onGround[this] ??= _makeGround();
+  }
+
+  static final _onGround = Expando<Palette>();
+
+  Palette _makeGround() {
+    final ground = _copy(
+      list: _signGround,
+      listText: _white,
+      listMuted: _quietOnGround,
+    );
+    return ground._copy(signs: ground._signsIn(_signs.colours));
+  }
+
+  Palette _copy({
+    Color? list,
+    Color? listText,
+    Color? listMuted,
+    _Signs? signs,
+    Palette? ownSigns,
+    String? font,
+    Palette? usual,
+  }) => Palette._(
+    look: look,
+    showsRoleColours: showsRoleColours,
+    showsChannelLooks: showsChannelLooks,
+    hasLines: hasLines,
+    lettering: lettering,
+    main: main,
+    panel: panel,
+    code: code,
+    line: line,
+    text: text,
+    muted: muted,
+    warning: warning,
+    list: list ?? this.list,
+    bar: list ?? bar,
+    selection: list ?? selection,
+    listText: listText ?? this.listText,
+    listMuted: listMuted ?? this.listMuted,
+    listAccent: listAccent,
+    accent: accent,
+    onAccent: onAccent,
+    art: art,
+    artAccent: artAccent,
+    pictureStrength: pictureStrength,
+    signs: signs ?? _signs,
+    ownSigns: ownSigns,
+    font: font,
+    usual: usual,
+  );
 
   /// The same with [font] in place of every other but that of code, or with the usual fonts
   /// for null. Made once, because a new theme makes every button fade.
@@ -108,35 +225,7 @@ class Palette extends ThemeExtension<Palette> {
     final usual = _usual ?? this;
     if (font == null) return usual;
     if (_withFont[usual] case final made? when made._font == font) return made;
-    return _withFont[usual] = Palette._(
-      look: look,
-      showsRoleColours: showsRoleColours,
-      showsChannelLooks: showsChannelLooks,
-      hasLines: hasLines,
-      lettering: lettering,
-      main: main,
-      panel: panel,
-      code: code,
-      line: line,
-      text: text,
-      muted: muted,
-      warning: warning,
-      danger: danger,
-      list: list,
-      bar: bar,
-      selection: selection,
-      listText: listText,
-      listMuted: listMuted,
-      listAccent: listAccent,
-      listDanger: listDanger,
-      accent: accent,
-      onAccent: onAccent,
-      art: art,
-      artAccent: artAccent,
-      pictureStrength: pictureStrength,
-      font: font,
-      usual: usual,
-    );
+    return _withFont[usual] = usual._copy(font: font, usual: usual);
   }
 
   static final _withFont = Expando<Palette>();
@@ -188,9 +277,34 @@ class Palette extends ThemeExtension<Palette> {
   /// For buttons that keep the letters of the app where everything else is [codeFont].
   String get buttonFont => _font ?? textFont;
 
-  final Color main, panel, code, line, text, muted, warning, danger;
-  final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
+  final Color main, panel, code, line, text, muted, warning;
+  final Color list, bar, selection, listText, listMuted, listAccent;
   final Color accent, onAccent;
+
+  final _Signs _signs;
+
+  /// The one that this was made from, if its signs are not in the colours of the theme.
+  final Palette? _ownSigns;
+
+  SignColours get signs => _signs.colours;
+
+  /// For who talks, what is live and what waits for this person, as a line or as a fill.
+  Color get talking => _signs.talking;
+  Color get listTalking => _signs.listTalking;
+  Color get talkingFill => _signs.fill;
+  Color get onTalkingFill => _readable(_ink(talkingFill), [talkingFill]);
+
+  /// What is wrong, and what a moderator did.
+  Color get danger => _signs.danger;
+  Color get listDanger => _signs.listDanger;
+
+  /// What does not work well. The theme's colours tell it from [danger].
+  Color get trouble => _signs.trouble;
+  Color get listTrouble => _signs.listTrouble;
+
+  /// What asks nobody for anything, such as a break. Blue in every theme.
+  Color get calm => _signs.calm;
+  Color get listCalm => _signs.listCalm;
 
   /// The strongest colours that a scene is drawn with. Text can be read on both, and on
   /// everything between them and [main].
@@ -442,6 +556,27 @@ double contrast(Color a, Color b) {
   return (max(x, y) + 0.05) / (min(x, y) + 0.05);
 }
 
+typedef _Signs = ({
+  SignColours colours,
+  Color talking,
+  Color fill,
+  Color trouble,
+  Color danger,
+  Color calm,
+  Color listTalking,
+  Color listTrouble,
+  Color listDanger,
+  Color listCalm,
+});
+
+const _calmBlue = Color(0xFF9CCBFF);
+
+/// Both sets can be told from each other and from the quiet signs here.
+const _signGround = Color(0xFF10191B), _quietOnGround = Color(0xFFA9BBBA);
+
+/// Whether white is easier to see on [back] than black.
+bool _isDark(Color back) => contrast(_white, back) > contrast(_black, back);
+
 const _black = Color(0xFF000000), _white = Color(0xFFFFFFFF);
 const _enough = 4.5;
 
@@ -458,9 +593,7 @@ bool _isReadable(Color front, List<Color> backs) =>
 
 /// Moves [front] towards black or white until it can be read on all [backs].
 Color _readable(Color front, List<Color> backs) {
-  final end = contrast(_white, backs.first) > contrast(_black, backs.first)
-      ? _white
-      : _black;
+  final end = _isDark(backs.first) ? _white : _black;
   for (var step = 0; step < 20; step++) {
     final candidate = _mix(front, end, step / 20);
     if (_isReadable(candidate, backs)) return candidate;

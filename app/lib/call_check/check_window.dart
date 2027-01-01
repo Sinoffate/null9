@@ -384,7 +384,7 @@ class _Result extends StatelessWidget {
                 isBad
                     ? Icons.warning_amber_rounded
                     : Icons.check_circle_outline,
-                color: isBad ? palette.warning : palette.accent,
+                color: isBad ? palette.trouble : palette.accent,
               ),
               Expanded(
                 child: Column(
@@ -577,7 +577,7 @@ class _Line extends StatelessWidget {
                 size: 20,
                 color: switch (isBad) {
                   null => palette.muted,
-                  true => palette.warning,
+                  true => palette.trouble,
                   false => palette.accent,
                 },
               ),
@@ -600,7 +600,7 @@ class _Line extends StatelessWidget {
                       words,
                       style: TextStyle(
                         fontSize: 14,
-                        color: isBad ?? false ? palette.warning : palette.muted,
+                        color: isBad ?? false ? palette.trouble : palette.muted,
                         fontWeight: isBad ?? false ? FontWeight.bold : null,
                       ),
                     ),

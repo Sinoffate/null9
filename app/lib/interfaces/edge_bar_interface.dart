@@ -578,7 +578,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
                             Icon(
                               Icons.graphic_eq,
                               size: 16,
-                              color: palette.listAccent,
+                              color: palette.listTalking,
                               semanticLabel: 'One of them talks',
                             ),
                         ],
@@ -642,7 +642,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
             child: Badge(
               isLabelVisible: news > 0,
               label: Text(news > 99 ? '99+' : '$news'),
-              backgroundColor: palette.listAccent,
+              backgroundColor: palette.listTalking,
               textColor: palette.bar,
               child: Icon(
                 Icons.chat_bubble_outline,

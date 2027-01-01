@@ -44,6 +44,7 @@ import 'channel_settings.dart';
 import 'menu_gestures.dart';
 import 'menu_parts.dart';
 import 'server_dialogs.dart';
+import 'sign_ground.dart';
 import 'spacers.dart';
 import 'temporary_channel.dart';
 import 'trust_sign.dart';
@@ -1618,7 +1619,7 @@ class _CallerRow extends StatelessWidget {
     final palette = context.palette;
     // The most important one, because there is only room for one.
     final _CallerMark? mark = whisper != null
-        ? (icon: whisperIcon, words: whisper!, colour: palette.listAccent)
+        ? (icon: whisperIcon, words: whisper!, colour: palette.listTalking)
         : isRecording
         ? (icon: recordingIcon, words: 'Recording', colour: palette.listDanger)
         : isMissing
@@ -1631,13 +1632,13 @@ class _CallerRow extends StatelessWidget {
         ? (
             icon: Icons.play_arrow_outlined,
             words: sound!,
-            colour: palette.listAccent,
+            colour: palette.listTalking,
           )
         : caller.isPriority
         ? (
             icon: Icons.star_outline,
             words: 'Priority',
-            colour: palette.listAccent,
+            colour: palette.listTalking,
           )
         : isQuieter
         ? (
@@ -1696,7 +1697,7 @@ class _CallerRow extends StatelessWidget {
                         ? Icons.graphic_eq
                         : Icons.subdirectory_arrow_right,
                     size: 16,
-                    color: isTalking ? palette.listAccent : palette.listMuted,
+                    color: isTalking ? palette.listTalking : palette.listMuted,
                   )
                 // The ring takes its room all the time, so that nothing moves.
                 else
@@ -1705,7 +1706,7 @@ class _CallerRow extends StatelessWidget {
                       border: Border.all(
                         width: 2,
                         color: isTalking
-                            ? palette.listAccent
+                            ? palette.listTalking
                             : Colors.transparent,
                       ),
                       borderRadius: BorderRadius.circular(9),
@@ -1792,16 +1793,18 @@ class _CallerRow extends StatelessWidget {
                   ClosedSign(
                     Icons.videocam_outlined,
                     'Camera on',
-                    colour: palette.listMuted,
+                    colour: palette.onSignGround.listMuted,
                   ),
                 if (badConnection case final words?)
                   Tooltip(
                     message: 'Bad connection: $words',
                     excludeFromSemantics: true,
-                    child: Icon(
-                      Icons.signal_cellular_connected_no_internet_0_bar,
-                      size: 16,
-                      color: palette.listDanger,
+                    child: SignGround(
+                      child: Icon(
+                        Icons.signal_cellular_connected_no_internet_0_bar,
+                        size: 16,
+                        color: palette.onSignGround.listDanger,
+                      ),
                     ),
                   ),
                 ...handAndBreak(
@@ -1814,8 +1817,9 @@ class _CallerRow extends StatelessWidget {
                 ...closedSigns(
                   closed,
                   isMutedByModerator: caller.isMuted,
-                  colour: palette.listMuted,
-                  moderatorColour: palette.listDanger,
+                  isOnList: true,
+                  colour: palette.onSignGround.listMuted,
+                  moderatorColour: palette.onSignGround.listDanger,
                   // The name keeps some room beside a hand and a cup.
                   isNarrow: isTight || hand != null,
                 ),
@@ -1872,7 +1876,7 @@ class CountBadge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
-        color: palette.accent,
+        color: palette.talkingFill,
         borderRadius: BorderRadius.circular(11),
       ),
       // An alignment of the container would make it as wide as it may be.
@@ -1882,7 +1886,7 @@ class CountBadge extends StatelessWidget {
         child: Text(
           count > 99 ? '99+' : '$count',
           style: TextStyle(
-            color: palette.onAccent,
+            color: palette.onTalkingFill,
             fontSize: 13,
             fontWeight: FontWeight.bold,
           ),

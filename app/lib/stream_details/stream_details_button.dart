@@ -198,7 +198,7 @@ class _Numbers extends StatelessWidget {
       children: [
         DetailWords(
           _advice,
-          colour: details.trouble == null ? null : context.palette.warning,
+          colour: details.trouble == null ? null : context.palette.trouble,
         ),
         const SizedBox(height: 8),
         for (final (name, value) in [

@@ -75,14 +75,14 @@ class StreamingPanel extends StatelessWidget {
           Row(
             spacing: 8,
             children: [
-              Icon(Icons.podcasts, size: 18, color: palette.listAccent),
+              Icon(Icons.podcasts, size: 18, color: palette.listTalking),
               Expanded(
                 child: Text(
                   'You are streaming',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
-                    color: palette.listAccent,
+                    color: palette.listTalking,
                   ),
                 ),
               ),
@@ -183,7 +183,7 @@ class StreamingPanel extends StatelessWidget {
             ? Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  border: Border.all(color: palette.listAccent),
+                  border: Border.all(color: palette.listTalking),
                   borderRadius: palette.corners,
                 ),
                 child: content,

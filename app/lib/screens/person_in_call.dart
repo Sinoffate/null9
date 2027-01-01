@@ -232,7 +232,7 @@ class PersonInCall {
           mainAxisAlignment: along,
           children: [
             Flexible(
-              child: SoundSign('Playing a sound', colour: palette.warning),
+              child: SoundSign('Playing a sound', colour: palette.talking),
             ),
           ],
         ),
@@ -241,7 +241,7 @@ class PersonInCall {
           mainAxisAlignment: along,
           children: [
             Flexible(
-              child: PrioritySign('Priority speaker', colour: palette.warning),
+              child: PrioritySign('Priority speaker', colour: palette.talking),
             ),
           ],
         ),

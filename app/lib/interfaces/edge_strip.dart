@@ -218,7 +218,7 @@ class _EdgeStripState extends State<EdgeStrip> {
                     children: [
                       Badge(
                         label: Text('${session.callers(room.id).length}'),
-                        backgroundColor: palette.listAccent,
+                        backgroundColor: palette.listTalking,
                         textColor: palette.bar,
                         child: Icon(
                           Icons.volume_up_outlined,
@@ -252,7 +252,7 @@ class _News extends StatelessWidget {
     final count = unread.fold(0, (all, one) => all + one.unread);
     return Badge(
       label: Text('${min(count, 99)}${count > 99 ? '+' : ''}'),
-      backgroundColor: palette.listAccent,
+      backgroundColor: palette.listTalking,
       textColor: palette.bar,
       child: IconButton(
         tooltip: '$count new. Open ${unread.first.name}',

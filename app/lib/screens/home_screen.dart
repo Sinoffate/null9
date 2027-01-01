@@ -3213,7 +3213,7 @@ class _ServerTab extends StatelessWidget {
                   ),
                 ),
                 if (hasUnread)
-                  Icon(Icons.circle, size: 8, color: palette.listAccent),
+                  Icon(Icons.circle, size: 8, color: palette.listTalking),
               ],
             ),
           ),

@@ -220,16 +220,16 @@ class _Figure extends StatelessWidget {
                 ),
                 if (facts != null) ...[
                   if (facts.isRecording)
-                    const Icon(
+                    Icon(
                       recordingIcon,
                       size: 16,
-                      color: GameColours.danger,
+                      color: GameColours.warningIn(context),
                     ),
                   if (facts.isBlocked)
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
                       size: 16,
-                      color: GameColours.danger,
+                      color: GameColours.warningIn(context),
                     ),
                   ...facts.signs(context),
                 ],

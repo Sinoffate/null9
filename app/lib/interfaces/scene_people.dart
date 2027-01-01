@@ -7,9 +7,11 @@ import '../screens/caller_sign.dart';
 import '../call_signs/sign_parts.dart';
 import '../screens/closed_sign.dart';
 import '../screens/person_in_call.dart';
+import '../screens/sign_ground.dart';
 import '../screens/trust_sign.dart';
 import '../state/closed.dart';
 import '../theme/palette.dart';
+import '../theme/sign_colours.dart';
 import 'interface_host.dart';
 
 /// Someone in a voice channel, as far as this device knows: the same as their row in the
@@ -190,7 +192,10 @@ class CallerSigns extends StatelessWidget {
   final SceneCaller caller;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      OnSignGround(child: Builder(builder: _signs));
+
+  Widget _signs(BuildContext context) {
     final palette = context.palette;
     final signs = [
       if (caller.sign case (:final trust, :final isBlocked, :final words)?
@@ -241,7 +246,8 @@ class CallerSigns extends StatelessWidget {
   }
 }
 
-/// Sound waves in a circle beside whoever talks, so that it takes no eye for colours.
+/// Sound waves in a circle beside whoever talks, so that it takes no eye for colours. In
+/// [colour] and [ink] of the interface, unless the person picked colours for signs.
 class TalkingSign extends StatelessWidget {
   const TalkingSign({
     super.key,
@@ -255,12 +261,18 @@ class TalkingSign extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(color: colour, shape: BoxShape.circle),
-    child: Icon(Icons.graphic_eq, size: size * 0.62, color: ink),
-  );
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final (ground, front) = palette.signs == SignColours.theme
+        ? (colour, ink)
+        : (palette.talkingFill, palette.onTalkingFill);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: ground, shape: BoxShape.circle),
+      child: Icon(Icons.graphic_eq, size: size * 0.62, color: front),
+    );
+  }
 }
 
 /// The picture of someone, which opens the usual menu about them with a click, a right

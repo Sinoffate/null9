@@ -73,8 +73,8 @@ class StreamMicrophone extends StatelessWidget {
         final state = voice.state.value;
         final mayTurnOn = voice.canTurnOn;
         final (front, muted, accent) = isInPanel
-            ? (palette.listText, palette.listMuted, palette.listAccent)
-            : (palette.text, palette.muted, palette.accent);
+            ? (palette.listText, palette.listMuted, palette.listTalking)
+            : (palette.text, palette.muted, palette.talkingFill);
         final status = _status(state, mayTurnOn: mayTurnOn);
         return Material(
           type: MaterialType.transparency,

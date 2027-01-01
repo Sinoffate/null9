@@ -37,7 +37,7 @@ class EdgeFace extends StatelessWidget {
               border: Border.all(
                 width: 3,
                 color: caller.isTalking
-                    ? palette.listAccent
+                    ? palette.listTalking
                     : isOpen
                     ? palette.listText
                     : Colors.transparent,
@@ -58,7 +58,7 @@ class EdgeFace extends StatelessWidget {
               right: 0,
               top: 0,
               child: TalkingSign(
-                colour: palette.listAccent,
+                colour: palette.listTalking,
                 ink: palette.bar,
                 size: 20,
               ),

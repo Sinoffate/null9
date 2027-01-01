@@ -3,30 +3,36 @@ import 'package:material_ui/material_ui.dart';
 import '../state/closed.dart';
 import '../theme/palette.dart';
 import '../theme/sign_shapes.dart';
+import 'sign_ground.dart';
 
 /// Shows with icons that someone is muted or deafened. There are none for anyone else.
 /// Whoever places these also says it in words, for screen readers. [isNarrow] is for places
-/// that are hardly wider than the icons.
+/// that are hardly wider than the icons, and [isOnList] for the channel list, where the
+/// colours are those of [Palette.onSignGround].
 List<Widget> closedSigns(
   Closed closed, {
   required bool isMutedByModerator,
   required Color colour,
   required Color moderatorColour,
   bool isNarrow = false,
-}) => [
-  if (isMutedByModerator)
-    ClosedSign(
-      Icons.mic_off_outlined,
-      'Muted by a moderator',
-      colour: moderatorColour,
-      isTaken: true,
-      isNarrow: isNarrow,
-    )
-  else if (closed != Closed.nothing)
-    ClosedSign(Icons.mic_off_outlined, 'Muted', colour: colour),
-  if (closed == Closed.everything)
-    ClosedSign(Icons.headset_off_outlined, 'Deafened', colour: colour),
-];
+  bool isOnList = false,
+}) {
+  final signs = [
+    if (isMutedByModerator)
+      ClosedSign(
+        Icons.mic_off_outlined,
+        'Muted by a moderator',
+        colour: moderatorColour,
+        isTaken: true,
+        isNarrow: isNarrow,
+      )
+    else if (closed != Closed.nothing)
+      ClosedSign(Icons.mic_off_outlined, 'Muted', colour: colour),
+    if (closed == Closed.everything)
+      ClosedSign(Icons.headset_off_outlined, 'Deafened', colour: colour),
+  ];
+  return isOnList ? [for (final sign in signs) SignGround(child: sign)] : signs;
+}
 
 class ClosedSign extends StatelessWidget {
   const ClosedSign(

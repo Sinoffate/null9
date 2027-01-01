@@ -227,7 +227,7 @@ class CameraTile extends StatelessWidget {
               spacing: 6,
               children: [
                 if (facts.isTalking)
-                  Icon(Icons.graphic_eq, size: 16, color: palette.listAccent),
+                  Icon(Icons.graphic_eq, size: 16, color: palette.listTalking),
                 Flexible(
                   child: Text(
                     facts.name,
@@ -239,7 +239,11 @@ class CameraTile extends StatelessWidget {
                 if (facts.isRecording)
                   Icon(recordingIcon, size: 16, color: palette.listDanger),
                 if (facts.isPriority)
-                  Icon(Icons.star_outline, size: 16, color: palette.listAccent),
+                  Icon(
+                    Icons.star_outline,
+                    size: 16,
+                    color: palette.listTalking,
+                  ),
               ],
             ),
             for (final words in warning)
@@ -307,7 +311,7 @@ class CameraTile extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border.all(
           width: 3,
-          color: facts.isTalking ? palette.accent : Colors.transparent,
+          color: facts.isTalking ? palette.talkingFill : Colors.transparent,
         ),
         borderRadius: BorderRadius.circular(15),
       ),

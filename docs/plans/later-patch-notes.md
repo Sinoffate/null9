@@ -153,6 +153,8 @@ without the switch "Try what comes after 0.5.0", which
 - **Tell signs apart without their color.** What a moderator muted or stopped now stands on a filled ground,
   and your own mute stays a plain microphone. The sign for the encryption has another icon for each state,
   and the theme and the interface that you chose have a tick.
+- **Colors of signs.** On the page "Look", pick other colors for who talks, warnings and what waits
+  for you: blue and orange, teal and pink, or none at all. Your theme keeps its look.
 - **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.

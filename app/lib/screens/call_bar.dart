@@ -871,7 +871,7 @@ class CallBar extends StatelessWidget {
         final prioritySign = priority.isOn
             ? PrioritySign(
                 'You are a priority speaker',
-                colour: palette.listAccent,
+                colour: palette.listTalking,
               )
             : null;
         final isLastMinute = sleepTimer.secondsLeft != null;
@@ -947,7 +947,7 @@ class CallBar extends StatelessWidget {
                   CallDetailsButton(
                     connection: calls.connection,
                     colour: palette.listText,
-                    warning: palette.listAccent,
+                    warning: palette.listTrouble,
                     isSmall: true,
                     onCheck: () => showSoundCheck(context, session),
                   ),
@@ -1547,7 +1547,7 @@ class MicrophoneSign extends StatelessWidget {
 
   Widget _line(BuildContext context, String text, {required bool isOpen}) {
     final palette = context.palette;
-    final colour = isOpen ? palette.listAccent : palette.listText;
+    final colour = isOpen ? palette.listTalking : palette.listText;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
