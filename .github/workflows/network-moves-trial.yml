@@ -67,7 +67,7 @@ jobs:
           - {device: phone, how: "--moves 6 --fade 3"}
           - {device: phone, how: "--moves 6 --whispers"}
           - {device: phone, how: "--moves 4 --pause 5"}
-          - {device: computer, how: "--moves 6"}
+          - {device: phone, how: "--moves 10 --watch 24"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -28,12 +28,44 @@ class CallSocket extends LiveKitWebSocket {
   /// How long an attempt may take. The kit must not give up on it sooner.
   static const limit = Duration(seconds: 10);
 
+  /// How long a resumed call goes on trying while its device can't reach anything.
+  static const patience = Duration(seconds: 3);
+
+  /// A phone that changes its network has none for some milliseconds. After one failed
+  /// attempt to resume, the kit would build the whole call again, and the others would hear
+  /// nothing for about 3 seconds.
   static Future<CallSocket> connect(
     Uri address, {
     WebSocketEventHandlers? options,
     Map<String, String>? headers,
     NetworkOptions? networkOptions,
     Duration limit = CallSocket.limit,
+  }) async {
+    final isResumed = address.queryParameters['reconnect'] == '1';
+    final spent = Stopwatch()..start();
+    while (true) {
+      try {
+        return await _connect(
+          address,
+          options: options,
+          headers: headers,
+          networkOptions: networkOptions,
+          limit: limit - spent.elapsed,
+        );
+      } on WebSocketException catch (failure) {
+        final mayTryAgain = isResumed && failure.error is io.SocketException;
+        if (!mayTryAgain || spent.elapsed > patience) rethrow;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  static Future<CallSocket> _connect(
+    Uri address, {
+    required Duration limit,
+    WebSocketEventHandlers? options,
+    Map<String, String>? headers,
+    NetworkOptions? networkOptions,
   }) async {
     if (networkOptions?.certificatePinning?.isEnabled ?? false) {
       throw UnsupportedError('Certificate pinning');
