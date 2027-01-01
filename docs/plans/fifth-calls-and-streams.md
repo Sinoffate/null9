@@ -54,7 +54,7 @@ Four features that the project owner picked from a list on 1 January 2027, after
 - **"Mute" is closest to the thumb, and "Leave" the farthest,** with a gap, so that nobody hangs up by mistake.
 - **The buttons get no smaller,** and stay in view on every page opened from the call, also above the keyboard.
 - **The place stays the same** until the person changes the setting. Buttons never move by themselves, for example when the phone tilts.
-- **It is off at first.** The setting is under "Appearance", and holds for this phone only.
+- **It is off at first.** The setting is on the page "Look", under "Arrange the app", and holds for this phone only.
 - **With large text or a screen reader** everything stays reachable, and the order in which it is read doesn't change.
 - **Done when:** on a phone of 360 by 640 and on a large one, all buttons of a call are in the lower half on the chosen side, each at least 48 by 48, and someone tried it with each hand.
 - **Left out:** tablets, a phone held sideways, the other interfaces, which have their own places for the buttons, and moving pages other than the call.

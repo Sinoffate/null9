@@ -291,6 +291,16 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   Future<void> loadTo(String id) async => direct.log.add('load to $id');
 
   @override
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) async => [
+    for (final entry in entries.reversed)
+      if (entry is DirectMessage &&
+          entry.files.isNotEmpty &&
+          entry.voiceLength == null &&
+          (before == null || entry.number < before))
+        entry,
+  ].take(50).toList();
+
+  @override
   void send(
     String body, {
     String? replyTo,

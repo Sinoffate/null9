@@ -189,6 +189,9 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
+  on this device and tells a start by the person from one by a link, a notification or an update.
+  `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
 - `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
@@ -524,6 +527,26 @@ extension for that, which Ubuntu has. Where there is no tray, minimizing and clo
 what they always did. Starting the app while it is hidden brings that window back, instead of a
 second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
 camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+
+`integration_test/sound_check_test.dart` lets someone hear themselves back, with real sound. It
+needs a Null9 server with its own media server, PulseAudio, and an account named `ann` that may make
+servers:
+
+```sh
+export NULL9_SERVER=127.0.0.1:8080
+export NULL9_PASSWORD="the password of ann"
+flutter test integration_test/sound_check_test.dart -d linux
+```
+
+One of its tests needs a connection that loses packets. This throws away 5 of 100 on the way to the
+media server on this machine, as root, and goes on until the last line:
+
+```sh
+rule="INPUT -i lo -p udp --dport 7882 -m statistic --mode random --probability 0.05 -j DROP"
+iptables -I $rule
+NULL9_TEST_LOSS=1 flutter test integration_test/sound_check_test.dart -d linux
+iptables -D $rule
+```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

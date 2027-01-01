@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/direct/synced_chat.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/random_id.dart';
 import 'package:null9/voice_messages/voice_draft.dart';
@@ -72,11 +73,15 @@ void main() {
     await approve(a, phone);
     final (_, there) = await talk(a, t);
     await until(() => there.devices.length == 3, 'everyone is in');
-    // The last thing that each of them says is what it has.
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
-    final before = server.log.length;
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(server.log.skip(before), isEmpty);
+    // The last thing that each of them says is what it has. How long that takes depends on
+    // the machine, but it has to end.
+    final watch = Stopwatch()..start();
+    var before = -1;
+    while (server.log.length != before) {
+      expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
+      before = server.log.length;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
     expect(before, lessThan(200));
   });
 
@@ -114,6 +119,47 @@ void main() {
       await after.shows(['Hello', 'Kept']);
     },
   );
+
+  test('a text is kept while the one before is still on its way', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    final slowness = server.slowness = Completer();
+    addTearDown(() {
+      if (!slowness.isCompleted) slowness.complete();
+    });
+    final before = server.log.length;
+    chat.send('First');
+    await until(
+      () => server.log
+          .skip(before)
+          .any((one) => one.contains(' POST ') && one.endsWith('/messages')),
+      'the first is on its way',
+    );
+    chat.send('Second');
+    // In the file, where also a crash leaves it.
+    await until(
+      () =>
+          chat.outgoing.length == 2 &&
+          !(chat as SyncedChat).isWaiting(chat.outgoing.last.id),
+      'both are kept',
+    );
+    final closing = a.restart();
+    slowness.complete();
+    server.slowness = null;
+    await closing;
+    await there.shows(['Hello', 'First', 'Second']);
+  });
+
+  test('a text written at the last moment is kept', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    a.goOffline();
+    chat.send('First');
+    chat.send('Second');
+    final again = await a.restart();
+    again.goOnline();
+    await there.shows(['Hello', 'First', 'Second']);
+  });
 
   test('the first message waits for a server that only just started', () async {
     final a = signIn(ann), t = signIn(tess);
@@ -185,7 +231,11 @@ void main() {
       'it may ask',
     );
     await phone.direct.askToBeApproved();
-    await until(() => a.direct.ownDevices.length == 2, 'the old one hears');
+    await until(
+      () =>
+          a.direct.ownDevices.any((one) => one.state == OwnDeviceState.waiting),
+      'the old one hears',
+    );
     await a.direct.beginApproval(a.own(phone));
     expect(a.own(phone).state, OwnDeviceState.comparing);
     expect(
@@ -327,6 +377,29 @@ void main() {
     expect(there.message('').files.single.name, 'notes.txt');
   });
 
+  test('the files are listed from this device alone', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final fresh = a.chatWith(tess);
+    expect(await a.ready().then((_) => fresh.messagesWithFiles()), isEmpty);
+    final (chat, there) = await talk(a, t);
+    chat.send('Notes', files: [fileOf('First')]);
+    await there.shows(['Hello', 'Notes']);
+    final again = await t.restart();
+    again.goOffline();
+    await until(() => again.direct.chats.isNotEmpty, 'the history is open');
+    // Nothing of it was loaded.
+    final list = again.chatWith(ann);
+    final found = await list.messagesWithFiles();
+    expect(found.single.body, 'Notes');
+    expect(await list.messagesWithFiles(before: found.single.number), isEmpty);
+    again.goOnline();
+    final file = found.single.files.single;
+    expect(
+      utf8.decode(await again.direct.readFile(file.id, limit: 100)),
+      'First',
+    );
+  });
+
   test(
     'messages can be changed, answered with a reaction and deleted',
     () async {
@@ -335,6 +408,8 @@ void main() {
       await chat.edit(chat.message('Hello'), 'Hello Tess');
       await there.shows(['Hello Tess']);
       expect(there.message('Hello Tess').isEdited, isTrue);
+      // Her own app reads it from its file, and Tess can be faster.
+      await chat.shows(['Hello Tess']);
       await there.react(there.message('Hello Tess'), '👍', reacted: true);
       await until(
         () => chat.message('Hello Tess').reactions.isNotEmpty,
@@ -466,6 +541,10 @@ void main() {
       await there.open();
       await there.accept();
       await until(() => b.direct.chats.isNotEmpty, 'Bo has it');
+      // Otherwise he can be out before his app is in the group, and nothing is left of it.
+      final his = b.direct.chats.single;
+      await his.open();
+      await his.shows(['Hi']);
       line = server.lines.values.firstWhere((one) => one.kind == 'group');
       // Tess can have it before Ann's app hears that the server took it.
       await chat.shows(['Hi']);
@@ -655,6 +734,8 @@ void main() {
     () async {
       final a = signIn(ann), t = signIn(tess);
       final (chat, there) = await talk(a, t);
+      // Or this app could still finish it itself.
+      a.goOffline();
       // As a crash leaves it, after the server took the conversation.
       await a.direct.store.setNote(
         name: 'new_conversations',
@@ -672,6 +753,7 @@ void main() {
         }),
       );
       await a.close();
+      a.goOnline();
       there.send('While closed');
       await there.shows(['Hello', 'While closed']);
       final again = await a.restart();

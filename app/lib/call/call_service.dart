@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_details.dart';
+import 'check_microphone.dart';
 import 'cameras.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
@@ -240,6 +241,9 @@ abstract interface class CallService {
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
+
+  /// Lends the microphone to a check for bad sound.
+  CheckMicrophone get check;
 }
 
 /// How long after the sign a recording begins.
@@ -310,6 +314,8 @@ class CallState {
     this.microphoneProblem,
     this.isMicrophoneOpen = false,
     this.isForMusic = false,
+    this.isChecking = false,
+    this.opensAfterCheck = false,
     this.people = const [],
     this.shares = const [],
     this.overdue = const {},
@@ -347,6 +353,12 @@ class CallState {
 
   /// Whether the channel wants music, so that no noise is taken out.
   final bool isForMusic;
+
+  /// Whether they are muted because they check their sound. See [CheckMicrophone].
+  final bool isChecking;
+
+  /// Whether the microphone comes back after that.
+  final bool opensAfterCheck;
 
   final List<CallPerson> people;
 

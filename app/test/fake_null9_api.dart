@@ -9,6 +9,7 @@ import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
@@ -1814,6 +1815,22 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   /// Answers at once, like a very fast connection.
+  /// Null as on an old server.
+  CheckPlace? checkPlace = const CheckPlace(
+    server: 'wss://calls.example.org',
+    sendToken: 'send',
+    hearToken: 'hear',
+  );
+
+  @override
+  Future<CheckPlace?> startSoundCheck() async {
+    _check('start a sound check');
+    return checkPlace;
+  }
+
+  @override
+  Future<void> endSoundCheck() async => _check('end the sound check');
+
   @override
   Future<void> testUpload(
     int size,

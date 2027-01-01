@@ -23,6 +23,7 @@ import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../tour/tour.dart';
 import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
@@ -748,53 +749,58 @@ class _TimelineViewState extends State<TimelineView>
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: widget.channel.may('send_messages')
-                ? VoiceBar.of(
-                    _timeline,
-                    onSent: _toNewest,
-                    orElse: needsForm
-                        ? FormNeeded(
-                            session: _session,
-                            channel: channel,
-                            onSent: _toNewest,
-                          )
-                        : Composer(
-                            session: _session,
-                            channelId: widget.channel.id,
-                            controller: _text,
-                            focusNode: _writing,
-                            hint: _timeline.root?.isStream ?? false
-                                ? 'Message the stream chat'
-                                : _isThread
-                                ? 'Reply'
-                                : 'Message ${widget.channel.name}',
-                            files: _timeline.draftFiles,
-                            voiceDraft: _timeline.voiceDraft,
-                            maxFileBytes: widget.channel.may('attach_files')
-                                ? _session.server?.maxFileBytes
-                                : null,
-                            onMakePoll: _session.hasPolls
-                                ? () => unawaited(_makePoll())
-                                : null,
-                            onFindTime: _session.hasFreeTimes
-                                ? () => unawaited(_findTime())
-                                : null,
-                            onAddTask: _session.hasTasks(widget.channel)
-                                ? () => unawaited(
-                                    makeTaskIn(
-                                      context,
-                                      _session,
-                                      widget.channel,
-                                    ),
-                                  )
-                                : null,
-                            onSend: _send,
-                            // Otherwise it would take the keyboard from the command line.
-                            takesFocus: _isThread || !context.palette.hasLines,
-                            onTyped: (text) => _session.typing.typed(
-                              _timeline,
-                              isEmpty: text.trim().isEmpty,
+                ? TourTarget(
+                    // On a phone, the list of channels has it.
+                    stop: _isThread ? null : TourStop.write,
+                    child: VoiceBar.of(
+                      _timeline,
+                      onSent: _toNewest,
+                      orElse: needsForm
+                          ? FormNeeded(
+                              session: _session,
+                              channel: channel,
+                              onSent: _toNewest,
+                            )
+                          : Composer(
+                              session: _session,
+                              channelId: widget.channel.id,
+                              controller: _text,
+                              focusNode: _writing,
+                              hint: _timeline.root?.isStream ?? false
+                                  ? 'Message the stream chat'
+                                  : _isThread
+                                  ? 'Reply'
+                                  : 'Message ${widget.channel.name}',
+                              files: _timeline.draftFiles,
+                              voiceDraft: _timeline.voiceDraft,
+                              maxFileBytes: widget.channel.may('attach_files')
+                                  ? _session.server?.maxFileBytes
+                                  : null,
+                              onMakePoll: _session.hasPolls
+                                  ? () => unawaited(_makePoll())
+                                  : null,
+                              onFindTime: _session.hasFreeTimes
+                                  ? () => unawaited(_findTime())
+                                  : null,
+                              onAddTask: _session.hasTasks(widget.channel)
+                                  ? () => unawaited(
+                                      makeTaskIn(
+                                        context,
+                                        _session,
+                                        widget.channel,
+                                      ),
+                                    )
+                                  : null,
+                              onSend: _send,
+                              // Otherwise it would take the keyboard from the command line.
+                              takesFocus:
+                                  _isThread || !context.palette.hasLines,
+                              onTyped: (text) => _session.typing.typed(
+                                _timeline,
+                                isEmpty: text.trim().isEmpty,
+                              ),
                             ),
-                          ),
+                    ),
                   )
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
