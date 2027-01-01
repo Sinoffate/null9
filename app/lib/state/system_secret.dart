@@ -25,6 +25,14 @@ class SystemSecret implements SecretStore {
         note: 'known_devices.saved',
       );
 
+  /// What opens the private messages that are stored on this device.
+  SystemSecret.messageKeys(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('message_keys'),
+        note: 'message_keys.saved',
+      );
+
   /// What OBS must say to stream through this app.
   SystemSecret.streamPassword(Settings settings)
     : this(

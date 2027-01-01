@@ -11,6 +11,7 @@ import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../ui/phone_sheet.dart';
 import 'guest_layer.dart';
 import 'guest_mark.dart';
 import 'guest_room.dart';
@@ -25,6 +26,7 @@ class GuestScreen extends StatefulWidget {
     required this.visit,
     required this.call,
     required this.settings,
+    required this.sheet,
   });
 
   final AppModel app;
@@ -33,6 +35,9 @@ class GuestScreen extends StatefulWidget {
   /// Null while they are not in the call.
   final GuestCall? call;
   final Settings settings;
+
+  /// Of the call below this page. "Back" closes that first.
+  final PhoneSheet sheet;
 
   @override
   State<GuestScreen> createState() => _GuestScreenState();
@@ -130,7 +135,9 @@ class _GuestScreenState extends State<GuestScreen> {
     return PopScope(
       canPop: !mayGoBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && visit.step != VisitStep.joining) app.closeVisit();
+        if (didPop) return;
+        if (widget.sheet.isOpen) return widget.sheet.close();
+        if (visit.step != VisitStep.joining) app.closeVisit();
       },
       child: SafeArea(
         top: false,

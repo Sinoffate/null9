@@ -7,9 +7,14 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/guests/models.dart';
 import 'package:null9/invites/invite_links.dart';
+import 'package:null9/headset/headset_buttons.dart';
+import 'package:null9/headset/headset_choice.dart';
 import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/one_hand.dart';
 import 'package:null9/state/priority_speakers.dart';
+import 'package:null9/state/settings.dart';
 
+import '../headset/fake_headset.dart';
 import '../permissions/open_app.dart';
 import 'fake_guest_api.dart';
 
@@ -473,6 +478,96 @@ void main() {
       expect(it.calls.state.value.isMuted, isFalse);
       await tester.tap(find.text('Leave').hitTestable());
       await tester.pumpAndSettle();
+      expect(it.guestApi.log, contains('guest leaves'));
+    });
+
+    for (final (maySpeak, scale) in [
+      for (final maySpeak in [true, false])
+        for (final scale in [1.0, 2.0]) (maySpeak, scale),
+    ]) {
+      testWidgets('the buttons for one thumb work for a guest who '
+          '${maySpeak ? 'speaks' : 'only listens'}, with text of $scale', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        it.settings.callThumb = CallThumb.right;
+        server().maySpeak = maySpeak;
+        await it.open(tester, size: phone);
+        await toCall(tester);
+        expect(tester.takeException(), isNull);
+        final panel = find.byType(OneHandPanel);
+        Finder button(String label) => find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (one) =>
+                one is CallButton &&
+                (one.control.text == label || one.control.label == label),
+          ),
+        );
+        expect(panel, findsOne);
+        expect(button('More'), findsNothing);
+        expect(button('Unmute'), maySpeak ? findsOne : findsNothing);
+        // Large text needs two rows, and leave stands in the upper one.
+        final rows = scale > 1 ? lessThan : equals;
+        expect(
+          tester.getRect(button('Leave')).top,
+          rows(tester.getRect(button('Deafen')).top),
+        );
+        await tapOn(tester, button('Deafen'));
+        expect(it.calls.state.value.isDeafened, isTrue);
+        await tapOn(tester, button('Leave'));
+        expect(it.guestApi.log, contains('guest leaves'));
+      });
+    }
+
+    testWidgets('on a phone "More" of their call opens above a new pass', (
+      tester,
+    ) async {
+      it.settings.callThumb = CallThumb.right;
+      await it.open(tester, size: phone);
+      await ownCall(tester);
+      await openLink(tester);
+      await tapOn(tester, find.text('Look at it'));
+      await tapOn(tester, find.text('More').hitTestable());
+      expect(find.text('Record this call').hitTestable(), findsOne);
+      expect(find.text('Leave').hitTestable(), findsOne);
+      // Back closes only that.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Record this call').hitTestable(), findsNothing);
+      expect(find.text('Join a call as a guest?').hitTestable(), findsOne);
+    });
+
+    testDesktop('the button of a headset belongs to the call of the guest', (
+      tester,
+    ) async {
+      HeadsetChoice(use: HeadsetUse.mute).save(it.settings);
+      final system = FakeHeadset();
+      final headset = it.headset = HeadsetButtons(
+        calls: it.calls,
+        system: system,
+        settings: it.settings,
+        withSign: (action) async => action?.call(),
+      );
+      addTearDown(headset.dispose);
+      await it.open(tester);
+      await toCall(tester);
+      Future<void> press() async {
+        await system.press();
+        await tester.pumpAndSettle(HeadsetButtons.oncePer * 2);
+      }
+
+      await press();
+      expect(it.calls.state.value.isMuted, isFalse);
+      await press();
+      expect(it.calls.state.value.isMuted, isTrue);
+      // A moderator took their voice away.
+      inCall(maySpeak: false);
+      await press();
+      expect(it.calls.state.value.isMuted, isTrue);
+      headset.change(const HeadsetChoice(use: HeadsetUse.leave));
+      await press();
       expect(it.guestApi.log, contains('guest leaves'));
     });
 

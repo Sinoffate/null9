@@ -39,7 +39,7 @@ enum RoomDoor {
 
 /// How many are in the call in [room].
 String countInWords(InterfaceHost host, Channel room) {
-  final count = host.session.callers(room.id).length;
+  final count = host.session.callersIn(room.id).length;
   if (count < 2 && room.id == host.session.callChannel?.id) return 'Only you';
   return switch (count) {
     0 => 'Empty',

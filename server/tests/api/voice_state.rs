@@ -105,3 +105,24 @@ async fn someone_on_two_devices_is_muted_only_if_both_are(db: PgPool) {
     laptops.say(says(&lounge, false, false)).await;
     scene.bob_sees(json!({})).await;
 }
+
+#[sqlx::test]
+async fn one_device_with_a_voice_effect_is_enough_for_the_sign(db: PgPool) {
+    fn with_effect(channel: &str, voice_effect: bool) -> Value {
+        let mut said = says(channel, false, false);
+        said["voice_effect"] = json!(voice_effect);
+        said
+    }
+    let mut scene = scene(db).await;
+    let lounge = scene.lounge.clone();
+    let laptop = scene.server.sign_in("ann").await;
+    let mut laptops = laptop.live(json!({})).await;
+    let both = [device(&scene.ann, json!([])).await, device(&laptop, json!([])).await];
+    scene.media.set(json!({ (lounge.as_str()): both }));
+    laptops.say(with_effect(&lounge, true)).await;
+    scene.anns.say(with_effect(&lounge, false)).await;
+    scene.bob_sees(json!({ "voice_effect": true })).await;
+    // An older app, or one that leaves the call, leaves it out.
+    laptops.say(says(&lounge, false, false)).await;
+    scene.bob_sees(json!({})).await;
+}

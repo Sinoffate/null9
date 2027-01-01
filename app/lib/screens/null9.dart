@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
 import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
+import '../interfaces/scene_fonts.dart';
 import '../interfaces/scene_theme.dart';
 import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
+import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
@@ -16,9 +20,12 @@ import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
+import '../voice_widgets/voice_widgets.dart';
 import 'home_screen.dart';
 import 'parts.dart';
 import 'title_bar.dart';
@@ -34,6 +41,7 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
+    this.voiceWidgets,
     this.frame,
   });
 
@@ -48,6 +56,9 @@ class Null9 extends StatefulWidget {
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
 
+  /// The channels on the home screen of a phone. Null on a computer.
+  final VoiceWidgets? voiceWidgets;
+
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
 
@@ -59,17 +70,36 @@ class _Null9State extends State<Null9> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (_, _) => FileSettings(settings: widget.settings, child: _app()),
+    builder: (context, _) =>
+        FileSettings(settings: widget.settings, child: _app(context)),
   );
 
-  Widget _app() {
+  /// Builds everything below [context] again. What never changes, such as a title in an
+  /// interface, would else keep the letters that it was made with.
+  static void _buildAllAgain(BuildContext context) {
+    void again(Element element) {
+      element
+        ..markNeedsBuild()
+        ..visitChildren(again);
+    }
+
+    (context as Element).visitChildren(again);
+  }
+
+  Widget _app(BuildContext context) {
     final Null9(:app, :settings, :updates, :notifications, :links) = widget;
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
-    final palette = appPalette(settings);
     Widget guests(Widget child) =>
         GuestLayer(app: app, settings: settings, links: links, child: child);
+    final reading = settings.reading;
+    if (reading.hasFont) unawaited(Reading.loadFont());
+    if (SceneFont.standIn != reading.appFont) {
+      SceneFont.standIn = reading.appFont;
+      _buildAllAgain(context);
+    }
+    final palette = appPalette(settings).withFont(reading.appFont);
     return MaterialApp(
       title: 'Null9',
       debugShowCheckedModeBanner: false,
@@ -81,22 +111,31 @@ class _Null9State extends State<Null9> {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: StreamerScope(
-          mode: app.streamerMode,
-          child: ListenableBuilder(
-            listenable: app,
-            child: _windows(switch (widget.frame) {
-              final frame? => FramedWindow(
-                frame: frame,
-                interface: interface,
-                child: child!,
+        child: LiveFollowsScope(
+          follows: notifications.follows,
+          child: ReadingScope(
+            reading: reading,
+            child: SignShapes(
+              hasSecond: settings.triesLater,
+              child: StreamerScope(
+                mode: app.streamerMode,
+                child: ListenableBuilder(
+                  listenable: app,
+                  child: _windows(switch (widget.frame) {
+                    final frame? => FramedWindow(
+                      frame: frame,
+                      interface: interface,
+                      child: child!,
+                    ),
+                    null => child!,
+                  }),
+                  builder: (_, child) => ProfileScope(
+                    session: app.session,
+                    motion: settings.pictureMotion,
+                    child: child!,
+                  ),
+                ),
               ),
-              null => child!,
-            }),
-            builder: (_, child) => ProfileScope(
-              session: app.session,
-              motion: settings.pictureMotion,
-              child: child!,
             ),
           ),
         ),
@@ -127,6 +166,7 @@ class _Null9State extends State<Null9> {
               settings: settings,
               updates: updates,
               notifications: notifications,
+              voiceWidgets: widget.voiceWidgets,
             ),
           );
           return UpdateQuestion(

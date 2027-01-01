@@ -3,6 +3,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/control/commands.dart';
 import 'package:null9/guests/models.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
@@ -138,7 +139,21 @@ void main() {
     await session.joinCall(session.voiceChannels.first);
     expect(session.callNotice, contains('You are a guest in another call'));
     expect(api.log, isNot(contains('join call workshop')));
-    session.takeWatching();
+    await session.joinMuted(session.voiceChannels.first);
+    expect(api.log, isNot(contains('join call workshop')));
+    final programs = CommandRunner(session, null);
+    for (final command in [Command.mute, Command.deafen, Command.leave]) {
+      final result = await programs.run(command, mayUnmute: true);
+      expect(result, isA<CommandRefused>(), reason: command.word);
+    }
+    final answer = await programs.run(Command.state, mayUnmute: true);
+    expect((answer as CommandAnswer).text, 'no-call');
+    expect(calls.state.value.phase, CallPhase.inCall);
+    expect(calls.state.value.isMuted, isFalse);
+    // The key to talk belonged to the guest.
+    session.voice.onTalkKey = null;
+    session.takeCalls();
+    expect(session.voice.onTalkKey, session.signs.onTalkKey);
     final watching = calls.watching.server;
     session.dispose();
     await pumpEventQueue();

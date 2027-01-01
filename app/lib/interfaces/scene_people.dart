@@ -6,6 +6,7 @@ import '../guests/models.dart';
 import '../recording/recording_parts.dart';
 import '../screens/caller_menu.dart';
 import '../screens/caller_sign.dart';
+import '../call_signs/sign_parts.dart';
 import '../screens/closed_sign.dart';
 import '../screens/person_in_call.dart';
 import '../screens/trust_sign.dart';
@@ -17,12 +18,14 @@ import 'interface_host.dart';
 /// list of channels.
 class SceneCaller {
   SceneCaller._(InterfaceHost host, this.channel, this.id, Caller caller)
-    : name = host.session.nameOf(id),
+    : name = host.session.nameIn(channel.id, id),
       isMe = id == host.session.account.id,
       guest = host.session.guestSignOf(id),
       isInMyCall = channel.id == host.session.callChannel?.id,
       isTalking = host.session.isTalkingIn(channel.id, id),
       closed = host.session.closedIn(channel.id, id),
+      hand = host.session.signs.handOf(channel.id, id),
+      breakMinutes = host.session.signs.breakOf(channel.id, id),
       isMutedByModerator = caller.isMuted,
       isRecording =
           caller.isRecording ||
@@ -62,6 +65,10 @@ class SceneCaller {
   final bool isInMyCall;
   final bool isTalking;
   final Closed closed;
+
+  /// The place of their raised hand, and the minutes of their break. Null without.
+  final int? hand;
+  final int? breakMinutes;
   final bool isMutedByModerator;
   final bool isRecording;
   final bool isPriority;
@@ -87,6 +94,7 @@ class SceneCaller {
     if (isRecording) 'Recording this call',
     if (isPriority) 'Priority speaker',
     if (isSharing) 'Sharing a screen',
+    ...signWords(hand: hand, breakMinutes: null),
     if (devices.isNotEmpty) ...{
       for (final device in devices) ...[
         if (device.isBlocked) soundBlocked,
@@ -95,6 +103,7 @@ class SceneCaller {
     } else ...[
       if (isTalking) 'Talking',
       ?sign?.words,
+      ...signWords(hand: null, breakMinutes: breakMinutes),
       if (closed == Closed.everything) 'Deafened',
       if (isMutedByModerator)
         'Muted by a moderator'
@@ -104,11 +113,12 @@ class SceneCaller {
   ].join('. ');
 }
 
-/// Everyone in the call in [channel], by name, and this person last.
+/// Everyone in the call in [channel], by name, and this person last. The channel is on the
+/// server on screen, or is that of this person's own call.
 List<SceneCaller> sceneCallers(InterfaceHost host, Channel channel) =>
     [
       for (final MapEntry(key: id, value: caller)
-          in host.session.callers(channel.id).entries)
+          in host.session.callersIn(channel.id).entries)
         SceneCaller._(host, channel, id, caller),
     ]..sort((a, b) {
       if (a.isMe != b.isMe) return a.isMe ? 1 : -1;
@@ -233,11 +243,19 @@ class CallerSigns extends StatelessWidget {
           excludeFromSemantics: true,
           child: Icon(recordingIcon, size: 16, color: palette.listDanger),
         ),
+      ...handAndBreak(
+        context,
+        hand: caller.hand,
+        breakMinutes: caller.breakMinutes,
+        isOnBar: true,
+      ),
       ...closedSigns(
         caller.closed,
         isMutedByModerator: caller.isMutedByModerator,
         colour: palette.listText,
         moderatorColour: palette.listDanger,
+        // They lie over a picture.
+        isNarrow: true,
       ),
     ];
     if (signs.isEmpty) return const SizedBox.shrink();

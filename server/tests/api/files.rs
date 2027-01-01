@@ -9,7 +9,7 @@ use tokio::io::AsyncWriteExt;
 use crate::common::{TestServer, text};
 
 /// Every file on the server's disk.
-fn on_disk(dir: &Path) -> Vec<String> {
+pub fn on_disk(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
         if entry.file_type().unwrap().is_dir() {
@@ -201,7 +201,7 @@ async fn deleting_the_message_channel_or_server_removes_the_file(db: PgPool) {
     wait_until_empty(&server.files).await;
 
     send(&channel).await;
-    ann.delete(&format!("/servers/{id}")).await.ok(204);
+    ann.delete_server(&id).await.ok(204);
     wait_until_empty(&server.files).await;
     let left: Value = sqlx::query_scalar("SELECT to_json(count(*)) FROM removed_files")
         .fetch_one(&server.db)

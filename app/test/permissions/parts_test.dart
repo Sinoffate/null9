@@ -34,6 +34,7 @@ const _onServer = {
   'move_members',
   'time_out_members',
   'view_log',
+  'handle_reports',
   'add_reactions',
   'whisper',
   'priority_speaker',
@@ -63,6 +64,7 @@ const _onServer = {
   'manage_invites',
   'poke',
   'invite_guests',
+  'make_events',
   'pin_messages',
   'manage_emoji',
   'use_camera',
@@ -149,6 +151,7 @@ void main() {
         'manage_channels',
         'delete_channels',
         'arrange_channels',
+        'give_roles',
         'change_channel_permissions',
         'explain_access',
       });
@@ -192,7 +195,9 @@ void main() {
           'manage_invites',
           'poke',
           'invite_guests',
+          'make_events',
           'pin_messages',
+          'handle_reports',
           'manage_emoji',
           'use_camera',
         }),
@@ -494,7 +499,7 @@ void main() {
       expect(find.text('Ask people not to record calls'), findsOneWidget);
       expect(find.text('Limits for shared screens'), findsNothing);
       expect(field('Server name'), findsNothing);
-      await tapOn(tester, find.text('People').first);
+      await tapOn(tester, settingsPage('People'));
       expect(find.textContaining('zed'), findsWidgets);
       expect(find.text('Undo'), findsNothing);
     });

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,12 +21,22 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'control/program_door.dart';
+import 'control/programs.dart';
+import 'debug_log/call_log.dart';
+import 'debug_log/debug_log.dart';
+import 'debug_log/log_entry.dart';
+import 'direct/direct_storage.dart';
+import 'headset/headset_buttons.dart';
+import 'headset/headset_system.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
 import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
+import 'phone_call/making_way.dart';
+import 'phone_call/phone_system.dart';
 import 'plex/plex_account.dart';
 import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
@@ -34,10 +45,13 @@ import 'screens/title_bar.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/own_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
 import 'sounds/tones.dart';
+import 'start/start_channel.dart';
+import 'start/start_choice.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
 import 'state/saved_hotkeys.dart';
@@ -46,10 +60,13 @@ import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
+import 'theme/reading.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'ui/window_frame.dart';
+import 'voice_widgets/voice_widgets.dart';
+import 'voice_widgets/widget_system.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
@@ -60,6 +77,7 @@ Future<void> main(List<String> arguments) async {
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
     for (final (name, file) in [
+      (Reading.font, 'OFL-OpenDyslexic'),
       ('Atkinson Hyperlegible Next', 'OFL-AtkinsonHyperlegibleNext'),
       ('Atkinson Hyperlegible Mono', 'OFL-AtkinsonHyperlegibleMono'),
     ]) {
@@ -72,7 +90,19 @@ Future<void> main(List<String> arguments) async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
-  settings.isTestVersion = (await loadPatchNotes()).first.version.isTest;
+  final version = (await loadPatchNotes()).first.version;
+  settings.isTestVersion = version.isTest;
+  unawaited(debugLog.follow(settings));
+  logFaultsTo(debugLog);
+  debugLog.add(
+    AppStarted(
+      version: version,
+      system:
+          LogSystem.values.asNameMap()[Platform.operatingSystem] ??
+          LogSystem.other,
+      systemVersion: Platform.operatingSystemVersion,
+    ),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -99,6 +129,7 @@ Future<void> main(List<String> arguments) async {
     },
   );
   final calls = LiveKitCallService(sharePart: SharePart.installed());
+  CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,
@@ -116,6 +147,8 @@ Future<void> main(List<String> arguments) async {
   final sounds = CallSounds(
     voice: voice,
     player: tones,
+    headsetPlayer:
+        tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -138,6 +171,7 @@ Future<void> main(List<String> arguments) async {
           save: (choices) => saveHotkeys(settings, choices),
           choices: loadHotkeys(settings),
         );
+  final messages = DirectStorage(SystemSecret.messageKeys(settings));
   final plex = PlexAccount(
     settings: settings,
     store: SystemSecret.plex(settings),
@@ -153,6 +187,8 @@ Future<void> main(List<String> arguments) async {
     connectGuest: connectGuest,
     guestStore: SystemSecret.guest(settings),
     settings: settings,
+    makeDirect: messages.open,
+    eraseDirect: messages.erase,
     soundPlayer: soundPlayer,
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
@@ -161,13 +197,32 @@ Future<void> main(List<String> arguments) async {
               .start(
                 recordingSound(),
                 name: 'Recording',
-                speakerId: voice.settings.speakerId,
+                speakerId: voice.speakerForSounds,
               )
               .done,
     idleTime: phone == null
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    makingWay: switch (PhoneSystem.forThisSystem()) {
+      null => null,
+      final system => MakingWay(
+        calls: calls,
+        system: system,
+        settings: settings,
+        signOpen: sounds.signOpen,
+      ),
+    },
+    headset: switch (HeadsetSystem.forThisSystem()) {
+      null => null,
+      final system => HeadsetButtons(
+        calls: calls,
+        system: system,
+        settings: settings,
+        withSign: sounds.withHeadsetSign,
+      ),
+    },
+    sayHandUp: sounds.sayHandUp,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
@@ -180,9 +235,17 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    programs: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : Programs(settings, door: ProgramDoor.forThisSystem()),
     plex: plex,
     seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
+  if (phone != null) {
+    watchPhoneStarts(app.starter);
+  } else if (settings.isStartedByPerson(arguments, version: '$version')) {
+    app.starter.personStarted();
+  }
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(
     app: app,
@@ -195,6 +258,15 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
+  final voiceWidgets = switch (notifications.phone) {
+    final phone? => VoiceWidgets(
+      app: app,
+      settings: settings,
+      phone: phone,
+      system: AndroidWidgets(),
+    ),
+    null => null,
+  };
   runApp(
     Null9(
       app: app,
@@ -203,12 +275,16 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      voiceWidgets: voiceWidgets,
       frame: frame,
     ),
   );
   unawaited(updates.start());
   unawaited(
-    makeUpdater(voice.calls).then((updater) => updates.updater = updater),
+    makeUpdater(
+      voice.calls,
+      settings,
+    ).then((updater) => updates.updater = updater),
   );
   await app.start();
 }

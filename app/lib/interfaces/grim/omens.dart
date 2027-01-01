@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../call/call_service.dart';
 import '../../call/encryption_status.dart';
 import '../../screens/who_is_here.dart';
+import '../../theme/reading.dart';
 import '../text_channels.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
@@ -246,7 +247,7 @@ class Omens extends StatelessWidget {
       builder: (context, _) {
         final omens = _all(context);
         if (slides) {
-          final width = MediaQuery.textScalerOf(context).scale(112);
+          final width = ReadingScope.room(context, 112);
           return ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 8),

@@ -8,13 +8,18 @@ import '../call/call_service.dart';
 import '../cameras/camera_choices.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../invites/invite_links.dart';
+import '../headset/headset_buttons.dart';
 import '../recording/recordings.dart';
 import '../screens/call_bar.dart';
+import '../screens/parts.dart' show phoneWidth;
+import '../sleep_timer/sleep_timer.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/settings.dart';
+import '../tabletop/call_table.dart';
 import '../theme/palette.dart';
+import '../ui/phone_sheet.dart';
 import 'guest_bar.dart';
 import 'guest_mark.dart';
 import 'guest_screen.dart';
@@ -32,6 +37,8 @@ class GuestCall {
         state: session.callState,
         canKeep: session.canRemember,
       ),
+      sleepTimer = SleepTimer(session, app.settings, clock: app.now),
+      table = CallTable(session),
       cameraChoices = CallCameraChoices(session, app.settings),
       priority = PrioritySpeakers(session, app.settings),
       recordings = Recordings(
@@ -48,6 +55,10 @@ class GuestCall {
   final PrioritySpeakers priority;
   final Recordings recordings;
 
+  // The call panel needs both, and offers neither to a guest.
+  final SleepTimer sleepTimer;
+  final CallTable table;
+
   CallActions actions(BuildContext context, Settings settings) =>
       CallActions(context, session, settings, priority);
 
@@ -56,6 +67,8 @@ class GuestCall {
     cameraChoices.dispose();
     priority.dispose();
     recordings.dispose();
+    sleepTimer.dispose();
+    table.dispose();
   }
 }
 
@@ -112,7 +125,9 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     _afterCall?.cancel();
+    _app.headset?.guestActions = null;
     _call?.dispose();
+    _home.sheet.dispose();
     super.dispose();
   }
 
@@ -130,6 +145,10 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
       _call = session == null
           ? null
           : GuestCall(session, _app, isInFront: () => _isInFront);
+      _app.headset?.guestActions = switch (_call) {
+        final call? => _headsetActionsOf(call),
+        null => null,
+      };
     }
     final notice = _app.visit?.notice;
     // Once, in case the person looks at something else.
@@ -189,6 +208,11 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
     }
   }
 
+  HeadsetActions _headsetActionsOf(GuestCall call) => (
+    mute: () => call.actions(context, widget.settings).mute,
+    leave: () => call.actions(context, widget.settings).leave(),
+  );
+
   bool get _isInCall => _app.voice.calls.state.value.phase != CallPhase.idle;
 
   /// Changing to another channel ends a call too, so this waits a moment.
@@ -244,20 +268,27 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
   );
 
   /// The call of the guest, for a window that covers the line at the bottom.
-  Widget _inWindow(BuildContext context) => ListenableBuilder(
-    listenable: _app,
-    builder: (context, _) => switch (_app.visit) {
-      final visit? when _call != null => _bar(
-        visit,
-        isTyping: MediaQuery.viewInsetsOf(context).bottom > 0,
-        onOpen: () {
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          _app.showVisit();
+  Widget _inWindow(BuildContext context, {required bool isTyping}) =>
+      ListenableBuilder(
+        listenable: _app,
+        builder: (context, _) => switch (_app.visit) {
+          final visit? when _call != null => _bar(
+            visit,
+            isTyping: isTyping,
+            onOpen: () {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+              _app.showVisit();
+            },
+          ),
+          _ => const SizedBox.shrink(),
         },
-      ),
-      _ => const SizedBox.shrink(),
-    },
-  );
+      );
+
+  /// A phone opens what belongs to the call in [_home] over the page.
+  Widget _aboveHomeCall(Widget page) =>
+      MediaQuery.sizeOf(context).width < phoneWidth
+      ? PhoneSheetPlace(sheet: _home.sheet, child: page)
+      : page;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -322,12 +353,15 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
                         ),
                       ),
                       if (isOpen)
-                        GuestScreen(
-                          key: ObjectKey(_app.shownVisit),
-                          app: _app,
-                          visit: _app.shownVisit!,
-                          call: newVisit == null ? _call : null,
-                          settings: widget.settings,
+                        _aboveHomeCall(
+                          GuestScreen(
+                            key: ObjectKey(_app.shownVisit),
+                            app: _app,
+                            visit: _app.shownVisit!,
+                            call: newVisit == null ? _call : null,
+                            settings: widget.settings,
+                            sheet: _home.sheet,
+                          ),
                         ),
                     ],
                   ),

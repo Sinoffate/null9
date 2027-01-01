@@ -5,7 +5,11 @@ import 'dart:typed_data';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_api.dart';
 import '../permissions/permission_api.dart';
+import '../reports/report_api.dart';
+import '../tasks/task_api.dart';
+import '../tournaments/tournament_api.dart';
 import 'models.dart';
 
 /// Refuses everything that no guest may ask. Nothing of it ever reaches the server.
@@ -17,6 +21,14 @@ mixin _Closed {
 }
 
 class _NoPermissions with _Closed implements PermissionApi {}
+
+class _NoTasks with _Closed implements TaskApi {}
+
+class _NoReports with _Closed implements ReportApi {}
+
+class _NoTournaments with _Closed implements TournamentApi {}
+
+class _NoDirect with _Closed implements DirectApi {}
 
 /// The server of a guest's call, as the rest of the app knows a server: with one voice
 /// channel, and everyone in its call as the members.
@@ -64,6 +76,14 @@ class GuestServer with _Closed implements Null9Api {
   GuestApi get guests => _api.guests;
   @override
   final PermissionApi permissions = _NoPermissions();
+  @override
+  final TaskApi tasks = _NoTasks();
+  @override
+  final ReportApi reports = _NoReports();
+  @override
+  final TournamentApi tournaments = _NoTournaments();
+  @override
+  final DirectApi direct = _NoDirect();
   @override
   void close() => _api.close();
 

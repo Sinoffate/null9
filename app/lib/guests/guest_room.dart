@@ -125,10 +125,16 @@ class _GuestRoomState extends State<GuestRoom> {
           sheet: _sheet,
           openCall: _openCall,
           openVerified: _openCall,
+          sleepTimer: _call.sleepTimer,
+          table: _call.table,
           watch: _watch,
           openWatched: _openWatched,
-          // Streams and their chats are for members.
+          // All of these are for members.
           openStream: (_) {},
+          openSummary: (_) {},
+          openEvent: (_) {},
+          openTable: () {},
+          openSound: () {},
           child: widget.isPhone ? _phone(context) : _desktop(context, palette),
         ),
       ),

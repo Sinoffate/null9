@@ -36,6 +36,7 @@ class StreamerMode extends ChangeNotifier {
   static const _use = 'streamer.use';
   static const _details = 'streamer.hides_details';
   static const _notices = 'streamer.holds_notices';
+  static const _live = 'streamer.tells_live';
 
   static StreamerModeUse useIn(Settings settings) =>
       StreamerModeUse.values.asNameMap()[settings.choice<String>(_use)] ??
@@ -53,7 +54,16 @@ class StreamerMode extends ChangeNotifier {
   static void setHolding(Settings settings, {required bool isOn}) =>
       settings.setChoice(_notices, isOn ? null : false);
 
+  static bool tellsLive(Settings settings) =>
+      settings.choice<bool>(_live) ?? false;
+  static void setTellingLive(Settings settings, {required bool isOn}) =>
+      settings.setChoice(_live, isOn ? true : null);
+
   bool get isOn => _isOn;
+
+  /// Whether nothing may say now that someone went live. When it may, it names nobody
+  /// while this is on.
+  bool get holdsLive => _isOn && !tellsLive(_settings);
 
   /// Whether addresses, invites and codes stay hidden now.
   bool get hidesDetails => _isOn && wantsHiding(_settings);
@@ -62,12 +72,12 @@ class StreamerMode extends ChangeNotifier {
   bool get holdsBack => _isOn && wantsHolding(_settings);
 
   /// Also before anyone watches, because the first one may join at any moment.
-  bool get _isSharing =>
+  bool get isSharing =>
       _calls.streaming.state.value.isOn ||
       _calls.state.value.shares.any((share) => share.isMine);
 
   bool _find() => switch (useIn(_settings)) {
-    StreamerModeUse.whileSharing => _isSharing,
+    StreamerModeUse.whileSharing => isSharing,
     StreamerModeUse.always => true,
     StreamerModeUse.never => false,
   };

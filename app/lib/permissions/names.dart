@@ -108,6 +108,31 @@ class PermissionGroup {
             if (names.contains(part.name)) isHere ? part.here : part.onServer,
         ];
 
+  /// This as a server has it where nobody holds a role in one place only.
+  PermissionGroup get _withoutPlaceRoles =>
+      !parts.any((part) => part.name == _giveRoles)
+      ? this
+      : PermissionGroup._(
+          section,
+          title,
+          [
+            for (final part in parts)
+              part.name == _giveRoles
+                  ? PermissionInfo._(
+                      part.name,
+                      _Reach.serverOnly,
+                      part.onServer,
+                      detail: part.detail,
+                      alsoFor: part.alsoFor,
+                    )
+                  : part,
+          ],
+          // Without giving roles.
+          here: 'Change its permissions',
+          detail: detail,
+          isHeading: isHeading,
+        );
+
   /// This as a server has it that does not know the parts.
   Iterable<PermissionGroup> get _asBefore {
     if (isHeading) {
@@ -116,8 +141,14 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
-    // No server without the parts knows poking, cameras or guests.
-    if (const {_poke, _camera, _guests}.contains(parts.first.name)) {
+    // No server without the parts knows these.
+    if (const {
+      _poke,
+      _camera,
+      _guests,
+      makeEvents,
+      handleReports,
+    }.contains(parts.first.name)) {
       return const [];
     }
     if (!hasParts) return [this];
@@ -172,7 +203,11 @@ class PermissionGroup {
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
 const _guests = 'invite_guests';
+const makeEvents = 'make_events';
 const _camera = 'use_camera';
+
+/// Lets someone read what people report.
+const handleReports = 'handle_reports';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -385,6 +420,15 @@ const _groups = [
       alsoFor: 'nudge attention',
     ),
   ]),
+  PermissionGroup._(_people, 'Plan events', [
+    PermissionInfo._(
+      makeEvents,
+      _Reach.serverOnly,
+      'Plan events',
+      detail: 'Also change events of others and call them off',
+      alsoFor: 'make create game night calendar',
+    ),
+  ]),
   PermissionGroup._(_people, 'Invite people', [
     PermissionInfo._(
       'create_invites',
@@ -442,6 +486,15 @@ const _groups = [
       alsoFor: 'audit history view',
     ),
   ]),
+  PermissionGroup._(_server, 'Handle reports', [
+    PermissionInfo._(
+      handleReports,
+      _Reach.serverOnly,
+      'Handle reports',
+      detail: 'Read what people report, and close it',
+      alsoFor: 'moderate complaints abuse',
+    ),
+  ]),
   PermissionGroup._(
     _server,
     'Make, change and delete channels',
@@ -487,7 +540,7 @@ const _groups = [
   PermissionGroup._(
     _server,
     'Change roles and permissions',
-    here: 'Change its permissions',
+    here: 'Change its permissions and give roles',
     detail: 'Only for roles below their own',
     [
       PermissionInfo._(
@@ -499,9 +552,10 @@ const _groups = [
         alsoFor: 'create edit delete manage',
       ),
       PermissionInfo._(
-        'give_roles',
-        _Reach.serverOnly,
+        _giveRoles,
+        _Reach.both,
         'Give and take roles',
+        here: 'Give and take roles that count only here',
         detail: 'Only roles below their own',
         alsoFor: 'assign',
       ),
@@ -557,9 +611,9 @@ const _groups = [
     PermissionInfo._(
       'manage_emoji',
       _Reach.serverOnly,
-      "The server's own emoji",
+      "The server's own emoji and GIFs",
       detail: 'Add, rename and remove them',
-      alsoFor: 'emoji custom pictures manage',
+      alsoFor: 'emoji gif custom pictures manage',
     ),
   ]),
   PermissionGroup._(
@@ -584,9 +638,25 @@ final knownPermissions = {
     for (final part in group.parts) part.name,
 };
 
-/// The rows for the whole server, as a server that knows the parts has them or not.
-Iterable<PermissionGroup> permissionGroups({required bool hasParts}) =>
-    hasParts ? _groups : _groups.expand((group) => group._asBefore);
+/// Those among [names] that count for someone who holds a role in one place only.
+Set<String> forPlaces(Set<String> names) => {
+  for (final group in _groups)
+    for (final part in group.parts)
+      if (part.fitsPlaces && names.contains(part.name)) part.name,
+};
+
+const _giveRoles = 'give_roles';
+
+/// The rows for the whole server, as a server that knows the parts has them or not. Without
+/// [hasPlaceRoles], roles can be given only in the whole server.
+Iterable<PermissionGroup> permissionGroups({
+  required bool hasParts,
+  bool hasPlaceRoles = true,
+}) => !hasParts
+    ? _groups.expand((group) => group._asBefore)
+    : hasPlaceRoles
+    ? _groups
+    : _groups.map((group) => group._withoutPlaceRoles);
 
 extension SomePermissions on Iterable<PermissionGroup> {
   /// Those that suit a kind of channel, or every one of them for a group.

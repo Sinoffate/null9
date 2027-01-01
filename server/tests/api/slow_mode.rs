@@ -1,6 +1,9 @@
 //! Slow mode: how often each person can write in a channel.
 
-use crate::common::{Client, Reply, TestServer, text};
+use crate::{
+    common::{Client, Reply, TestServer, text},
+    gifs,
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -150,6 +153,8 @@ async fn holds_for_files_before_they_are_uploaded(db: PgPool) {
     let body = json!({ "name": "c.txt", "size": 3 });
     let path = format!("/channels/{channel}/files");
     wait_in(bob.post(&path, body.clone()).await);
+    let gif = json!({ "gif_id": gifs::add(&ann, &id, "dance").await });
+    wait_in(bob.post(&format!("/channels/{channel}/gifs"), gif).await);
     ann.announce(&channel, "d.txt", 3).await;
     pass(&server, 61).await;
     bob.post(&path, body).await.ok(201);

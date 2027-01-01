@@ -1,5 +1,14 @@
 import 'package:flutter/widgets.dart';
 
+import '../ui/phone_sheet.dart';
+
+/// A call in a line at the bottom. [isTyping] is whether there is little room, as above the
+/// keyboard of a phone.
+typedef CallLine = Widget Function(
+  BuildContext context, {
+  required bool isTyping,
+});
+
 /// What the servers of this person and the page for guests show of each other's call, so that
 /// its buttons and signs stay in view wherever they are.
 class OtherCall extends InheritedWidget {
@@ -13,7 +22,7 @@ class OtherCall extends InheritedWidget {
   final HomeCall home;
 
   /// The call of the guest, in a line below a window. Nothing while there is none.
-  final WidgetBuilder guest;
+  final CallLine guest;
 
   static OtherCall? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<OtherCall>();
@@ -22,8 +31,10 @@ class OtherCall extends InheritedWidget {
   bool updateShouldNotify(OtherCall old) => false;
 }
 
-/// Draws the call that this person is in with their own account. The home page sets it.
+/// Draws the call that this person is in with their own account. The home page sets [bar].
 class HomeCall {
-  /// `isTyping` is whether the keyboard of a phone leaves little room.
-  Widget Function(BuildContext context, {required bool isTyping})? bar;
+  CallLine? bar;
+
+  /// What [bar] opens above itself on a phone.
+  final sheet = PhoneSheet();
 }

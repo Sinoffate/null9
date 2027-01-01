@@ -2,18 +2,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/activity/game_sharing.dart';
+import 'package:null9/control/programs.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/headset/headset_buttons.dart';
+import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -72,7 +77,7 @@ const roles = [
     position: 2,
     permissions: {'kick_members', 'from_a_newer_server'},
   ),
-  Role(id: 'builder', name: 'Builder', position: 1),
+  Role(id: 'builder', name: 'Builder', position: 1, isHiddenInList: false),
   Role(id: 'all', name: 'everyone', position: 0, permissions: _member),
 ];
 
@@ -94,16 +99,35 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  bool hasTournaments = false,
+  bool hasPins = false,
+  bool hasEvents = false,
+  bool hasStreamPlans = false,
+  bool hasFreeTimes = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool knowsPlaceRoles = false,
+  String? temporaryRoleId,
+  int? slowMode,
+  int slowWait = 0,
+  bool hasForms = false,
 }) => ServerDetails(
+  hasForms: hasForms,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasEvents: hasEvents,
+  hasStreamPlans: hasStreamPlans,
+  hasFreeTimes: hasFreeTimes,
+  knowsPlaceRoles: knowsPlaceRoles,
+  temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasDice: true,
+  hasPins: hasPins,
+  hasTournaments: hasTournaments,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -123,6 +147,8 @@ ServerDetails serverWith({
       id: 'netcode',
       name: 'netcode',
       kind: ChannelKind.text,
+      slowModeSeconds: slowMode,
+      slowModeWait: slowWait,
       permissions: held,
     ),
     if (hasVoice)
@@ -188,8 +214,16 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
+  HeadsetButtons? headset;
+  MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+
+  /// The clock of the sleep timer. Null for the real one.
+  DateTime Function()? now;
+
+  /// How often the sound for someone else's raised hand played.
+  int handSounds = 0;
 
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
@@ -197,6 +231,10 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+
+  /// The same.
+  Programs? programs;
+  SoundFiles soundFiles = const SystemSoundFiles();
 
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
@@ -206,6 +244,9 @@ class OpenApp {
   /// opens the app.
   FakeDirect? direct;
   late AppModel app;
+
+  /// Called once the app is there, just before it starts.
+  void Function(AppModel app)? beforeStart;
   final recordingFiles = FakeRecordingFiles();
 
   /// How often the sound that announces a recording played.
@@ -264,9 +305,14 @@ class OpenApp {
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
+      headset: headset,
+      makingWay: makingWay,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      sayHandUp: () => handSounds++,
       games: games,
+      programs: programs,
+      soundFiles: soundFiles,
       plex: plex,
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,
@@ -274,7 +320,7 @@ class OpenApp {
       connectLive: (_, _) => live.connect(),
       connectGuest: (_, _) => guestLive.connect(),
       guestStore: guestStore,
-      now: tester.binding.clock.now,
+      now: now ?? tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,
       playRecordingSound: () async {
@@ -287,7 +333,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
-      connectQuiet: (_, _) => FakeLive().connect(),
+      connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(
@@ -300,9 +346,11 @@ class OpenApp {
         links: links,
       ),
     );
+    beforeStart?.call(app);
     await app.start();
     await tester.pumpAndSettle();
-    if (isSignedIn) live.ready({'s1': 100});
+    // There is none while the server can't be reached, or nobody is signed in.
+    if (live.sockets.isNotEmpty) live.ready({'s1': 100});
     await tester.pumpAndSettle();
     addTearDown(app.dispose);
   }
@@ -315,10 +363,13 @@ class OpenApp {
   }) async {
     await open(tester, size: size);
     await tapOn(tester, find.text('Server settings'));
-    await tapOn(tester, find.text(part).first);
+    await tapOn(tester, settingsPage(part));
     api.log.clear();
   }
 }
+
+/// The entry of a page in the list of settings. A heading can have the same name.
+Finder settingsPage(String title) => find.widgetWithText(ListButton, title);
 
 Finder field(String label) => find.descendant(
   of: find.byWidgetPredicate((w) => w is LabelledField && w.label == label),
