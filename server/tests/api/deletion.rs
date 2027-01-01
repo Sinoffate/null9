@@ -92,6 +92,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("link_previews.description", "goes with the message"),
+    ("link_previews.title", "goes with the message"),
+    ("link_previews.url", "goes with the message"),
     ("lockdowns.started_by", "emptied"),
     ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("login_ties.subject", "goes with the row"),
@@ -252,6 +255,7 @@ const OTHERS: &str = "
     incidents: id server_id channel_id nonce began_at ended_at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    link_previews: id message_id server_id picture width height
     lockdowns: server_id until read_only
     locked_backups: version index updated_at
     login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
@@ -297,7 +301,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address temporary_role_id
+        max_cameras camera_max_height seerr_address link_previews temporary_role_id
     sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until says_here
     shared_games: steam_app
     shelf_games: id server_id name role_ids revision deleted_at
@@ -454,6 +458,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let marks = json!(["2222", "0000"]);
         free_times::answer(voter, &question, marks, &Value::Null).await.ok(200);
     }
+    let link = "https://zanzibar.example";
+    let linked = text(&zan.say(channel, link).await["id"]);
+    let preview = json!({ "url": link, "title": "Zanzibar", "description": "of zanzibar" });
+    zan.post(&format!("/messages/{linked}/previews"), preview).await.ok(201);
     let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "What" }] });
     let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
     let answer = json!({ "field_id": form["fields"][0]["id"], "value": "zanzibar" });

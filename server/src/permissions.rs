@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 56);
+        assert_eq!(Permissions::ALL.each().count(), 57);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND

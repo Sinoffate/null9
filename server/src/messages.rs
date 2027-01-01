@@ -21,6 +21,7 @@ use crate::{
     forms,
     free_times::{self, FreeTimes},
     incidents::{self, WriteUp},
+    link_previews::{self, Preview},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -66,6 +67,9 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// Of the pages that it links to, in the order of the links. Left out without any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previews: Option<sqlx::types::Json<Vec<Preview>>>,
     /// In the timeline of its channel, where something broke.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub in_timeline: bool,
@@ -132,6 +136,13 @@ macro_rules! select_messages {
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 (SELECT json_agg(json_build_object('id', lp.id, 'url', lp.url, 'title', lp.title,
+                         'description', lp.description, 'picture',
+                         CASE WHEN lp.picture IS NOT NULL THEN json_build_object(
+                             'width', lp.width, 'height', lp.height) END)
+                         ORDER BY strpos(m.body, lp.url), lp.id)
+                     FROM link_previews lp JOIN servers ls ON ls.id = lp.server_id
+                     WHERE lp.message_id = m.id AND ls.link_previews) AS previews,
                  EXISTS (SELECT FROM incident_entries e WHERE e.message_id = m.id) AS in_timeline,
                  (SELECT json_build_object('began_at', w.began_at, 'ended_at', w.ended_at,
                          'place', CASE WHEN i.id IS NOT NULL THEN json_build_object(
@@ -571,6 +582,7 @@ pub async fn update(
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
+    link_previews::after_edit(&mut tx, message_id, &new).await?;
     let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
@@ -584,8 +596,8 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
-/// what tasks and decisions copied from it. An empty record stays so that threads and
+/// Erases the text, form, files, previews, reactions, pin, poll and question about free times at
+/// once, and what tasks and decisions copied from it. An empty record stays so that threads and
 /// timelines hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
@@ -652,6 +664,7 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     {
         sqlx::query(query).bind(message.id).execute(&mut *db).await?;
     }
+    link_previews::after_edit(db, message.id, "").await?;
     pins::remove(db, message.id).await?;
     polls::remove(db, message.id).await?;
     free_times::remove(db, message.id).await?;

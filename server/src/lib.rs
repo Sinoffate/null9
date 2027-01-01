@@ -75,6 +75,7 @@ mod keys;
 mod knocks;
 mod layers;
 mod limits;
+mod link_previews;
 mod live;
 mod lockdown;
 mod log;
@@ -703,6 +704,8 @@ fn router(app: App) -> Router {
         .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/messages/{message}/previews/{preview}", delete(link_previews::remove))
+        .route("/link-previews/{preview}", get(link_previews::picture))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
@@ -855,6 +858,7 @@ fn router(app: App) -> Router {
             get(sound_packs::list).post(sound_packs::share),
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/messages/{message}/previews", post(link_previews::add))
         .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route(
             "/api/v1/shelf/games/{game}/picture",

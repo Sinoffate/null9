@@ -107,6 +107,7 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool? hasLinkPreviews,
   bool knowsPlaceRoles = false,
   String? temporaryRoleId,
   int? slowMode,
@@ -117,6 +118,7 @@ ServerDetails serverWith({
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasLinkPreviews: hasLinkPreviews,
   hasEvents: hasEvents,
   hasStreamPlans: hasStreamPlans,
   hasFreeTimes: hasFreeTimes,
@@ -231,6 +233,9 @@ class OpenApp {
   final steamKey = FakeSecretStore();
   final steam = FakeSteam();
 
+  /// Looks at the pages behind links. Null finds none.
+  FindPreview? findPreview;
+
   /// The same.
   Programs? programs;
   SoundFiles soundFiles = const SystemSoundFiles();
@@ -286,6 +291,7 @@ class OpenApp {
     addTearDown(tester.view.reset);
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
+      findPreview: findPreview,
       store: FakeSessionStore()
         ..saved = SavedSession(
           ServerAddress.parse('voice.example.org'),

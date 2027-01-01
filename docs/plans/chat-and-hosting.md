@@ -75,9 +75,10 @@ opening each channel.
 
 - **What it does:** "Add a time" in the plus menu of the message box, or `/time`, picks a day and a time. Everyone reads it in
   their own time zone, with "in 3 hours" beside it. Hovering or holding shows the full date.
-- **How it is sent:** as text that says the time with its zone, plus the exact moment for the app. So an
-  older app still shows "30 December, 18:00 UTC". The exact form is chosen in the issue, with a test in the
-  app before this one.
+- **How it is sent:** as text that says the time with its zone, such as "30 December 2026, 18:00 UTC", so an
+  older app shows that. Two marks that nobody sees stand around it, U+2068 and U+2069. The app takes only text
+  in this exact form as a time, so words that someone typed stay words. There is no second copy of the moment
+  that could say something else than the text.
 - **The server learns nothing new,** and nobody sees anyone's time zone.
 - **Left out:** finding times by reading what people typed. "At 8" is often not a time of day.
 

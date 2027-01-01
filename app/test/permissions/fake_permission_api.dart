@@ -52,13 +52,14 @@ class FakePermissionApi implements PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     int? maxViewers,
     CameraLimits? cameraLimits,
     (Away?,)? away,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'previews': ?hasLinkPreviews, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
   );
 
   @override

@@ -49,6 +49,8 @@ pub struct Server {
     camera_limits: CameraLimits,
     /// Where members ask for films and series, or null.
     seerr_address: Option<String>,
+    /// Whether messages can have previews of links. Older servers know none.
+    link_previews: bool,
     /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
     /// no roles that are held in one place.
     temporary_role_id: Option<Uuid>,
@@ -179,6 +181,7 @@ pub struct Update {
     screen_limits: Option<ScreenLimits>,
     recording_allowed: Option<bool>,
     max_viewers: Option<i32>,
+    link_previews: Option<bool>,
     /// Replaces both limits.
     camera_limits: Option<CameraLimits>,
     /// Left out: no change. Null: turn it off.
@@ -205,7 +208,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.link_previews, s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -276,7 +279,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.link_previews, s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -376,6 +379,10 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_previews: bool = sqlx::query_scalar("SELECT link_previews FROM servers WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     let old_temporary_role: Option<Uuid> =
         sqlx::query_scalar("SELECT temporary_role_id FROM servers WHERE id = $1")
             .bind(id)
@@ -387,6 +394,7 @@ pub async fn update(
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        || body.link_previews.is_some_and(|is_on| is_on != old_previews)
         || new_temporary_role.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
@@ -460,6 +468,14 @@ pub async fn update(
         sqlx::query("UPDATE servers SET seerr_address = $2 WHERE id = $1")
             .bind(id)
             .bind(address)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(link_previews) = body.link_previews {
+        entry = entry.change("link_previews", old_previews, link_previews);
+        sqlx::query("UPDATE servers SET link_previews = $2 WHERE id = $1")
+            .bind(id)
+            .bind(link_previews)
             .execute(&mut *tx)
             .await?;
     }

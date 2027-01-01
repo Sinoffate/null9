@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
+import '../message_body/message_controller.dart';
 import '../screens/page_header.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
@@ -56,7 +57,10 @@ class ChatView extends StatefulWidget {
 
 class _ChatViewState extends State<ChatView> {
   final _messages = GlobalKey<ChatMessagesState>();
-  late final _text = TextEditingController(text: _chat.draft);
+  late final _text = MessageController(
+    text: _chat.draft,
+    hasMoments: () => _session.triesLater,
+  );
   final _writing = FocusNode();
   final _box = GlobalKey();
 
@@ -110,6 +114,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _send() {
+    if (takeTimeCommand(context, _text)) return;
     final text = _text.text.trim();
     final files = _chat.draftFiles.value;
     if (text.isEmpty && files.isEmpty ||

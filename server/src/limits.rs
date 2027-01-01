@@ -68,6 +68,7 @@ pub struct Limits {
     themes: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
     shelf: Bucket<Uuid>,
+    link_previews: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
@@ -158,6 +159,7 @@ impl Default for Limits {
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
             shelf: Bucket::new(30.0, 0.5),
+            link_previews: Bucket::new(20.0, 0.5),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
@@ -336,6 +338,10 @@ impl Limits {
 
     pub fn shelf(&self, user: Uuid) -> Result<()> {
         self.shelf.take(user)
+    }
+
+    pub fn link_preview(&self, user: Uuid) -> Result<()> {
+        self.link_previews.take(user)
     }
 
     pub fn request(&self, user: Uuid) -> Result<()> {

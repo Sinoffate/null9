@@ -141,6 +141,10 @@ void main() {
         'server_updated',
         details: change('recording_allowed', true, false),
       ): 'changed whether people may record calls',
+      entry('server_updated', details: change('link_previews', true, false)):
+          'changed whether links have previews',
+      entry('link_preview_removed', user: 'tess', channel: 'netcode'):
+          'removed the preview of a link by Tess in netcode',
       entry(
         'role_updated',
         role: 'mod',

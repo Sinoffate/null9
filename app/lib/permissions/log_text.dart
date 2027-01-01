@@ -27,6 +27,7 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
+  'link_preview_removed': 'Previews of links removed',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
   'reaction_removed': 'Reactions removed',
@@ -138,6 +139,8 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'link_preview_removed' =>
+      'removed the preview of a link by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
@@ -399,6 +402,7 @@ String _serverChange(Json details) {
     if (details['camera_limits'] != null) 'changed the limits for cameras',
     if (details['recording_allowed'] != null)
       'changed whether people may record calls',
+    if (details['link_previews'] != null) 'changed whether links have previews',
     if (details['max_viewers'] != null)
       'changed how many people outside a call can watch a shared screen',
     if (details['temporary_role_id'] != null)

@@ -164,6 +164,13 @@ class Settings extends ChangeNotifier {
   set showsChannelLooks(bool shows) =>
       setChoice(_channelLooks, shows ? null : false);
 
+  static const _linkPreviews = 'links.previews';
+
+  /// Whether links have previews. When this is off, this device looks at no page either.
+  bool get showsLinkPreviews => choice<bool>(_linkPreviews) ?? true;
+  set showsLinkPreviews(bool shows) =>
+      setChoice(_linkPreviews, shows ? null : false);
+
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
   /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;

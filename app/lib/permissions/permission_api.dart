@@ -14,6 +14,7 @@ abstract interface class PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,

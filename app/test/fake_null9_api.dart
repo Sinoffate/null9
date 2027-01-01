@@ -232,6 +232,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? root,
     List<SharedFile> files = const [],
     NewPoll? poll,
+    List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
   }) {
@@ -257,6 +258,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      previews: previews,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
@@ -1262,6 +1264,32 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> follow(String rootId, {required bool isFollowing}) async {
     _check('follow $rootId $isFollowing');
     isFollowing ? followed.add(rootId) : followed.remove(rootId);
+  }
+
+  /// What the app added, in order.
+  final addedPreviews = <(String, String, FoundPreview)>[];
+
+  @override
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  ) async {
+    _check('preview of $url for $messageId');
+    addedPreviews.add((messageId, url, preview));
+  }
+
+  @override
+  Future<void> removeLinkPreview(String messageId, String previewId) async =>
+      _check('remove preview $previewId of $messageId');
+
+  final linkPictures = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List> readLinkPicture(String previewId) async {
+    _check('link picture $previewId');
+    return linkPictures[previewId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
   }
 
   @override

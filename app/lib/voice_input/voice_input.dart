@@ -99,6 +99,7 @@ class VoiceInput extends ChangeNotifier {
   /// Whether a game changed push to talk to talking by voice, and the person did not unmute
   /// themselves in a call since. Until then, calls start muted.
   var _startsMuted = false;
+  bool get startsMuted => _startsMuted;
 
   /// What came of watching the talk key, or null before that was tried.
   StartResult? get keyResult => _keyResult;

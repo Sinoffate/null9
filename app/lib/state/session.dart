@@ -32,6 +32,8 @@ import '../health/machine_health.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
+import '../link_previews/message_links.dart';
+import '../message_body/markup.dart';
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
@@ -125,6 +127,9 @@ typedef FailedCall = ({
   _Closed? closed,
 });
 
+/// Looks at the page behind a link. Null if there is nothing to show.
+typedef FindPreview = Future<FoundPreview?> Function(Uri link);
+
 /// A call that was left, and what the person had closed in it.
 typedef _LeftCall = ({String serverId, String channelId, _Closed closed});
 
@@ -142,6 +147,8 @@ class Session extends ChangeNotifier {
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     bool Function()? triesLater,
+    bool Function()? wantsLinkPreviews,
+    this._findPreview,
     this._settings,
     this.games,
     this.steam,
@@ -151,6 +158,7 @@ class Session extends ChangeNotifier {
     this.deviceKey,
   }) : signedInId = account.id,
        _triesNext = triesNext ?? (() => false),
+       _wantsLinkPreviews = wantsLinkPreviews ?? (() => true),
        _triesLater = triesLater ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
@@ -279,6 +287,57 @@ class Session extends ChangeNotifier {
   }
 
   final bool Function() _triesNext;
+
+  final bool Function() _wantsLinkPreviews;
+
+  /// Looks at the page behind a link. Null if this device can't.
+  final FindPreview? _findPreview;
+
+  /// Whether the person sees previews of links, and lets this device make them.
+  bool get showsLinkPreviews => triesNext && _wantsLinkPreviews();
+
+  /// The previews to show under [message], each with its link in the text.
+  List<(MessageLink, LinkPreview)> linkPreviewsOf(Message message) {
+    if (message.previews.isEmpty || !_hasLinkPreviews(message.channelId)) {
+      return const [];
+    }
+    final byUrl = {
+      for (final preview in message.previews) preview.url: preview,
+    };
+    return [
+      for (final (:link, :typed) in previewLinks(message.body))
+        if (byUrl[typed] case final preview?) (link, preview),
+    ];
+  }
+
+  bool _hasLinkPreviews(String channelId) =>
+      showsLinkPreviews &&
+      (_details[_serverOf(channelId)]?.hasLinkPreviews ?? false);
+
+  /// Looks at the pages behind the links in a message that the person just sent, and adds
+  /// what they say about themselves. Nobody else's device ever asks those pages.
+  Future<void> _addPreviews(Message sent) async {
+    final find = _findPreview;
+    if (find == null || !_hasLinkPreviews(sent.channelId)) return;
+    final found = [
+      for (final (:link, :typed) in previewLinks(sent.body))
+        (typed, find(link.uri)),
+    ];
+    for (final (typed, looking) in found) {
+      final preview = await looking;
+      if (preview == null) continue;
+      // Either switch can have been turned meanwhile.
+      if (_isDisposed || !_hasLinkPreviews(sent.channelId)) return;
+      try {
+        // The live update brings it on screen.
+        await api.addLinkPreview(sent.id, typed, preview);
+      } on ApiException {
+        // The link stays alone, as if the page had nothing to show.
+      }
+    }
+  }
+
+  void _onSent(Message sent) => unawaited(_addPreviews(sent));
 
   /// Whether the person sees what is coming in the next release. See `Settings.triesNext`.
   bool get triesNext => _triesNext();
@@ -517,6 +576,9 @@ class Session extends ChangeNotifier {
         null => false,
       };
 
+  /// Any server that this person is on. Null until it has loaded.
+  ServerDetails? loadedServer(String id) => _details[id];
+
   /// The channel with [id] on the server on screen, or null.
   Channel? channelHere(String? id) => _channel(server, id);
 
@@ -525,10 +587,12 @@ class Session extends ChangeNotifier {
       _timelines[channel.id] ??= _channelTimeline(channel.id)..load();
 
   Timeline _channelTimeline(String channelId) =>
-      Timeline.channel(api, channelId, wait: slowWaitIn(channelId));
+      Timeline.channel(api, channelId, wait: slowWaitIn(channelId))
+        ..onSent = _onSent;
 
   Timeline _threadTimeline(Message root) =>
-      Timeline.thread(api, root, wait: slowWaitIn(root.channelId));
+      Timeline.thread(api, root, wait: slowWaitIn(root.channelId))
+        ..onSent = _onSent;
 
   /// By channel.
   final Map<String, SlowWait> _slowWaits = {};
@@ -778,6 +842,10 @@ class Session extends ChangeNotifier {
       (a, b) =>
           a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
     );
+
+  /// Everyone on any server that this person is on, in no order.
+  Iterable<Member> membersOn(String serverId) =>
+      _members[serverId]?.values ?? const [];
 
   /// Everyone who shares a server with this person, by name.
   List<Member> get everyone =>
@@ -1721,8 +1789,10 @@ class Session extends ChangeNotifier {
   /// Whether the person gets to their own games. Whoever shares them can always stop.
   bool get hasMyGames => comparesGames || (account.sharesGames ?? false);
 
-  /// What someone on the server on screen says about themselves, as others see it.
-  PersonStatus statusOf(String userId) => _statusOn(_serverId, userId);
+  /// What someone says about themselves, as others see it, on the server on screen or on
+  /// [serverId].
+  PersonStatus statusOf(String userId, {String? serverId}) =>
+      _statusOn(serverId ?? _serverId, userId);
 
   PersonStatus _statusOn(String? serverId, String userId) {
     if (!triesNext) return const PersonStatus();
@@ -1794,9 +1864,9 @@ class Session extends ChangeNotifier {
       ?.where((id) => _members[_serverId]?.containsKey(id) ?? false)
       .length;
 
-  /// Who is in the call in a channel of the server on screen.
-  Map<String, Caller> callers(String channelId) =>
-      _calls[_serverId]?[channelId] ?? const {};
+  /// Who is in the call in a channel of the server on screen, or of [serverId].
+  Map<String, Caller> callers(String channelId, {String? serverId}) =>
+      _calls[serverId ?? _serverId]?[channelId] ?? const {};
 
   /// The user ids in every call on a server, by channel.
   Map<String, Iterable<String>> peopleInCalls(String serverId) => {
@@ -1807,9 +1877,6 @@ class Session extends ChangeNotifier {
   /// Whether the server said who is in the calls on [serverId] since it was last connected.
   bool knowsCallsOn(String serverId) =>
       _hasFreshCalls && _calls.containsKey(serverId);
-
-  /// A server, or null until it has loaded.
-  ServerDetails? loadedServer(String id) => _details[id];
 
   /// Whether what the server said about calls is from this connection.
   var _hasFreshCalls = false;
@@ -2498,7 +2565,7 @@ class Session extends ChangeNotifier {
       channel.kind == ChannelKind.voice &&
       channel.may('connect') &&
       !channel.isTakenOut &&
-      server?.timedOutUntil == null;
+      _details[_serverOf(channel.id)]?.timedOutUntil == null;
 
   String? get callServerId => _callServerId;
 
@@ -3159,6 +3226,15 @@ class Session extends ChangeNotifier {
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
     if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
+  }
+
+  /// Whether someone who moves to another call now is still muted or deafened there.
+  bool get staysClosed {
+    final state = calls.state.value;
+    final closed = state.phase == CallPhase.idle
+        ? _closed
+        : _closedByPerson(state);
+    return closed != null && (closed.isMuted || closed.isDeafened);
   }
 
   /// What goes along to the next call. A phone call deafens them only for as long as it

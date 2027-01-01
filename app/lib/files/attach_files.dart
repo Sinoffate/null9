@@ -26,6 +26,7 @@ class AttachButton extends StatefulWidget {
     this.onMakePoll,
     this.onFindTime,
     this.onAddTask,
+    this.onAddTime,
     this.picker = const SystemFilePicker(),
   });
 
@@ -42,6 +43,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Writes a time into the message. Null when nobody can do that here.
+  final VoidCallback? onAddTime;
   final FilePicker picker;
 
   @override
@@ -81,6 +85,8 @@ class _AttachButtonState extends State<AttachButton> {
       [
         if (addFiles != null)
           MenuAction(Icons.attach_file, 'Add files', addFiles),
+        if (widget.onAddTime case final add?)
+          MenuAction(Icons.schedule, 'Add a time', add, typed: '/time'),
       ],
       [
         if (widget.onMakePoll case final make?)
@@ -109,7 +115,10 @@ class _AttachButtonState extends State<AttachButton> {
           [for (final action in group) MenuRow.of(action)],
       ]),
       builder: (context, menu, _) => IconButton(
-        tooltip: widget.onAddTask != null || widget.onFindTime != null
+        tooltip:
+            widget.onAddTask != null ||
+                widget.onFindTime != null ||
+                widget.onAddTime != null
             ? 'Add something'
             : 'Add files or a poll',
         color: colour,

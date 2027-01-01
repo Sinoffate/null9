@@ -757,6 +757,7 @@ const REFUSED: &[&str] = &[
     "PUT /files/{file}/content",
     "POST /channels/{channel}/gifs",
     "PUT /messages/{message}/decision",
+    "POST /messages/{message}/previews",
     "PUT /messages/{message}/vote",
     "POST /messages/{message}/poll/end",
     "PUT /messages/{message}/free-times",
@@ -768,6 +769,7 @@ const REFUSED: &[&str] = &[
 const STILL_WORKS: &[&str] = &[
     // Deleting.
     "DELETE /messages/{message}",
+    "DELETE /messages/{message}/previews/{preview}",
     "DELETE /counters/{counter}",
     "DELETE /tournaments/{tournament}",
     "DELETE /tournaments/{tournament}/me",
@@ -1033,6 +1035,11 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 "PUT /messages/{message}/decision",
                 format!("/messages/{message}/decision"),
                 json!({ "line": "y" }),
+            ),
+            (
+                "POST /messages/{message}/previews",
+                format!("/messages/{message}/previews"),
+                json!({ "url": "https://a.example", "title": "y" }),
             ),
             (
                 "PUT /messages/{message}/vote",

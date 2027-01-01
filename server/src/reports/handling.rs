@@ -477,7 +477,7 @@ async fn find_message(db: &mut PgConnection, id: Option<Uuid>) -> Result<Option<
 }
 
 /// Deletes a message, but keeps what it takes to bring it back. Its reactions,
-/// votes, answers and pin are gone for good.
+/// votes, answers, pin and previews of links are gone for good.
 async fn put_away(
     db: &mut PgConnection,
     server_id: Uuid,

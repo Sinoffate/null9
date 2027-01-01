@@ -8,6 +8,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/command_line.dart';
 import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/times/moment.dart';
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
@@ -81,6 +82,28 @@ void main() {
     expect(written(tester), '/etc/hosts is wrong');
     await run(tester, ' /etc/hosts is wrong');
     expect(it.api.posted.single.body, '/etc/hosts is wrong');
+  });
+
+  testDesktop('/time adds a time to what was begun', (tester) async {
+    await it.open(tester);
+    await run(tester, '/time 18:00');
+    expect(find.textContaining('There is no command /time'), findsOne);
+    await tester.enterText(line, '');
+
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    await type(tester, 'at ');
+    await run(tester, '/time 18:00');
+    final time = writeMoment(nextAt('18:00', DateTime.now())!);
+    expect(written(tester), 'at $time ');
+    expect(it.api.posted, isEmpty);
+    // Without a time of day, a window asks.
+    await run(tester, '/time soon');
+    expect(find.text('Add a time'), findsOne);
+    await tapOn(tester, find.text('Cancel'));
+    expect(written(tester), 'at $time ');
   });
 
   testDesktop('Each channel keeps what was begun there', (tester) async {

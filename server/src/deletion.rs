@@ -326,6 +326,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM pins WHERE message_id = ANY($1)",
         "DELETE FROM incident_write_ups WHERE message_id = ANY($1)",
         "DELETE FROM polls WHERE message_id = ANY($1)",
+        "DELETE FROM link_previews WHERE message_id = ANY($1)",
         "DELETE FROM free_times WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;

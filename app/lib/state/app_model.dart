@@ -7,6 +7,7 @@ import '../activity/game_sharing.dart';
 import '../control/programs.dart';
 import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
+import '../quick_switcher/visited.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
@@ -73,6 +74,7 @@ class AppModel extends ChangeNotifier {
     this.programs,
     this.seerr,
     this.makeDirect,
+    this.findPreview,
     this.eraseDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
@@ -91,6 +93,9 @@ class AppModel extends ChangeNotifier {
   /// Null keeps no key for Steam.
   final SecretStore? _steamKey;
   final SteamApi _steam;
+
+  /// Looks at the page behind a link that the person sent. Null makes no previews.
+  final FindPreview? findPreview;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -325,6 +330,8 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      wantsLinkPreviews: () => settings.showsLinkPreviews,
+      findPreview: findPreview,
       settings: settings,
       games: games,
       steam: SteamLink(
@@ -368,6 +375,7 @@ class AppModel extends ChangeNotifier {
   void _onEnded(SessionEnd end) {
     // The server may say so before it answers, and the person asked for more than that.
     if (_isSigningOut) return;
+    final accountId = session?.account.id;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
@@ -393,6 +401,11 @@ class AppModel extends ChangeNotifier {
         SessionEnd.perhapsDeleted => perhapsDeleted,
       }),
     );
+    // Not before, because the session still says where it is until it is closed.
+    if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere
+        when accountId != null) {
+      VisitedPlaces.forget(settings, accountId);
+    }
   }
 
   Future<void> signOut() async {
