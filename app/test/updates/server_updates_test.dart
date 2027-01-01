@@ -92,6 +92,34 @@ void main() {
     expect(newer(_runs('0.4.0')), isEmpty);
   });
 
+  test('says how trying the version on a copy of the database went', () {
+    String says(String state, String detail, [int? seconds]) =>
+        ServerUpdate.fromJson({
+          'channel': 'stable',
+          'state': state,
+          'detail': detail,
+          'version': '9999.0.0',
+          'at': 1,
+          'change_seconds': ?seconds,
+        }).says;
+    expect(says('working', 'checking'), contains('copy of the database'));
+    expect(says('failed', 'check-failed'), contains('never went away'));
+    // The helper takes another press as a yes.
+    expect(
+      says('failed', 'check-space'),
+      contains('press Update server again'),
+    );
+    expect(says('working', 'stopping'), 'Stopping the server…');
+    expect(says('working', 'stopping', 9), 'Stopping the server…');
+    expect(
+      says('working', 'starting', 45),
+      'Starting Null9 9999.0.0… The change of the database took 45 seconds on '
+      'a copy.',
+    );
+    expect(says('working', 'stopping', 200), contains('about 3 minutes'));
+    expect(says('done', '', 45), 'The server was updated to Null9 9999.0.0.');
+  });
+
   testDesktop('shows an admin what is newer than the server', (tester) async {
     final it = OpenApp();
     it.api.version = _runs('9998.0.0');

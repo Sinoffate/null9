@@ -183,6 +183,7 @@ async fn strangers_can_read_who_runs_it_and_nothing_else(db: PgPool) {
         let about = json!({
             "host_name": "Ann", "host_contact": "ann@example.org",
             "youngest_age": 16, "privacy_url": null, "needs_setup": false,
+            "spares": 0, "login_service": null,
         });
         assert_eq!(person.get("/about").await.ok(200), about);
     }

@@ -9,6 +9,7 @@ use crate::{
     common::{Client, PASSWORD, Reply, TestServer, text},
     deletion::holding,
     files::wait_until_empty,
+    gifs,
 };
 
 /// A picture that is not square, as wide as it is high times 16 through 9.
@@ -636,4 +637,127 @@ async fn an_older_text_comes_back_closed_when_its_author_goes(db: PgPool) {
     let entry = s.ann.get(&log).await.ok(200)["entries"][0].clone();
     assert_eq!((&entry["by_server"], &entry["details"]["title"]), (&json!(true), &json!("Join")));
     s.ann.delete(&format!("/servers/{}/roles/{editors}", s.id)).await.ok(204);
+}
+
+#[sqlx::test]
+async fn a_role_held_in_one_place_opens_nothing(db: PgPool) {
+    let s = Scene::start(db).await;
+    let editor = s.make_editor(&s.cat).await;
+    let game = s.game(json!({ "name": "Valheim" })).await;
+    let file = s.file("map.txt").await;
+    let new = json!({ "title": "Join", "fields": password("x"), "file_ids": [file],
+        "role_ids": [s.keys] });
+    s.section(&game, new).await;
+    let before = s.all(&s.bob).await;
+    let group = json!({ "name": "Games" });
+    let group = text(&s.ann.post(&format!("/servers/{}/groups", s.id), group).await.ok(201)["id"]);
+    for place in [format!("/channels/{}", s.channel), format!("/servers/{}/groups/{group}", s.id)] {
+        for role in [&s.keys, &editor] {
+            let held = format!("{place}/members/{}/roles/{role}", s.bob.id);
+            s.ann.put(&held, Value::Null).await.ok(204);
+        }
+    }
+    assert_eq!(s.all(&s.bob).await, before);
+    assert_eq!(before[0]["can_edit"], false);
+    assert_eq!(status(&s.bob, &format!("/files/{file}")).await, 404);
+    s.bob.post(&s.at("/games"), json!({ "name": "x" })).await.ok(403);
+    let choice = json!({ "role_ids": [s.keys] });
+    let readers = s.ann.post(&s.at("/readers"), choice).await.ok(200);
+    assert!(!readers["user_ids"].as_array().unwrap().contains(&json!(s.bob.id)));
+}
+
+#[sqlx::test]
+async fn the_permission_follows_what_roles_say_about_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let game = s.game(json!({ "name": "Valheim" })).await;
+    s.section(&game, json!({ "title": "Join", "fields": password("x") })).await;
+    let roles = format!("/servers/{}/roles", s.id);
+    let editor = s.make_editor(&s.bob).await;
+    let sections = async || {
+        let list = s.bob.get(&s.at("")).await.ok(200);
+        (list["can_edit"] == true, list["games"][0]["sections"].as_array().unwrap().len())
+    };
+    assert_eq!(sections().await, (true, 1));
+
+    // Another role says never.
+    let never = json!({ "name": "x", "never": ["edit_shelf"], "knows_parts": true });
+    let never = text(&s.ann.post(&roles, never).await.ok(201)["id"]);
+    let held = format!("/servers/{}/members/{}/roles/{never}", s.id, s.bob.id);
+    s.ann.put(&held, Value::Null).await.ok(204);
+    assert_eq!(sections().await, (false, 0));
+    s.bob.post(&s.at("/games"), json!({ "name": "x" })).await.ok(403);
+    s.ann.delete(&held).await.ok(204);
+
+    // No channel can deny it, so there is no always that could beat a never.
+    let always = json!({ "permissions": ["edit_shelf"], "always": ["edit_shelf"],
+        "knows_parts": true });
+    s.ann.patch(&format!("{roles}/{editor}"), always).await.ok(400);
+
+    // Someone who may not hand it on can't put it in a role, and someone else can.
+    let lead = json!({ "name": "lead", "permissions": ["manage_roles"] });
+    let lead = text(&s.ann.post(&roles, lead).await.ok(201)["id"]);
+    s.ann
+        .put(&format!("/servers/{}/members/{}/roles/{lead}", s.id, s.bob.id), Value::Null)
+        .await
+        .ok(204);
+    let own_only = json!({ "own_only": ["edit_shelf"], "knows_parts": true });
+    s.ann.patch(&format!("{roles}/{editor}"), own_only).await.ok(200);
+    assert_eq!(sections().await, (true, 1));
+    let new = json!({ "name": "y", "permissions": ["edit_shelf"], "knows_parts": true });
+    s.bob.post(&roles, new.clone()).await.ok(403);
+    let free = json!({ "own_only": [], "knows_parts": true });
+    s.ann.patch(&format!("{roles}/{editor}"), free).await.ok(200);
+    s.bob.post(&roles, new).await.ok(201);
+}
+
+/// A raid can be why a password has to change.
+#[sqlx::test]
+async fn the_shelf_can_change_during_a_lockdown(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.make_editor(&s.bob).await;
+    let game = s.game(json!({ "name": "Valheim" })).await;
+    let section = s.section(&game, json!({ "title": "Join", "fields": password("x") })).await;
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+    s.bob.post_message(&s.channel, json!({ "body": "hi" })).await.ok(403);
+    update(&s.bob, &section, json!({ "fields": password("y") })).await.ok(200);
+    s.bob.post(&s.at("/files"), json!({ "name": "x", "size": 5 })).await.ok(201);
+    s.cat.post(&s.at("/games"), json!({ "name": "x" })).await.ok(403);
+}
+
+#[sqlx::test]
+async fn a_file_on_the_shelf_is_not_one_that_waits(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let game = s.game(json!({ "name": "Valheim" })).await;
+    let file = s.file("map.txt").await;
+    s.section(&game, json!({ "title": "Maps", "file_ids": [file] })).await;
+    // As many as someone may have waiting.
+    let many = "WITH copies AS (
+             INSERT INTO files (id, shelf_of, section_id, uploader_id, name, size, uploaded)
+             SELECT gen_random_uuid(), shelf_of, section_id, uploader_id, name, size, true
+             FROM files, generate_series(1, 20) RETURNING id)
+         UPDATE shelf_versions SET file_ids = file_ids || ARRAY(SELECT id FROM copies)";
+    sqlx::query(many).execute(&db).await.unwrap();
+    let waves = gifs::add(&s.ann, &s.id, "waves").await;
+    gifs::choose(&s.ann, &s.channel, &waves).await.ok(201);
+    let waiting = s.file("unsent.txt").await;
+
+    // Its contents and words are not for changing, and it can't be cancelled or sent.
+    assert_eq!(s.ann.upload(&file, b"other".to_vec()).await, 404);
+    s.ann.delete(&format!("/files/{file}")).await.ok(404);
+    for file in [&file, &waiting] {
+        s.ann.put(&format!("/files/{file}/words"), json!({ "words": "x" })).await.ok(404);
+        s.ann.post_message(&s.channel, json!({ "file_ids": [file] })).await.ok(400);
+    }
+
+    // The clean-up takes only what was never saved.
+    sqlx::query("UPDATE files SET created_at = now() - interval '2 days'")
+        .execute(&db)
+        .await
+        .unwrap();
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    assert_eq!(status(&s.bob, &format!("/files/{file}")).await, 200);
+    assert_eq!(status(&s.ann, &format!("/files/{waiting}")).await, 404);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM files").fetch_one(&db).await.unwrap();
+    assert_eq!(left, 21);
 }

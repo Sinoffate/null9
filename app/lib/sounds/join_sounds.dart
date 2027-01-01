@@ -52,7 +52,8 @@ Int16List tamed(Int16List samples) {
     // By the whole moment, so that a short click at the end counts for little.
     loudest = max(loudest, sqrt(sum / moment) / 32768);
   }
-  return loudest <= _loudestMoment
+  // Rounding can leave a sound a hair louder than that. Doing it again would change it.
+  return loudest <= _loudestMoment * 1.001
       ? samples
       : louder(samples, _loudestMoment / loudest);
 }

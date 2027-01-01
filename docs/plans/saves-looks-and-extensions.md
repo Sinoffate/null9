@@ -1,7 +1,8 @@
 # Shared saves, looks and extensions
 
 Six more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Nothing of it is built.** Each feature gets its issues when its turn comes. The
+the same day. **Only the [unpacking of a shared save](../security-model.md#shared-saves) is
+built.** Each feature gets its issues when its turn comes. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -21,9 +22,13 @@ the same day. **Nothing of it is built.** Each feature gets its issues when its 
   that it builds on the newest one. Anyone else can only keep theirs as a copy next to it.
 - **If someone forgets:** they are reminded after a day. Someone who may edit the shelf can release
   the save. What that person gives back later becomes a copy.
-- **The last 5 saves stay,** and each can be made the newest again. Older ones are deleted.
+- **The last 5 saves stay,** and each can be made the newest again. So do the last 5 copies. Older
+  ones are deleted. A game that is taken off the shelf loses its saves at once, and the app says so first.
+- **A few words** can go with a save. Someone who took the world and didn't play can say so, and then
+  nothing is sent.
 - **Where a save lives:** each person picks the folder once on each computer. Null9 looks in no other
-  place, and first puts aside what was there.
+  place, and first puts aside what was there. The last 3 folders that were put aside stay. Whole
+  drives, home folders and folders of the system can't be picked.
 - **A save from someone else is a stranger's file.** The [conditions of
   `security-engineer`](https://github.com/Sinoffate/null9/pull/562) for unpacking it:
   - Nothing can land outside the chosen folder. Names that lead elsewhere, links and special files are
@@ -34,7 +39,8 @@ the same day. **Nothing of it is built.** Each feature gets its issues when its 
   - It unpacks into a new folder first, and puts aside what was there.
   - Names of files are checked for what the system and the screen can show safely.
   - The app says which member made the save, and that a game could still be harmed by a bad one.
-- **Who may:** roles, as for a section of the shelf.
+- **Who may:** roles, as for a section of the shelf. Whoever sees a world may take it.
+  People who may edit the shelf see every world, because they can release and delete them.
 - **Size:** the server's limits for files hold, which are 100 MB for a file at first. Larger worlds
   need a host who raises that.
 - **On computers only.** Phones see who has the save.
@@ -127,11 +133,11 @@ Small add-ons that people write for Null9. Each says what it may do.
 
 - **How it could run:** [Wasmi](https://github.com/wasmi-labs/wasmi) runs WebAssembly without making
   machine code from it, can count and limit the work, and its page names two security audits. Its licence is MIT or
-  Apache 2.0. A trial comes first, and a licence check if we take it.
+  Apache 2.0. The [trial](../../tests/extensions/README.md) says how that went.
 - **For whoever writes one:** a short guide, one example, and a way to try it without a server.
 
 ## Not known yet
 
-- **Nothing was tried.**
+- **Nothing was tried** but the locked program for extensions.
 - **How large real saves are** in the games that the group plays.
 - **Whether each Linux desktop tells** the app about light and dark.

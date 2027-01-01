@@ -60,7 +60,8 @@ For [#473](https://github.com/Sinoffate/null9/issues/473). Three rules stand abo
   asks for a picture no larger than the tile.
 - **The menu** of someone's tile is their usual one, with "Hide this camera" in addition. That
   of the person's own tile has "Change camera" and "Stop camera". A new camera is first shown
-  in the window above, while the old one goes on.
+  in the window above, while the old one goes on. That window begins with another camera than
+  the one in use.
 - **Who has a camera on** shows in the channel list too, as an icon with the tooltip "Camera
   on". People outside the call see the icon, and never the picture.
 - **No sound and no message** when someone turns theirs on. The app says the person's own "Your
@@ -92,9 +93,10 @@ own screen, so the app promises nothing about that.
 | --- | --- | --- |
 | Until the camera passes the check | "Checking encryption" | "Checking encryption" |
 | Not passed after 5 seconds | "Problem with Mako's camera", in coral. It never shows the picture | The same words, before "Encrypted" |
+| The person's own camera does not get through | "Problem with your camera", with "Nobody sees it" | "Problem with your camera". "Others see you" becomes "Your camera is on" |
 | The voice of the call suffers | "Paused, so that your call stays clear". It comes back by itself | |
 | The connection of either side is lost for a moment | The person's picture, no old frame of the camera | "Reconnecting", if it is this device's |
-| Hidden by this person | "You hid this camera", with "Show" | |
+| Hidden by this person | "You hid this camera", with "Show". On a phone only "Hidden", because the button for the menu is larger there | |
 | Not loaded on mobile data | "Not loaded on mobile data", with "Show cameras" | |
 
 A tile of someone in the call who is not in the encryption group can't exist, because the
@@ -139,6 +141,11 @@ settings.
 - **"Camera"** stands above the call bar on the page of the call, and under "More" elsewhere.
   The front camera comes first. "Turn around" changes to the other one, before and during the
   call.
+- **The window with the own picture** ends above the call bar, so that mute, deafen and leave
+  stay in reach. "Back" closes it, and so does a press beside it.
+- **One camera at a time.** A second picture would come from the camera that others see. So
+  while it is on, the menu of the own tile has "Turn around" in place of "Change camera", and
+  "Test camera" in the settings says to stop the camera first.
 - **"Others see you"** with "Stop camera" is a line of its own in the call bar, on every page.
   While the keyboard is open, it becomes one yellow button with an icon and the label "Stop
   camera".
@@ -409,6 +416,16 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 | | The space used and allowed, a permission, and a reason when one is refused |
 | | Reactions with an emoji of the server, which apps from 0.4 can pass over |
 
+### GIFs of a server
+
+- **"GIFs"** in the window of the emoji button opens the GIFs of the server, with a field to
+  search their names. Pressing one sends it at once, and leaves what was being written.
+- "GIFs" is a page in the settings of the server, with the same rules as "Emoji". The name comes from
+  the file's name. **Removing** asks first and says that it also goes from messages.
+- **In a message** a GIF moves. A button on it holds it still or lets it move. All hold still while
+  the person is in another app, and start still for people who want less motion.
+- **Pictures don't load by themselves** if the person chose that. The window then shows names.
+
 ## Voice messages
 
 For [#479](https://github.com/Sinoffate/null9/issues/479).
@@ -464,7 +481,7 @@ For [#474](https://github.com/Sinoffate/null9/issues/474).
   page. Pressing the number opens the list, as on a computer. Android shows its own sign too.
 - **Android can end a share** by itself, with its own button or, from Android 15 on, when the
   phone is locked. On an older version Null9 ends it when the phone is locked, so that it is the
-  same everywhere. A message says so on coming back, and "Share again" starts from the beginning.
+  same everywhere. A message says so on coming back, and the share button starts from the beginning.
 - **Turning the phone** changes the shape of the picture without a break. Viewers see all of it,
   with empty sides.
 - **No preview** of the own share on a phone, because it would show itself.
@@ -491,9 +508,13 @@ review.
 ![A conversation of two, with the conversations above the channels](desktop-direct.png)
 
 - **"Direct messages"** stands above the channels, in every server tab of the same address. It
-  has those with something unread and the three used last. "All conversations" has the rest,
-  with a search. The heading can be folded, and then shows the number of unread messages.
+  has at most three conversations. The open one has a place first, then those with something
+  unread, then the last ones used. "All conversations" has the rest, with a search, and counts
+  what is unread among them.
+- **The heading** closes like a group of channels, and then shows the number of unread messages.
+- **The picture of a person** has the sign of their [status](#a-status). A group has none.
 - **Unread** is a number for every message, not only for mentions.
+- In another interface, a button with an envelope in the bar at the top leads there.
 - A conversation can stand [beside a channel](main-screens.md#two-channels-side-by-side).
 
 ### Starting one
@@ -511,7 +532,8 @@ review.
 ### Writing
 
 - It is the chat of a channel, with formatted text, reactions, replies to a message, files and
-  voice messages. Threads and polls are not there.
+  voice messages. Above a recording it says "Only Tess and you can listen to this." Threads and
+  polls are not there.
 - **"Private"** beside the name opens what stands at the start of every conversation: who can
   read it, and that the server knows who writes to whom, when and how much. It
   is not "Encrypted" with a tick for people, because nobody has compared anything yet.
@@ -521,6 +543,9 @@ review.
   copy".
 - **One that can't be read** says "This message can't be opened on this device". It never shows
   letters without meaning.
+- **"Files" in the details** lists the files of the conversation that this device knows of, the
+  newest first. Who sent one, and when, leads to its message. Voice messages are not in it, nor are
+  files of someone this person blocked. A request has no list before it is accepted.
 - **Search** in the top bar has a part "On this device" for conversations. The words are not
   sent to the server, and the page says so.
 
@@ -560,13 +585,19 @@ itself:
   see. It asks for the password and the second step. The other devices, if there are any, show
   "Someone started over with your account", with "End that sign-in".
 - **Older messages** come from the person's other devices, never from the server. A device without
-  them says so where they would be. Copying them comes later, in
-  [#494](https://github.com/Sinoffate/null9/issues/494). It gets the question in the second
-  picture, and a line that shows how far it is.
+  them says so where they would be. The device that let it in asks the question in the second
+  picture, and shows how far the copy is. The new one shows that too, and says how many messages
+  came. The question stays until it is answered. After "Not now", "Copy your messages to it" is
+  still there under "Your devices". If a copy is damaged or gone, the new device says so and what
+  to do. A lost connection needs nobody: loading begins again, and sending brings the question back.
 - **"A device that you don't know can read this conversation"** is about a device under the person's
-  own name. It stands in place of the message box in each conversation it is in, and a sign at the
-  person's own picture leads there. Nothing is sent before "Remove it", or before both devices
-  showed the same code.
+  own name. It stands in place of the message box in each conversation it is in, and a note at the top
+  of every page leads there with "Look". Nothing is sent before "Remove it", or before both
+  devices showed the same code.
+- **When a device is ended,** the app names the devices that only that one had let in, and offers
+  to end those too.
+- **"This conversation is not private any more"** stands there when its list of people or devices
+  broke a rule. "Go on here" has this device put back. A group also has "Start a new one".
 - **Signing out of the last device** warns first, with the button in coral. On any other device,
   the question says that the messages stay on the others.
 - **Without a safe place for keys** on a computer, "Direct messages" says what to install, in place
@@ -590,8 +621,10 @@ messages, and it is always in the settings, under "Direct messages".
 - **Turning it on** has three steps: what it costs, the code, and one group of the code typed
   again. The app picks the group. Before the third step is done, there is no backup.
 - **The code** is always called "backup code", because the "recovery codes" are for signing in. It
-  shows once. A screen reader reads it by group, one character at a time. "Copy" marks it as secret,
-  so that the system doesn't show it in a preview.
+  shows once. A screen reader reads it by group, one character at a time. "Copy" marks it as secret.
+  Android then doesn't show it in a preview, and Windows keeps it out of its clipboard history and
+  away from the person's other devices. Linux gets it like any other text. If copying fails, the app
+  says so.
 - **Typing it** takes small letters, and with or without spaces. A wrong one says "This code
   doesn't open the backup", and what was typed stays.
 - **Bringing messages back** follows [starting over](#devices). It shows how far it is, and at the
@@ -601,8 +634,9 @@ messages, and it is always in the settings, under "Direct messages".
 - **A new code** is asked for when a device was ended, in a line above the conversations and in the
   settings, until there is one. It goes through the same steps, and the old backup is deleted
   only when the new one is complete.
-- The questions about starting over and about signing out of the last device say whether there is a
-  backup, and from when.
+- The question about signing out of the last device says whether there is a backup, and from when.
+  The one about starting over only says that a code brings messages back: before that, the server
+  tells this device nothing about a backup.
 
 ### When something is missing
 
@@ -644,6 +678,8 @@ messages, and it is always in the settings, under "Direct messages".
 | People I accept. Chosen at first | Their first message waits under "Requests". The notice says only "Someone wants to write to you", without a sound. Calls don't ring |
 | Everyone who shares a server with me | It arrives like any other |
 | Nobody new | They read "You can't write to Ann now" |
+
+Friends are never new: they can write at once with each choice.
 
 - **A request** shows the name, the username, the servers both are on, and when it came. The text is
   covered until "Show it" or "Accept", so that nobody can force words on someone. Showing it
@@ -720,6 +756,26 @@ messages, and it is always in the settings, under "Direct messages".
   screens come with that issue.
 - Whether a blocked person still sees the status of whoever blocked them. These screens change
   nothing there, because both are in the same channels.
+
+## Friends
+
+For [#511](https://github.com/Sinoffate/null9/issues/511). Friends are the same on every server of an
+address. Two people are friends once both agreed.
+
+- **"Friends"** stands above "Direct messages", in every server tab. It has the number of requests that
+  wait. Nothing else announces a request: no sound, no window and no notification. In the other
+  interfaces, a button on the page with all conversations leads there.
+- **The page** has requests first, then friends who are online, with their status and what they play,
+  then the others, and last the people this person asked. "Message" is on each row. A row without a
+  server in common says so, and never shows that friend as online.
+- **Asking** is in the menu of a person, in the profile, and behind "Add a friend", which lists everyone
+  who shares a server.
+- **Before accepting,** the app says that friends can write to each other without asking first. On the
+  page, this stands above the requests. In a menu or a profile, a question with these words opens.
+- **"Delete"** says that nobody is told. Whoever asked still sees "You asked", with "Take back". The app
+  never says "waiting for an answer", because there may be none coming.
+- **Removing** asks first, and says that this person is gone from the other's list too.
+- **Blocking** is on each row and ends the friendship.
 
 ## Link previews
 
