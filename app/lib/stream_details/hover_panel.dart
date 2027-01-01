@@ -162,11 +162,13 @@ class _HoverPanelState extends State<HoverPanel> {
                     children: [
                       Icon(widget.icon, semanticLabel: widget.label),
                       if (widget.text case final text?)
-                        Text(
-                          text,
-                          style: TextStyle(
-                            fontSize: widget.isSmall ? 14 : 15,
-                            color: IconTheme.of(context).color,
+                        Flexible(
+                          child: Text(
+                            text,
+                            style: TextStyle(
+                              fontSize: widget.isSmall ? 14 : 15,
+                              color: IconTheme.of(context).color,
+                            ),
                           ),
                         ),
                     ],

@@ -287,6 +287,20 @@ async fn only_devices_in_the_conversation_get_in(db: PgPool) {
     media.wait_for(&p.id, &[]).await;
 }
 
+/// As in a channel, so that the sound of a check is never for the call.
+#[sqlx::test]
+async fn joining_a_call_ends_a_sound_check(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let tess = server.join(&ann, &id, "tess").await;
+    let p = Pair::on(Setup { server, id, ann, tess }).await;
+    p.ann.post("/me/sound-check", Value::Null).await.ok(200);
+    p.ann.post(&p.path("call"), Value::Null).await.ok(200);
+    media.wait_for_rooms(&[]).await;
+}
+
 #[sqlx::test]
 async fn a_removal_changes_the_keys_of_a_group_call(db: PgPool) {
     let Setup { server, id: community, ann, tess } = setup(db.clone()).await;

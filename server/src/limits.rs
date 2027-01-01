@@ -56,6 +56,9 @@ pub struct Limits {
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
+    own_login: Bucket<IpAddr>,
+    own_login_finish: Bucket<IpAddr>,
+    logout_messages: Bucket<IpAddr>,
     password: Bucket<Uuid>,
     take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
@@ -96,6 +99,7 @@ pub struct Limits {
     watch_changes: Bucket<Uuid>,
     rounds: Bucket<Uuid>,
     round_answers: Bucket<Uuid>,
+    round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     knocks: Bucket<Uuid>,
     talking: Bucket<Uuid>,
@@ -110,9 +114,11 @@ pub struct Limits {
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     signals: Bucket<Uuid>,
+    backups: Bucket<Uuid>,
     direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
+    sound_checks: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -125,6 +131,10 @@ impl Default for Limits {
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
+            own_login: Bucket::new(20.0, 20.0 / 3600.0),
+            own_login_finish: Bucket::new(20.0, 1.0 / 60.0),
+            // One for each session that ends, all from the login service.
+            logout_messages: Bucket::new(200.0, 2.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
             take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
@@ -170,6 +180,7 @@ impl Default for Limits {
             watch_changes: Bucket::new(30.0, 0.2),
             rounds: Bucket::new(5.0, 1.0 / 20.0),
             round_answers: Bucket::new(20.0, 1.0),
+            round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
             knocks: Bucket::new(3.0, 1.0 / 60.0),
             // Pauses between words make at most three or four in a second.
@@ -184,10 +195,12 @@ impl Default for Limits {
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             // Each address that a device finds can be one.
             signals: Bucket::new(60.0, 2.0),
+            backups: Bucket::new(10.0, 1.0 / 300.0),
             // Everyone whom this person writes with may be told.
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
+            sound_checks: Bucket::new(10.0, 1.0 / 30.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -223,6 +236,24 @@ impl Limits {
     /// For reading what is open to everyone.
     pub fn stranger(&self, address: IpAddr) -> Result<()> {
         self.strangers.take(network(address))
+    }
+
+    /// For starting a sign-in in the browser.
+    pub fn own_login(&self, address: IpAddr) -> Result<()> {
+        self.own_login.take(network(address))
+    }
+
+    /// For what an app hands in after it, with codes and names that can be wrong.
+    pub fn own_login_finish(&self, address: IpAddr) -> Result<()> {
+        self.own_login_finish.take(network(address))
+    }
+
+    pub fn own_login_finished(&self, address: IpAddr) {
+        self.own_login_finish.give_back(&network(address));
+    }
+
+    pub fn logout_message(&self, address: IpAddr) -> Result<()> {
+        self.logout_messages.take(network(address))
     }
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {
@@ -409,6 +440,11 @@ impl Limits {
         self.round_answers.take(user)
     }
 
+    /// Apart from the answers, so that someone who looks at many names can still choose one.
+    pub fn round_look(&self, user: Uuid) -> Result<()> {
+        self.round_looks.take(user)
+    }
+
     pub fn dice(&self, user: Uuid) -> Result<()> {
         self.dice.take(user)
     }
@@ -459,12 +495,21 @@ impl Limits {
         self.start_over.take(user)
     }
 
+    /// Changing or deleting the locked backup.
+    pub fn backup(&self, user: Uuid) -> Result<()> {
+        self.backups.take(user)
+    }
+
     pub fn direct_settings(&self, user: Uuid) -> Result<()> {
         self.direct_settings.take(user)
     }
 
     pub fn quality(&self, session: Uuid) -> Result<()> {
         self.quality.take(session)
+    }
+
+    pub fn sound_check(&self, user: Uuid) -> Result<()> {
+        self.sound_checks.take(user)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

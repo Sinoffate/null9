@@ -2,7 +2,7 @@
 
 use crate::{
     common::{Client, PASSWORD, Reply, TestServer, text},
-    themes,
+    free_times, planned, themes,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -231,6 +231,60 @@ async fn only_moderators_vote_while_it_is_read_only(db: PgPool) {
     assert_eq!(after["poll"]["voters"], 2);
     end(&ann, &id).await.ok(204);
     reader.put(&path, vote(&[1])).await.ok(200);
+}
+
+#[sqlx::test]
+async fn only_moderators_say_when_they_are_free_while_it_is_read_only(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mod_ = server.join(&ann, &id, "mod").await;
+    ann.give_role(&id, &mod_, json!(["manage_messages"])).await;
+    let question = free_times::ask(&ann, &channel).await;
+    let path = format!("/messages/{question}/free-times");
+    let evenings = json!(["2222", "0000"]);
+    let first = free_times::answer(&bob, &question, evenings.clone(), &Value::Null).await.ok(200);
+    let own = json!({ "days": [], "instead_of": first["version"] });
+
+    start(&ann, &id, true).await.ok(201);
+    let other = json!(["0000", "2222"]);
+    refused(free_times::answer(&bob, &question, other, &first["version"]).await, "read_only");
+    free_times::answer(&mod_, &question, evenings, &Value::Null).await.ok(200);
+    // Like a vote, an answer can be taken back.
+    bob.put(&path, own).await.ok(200);
+}
+
+/// Everyone who sees the channel sees what a planned stream is called.
+#[sqlx::test]
+async fn nobody_writes_through_a_planned_stream(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mod_ = server.join(&ann, &id, "mod").await;
+    ann.give_role(&id, &mod_, json!(["manage_messages"])).await;
+    let lounge = ann.voice_channel(&id).await;
+    let stream = |title: &str| {
+        let mut body = planned::plan(&lounge, title, 24);
+        body["is_stream"] = json!(true);
+        body["nonce"] = json!(uuid::Uuid::new_v4());
+        body
+    };
+    let path = format!("/servers/{id}/events");
+    let first = stream("before");
+    let made = bob.post(&path, first.clone()).await.ok(201);
+    let own = format!("/events/{}", text(&made["id"]));
+
+    start(&ann, &id, true).await.ok(201);
+    refused(bob.post(&path, stream("spam")).await, "read_only");
+    refused(bob.put(&own, planned::plan(&lounge, "spam", 24)).await, "read_only");
+    // Sent again, because the app may not have heard the answer.
+    assert_eq!(bob.post(&path, first).await.ok(200)["id"], made["id"]);
+    mod_.post(&path, stream("news")).await.ok(201);
+
+    end(&ann, &id).await.ok(204);
+    bob.put(&own, planned::plan(&lounge, "after", 24)).await.ok(200);
 }
 
 /// What a role says always or never comes before it, and doesn't open or close anything else.

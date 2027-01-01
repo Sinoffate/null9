@@ -30,6 +30,7 @@ class Role {
     this.always = const {},
     this.never,
     this.color,
+    this.isHiddenInList,
     this.limits = const {},
   });
 
@@ -47,6 +48,7 @@ class Role {
         final String code => readColour(code),
         _ => null,
       },
+      isHiddenInList = json['hidden_in_list'] as bool?,
       limits = limitsIn(json['limits']);
 
   final String id;
@@ -67,6 +69,9 @@ class Role {
 
   /// The colour that names have, as it was picked. `Palette` makes it readable.
   final Color? color;
+
+  /// Whether the people list puts nobody under it. Null on a server that is too old for that.
+  final bool? isHiddenInList;
 
   /// The most that it lets its people do. Only those that are set.
   final Map<String, int> limits;
@@ -448,6 +453,28 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+  };
+}
+
+/// Where a group goes, and whether it has permissions of its own. What is left out stays as it
+/// is.
+class GroupChange {
+  const GroupChange({this.parent, this.after, this.followsParent});
+
+  /// The group to put it in, with no id for none. It comes last there, unless [after] says
+  /// otherwise.
+  final ({String? id})? parent;
+
+  /// The group in the same place to put it right after, with no id for the first place.
+  final ({String? id})? after;
+
+  /// Whether it drops its own permissions for those of the group around it.
+  final bool? followsParent;
+
+  Json toJson() => {
+    if (parent case final parent?) 'parent_id': parent.id,
+    if (after case final after?) 'after': after.id,
+    'follows_parent': ?followsParent,
   };
 }
 

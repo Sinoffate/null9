@@ -3,6 +3,7 @@ use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf, sync::Arc};
 use crate::{
     about::About,
     health::Machine,
+    own_login::service::Settings,
     setup::Code,
     spare::{self, Spare},
 };
@@ -28,6 +29,8 @@ pub struct Config {
     pub domain: Option<String>,
     /// Whether members can let in people without an account.
     pub guests: bool,
+    /// The host's own login service. It stays off until it went through a test.
+    pub own_login: Option<Settings>,
     pub machine: Machine,
     /// The other machines with a copy, or that this one has a copy of.
     pub spare: Option<Arc<Spare>>,
@@ -115,13 +118,15 @@ impl Config {
             Some("off") => false,
             Some(_) => return Err("NULL9_GUESTS must be on or off".into()),
         };
+        let own_login = own_login()?;
         let database_disk = setting("NULL9_DATABASE_DISK")?.map(PathBuf::from);
+        let backups = setting("NULL9_BACKUP_STATUS")?.map(PathBuf::from);
         let upload_mbps = match setting("NULL9_UPLOAD_MBPS")? {
             Some(_) => Some(amount("NULL9_UPLOAD_MBPS", 1)?),
             None => None,
         };
         let files_dir = files.as_ref().map(|files| files.dir.clone());
-        let machine = Machine::real(files_dir, database_disk, upload_mbps);
+        let machine = Machine::real(files_dir, database_disk, backups, upload_mbps);
         let spare = spare()?;
         Ok(Self {
             listen,
@@ -135,6 +140,7 @@ impl Config {
             update_dir,
             domain,
             guests,
+            own_login,
             machine,
             spare,
         })
@@ -153,14 +159,19 @@ pub fn database_url() -> Result<String> {
 }
 
 fn spare() -> Result<Option<Arc<Spare>>> {
+    let settings = spare_settings()?;
+    settings.map(|settings| Spare::open(settings).map(Arc::new)).transpose()
+}
+
+/// `None` if this machine is the only one.
+pub fn spare_settings() -> Result<Option<spare::Settings>> {
     let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else { return Ok(None) };
     let machine = machine.parse().ok().filter(|number| *number > 0);
     let machine = machine.ok_or("NULL9_MACHINE_NUMBER must be a whole number from 1")?;
     let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
     let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
-    let settings =
-        spare::Settings { machine, key, dir: spare_dir()?, list, database: "spares".into() };
-    Spare::open(settings).map(Arc::new).map(Some)
+    let database = "spares".into();
+    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database }))
 }
 
 /// Where a machine keeps who is in charge.
@@ -172,6 +183,25 @@ pub fn spare_dir() -> Result<PathBuf> {
 /// Protects the keys of authenticator apps in the database.
 pub fn two_factor_key() -> Result<Option<[u8; 32]>> {
     key("NULL9_TWO_FACTOR_KEY")
+}
+
+pub fn own_login() -> Result<Option<Settings>> {
+    let Some(issuer) = setting("NULL9_LOGIN_SERVICE")? else { return Ok(None) };
+    let needed = |name: &str| {
+        setting(name)?.ok_or_else(|| format!("Set {name} too, or take out NULL9_LOGIN_SERVICE"))
+    };
+    let client_id = needed("NULL9_LOGIN_CLIENT_ID")?;
+    let client_secret = needed("NULL9_LOGIN_CLIENT_SECRET")?;
+    let address = needed("NULL9_ADDRESS")?;
+    needed("NULL9_TWO_FACTOR_KEY")?;
+    let is_open = match setting("NULL9_LOGIN_NEW_PEOPLE")?.as_deref() {
+        None | Some("invited") => false,
+        Some("everyone") => true,
+        Some(_) => return Err("NULL9_LOGIN_NEW_PEOPLE must be invited or everyone".into()),
+    };
+    let authority = setting("NULL9_LOGIN_CA")?;
+    let authority = authority.as_deref().map(str::as_bytes);
+    Settings::new(&issuer, &client_id, &client_secret, &address, authority, is_open).map(Some)
 }
 
 fn key(name: &str) -> Result<Option<[u8; 32]>> {

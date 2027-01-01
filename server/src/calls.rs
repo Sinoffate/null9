@@ -39,6 +39,8 @@ type State = axum::extract::State<App>;
 
 /// Long enough to connect. Being in a call does not depend on it.
 const SECONDS: u64 = 5 * 60;
+/// The same for a sound check, which is over in a minute.
+const CHECK_SECONDS: u64 = 60;
 
 #[derive(Serialize)]
 pub struct Call {
@@ -118,6 +120,8 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     }
 
     let device = (caller.user_id, caller.session_id);
+    // Its room closes with the next look around.
+    app.sound_checks.end(caller.session_id);
     let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
@@ -637,7 +641,11 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     let too_many = app.seats.assign(&guests);
     let rooms = app.cameras.assign(&cameras);
     for ((device, guest), room) in allowed.into_iter().zip(guests).zip(rooms) {
-        let sources = media::sources(guest.permissions);
+        let mut sources = media::sources(guest.permissions);
+        // What someone says into a sound check is not for the call.
+        if device.owner().is_some_and(|(_, session)| app.sound_checks.is_running(session)) {
+            sources.retain(|source| *source != "microphone");
+        }
         if too_many.contains(&(guest.channel_id, guest.user_id)) {
             fixes.push((device, Fix::Remove));
             continue;
@@ -669,7 +677,9 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             || !permissions.contains(Permissions::SHARE_IN_CALL)
             || !device.has_share_rights(permissions)
             // Without a group, nobody could be meant to hear the voice.
-            || device.is_share_voice() && !app.keys.is_sharer(owner, device.channel_id)
+            || device.is_share_voice()
+                && (!app.keys.is_sharer(owner, device.channel_id)
+                    || app.sound_checks.is_running(owner.1))
         {
             fixes.push((device, Fix::EndShare));
         }
@@ -687,6 +697,51 @@ async fn in_private_calls(
         devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.1))).collect();
     let found = direct::may_call(db, &asked).await?;
     Ok(found.into_iter().map(|(id, user, session)| (id, (user, session))).collect())
+}
+
+/// Takes the microphone of a device out of every call at once. [`find_fixes`] keeps it so while
+/// a sound check runs, and gives it back afterwards.
+pub async fn close_microphone(media: &Media, owner: (Uuid, Uuid)) -> Result<()> {
+    let rooms = media.rooms().await?;
+    for device in rooms.in_calls.iter().chain(&rooms.sharing) {
+        if device.owner() != Some(owner) {
+            continue;
+        }
+        if device.is_share_voice() {
+            media.remove(device).await?;
+        } else if let Some(others) = device.sources_without("MICROPHONE") {
+            media.limit(device, &others).await?;
+        }
+    }
+    Ok(())
+}
+
+/// A token for one of the two connections of a sound check. One sends and the other hears.
+pub fn check_token(
+    config: &CallConfig,
+    room: &str,
+    (user, session): (Uuid, Uuid),
+    sends: bool,
+) -> Result<String> {
+    let now = get_current_timestamp();
+    let sources = if sends { vec!["microphone"] } else { Vec::new() };
+    let ending = if sends { "send" } else { "hear" };
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: format!("{user}:{session}:check:{ending}"),
+        nbf: now,
+        exp: now + CHECK_SECONDS,
+        name: String::new(),
+        video: Video {
+            room: room.to_owned(),
+            room_join: true,
+            can_subscribe: !sends,
+            can_publish: sends,
+            can_publish_data: false,
+            can_publish_sources: sources,
+        },
+    };
+    media::sign(config, &grant)
 }
 
 /// How long a stream may go on after a restart of this server before its app has started a

@@ -15,7 +15,7 @@ use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use null9_server::{
     config::Config,
-    spare::{Settings, Spare, take_over},
+    spare::{Settings, Spare, sign_again, take_over},
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -213,14 +213,18 @@ impl Machine {
         sql(&self.options, &self.spares, change).await;
     }
 
-    fn spare(&self) -> Result<Spare, String> {
-        Spare::open(Settings {
+    fn settings(&self) -> Settings {
+        Settings {
             machine: self.number,
             key: KEY,
             dir: self.dir.clone(),
             list: self.dir.join("list"),
             database: self.spares.clone(),
-        })
+        }
+    }
+
+    fn spare(&self) -> Result<Spare, String> {
+        Spare::open(self.settings())
     }
 
     /// Runs its server, without waiting for anything.
@@ -524,6 +528,19 @@ async fn the_command_works_with_an_old_copy_and_ends_all_sign_ins(db: PgPool) {
     machines.end().await;
 }
 
+/// A machine that gave its place away for a planned change, and takes it back within the minute
+/// that it would have waited for the record of the other.
+#[sqlx::test]
+async fn a_place_can_be_taken_back_at_once(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    fs::write(machines.on(2).dir.join("handing-over"), "").unwrap();
+    machines.change(2).start();
+    machines.on(2).is("waiting").await;
+    take_over(&machines.on(2).dir, true).await.unwrap();
+    machines.on(2).is("in_charge").await;
+    machines.end().await;
+}
+
 #[sqlx::test]
 async fn a_planned_change_loses_nothing(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;
@@ -782,6 +799,33 @@ async fn a_machine_does_not_start_with_a_record_it_cannot_read(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_new_key_signs_the_same_record_again(db: PgPool) {
+    const NEW: [u8; 32] = [6; 32];
+    let claims = |token: &str| -> Value {
+        let middle = BASE64_URL_SAFE_NO_PAD.decode(token.split('.').nth(1).unwrap());
+        serde_json::from_slice(&middle.unwrap()).unwrap()
+    };
+    let machines = Machines::new(db, 1).await;
+    let main = machines.on(1);
+    let again = || sign_again(main.settings(), &NEW);
+    assert!(!again().unwrap(), "there is no record yet");
+    let kept = main.dir.join("record");
+    fs::write(&kept, record(3, 2)).unwrap();
+    // The second time is after a power cut.
+    for _ in 0..2 {
+        assert!(again().unwrap());
+        assert_eq!(claims(&fs::read_to_string(&kept).unwrap()), claims(&record(3, 2)));
+    }
+    assert!(Spare::open(main.settings()).is_err());
+    assert!(Spare::open(Settings { key: NEW, ..main.settings() }).is_ok());
+    let made_up = record_of([7; 32], GROUP, 4, 1);
+    fs::write(&kept, &made_up).unwrap();
+    assert!(again().is_err());
+    assert_eq!(fs::read_to_string(&kept).unwrap(), made_up);
+    machines.end().await;
+}
+
+#[sqlx::test]
 async fn a_removal_says_which_spare_has_it(db: PgPool) {
     let mut machines = Machines::new(db, 3).await;
     for number in 1..=3 {
@@ -828,6 +872,17 @@ async fn a_removal_says_which_spare_has_it(db: PgPool) {
     assert_eq!(copied.unwrap(), "");
     assert!((5..9).contains(&started.elapsed().as_secs()), "{:?}", started.elapsed());
 
+    // Also a role that someone holds in one place only.
+    copies("VALUES (2, 'FFFFFFFF/0'), (3, '0/1')").await;
+    let groups = format!("/servers/{}/groups", machines.server);
+    let group = text(&ann.post(&groups, json!({ "name": "g" })).await.ok(201)["id"]);
+    for place in [format!("/channels/{}", machines.channel), format!("{groups}/{group}")] {
+        let held = format!("{place}/members/{}/roles/{role}", machines.bob.id);
+        ann.put(&held, json!({})).await.ok(204);
+        let (_, copied) = changed(&ann, Method::DELETE, &held, json!({})).await;
+        assert_eq!(copied.unwrap(), "2", "{place}");
+    }
+
     // Nothing that takes nothing away has this, and nothing that was refused.
     let message = json!({ "body": "hi", "nonce": Uuid::new_v4() });
     let (change, _) = changed(&ann, Method::POST, &messages, message).await;
@@ -835,6 +890,30 @@ async fn a_removal_says_which_spare_has_it(db: PgPool) {
     let (change, _) = changed(&bob, Method::PATCH, &path, json!({ "name": "d" })).await;
     assert_eq!(change, None);
     ann.get("/machines/has?change=1.2").await.ok(400);
+    machines.end().await;
+}
+
+/// A spare that takes over without the lockdown lets whoever it shuts out back in.
+#[sqlx::test]
+async fn a_lockdown_says_which_spare_has_it(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    for number in 1..=2 {
+        machines.change(number).start();
+    }
+    let main = machines.on(1);
+    main.is("in_charge").await;
+    let copies = "DELETE FROM played_copies; INSERT INTO played_copies VALUES (2, 'FFFFFFFF/0')";
+    sql(&machines.options, &main.spares, copies.into()).await;
+    let ann = main.with(&machines.ann);
+    let path = format!("/servers/{}/lockdown", machines.server);
+
+    let (_, copied) = changed(&ann, Method::POST, &path, json!({ "minutes": 10 })).await;
+    assert_eq!(copied.as_deref(), Some("2"));
+    let (_, copied) = changed(&ann, Method::PATCH, &path, json!({ "read_only": true })).await;
+    assert_eq!(copied.as_deref(), Some("2"));
+    // Ending it takes nothing away.
+    let (change, _) = changed(&ann, Method::DELETE, &path, json!({})).await;
+    assert_eq!(change, None);
     machines.end().await;
 }
 
