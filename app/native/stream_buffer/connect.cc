@@ -152,7 +152,8 @@ NULL9_EXPORT int64_t null9_keep_begin(int64_t milliseconds, int64_t bytes) {
   // Before it is turned into smaller units, which could overflow.
   const auto longest =
       std::chrono::duration_cast<std::chrono::milliseconds>(stream_buffer::kLongest);
-  limits.length = std::min(std::chrono::milliseconds(milliseconds), longest);
+  // In brackets, because Windows has a macro with this name.
+  limits.length = (std::min)(std::chrono::milliseconds(milliseconds), longest);
   limits.bytes = static_cast<size_t>(bytes);
   const auto kept = std::make_shared<Kept>(limits);
   std::lock_guard<std::mutex> lock(mutex);
