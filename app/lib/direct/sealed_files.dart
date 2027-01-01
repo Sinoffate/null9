@@ -116,13 +116,19 @@ class SealedFiles {
   /// What was sealed since the app started. Its message may not be stored yet.
   final _added = <String>{};
 
-  /// Deletes everything that is not one of [ids], also what a crash left.
-  Future<void> removeOthers(Set<String> ids) async {
-    await for (final one in (await _folder()).list()) {
-      final id = path.basename(one.path).split('.').first;
-      if (one is! File || ids.contains(id)) continue;
+  /// Everything in the folder now, also what a crash left.
+  Future<List<File>> present() async => [
+    await for (final one in (await _folder()).list())
+      if (one is File) one,
+  ];
+
+  /// Deletes those of [files] that don't belong to one of [ids].
+  Future<void> removeOthers(List<File> files, Set<String> ids) async {
+    for (final file in files) {
+      final id = path.basename(file.path).split('.').first;
+      if (ids.contains(id)) continue;
       if (_added.contains(id) || _bringing.containsKey(id)) continue;
-      await _delete(one);
+      await _delete(file);
     }
   }
 

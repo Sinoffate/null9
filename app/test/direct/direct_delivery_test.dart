@@ -170,6 +170,13 @@ void main() {
       (one) => one.contains(' PUT ') && one.endsWith('/content'),
     );
 
+    /// How many files are in the folder of this app.
+    int kept(DirectApp app) =>
+        Directory('${app.disk.folder.path}/direct')
+            .listSync(recursive: true)
+            .where((one) => one.path.contains('.files/') && one is File)
+            .length;
+
     Future<void> hasIt(DirectApp app, DirectChat chat, String body) async {
       final one = chat.message(body).files.single;
       expect(await app.direct.readFile(one.id, limit: 1 << 30), content);
@@ -250,14 +257,30 @@ void main() {
       await there.shows(['Hello', 'Here']);
       await chat.shows(['Hello', 'Here']);
       await hasIt(t, there, 'Here');
-      int kept(DirectApp app) =>
-          Directory('${app.disk.folder.path}/direct')
-              .listSync(recursive: true)
-              .where((one) => one.path.contains('.files/') && one is File)
-              .length;
       expect((kept(a), kept(t)), (1, 1));
       await chat.delete(chat.message('Here'));
       await until(() => kept(a) == 0 && kept(t) == 0, 'both delete it');
+    });
+
+    test('stays if it comes while others are cleared away', () async {
+      final (_, t, chat, there) = await connected();
+      final isHeld = Completer<void>(), goesOn = Completer<void>();
+      t.disk.beforeFolder = () {
+        isHeld.complete();
+        return goesOn.future;
+      };
+      final looking = t.direct.files.look();
+      await isHeld.future;
+      chat.send('Here', files: [file()]);
+      await there.shows(['Hello', 'Here']);
+      await hasIt(t, there, 'Here');
+      await until(
+        () => server.fileWaits.values.single.isEmpty,
+        'the server hears that Tess has it',
+      );
+      goesOn.complete();
+      await looking;
+      expect(kept(t), 1);
     });
 
     test('is not given to someone from another conversation', () async {

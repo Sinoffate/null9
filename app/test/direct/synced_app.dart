@@ -104,6 +104,17 @@ class Disk {
   Disk(this.folder);
 
   final Directory folder;
+
+  /// Runs before the app gets its folder the next time.
+  Future<void> Function()? beforeFolder;
+
+  Future<Directory> open() async {
+    final before = beforeFolder;
+    beforeFolder = null;
+    await before?.call();
+    return folder;
+  }
+
   final deviceKey = FakeSecretStore();
   final messageKey = FakeSecretStore();
   final known = FakeSecretStore();
@@ -124,7 +135,7 @@ class DirectApp {
         _address,
         account.id,
         disk.messageKey,
-        folder: () async => disk.folder,
+        folder: disk.open,
       ),
       deviceKey: disk.deviceKey,
       makeDevice: devices.forCall,

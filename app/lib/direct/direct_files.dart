@@ -302,17 +302,20 @@ class DirectFiles {
 
   Future<void> _look() async {
     await _tell();
+    // Before the messages are read, because more can come with new ones meanwhile.
+    final present = await _files.present();
+    final unsent = {..._unsent}..removeAll(_fresh);
     final all = await _direct.store.files();
     for (final one in all) {
       know(one.file.id, conversation: one.conversationId, from: one.from);
     }
     final known = {for (final one in all) one.file.id};
-    final gone = {..._unsent}..removeAll({...known, ..._fresh});
+    final gone = unsent..removeAll(known);
     if (gone.isNotEmpty) {
       _unsent.removeAll(gone);
       await _write(_unsentNote, _unsent);
     }
-    await _files.removeOthers(known);
+    await _files.removeOthers(present, known);
     final since = DateTime.now().subtract(_longest).millisecondsSinceEpoch;
     for (final one in all) {
       final file = one.file;
