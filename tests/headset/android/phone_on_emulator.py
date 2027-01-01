@@ -41,10 +41,10 @@ def is_busy(mode):
     return mode in (RINGS, IN_CALL)
 
 
-def ring_begins(since):
-    """When the phone began to ring, in seconds after [since]. Its network takes a while."""
+def phone_did(what, since):
+    """When the phone itself did [what], in seconds after [since]. Its network takes a while."""
     log = adb("logcat", "-d", "-v", "epoch", "-s", "Telecom")
-    found = [float(at) - since - ahead() for at in re.findall(r"([\d.]+) .*START_RINGER", log)]
+    found = [float(at) - since - ahead() for at in re.findall(r"([\d.]+) .*" + what, log)]
     return next((at for at in found if at > 0), None)
 
 
@@ -52,13 +52,25 @@ def rings(wrong, took):
     at = time.time()
     act("call", NUMBER)
     time.sleep(5)
-    began = ring_begins(at)
+    began = phone_did("START_RINGER", at)
     busy = first(modes("It rings", at, 0), is_busy)
     if began is None or busy is None:
         wrong.append("nothing says that it rings")
         return
     print(f"    it began to ring after {began * 1000:.0f} ms, so Android took {(busy - began) * 1000:.0f} ms")
     took.append(busy - began)
+
+
+def stops_ringing(wrong, took):
+    at = act("cancel", NUMBER)
+    time.sleep(5)
+    ended = phone_did("SET_DISCONNECTED", at)
+    free = first(modes("It stops", at, 0), lambda mode: not is_busy(mode))
+    if ended is None or free is None:
+        wrong.append("nothing says that it stopped ringing")
+        return
+    print(f"    it heard of that after {ended * 1000:.0f} ms, so Android took {(free - ended) * 1000:.0f} ms")
+    took.append(free - ended)
 
 
 def first(found, wanted):
@@ -93,11 +105,18 @@ def main():
     tap("As a player")
     news("Beginning", 4)
 
+    # An emulator that just started takes seconds for its first calls. Nobody's phone does.
+    for _ in range(3):
+        act("call", NUMBER)
+        time.sleep(4)
+        act("cancel", NUMBER)
+        time.sleep(4)
+    adb("logcat", "-c")
+
     for turn in range(3):
         print(f"\n===== {turn + 1}: rings, nobody answers =====")
         rings(wrong, ringing)
-        over = modes("It stops", act("cancel", NUMBER), 5)
-        free(over, rested)
+        stops_ringing(wrong, rested)
 
         print(f"\n===== {turn + 1}: answered =====")
         rings(wrong, ringing)
