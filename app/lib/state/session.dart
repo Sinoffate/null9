@@ -2247,8 +2247,12 @@ class Session extends ChangeNotifier {
     if (!_isDisposed) await _load(serverId);
   }
 
-  Future<void> deleteServer(String serverId) async {
-    await api.deleteServer(serverId);
+  Future<void> deleteServer(
+    String serverId,
+    String password, {
+    Proof? proof,
+  }) async {
+    await api.deleteServer(serverId, password, proof: proof);
     if (!_isDisposed) _forget(serverId);
   }
 

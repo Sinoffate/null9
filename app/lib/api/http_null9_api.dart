@@ -713,8 +713,8 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
-  Future<void> deleteServer(String serverId) =>
-      _ask('DELETE', '/servers/$serverId');
+  Future<void> deleteServer(String serverId, String password, {Proof? proof}) =>
+      _ask('POST', '/servers/$serverId/delete', body: _proven(password, proof));
 
   @override
   Future<String> createInvite(
