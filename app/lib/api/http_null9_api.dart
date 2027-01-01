@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../files/file_source.dart';
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
@@ -1265,6 +1266,28 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     );
     _answer(status, text);
   }
+
+  @override
+  Future<CheckPlace?> startSoundCheck() async {
+    try {
+      return await readAnswer(
+        _ask('POST', '/me/sound-check'),
+        CheckPlace.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (const {
+        ApiProblem.offline,
+        ApiProblem.notNull9,
+        ApiProblem.signedOut,
+      }.contains(error.problem)) {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
+  @override
+  Future<void> endSoundCheck() => _ask('DELETE', '/me/sound-check');
 
   @override
   Future<NotificationSettings> notificationSettings() => readAnswer(

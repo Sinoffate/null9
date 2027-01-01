@@ -15,7 +15,13 @@ object AppEngine {
     var background: BackgroundChannel? = null
         private set
 
+    var share: ScreenShare? = null
+        private set
+
     var links: LinkChannel? = null
+        private set
+
+    var widgets: WidgetChannel? = null
         private set
 
     var screen: MainActivity? = null
@@ -39,11 +45,16 @@ object AppEngine {
         val messenger = made.dartExecutor.binaryMessenger
         val madeNotices = PhoneNotices(context, messenger)
         val screenOffTime = ScreenOffTime(context, messenger)
+        val madeShare = ScreenShare(context, messenger)
+        val headset = HeadsetButtons(context, messenger)
         val speech = SpeechChannel(context, messenger)
+        val madeWidgets = WidgetChannel(context, messenger)
         engine = made
         notices = madeNotices
+        share = madeShare
         background = BackgroundChannel(context, messenger)
         links = LinkChannel(messenger)
+        widgets = madeWidgets
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
@@ -56,11 +67,16 @@ object AppEngine {
                 override fun onEngineWillDestroy() {
                     madeNotices.close()
                     screenOffTime.close()
+                    madeShare.close()
+                    headset.close()
                     speech.close()
+                    madeWidgets.close()
                     engine = null
                     notices = null
                     background = null
+                    share = null
                     links = null
+                    widgets = null
                 }
             },
         )

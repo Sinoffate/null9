@@ -244,6 +244,57 @@ void main() {
     expect(find.text('Set it'), findsNothing);
   });
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets(
+      'a microphone that is hard to hear is said above them, $scale',
+      (tester) async {
+        setScale(tester, scale);
+        await join(tester, talks: true);
+        final before = _places(tester);
+        it.calls.findTrouble(MicrophoneTrouble.tooQuiet);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(_places(tester), before);
+        expect(
+          find.descendant(
+            of: _panel,
+            matching: find.text('You are hard to hear'),
+          ),
+          findsOne,
+        );
+        await tester.ensureVisible(find.text('Close'));
+        await tapOn(tester, find.text('Close'));
+        expect(find.text('You are hard to hear'), findsNothing);
+        expect(_places(tester), before);
+      },
+    );
+  }
+
+  testWidgets('a check of the sound is said beside the button to hold', (
+    tester,
+  ) async {
+    await join(tester, talks: true);
+    final state = it.calls.state.value;
+    final places = _places(tester);
+    it.calls.state.value = CallState(
+      phase: state.phase,
+      code: state.code,
+      people: state.people,
+      isMuted: true,
+      isChecking: true,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: _panel,
+        matching: find.text('Muted during the check'),
+      ),
+      findsOne,
+    );
+    expect(tester.getRect(_call('Unmute')), places['Mute']);
+    expect(tester.getRect(_call('Leave')), places['Leave']);
+  });
+
   testWidgets('"More" closes when the call ends', (tester) async {
     await join(tester);
     await tester.tap(_call('More'));

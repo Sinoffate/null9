@@ -17,6 +17,22 @@ without the switch "Try what comes after 0.5.0", which
   Mute, deafen and leave stay in view on every page you open from the call, also while you type. It is
   off at first, and holds for this phone only. Tablets, a phone held sideways and the other interfaces
   keep the usual buttons.
+- Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
+  Null9 settings, under Voice and sound, what it does. There you can also try what your headset
+  sends. It does nothing until you choose.
+- On Android, a call keeps going while the screen is off or another app is in front, and shows a
+  notification meanwhile.
+- **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
+  voice channels. You see who is there without opening the app, and a press joins the call. It is right
+  within a minute while you use your phone, and says how old it is without a connection. It can show
+  numbers in place of names, and needs "Notifications on this phone".
+
+## Streams
+
+- **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
+  watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
+  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
+  encoder have no numbers about the picture yet.
 
 ## Chat
 

@@ -32,6 +32,7 @@ import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../stream_log/stream_log.dart';
 import '../tournaments/tournament_words.dart';
 import '../tournaments/tournaments.dart';
 import '../voice_input/voice_input.dart';
@@ -128,6 +129,7 @@ class Session extends ChangeNotifier {
     this.games,
     this._makeDirect,
     Idleness? idleness,
+    this.streamLog,
     this.deviceKey,
   }) : signedInId = account.id,
        _triesNext = triesNext ?? (() => false),
@@ -185,6 +187,7 @@ class Session extends ChangeNotifier {
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
+    streamLog?.addListener(notifyListeners);
   }
 
   final ServerAddress address;
@@ -268,6 +271,9 @@ class Session extends ChangeNotifier {
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
   );
+
+  /// How this device's last streams went. Null in an app that doesn't count that.
+  final StreamLog? streamLog;
 
   /// What people plan to do together.
   late final events = PlannedEvents(
@@ -639,6 +645,7 @@ class Session extends ChangeNotifier {
   /// each private conversation.
   Map<String, int> pause() {
     _isPaused = true;
+    _isLive = false;
     _live.stop();
     _callDisconnections.add(null);
     return {
@@ -649,8 +656,14 @@ class Session extends ChangeNotifier {
   }
 
   void _onLiveStatus() {
-    if (!liveStatus.value.isConnected) _callDisconnections.add(null);
+    if (liveStatus.value.isConnected) return;
+    _isLive = false;
+    _callDisconnections.add(null);
   }
+
+  /// Whether the live updates run, so that what this knows is right at this moment.
+  bool get isLive => _isLive;
+  bool _isLive = false;
 
   /// Gets everything that was missed since [pause].
   void resume() {
@@ -1440,6 +1453,12 @@ class Session extends ChangeNotifier {
       key: value.keys,
   };
 
+  /// Whether the server said who is in the calls on [serverId] since it was last connected.
+  bool knowsCalls(String serverId) => _isLive && _calls.containsKey(serverId);
+
+  /// A server, or null until it has loaded.
+  ServerDetails? loadedServer(String id) => _details[id];
+
   /// Who the server says is in the call that this device is in.
   Map<String, Caller> get callersInCall =>
       _calls[_callServerId]?[_callChannelId] ?? const {};
@@ -1554,6 +1573,7 @@ class Session extends ChangeNotifier {
   }
 
   void _onReady(Map<String, int> cursors) {
+    _isLive = !_isPaused;
     // The server says it again if there is still a call.
     _calls.clear();
     _liveStreams.clear();
@@ -2723,6 +2743,7 @@ class Session extends ChangeNotifier {
     // While it can still say so.
     _activity?.dispose();
     _idleNews?.dispose();
+    streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)
       ..dispose();

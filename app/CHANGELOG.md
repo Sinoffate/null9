@@ -190,6 +190,12 @@ The first version of the app, for testing calls between a few people.
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
   on them on a phone.
+- Even out voices: quiet and loud people come closer to the same volume, only for you. It is off
+  until you turn it on in Null9 settings, under Voice and sound. The volume you set for a
+  person still counts.
+- Null9 tells you once in a call when you are hard to hear, or when your voice is distorted. It
+  checks that on your device, and never while you are muted. You can turn it off in the same
+  place. On Android it only notices when you are hard to hear.
 - Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
   quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
   get for you is in Null9 settings, under Voice and sound. This needs the newest server.
@@ -256,6 +262,11 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- Find out why a call sounds bad: press the button behind the ping, or the one in Null9
+  settings, under Voice and sound. Say a sentence, and hear it come back from the server the way
+  others would. Null9 then says in one sentence what is wrong and what to do. Nobody in the call
+  hears you meanwhile, and the server can't listen. The person who runs the server has to update
+  it first. Without that, your voice only goes around in your own device.
 - As the owner or an administrator of a server, see the ping and packet loss of everyone in a
   call: below their name in the call, and behind a right click in the list of channels. A sign
   there marks a bad connection. Their app has to be new enough too, and the person who runs the

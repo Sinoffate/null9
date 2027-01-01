@@ -17,12 +17,15 @@ void main() {
       talkKey: HoldButton.back,
       pressesOnce: true,
       noise: NoiseSuppression.off,
+      evenVoices: true,
+      microphoneAlerts: false,
     );
     final json = jsonDecode(jsonEncode(settings.toJson()));
     final read = VoiceSettings.fromJson(json as Map<String, Object?>);
     expect(read.toJson(), settings.toJson());
     expect(read.talkKey, HoldButton.back);
     expect(read.pressesOnce, isTrue);
+    expect((read.evenVoices, read.microphoneAlerts), (true, false));
   });
 
   test('anything unreadable gets its default', () {
@@ -33,6 +36,8 @@ void main() {
       'talkKey': 'no-such-key',
       'pressesOnce': 'often',
       'noise': 'loud',
+      'evenVoices': 'yes',
+      'microphoneAlerts': 1,
     });
     expect(read.toJson(), const VoiceSettings().toJson());
   });

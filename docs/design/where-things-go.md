@@ -75,7 +75,7 @@ these, in this order:
 
 | Line | Tabs on its page | Beside it |
 | --- | --- | --- |
-| Streams | | How many are live. Planned streams are on its page, below those that are live |
+| Streams | | How many are live. Planned streams are on its page, below those that are live. Under "Ended", one's own have [how it went](../streams.md#how-a-stream-went) |
 | Threads | | Unread, and mentions in yellow |
 | Events | Events and game night votes, Tournaments | When the next one starts that the person said yes to |
 | Games | Shelf, Servers, Club, In common | How many play on the servers |
@@ -302,6 +302,7 @@ drawn again for each feature:
 
 | Feature | Where |
 | --- | --- |
+| The end of one's own stream | A line where the running stream was. It goes by itself with the next one |
 | Celebrations, recaps, patch day, news, live alerts | A message or a notification. The page above says where each is turned on |
 | Overlay, control pad, big screen, the Android widget | Their own surface, with the settings above |
 | The control pad on a phone | A card at the bottom, where the call panel would be, while the computer is in a call and the phone is not |

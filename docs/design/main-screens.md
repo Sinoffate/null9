@@ -483,6 +483,27 @@ release after 0.5.0, it needs the switch "Try what comes after 0.5.0".
 New signs and offers in a call go above the buttons, in `news` or `fixed` of `OneHandPanel`
 (`app/lib/screens/one_hand.dart`), and never between them.
 
+### Sharing the screen of a phone
+
+Only behind "Try what is coming in 0.5.0", until 0.4.0 is out.
+
+- "Share your screen" stands on the page of the call. The window after it warns that
+  notifications can show in the picture, and asks to keep passwords and the bank closed.
+  The person can choose the size of the picture there.
+- "Go on" opens Android's own question, every time. From Android 15 on, and on
+  some phones with Android 14, the person picks one app or the whole screen there. Refusing it
+  is not an error, so the app says nothing.
+- In a call, a notification says "Not sharing yet" during that question. Android shows it
+  because Null9 already holds the microphone, so that the person is still heard beside the
+  app that they choose.
+- While the share runs, a notification says so, with "Stop sharing". The page of the call has
+  the same button.
+- The picture turns with the phone. The size that the person chose counts for the short side,
+  so upright and sideways are equally sharp.
+- The share ends when the person or Android ends it, when the call ends, when the person
+  loses the permission, and when the screen turns off. The app says why, unless the person
+  ended it.
+
 ## Watching a shared screen
 
 ![Desktop window with a shared screen in the centre](desktop-screen-share.png)
@@ -563,6 +584,26 @@ is on the page of the call, because the panel has no room for it.
 - The owner and administrators of the server get the ping and packet loss too, as the last line
   of the panel says.
 
+### Finding out why it sounds bad
+
+The panel always ends with "Find out why it sounds bad", also without a warning. Without a call
+the button is in Settings, "Voice and sound", and in the command line it is `/check`. The person
+says a sentence, hears it come back from the server, and says whether they heard it. The window
+then has one sentence with what is wrong, what to do and a button that leads there.
+
+- **It never changes a setting by itself,** and nothing starts before "Start".
+- **The others don't hear the person until the result shows.** The call panel says "Muted
+  during the check". Its buttons can still be pressed beside the window on a computer, and
+  "Unmute" ends the check.
+- A press beside the window doesn't close it. "Stop", the cross and Escape end the check at once.
+- On a phone it is a page, with the call panel below it.
+- "Copy the result" copies text without names, addresses or the names of devices.
+- It doesn't say yet that a voice is distorted.
+
+Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
+Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
+[voice-settings.md](../voice-settings.md#when-a-check-calls-a-voice-too-quiet).
+
 ### The connections of others
 
 **Asked for by the project owner, 2026-12-30:** administrators see the ping and packet loss of
@@ -593,7 +634,8 @@ in the window, in full screen, and in the call panel of the person who shares.
   used. Escape or a press somewhere else closes it.
 - The first sentence says what to look at if the stream stutters: lost packets, a connection
   or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
-- The numbers are about the last 4 seconds. The app measures only while the panel is open.
+- The numbers are about the last 4 seconds. The app measures only while the panel is
+  open, and for [how a stream went](../streams.md#how-a-stream-went) while someone watches one's own.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
 - A viewer sees what each side works with: "Mako encodes with" and "You decode with". The

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_room.dart';
@@ -449,12 +450,16 @@ class _InCallState extends State<_InCall> {
     final isTalkBelow =
         isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
     final about = [
-      if (isPhone && state.phase == CallPhase.inCall) const _PhoneCamera(),
+      if (isPhone && state.phase == CallPhase.inCall) ...const [
+        _PhoneCamera(),
+        _PhoneShare(),
+      ],
       if (isPhone && state.phase == CallPhase.inCall)
         CallDetailsButton(
           connection: calls.connection,
           colour: palette.muted,
           warning: palette.warning,
+          onCheck: () => showSoundCheck(context, session),
         ),
       Wrap(
         spacing: 12,
@@ -476,10 +481,10 @@ class _InCallState extends State<_InCall> {
       ),
       if (isTalkBelow && voice.usesButton) TalkModeSwitch(voice: voice),
     ];
-    // Words with more space leave some of the page to the people.
+    // Large words, or ones with more space, leave some of the page to the people.
     Widget below(BoxConstraints page) => ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: ReadingScope.isRoomy(context)
+        maxHeight: ReadingScope.isRoomy(context) || hasLargeText(context)
             ? page.maxHeight * 0.35
             : double.infinity,
       ),
@@ -519,7 +524,7 @@ class _InCallState extends State<_InCall> {
                 icon: Icons.mic_off_outlined,
                 text:
                     '${session.muteReason(channel)}. You can still listen'
-                    '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
+                    '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                     '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
               ),
             if (cameras.isNotEmpty) ...[
@@ -615,6 +620,39 @@ class _PhoneCamera extends StatelessWidget {
       onPressed: open,
       icon: const Icon(Icons.videocam_outlined),
       label: Text(session.cameraRefusal ?? 'Camera'),
+    );
+  }
+}
+
+/// Shares the screen of a phone, on the page of the call. Elsewhere the call bar does that.
+class _PhoneShare extends StatelessWidget {
+  const _PhoneShare();
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    final CallPlaces(:session, :settings, :priority) = places;
+    return ListenableBuilder(
+      listenable: Listenable.merge([session, session.calls.state, settings]),
+      builder: (context, _) {
+        final actions = CallActions(context, session, settings, priority);
+        if (!actions.canShareHere) return const SizedBox.shrink();
+        if (actions.stopSharing case final stop?) {
+          return FilledButton.icon(
+            onPressed: stop,
+            icon: const Icon(Icons.stop_screen_share_outlined),
+            label: const Text('Stop sharing'),
+          );
+        }
+        if (!(session.callChannel?.may('share_screen') ?? false)) {
+          return const SizedBox.shrink();
+        }
+        return OutlinedButton.icon(
+          onPressed: actions.share,
+          icon: const Icon(Icons.monitor),
+          label: const Text('Share your screen'),
+        );
+      },
     );
   }
 }
