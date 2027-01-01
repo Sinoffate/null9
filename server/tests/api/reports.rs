@@ -6,6 +6,7 @@ use null9_server::{
     App,
     config::{Config, FileConfig},
     deletion,
+    goals::finish_due,
     health::Machine,
     reports::host::{self, Action},
 };
@@ -18,7 +19,7 @@ use crate::{
     common::{Client, Live, PASSWORD, TestServer, text},
     emoji,
     files::{on_disk, wait_until_empty},
-    free_times, gifs,
+    free_times, gifs, goals,
 };
 
 /// Ann owns the server. Mia and Mo may handle reports, and Mia ranks above Mo. Bob, Cy and Dan are
@@ -514,6 +515,53 @@ async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
     let all = s.cy.get(&format!("/channels/{}/decisions", s.channel)).await.ok(200);
     let decision = &all["decisions"][0];
     assert_eq!((&decision["line"], &decision["message"]), (&json!(""), &Value::Null));
+
+    // A goal, then what the server wrote about it.
+    let goal = goals::set(&s.dan, &s.channel, "Beat the second boss", None).await;
+    let sent = s.dan.get(&format!("/messages/{goal}")).await.ok(200);
+    goals::say(&s.bob, &goal, "done").await.ok(200);
+    let (reported, gone, shown) = hide_and_show(&goal).await;
+    assert_eq!(reported, "Beat the second boss");
+    assert_eq!((&gone["body"], &gone["goal"]), (&json!(""), &Value::Null));
+    assert_eq!((&shown["body"], &shown["goal"]), (&sent["body"], &sent["goal"]));
+    goals::end(&s.dan, &goal).await.ok(200);
+    let page = s.bob.get(&format!("/channels/{}/messages", s.channel)).await.ok(200);
+    let mut all = page["messages"].as_array().unwrap().iter();
+    let sent = all.find(|message| message["goal_result"].is_object()).unwrap();
+    let (reported, gone, shown) = hide_and_show(&text(&sent["id"])).await;
+    assert_eq!(reported, "The goal is over: Beat the second boss");
+    assert_eq!((&gone["body"], gone.get("goal_result")), (&json!(""), None));
+    assert_eq!((&shown["body"], &shown["goal_result"]), (&sent["body"], &sent["goal_result"]));
+}
+
+#[sqlx::test]
+async fn a_goal_whose_last_day_passed_while_it_was_hidden_is_over(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let goal = goals::set(&s.dan, &s.channel, "Rescue villagers", Some(100)).await;
+    goals::count(&s.bob, &goal, 12).await.ok(200);
+    goals::change(&s.mo, &goal, json!({ "target": 50 })).await.ok(200);
+    let code = s.report(&s.bob, json!({ "message_id": goal, "reason": "spam" })).await;
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    // Nothing about other people is kept for it.
+    let kept: Value =
+        sqlx::query_scalar("SELECT goal FROM hidden_messages").fetch_one(&db).await.unwrap();
+    assert!(!kept.to_string().contains(&s.mo.id) && !kept.to_string().contains(&s.bob.id));
+    sqlx::query(
+        "UPDATE hidden_messages
+         SET goal = goal || jsonb_build_object('ends_at', now() - interval '1 hour')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    s.mo.delete(&hidden).await.ok(204);
+    finish_due(&db).await.unwrap();
+    let shown = goals::shown(&s.bob, &goal).await;
+    assert_eq!((&shown["is_over"], &shown["reached"]), (&json!(true), &json!(12)));
+    assert_eq!((&shown["my_part"], &shown["changed"]), (&json!(0), &Value::Null));
+    let page = s.bob.get(&format!("/channels/{}/messages", s.channel)).await.ok(200);
+    assert!(!page.to_string().contains("goal_result"));
 }
 
 #[sqlx::test]

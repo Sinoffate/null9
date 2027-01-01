@@ -63,6 +63,7 @@ mod free_times;
 mod friends;
 mod gif;
 mod gifs;
+pub mod goals;
 mod guests;
 pub mod health;
 mod home_screen;
@@ -313,6 +314,7 @@ pub async fn serve(
     background.spawn(rounds::watch(app.clone()));
     background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
+    background.spawn(goals::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
@@ -673,6 +675,11 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
         .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
+        .route("/channels/{channel}/goals", get(goals::list))
+        .route("/messages/{message}/goal", get(goals::show).patch(goals::update))
+        .route("/messages/{message}/goal/me", put(goals::say))
+        .route("/messages/{message}/goal/count", post(goals::count))
+        .route("/messages/{message}/goal/end", post(goals::end))
         .route("/channels/{channel}/decisions", get(decisions::list))
         .route("/messages/{message}/decision", put(decisions::set))
         .route("/decisions/{decision}", delete(decisions::remove))

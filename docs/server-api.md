@@ -654,7 +654,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_goals`, for [goals](#goals), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -808,7 +808,7 @@ moderators.
   Messages, replies, edits, files, themes, new streams, whose title is a message, and
   [planned streams](#planned-streams) answer `403` with the code `read_only`. Someone who could
   not write in a channel before can still stream there, and plan it. Votes in [polls](#polls),
-  answers to [finding a time](#finding-a-time), words with a [knock](#knocking) and
+  answers to [finding a time](#finding-a-time), everything about [goals](#goals), words with a [knock](#knocking) and
   [the line on a voice channel](#the-line-on-a-voice-channel) are refused the same way for everyone but
   moderators. Anyone can still take a vote or an answer back. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
   streams that are running go on. So do [pokes](#pokes), which can carry words but go to one person
@@ -987,6 +987,7 @@ or name of a person.
 | `form_created`, `form_deleted` | `name` |
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
+| `goal_changed`, `goal_ended` | `message_id`. Only when someone changes or ends a [goal](#goals) that another person set, who is the `user_id`. Never what it says |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `task_deleted` | None. `user_id` is who made the [task](#tasks) |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
@@ -1687,7 +1688,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, [`goal`](#goals)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1699,6 +1700,12 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `GET /messages/{message}/free-times` | | `view_channel` |
 | `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `GET /channels/{channel}/goals` | | `view_channel` |
+| `GET /messages/{message}/goal` | | `view_channel` |
+| `PATCH /messages/{message}/goal` | `version`, `title`?, `target`?, `ends_at`? | Having set the goal and `send_messages`, or `manage_messages`. Only whoever set it can change the `title` |
+| `PUT /messages/{message}/goal/me` | `state`: `on_the_way`, `done` or `null`, and `version` | `send_messages`. To take it back, only `view_channel` |
+| `POST /messages/{message}/goal/count` | `by` | `send_messages` |
+| `POST /messages/{message}/goal/end` | | Having set the goal, or `manage_messages` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1779,7 +1786,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls), [goal](#goals) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
@@ -1938,6 +1945,75 @@ everyone sees which of them suit most. Send it like any other message, with what
   and is `null` again once the event is called off or deleted.
 - Another event from the same message answers `409` until then. A message that doesn't ask for free times
   in this server answers `400`, and one that the caller can't see `404`.
+
+### Goals
+
+A message can set something for a channel to finish together by a day. The app does not use this yet.
+There are two kinds: one number that everyone adds to, or a goal that each person reaches alone. Send
+it like any other message, with what to finish as its `body` and `goal`:
+
+```json
+{ "ends_at": "2027-01-10T19:00:00Z", "target": 100, "again_of": "<message id>" }
+```
+
+- `ends_at` is a moment, like in [finding a time](#finding-a-time). The app of whoever sets the goal
+  works out when its last day ends. It has to be to come, and within 31 days.
+- `target` is a number from 1 to 999,999. Without it, each person reaches the goal alone.
+- `again_of` is a goal of the same channel that is over, when someone sets it again. If two people do
+  so at once, the second gets `409` with the code `goal_set_again`.
+- The `body` has up to 100 characters on one line. It mentions people, is searched and counts as
+  unread like other text. Such a message holds nothing else and is not in a thread. It can't be
+  edited with `PATCH /messages/{message}`, which answers `409`.
+- A channel has at most 3 goals that are not over. Another one answers `409`.
+
+The message then has it in `goal`, and `null` stands there in any other:
+
+| Field | What it says |
+| --- | --- |
+| `title`, `ends_at`, `target` | As it was set, or changed since. `target` is `null` if each person reaches it alone |
+| `is_over` | Whether the last day passed or someone ended it |
+| `version` | Grows with each change. Send it along |
+| `number`, `my_part` | How far everyone together is, and how much of that the caller added. `null` without a `target` |
+| `done`, `on_the_way` | How many people said so |
+| `people` | The first 10 who said something, with `user_id`, `name` and `state`. Always empty with a `target` |
+| `mine` | What the caller said, or `null` |
+| `changed` | The last change: `by`, `by_name`, `at`, and `old_target` and `old_ends_at` if it was about those. Or `null` |
+| `people_deleted` | Whether what people said is gone, because a week has passed |
+| `reached` | The number, or how many were done, once the message about it is there. Until then `null` |
+| `next` | The message in which it was set again, or `null` |
+
+- **Older apps** only know `body`. In such a message it is a text with all of this and a line that says to
+  update. Show `title` instead, and never `body`.
+- **Everyone speaks for themselves.** `PUT` is only about the caller, and no request is about someone
+  else. Sending the same again changes nothing. If the goal was changed since `version`, nothing is
+  saved and the answer is `409` with the code `goal_changed`. `null` takes back what the caller said, or
+  all that they added to the number.
+- **Nobody is behind.** Nothing says who said nothing, and nobody is reminded. Apps must not work it out
+  from the people of the channel.
+- **The number.** `by` is what to add, or to take off if it is below 0. Nobody can take off more than
+  they added, and nobody else learns how much that was. The number can go beyond the target, up to
+  999,999. Anything else answers `409`. An app that got no answer looks at `my_part` before it sends the
+  same again, because it would count twice.
+- **Changing it.** A new `target` or `ends_at` keeps what people said. A new `title` takes away who is on
+  the way and who is done, because they said so about something else. What they added to a number
+  stays. Someone with `manage_messages` can't change the words, because they stand under another
+  person's name.
+- **When it is over,** the server writes one message, also if it was off at that moment. It is from
+  whoever set the goal and mentions nobody. Its `goal_result` has the `goal_id`, `title`, `target` and
+  `reached`, and is missing in any other message. It names nobody, and an app must not say how many
+  people were not done. Nobody can edit it. Ending a goal early does the same at once. After that,
+  people can only take back what they said, which changes `reached` no more.
+- **`GET /channels/{channel}/goals`** gives up to 20 messages as `goals`: those that are not over, the next
+  to end first, and then those that were over in the last week.
+- **`GET /messages/{message}/goal`** gives the goal with all of its `people`.
+- **What people said goes** a week after `ends_at`, and so does who changed the goal. The goal and what was
+  reached stay. Nobody is told, so apps look at the time themselves. What someone said also goes when
+  they leave the server. What they added to a number stays in it, without them.
+- **Hidden after a report,** a goal loses what people said for good. If its last day passes meanwhile, it is
+  over when it is shown again, without a message about it.
+- All of this arrives live as `message_updated`. Only other words change `edited_at`, and only the
+  message at the end makes something unread. Every request but `GET` answers
+  with the message.
 
 ### Tasks
 
@@ -2200,7 +2276,7 @@ channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `
   can no longer read the report, it is free again.
 - **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
   deleted one. Showing it again brings back the text, files, a
-  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. The author can delete
+  roll, a form, and a poll, goal or question about free times as it was asked. Reactions, votes, answers, what people said about a goal, a pin and what tasks and decisions took from it stay gone. The author can delete
   it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
   `409`.
 - **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
@@ -4030,12 +4106,12 @@ nobody else, not even the person themselves:
 | Guests in one call | 10 |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
+| Messages and edits by one person, private ones too, and changes to tournaments and goals | 20, then 2 a second |
+| Reactions, pins, decisions, votes, answers about free times, and saying how far one is with a goal or ending one, by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
-| Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
+| Changes to counters and to the number of a goal by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |

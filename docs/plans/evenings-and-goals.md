@@ -2,7 +2,8 @@
 
 Three more features that the project owner picked from the feature list on 1 January 2027.
 The owner agreed to this
-plan and its places the same day. **Nothing of it is built.** The
+plan and its places the same day. **Only the server part of the
+[goal of the week](../server-api.md#goals) is built.** The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -51,7 +52,9 @@ Seven people want to play, and the game takes five.
 - **On the last day** a message says what the group reached, without the names of those who weren't done. One press sets the same
   goal for the next week.
 - **Up to 3 goals at once** in a channel. Everyone who may write there can set one. Whoever set it, or someone with
-  `manage_messages`, can change or end it.
+  `manage_messages`, can change or end it. Only whoever set it can change the words, because they stand under that
+  person's name. Other words also take away who is on the way or done, because people said so about the old ones.
+- **Your own part only:** the app shows how much of a shared number is yours, and never how much others added.
 - **The server keeps** what each person said until a week after the last day, or until they take it back, leave or delete their
   account. Then only the goal and the group's result stay.
 - **How it differs:** the [game club](club-nights-and-backgrounds.md#game-club) is for one long game with talks without

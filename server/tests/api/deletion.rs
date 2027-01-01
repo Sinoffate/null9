@@ -13,7 +13,7 @@ use crate::{
     direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
-    free_times, gifs,
+    free_times, gifs, goals,
     keys::Phone,
     looks::banner,
     picks,
@@ -66,6 +66,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
     ("given_badges.user_id", "goes with the row"),
     ("free_time_answers.user_id", "goes with the row"),
+    ("goal_people.user_id", "goes with the row"),
+    ("goals.changed_by", "emptied"),
     ("friend_requests.from_id", "goes with the row"),
     ("friend_requests.to_id", "goes with the row"),
     ("friends.high", "goes with the row"),
@@ -74,6 +76,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("hidden_messages.body", "goes with the row"),
     ("hidden_messages.files", "goes with the row"),
     ("hidden_messages.form", "goes with the row"),
+    ("hidden_messages.goal_result", "goes with the row"),
     ("hidden_messages.poll", "goes with the row"),
     ("hidden_messages.roll", "goes with the row"),
     ("guest_passes.made_by", "goes with the row"),
@@ -93,6 +96,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.author_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
     ("messages.form", "emptied"),
+    ("messages.goal_result", "emptied"),
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
@@ -207,7 +211,10 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup
-    hidden_messages: message_id report_id emoji free_times
+    goal_people: message_id server_id is_done part said_at
+    goals: message_id target number ends_at version reached next_id changed_at old_target
+        old_ends_at
+    hidden_messages: message_id report_id emoji free_times goal
     forms: id channel_id name fields version
     file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at
@@ -412,6 +419,16 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let filled =
         text(&zan.post_message(channel, json!({ "form": form.clone() })).await.ok(201)["id"]);
     zan.post_message(channel, json!({ "form": form })).await.ok(201);
+    // One that they work on and changed, and two of their own with what was reached.
+    let goal = goals::set(ann, channel, "Rescue villagers", Some(100)).await;
+    goals::count(zan, &goal, 12).await.ok(200);
+    goals::change(zan, &goal, json!({ "target": 50 })).await.ok(200);
+    for title in ["find zanzibar", "feed zanzibar"] {
+        let goal = goals::set(zan, channel, title, None).await;
+        goals::say(ann, &goal, "done").await.ok(200);
+        goals::say(zan, &goal, "done").await.ok(200);
+        goals::end(zan, &goal).await.ok(200);
+    }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
@@ -491,7 +508,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ann.post(&format!("{reports}/{code}/reopen"), json!({})).await.ok(204);
     ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
     let poll = json!({ "answers": ["zanzibar", "home"], "several": false, "minutes": 60 });
-    let mut messages = vec![filled];
+    let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    let mut all = page["messages"].as_array().unwrap().iter();
+    let reached = all.find(|message| message["goal_result"].is_object()).unwrap();
+    let mut messages = vec![filled, text(&reached["id"])];
     for body in [json!({ "roll": "d6 zanzibar" }), json!({ "body": "Where to?", "poll": poll })] {
         messages.push(text(&zan.post_message(channel, body).await.ok(201)["id"]));
     }
@@ -640,7 +660,7 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon"]);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon", "Rescue villagers"]);
     // Their poll went with its votes, and their vote went from the other one.
     let left: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
@@ -657,6 +677,13 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(left, [0]);
+    // Their goals went, and someone else's keeps what they all reached so far.
+    let left: Vec<(Option<i32>, i64)> =
+        sqlx::query_as("SELECT number, (SELECT count(*) FROM goal_people) FROM goals")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(left, [(Some(12), 0)]);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.
