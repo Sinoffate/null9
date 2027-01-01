@@ -154,6 +154,34 @@ class Place implements Movable {
   int get hashCode => Object.hash(id, isGroup);
 }
 
+/// A role that someone holds in one channel or group only.
+@immutable
+class PlaceRole {
+  const PlaceRole(this.place, {required this.userId, required this.roleId});
+
+  PlaceRole.fromJson(Json json)
+    : place = switch (json['group_id']) {
+        final String groupId => Place.group(groupId),
+        _ => Place.channel(json['channel_id'] as String),
+      },
+      userId = json['user_id'] as String,
+      roleId = json['role_id'] as String;
+
+  final Place place;
+  final String userId;
+  final String roleId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaceRole &&
+      other.place == place &&
+      other.userId == userId &&
+      other.roleId == roleId;
+
+  @override
+  int get hashCode => Object.hash(place, userId, roleId);
+}
+
 /// What a role or person is allowed or denied in one place. Anything in neither
 /// set is not set there.
 @immutable
@@ -453,6 +481,28 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+  };
+}
+
+/// Where a group goes, and whether it has permissions of its own. What is left out stays as it
+/// is.
+class GroupChange {
+  const GroupChange({this.parent, this.after, this.followsParent});
+
+  /// The group to put it in, with no id for none. It comes last there, unless [after] says
+  /// otherwise.
+  final ({String? id})? parent;
+
+  /// The group in the same place to put it right after, with no id for the first place.
+  final ({String? id})? after;
+
+  /// Whether it drops its own permissions for those of the group around it.
+  final bool? followsParent;
+
+  Json toJson() => {
+    if (parent case final parent?) 'parent_id': parent.id,
+    if (after case final after?) 'after': after.id,
+    'follows_parent': ?followsParent,
   };
 }
 

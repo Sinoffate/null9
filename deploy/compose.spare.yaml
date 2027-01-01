@@ -31,15 +31,14 @@ services:
     environment:
       <<: *number
       NULL9_SPARE_KEY_FILE: /run/secrets/spare-key
-      NULL9_SPARE_DIR: /spare/takeover
       NULL9_MACHINES: /spare/known/machines.json
       # Calls go through this machine. NULL9_DOMAIN stays the first one's name on all of them,
       # because people's security keys are bound to it.
       LIVEKIT_PUBLIC_URL: wss://${NULL9_MACHINE_NAME:?run spare.sh}:${NULL9_HTTPS_PORT:-443}
+      # People who sign in with the host's own login service come back to this machine too.
+      NULL9_ADDRESS: https://${NULL9_MACHINE_NAME:?run spare.sh}:${NULL9_HTTPS_PORT:-443}
     volumes:
       - {type: bind, source: ./secrets/spare-key, target: /run/secrets/spare-key, read_only: true, bind: *existing}
-      # Who is in charge. Outside the database, so that no copy or backup sets it back.
-      - {type: bind, source: ./spare/takeover, target: /spare/takeover, bind: *existing}
       - {type: bind, source: ./spare/known, target: /spare/known, read_only: true, bind: *existing}
 
   caddy:

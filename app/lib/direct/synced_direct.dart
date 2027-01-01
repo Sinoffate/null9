@@ -16,7 +16,9 @@ import '../state/known_devices.dart';
 import '../two_factor/models.dart';
 import 'direct_api.dart';
 import 'direct_messages.dart';
+import 'history_copies.dart';
 import 'line_sync.dart';
+import 'locked_backup.dart';
 import 'message_file.dart';
 import 'sealed_files.dart';
 import 'synced_chat.dart';
@@ -63,6 +65,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   final DirectPerson? Function(String userId) _nameOf;
   final void Function(String problem) _onProblem;
   final SealedFiles files;
+  late final _copies = HistoryCopies(this);
+  late final _backup = LockedBackup(this, _null9);
   late final List<StreamSubscription<void>> _listening;
 
   @override
@@ -198,14 +202,16 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   Timer? _retry;
   int _failures = 0;
 
-  void _after(Duration wait, void Function() work) {
-    if (_isClosed) return;
+  Timer? after(Duration wait, void Function() work) {
+    if (_isClosed) return null;
+    _timers.removeWhere((timer) => !timer.isActive);
     late final Timer timer;
     timer = Timer(wait, () {
       _timers.remove(timer);
       work();
     });
     _timers.add(timer);
+    return timer;
   }
 
   /// Whether the server could be asked when that was last tried.
@@ -339,6 +345,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     await _hearKnown(store);
     _people.addAll(_readPeople(await store.note(name: _peopleNote)));
     _store = store;
+    await _copies.open();
+    await _backup.open();
     for (final one in await store.conversations()) {
       if (one.kind == ConversationKind.own) continue;
       final note = await store.note(name: _conversationNote(one.id));
@@ -572,8 +580,13 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       }
     }
     _isTidied = true;
+    // After every line, because a welcome that came before the copy may still wait.
+    run(_copies.take);
+    run(_backup.update);
   }
 
+  /// Whether every line was read since the app started.
+  bool get isCaughtUp => _isTidied;
   bool _isTidied = false;
 
   // News from the server.
@@ -721,6 +734,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (chat != null) return chat.refresh();
     // Another device may be trusted now, or not any more.
     if (events.isNotEmpty) await _refreshOwn();
+    // This takes in a copy of the history, once every line was read.
+    if (_isTidied && (await store.copies(own: line.id)).isNotEmpty) refresh();
+    // Another device may have turned the backup on or off, or made a new code.
+    if (events.isNotEmpty) _backup.hasChanged();
     for (final chat in _chats.values) {
       run(chat.refresh);
     }
@@ -737,7 +754,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   @override
   void later(LineSync line, Duration wait, {bool tidy = false}) =>
-      _after(wait, () => run(() => line.sync(tidy: tidy)));
+      after(wait, () => run(() => line.sync(tidy: tidy)));
 
   Future<void> _wasRead(String id, int number) async {
     if (await store.number(conversation: id) == null) return;
@@ -857,14 +874,14 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   Map<String, String> _ownCodes = const {};
   Map<String, ConversationMember> _ownMembers = const {};
 
-  LineSync? get _ownLine => _lines[_settings?.ownConversation];
+  LineSync? get ownLine => _lines[_settings?.ownConversation];
 
   @override
   Future<void> letIn(String identity) =>
       store.setNote(name: _letInByNote, text: _letInBy = identity);
 
   Future<void> _refreshOwn() async {
-    final own = _ownLine;
+    final own = ownLine;
     if (own == null) return;
     final members = <String, ConversationMember>{};
     final codes = <String, String>{};
@@ -966,7 +983,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   @override
   Future<void> beginApproval(OwnDevice device) => act(() async {
-    final own = _ownLine;
+    final own = ownLine;
     if (own == null || !await own.letIn(device.sessionId)) {
       throw const ApiException(
         ApiProblem.notFound,
@@ -987,7 +1004,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   @override
   Future<bool> confirmOwnCode(OwnDevice device, {required String seen}) =>
       act(() async {
-        final own = _ownLine;
+        final own = ownLine;
         final other = _ownMembers[_otherSide(device)];
         if (own == null || other == null) return false;
         if (await codeWith(own.id, other.identity) != seen) {
@@ -1000,7 +1017,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
           deviceKey: other.deviceKey,
         );
         await _refreshOwn();
-        if (isApproved) await _approveKnown();
+        if (isApproved) {
+          await _approveKnown();
+          await _copies.offer(device.sessionId);
+        }
         return true;
       });
 
@@ -1009,7 +1029,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   /// Tells everyone about devices that the person confirmed, or had confirmed before. Goes on
   /// where a crash or a lost connection ended it.
   Future<void> _approveKnown() async {
-    final own = _ownLine;
+    final own = ownLine;
     if (own == null) return;
     var isApproved = false;
     for (final one in _settings!.devices) {
@@ -1038,7 +1058,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     final session = device.sessionId;
     final member = _ownMembers[session];
     await api.endSession(session);
-    final own = _ownLine;
+    final own = ownLine;
     var letIn = const <Uint8List>[];
     if (own != null && member?.standing == DeviceStanding.own) {
       var isBehind = false;
@@ -1071,6 +1091,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
     _settings = await api.settings();
     await _refreshOwn();
+    _backup.hasChanged();
     final keys = {for (final key in letIn) base64Encode(key)};
     final sessions = {
       for (final MapEntry(:key, :value) in _ownMembers.entries)
@@ -1083,9 +1104,83 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   });
 
   @override
+  List<DirectCopy> get copies => _store == null ? const [] : _copies.all;
+
+  @override
+  Future<void> copyTo(OwnDevice device) => act(() => _copies.send(device));
+
+  @override
+  Future<void> closeCopy(DirectCopy copy) => act(() => _copies.close(copy));
+
+  @override
+  DirectBackup get backup => _backup.now;
+
+  @override
+  NewBackupCode makeBackupCode() => ShownBackupCode();
+
+  @override
+  Future<void> turnOnBackup(NewBackupCode code) =>
+      act(() => _backup.turnOn(code as ShownBackupCode));
+
+  @override
+  Future<DirectRestored> restoreBackup({String? typed}) =>
+      act(() => _backup.restore(typed));
+
+  @override
+  Future<void> deleteBackup() => act(_backup.delete);
+
+  @override
+  Future<void> putOffBackup() => act(_backup.putOff);
+
+  /// Shows what came with a copy. The server has nothing about a conversation that ended
+  /// before this device was there, so what is known about it comes from the copy too.
+  Future<void> showCopied() async {
+    for (final one in await store.conversations()) {
+      if (one.kind == ConversationKind.own) continue;
+      if (!_lines.containsKey(one.id)) {
+        final ended = await _endedOne(one);
+        await store.setNote(
+          name: _conversationNote(one.id),
+          text: jsonEncode(ended.json),
+        );
+        _lineOf(one.id, ended)
+          ..isGone = true
+          ..isDirty = false;
+      }
+      await _chatOf(_lines[one.id]!).refresh();
+    }
+    _tell();
+  }
+
+  Future<ServerConversation> _endedOne(StoredConversation one) async {
+    final page = await store.entries(conversation: one.id, most: 1000);
+    return ServerConversation.fromJson({
+      'id': one.id,
+      'kind': one.kind.name,
+      'people': [
+        ...{
+          me,
+          ...one.people,
+          for (final entry in page.entries)
+            ?entry.message?.from.split(':').first,
+        },
+      ],
+      'run_by': null,
+      'state': 'closed',
+      'group_id': null,
+      'last_number': 0,
+      'read': 0,
+      'level': 'all',
+      'waiting': <Object>[],
+      'needs_group': false,
+    });
+  }
+
+  @override
   Future<void> startOver({required String password, Proof? proof}) =>
       act(() async {
         await _startOwn(password: password, proof: proof);
+        await _backup.startOver();
         _letInBy = null;
         await store.setNote(name: _letInByNote);
         refresh();
@@ -1367,6 +1462,14 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       unawaited(subscription.cancel());
     }
     _known.removeListener(_onKnown);
+    for (final chat in [..._chats.values, ..._unsent]) {
+      try {
+        chat.throwVoiceAway();
+      } on Object catch (error) {
+        // It is only in memory. The file still has to be closed and erased.
+        debugPrint('A recording did not end: ${error.runtimeType}');
+      }
+    }
     _retry?.cancel();
     for (final timer in _timers) {
       timer.cancel();

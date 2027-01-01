@@ -13,10 +13,15 @@ import '../permissions/ranks.dart';
 import '../state/session.dart';
 import 'spacers.dart';
 
+/// The place below all groups. A group that is dropped there becomes the last one.
+class ListEnd {
+  const ListEnd();
+}
+
 /// Where something that is dragged would land, and where the list shows that.
 ///
-/// An item of the list is a [Movable], where a group stands for its heading, or the
-/// [ChannelKind] of a heading above channels outside every group.
+/// An item of the list is a [Movable], where a group stands for its heading, the
+/// [ChannelKind] of a heading above channels outside every group, or the [ListEnd].
 @immutable
 class DropSpot {
   const DropSpot({
@@ -27,7 +32,7 @@ class DropSpot {
     this.kind,
   });
 
-  /// The group that a channel or spacer would be in. Null for a dragged group too.
+  /// The group that it would be in.
   final String? groupId;
 
   /// Whether a spacer would be among the voice or the text channels.
@@ -72,20 +77,23 @@ List<ListRow> rowsIn(ServerDetails server, String? groupId) => [
   ...server.rowsOf(ChannelKind.text, groupId),
 ];
 
-/// Where [dragged] would go when it is dropped on [item], in its lower half or not. Null
-/// where it cannot go, or where it already is.
+/// Where [dragged] would go when it is dropped on [item], in its lower half or not. [isMiddle]
+/// is for the middle third. Null where it cannot go, or where it already is.
 DropSpot? dropSpot(
   ServerDetails server,
   Movable dragged,
   Object item, {
   required bool isLower,
+  bool isMiddle = false,
 }) {
   if (item == dragged) return null;
+  final isGroup = dragged is Place && dragged.isGroup;
+  if (item is ListEnd) return isGroup ? _lastSpot(server, dragged.id) : null;
   final over = _rowOf(server, item);
   final groupId =
       over?.groupId ?? (item is Place && item.isGroup ? item.id : null);
-  if (dragged is Place && dragged.isGroup) {
-    return _groupSpot(server, dragged.id, groupId, over, isLower);
+  if (isGroup) {
+    return _groupSpot(server, dragged.id, groupId, over, isLower, isMiddle);
   }
   final row = _rowOf(server, dragged);
   if (row == null) return null;
@@ -160,42 +168,98 @@ DropSpot? _rowSpot(
   );
 }
 
+/// Below all groups, and in none.
+DropSpot? _lastSpot(ServerDetails server, String draggedId) {
+  final ids = [for (final group in server.groupsIn(null)) group.id];
+  if (ids.isEmpty || ids.last == draggedId) return null;
+  return DropSpot(
+    groupId: null,
+    after: ids.last,
+    item: const ListEnd(),
+    isBelow: false,
+  );
+}
+
+/// Where the group [draggedId] would go when it is dropped on the heading of [groupId], or on
+/// [over] in it.
 DropSpot? _groupSpot(
   ServerDetails server,
   String draggedId,
   String? groupId,
   ListRow? over,
   bool isLower,
+  bool isMiddle,
 ) {
-  if (groupId == draggedId) return null;
-  List<Object> itemsOf(String groupId) => [
-    Place.group(groupId),
-    ...rowsIn(server, groupId).map(movableOf),
+  final dragged = _groupOf(server, draggedId);
+  final target = _groupOf(server, groupId);
+  if (dragged == null || groupId == draggedId) return null;
+  final possible = {
+    dragged.parentId,
+    null,
+    for (final group in groupsFor(server, dragged)) group.id,
+  };
+  List<Object> itemsOf(String id) => [
+    Place.group(id),
+    ...rowsIn(server, id).map(movableOf),
+    for (final inner in server.groupsIn(id)) ...[
+      Place.group(inner.id),
+      ...rowsIn(server, inner.id).map(movableOf),
+    ],
   ];
-  final ids = [for (final group in server.groups) group.id];
-  final others = [
-    for (final id in ids)
-      if (id != draggedId) id,
-  ];
-  var index = 0;
-  if (groupId != null) {
-    // A group is one thing here, so its upper half counts as before it.
-    final items = itemsOf(groupId);
-    final at = over == null ? 0 : items.indexOf(movableOf(over));
-    index =
-        others.indexOf(groupId) +
-        (at + (isLower ? 0.5 : 0) >= items.length / 2 ? 1 : 0);
+  DropSpot? at(String? parentId, int Function(List<String> others) place) {
+    final all = [for (final group in server.groupsIn(parentId)) group.id];
+    final others = [
+      for (final id in all)
+        if (id != draggedId) id,
+    ];
+    final index = place(others);
+    if (parentId == dragged.parentId && all.indexOf(draggedId) == index) {
+      return null;
+    }
+    if (others.isEmpty && parentId == null) return null;
+    return DropSpot(
+      groupId: parentId,
+      after: index == 0 ? null : others[index - 1],
+      item: index > 0
+          ? itemsOf(others[index - 1]).last
+          : others.isNotEmpty
+          ? Place.group(others.first)
+          : [
+              Place.group(parentId!),
+              ...rowsIn(server, parentId).map(movableOf),
+            ].last,
+      isBelow: index > 0 || others.isEmpty,
+    );
   }
-  if (others.isEmpty || ids.indexOf(draggedId) == index) return null;
-  return DropSpot(
-    groupId: null,
-    after: index == 0 ? null : others[index - 1],
-    item: index == 0
-        ? Place.group(others.first)
-        : itemsOf(others[index - 1]).last,
-    isBelow: index > 0,
+
+  if (target == null) return at(null, (_) => 0);
+  // Into a group: below its heading, or anywhere among its rows for one that is in it. Below
+  // the heading of an empty one is also behind it, so only the middle leads into that.
+  final isEmpty = itemsOf(target.id).length == 1;
+  final goesIn = over == null
+      ? (isEmpty ? isMiddle : isLower)
+      : dragged.parentId == target.id;
+  if (target.parentId == null && goesIn && possible.contains(target.id)) {
+    return at(target.id, (_) => 0);
+  }
+  // Before or after a group. That group is one thing here, so its upper half counts as before
+  // it. Where the dragged one can't be among the groups in a group, it goes past them all.
+  final isPossible = possible.contains(target.parentId);
+  final beside = isPossible ? target.id : target.parentId!;
+  if (beside == draggedId) return null;
+  final items = itemsOf(beside);
+  final on = items.indexOf(
+    over == null ? Place.group(target.id) : movableOf(over),
+  );
+  final isAfter = on + (isLower ? 0.5 : 0) >= items.length / 2;
+  return at(
+    isPossible ? target.parentId : null,
+    (others) => others.indexOf(beside) + (isAfter ? 1 : 0),
   );
 }
+
+Group? _groupOf(ServerDetails server, String? id) =>
+    server.groups.where((group) => group.id == id).firstOrNull;
 
 /// One step up or down for a channel, spacer or group. Null when there is no room for it.
 /// Only a spacer can change its kind on the way.
@@ -208,7 +272,8 @@ DropSpot? _groupSpot(
   if (row is ChannelSpacer) return _spacerStep(server, row, isUp: isUp);
   final ids = [
     if (row == null)
-      for (final group in server.groups) group.id
+      for (final group in server.groupsIn(_groupOf(server, item.id)?.parentId))
+        group.id
     else
       for (final other in server.lastingRowsOf(row.kind, row.groupId)) other.id,
   ];
@@ -268,7 +333,7 @@ class Arranger {
   }) async {
     switch (item) {
       case Place(isGroup: true):
-        await _putGroup(item, after);
+        await _putGroup(item, parentId: groupId, after: after);
       case Place():
         await _putChannel(item, groupId: groupId, after: after);
       case SpacerPlace():
@@ -289,36 +354,29 @@ class Arranger {
     await _try(() async {
       final api = session.api.permissions;
       final group = session.groupOf(groupId);
+      ChannelChange move({bool? follows}) => ChannelChange.move(
+        groupId,
+        after: (id: after),
+        followsGroup: follows,
+      );
       final ChannelChange change;
       if (groupId == channel.groupId) {
         change = ChannelChange(after: (id: after));
-      } else if (group == null || !mayFollow(channel, group)) {
-        change = ChannelChange.move(groupId, after: (id: after));
+      } else if (group == null || !mayFollow(channel.permissions, group)) {
+        change = move();
       } else {
-        final follow = ChannelChange.move(
-          groupId,
-          after: (id: after),
-          followsGroup: true,
+        isSame = await _haveSamePermissions(place, group);
+        await _moveOrAsk(
+          place,
+          group,
+          isSame: isSame,
+          attempt: () => api.tryChannel(channel.id, move(follows: true)),
+          save: ({required follows, check}) async {
+            final change = move(follows: follows ? true : null);
+            await api.saveChannel(channel.id, change, check: check);
+            done = change;
+          },
         );
-        isSame = await _haveSamePermissions(channel, group);
-        final effect = await api.tryChannel(channel.id, follow);
-        if (isSame && effect.people.isEmpty) {
-          await api.saveChannel(channel.id, follow, check: effect.check);
-          done = follow;
-        } else if (context.mounted) {
-          await showDialog<bool>(
-            context: context,
-            builder: (_) => _MoveQuestion(
-              session: session,
-              channel: channel,
-              group: group,
-              effect: effect,
-              keep: ChannelChange.move(groupId, after: (id: after)),
-              follow: follow,
-              onSaved: (change) => done = change,
-            ),
-          );
-        }
         return;
       }
       await api.saveChannel(channel.id, change);
@@ -326,6 +384,33 @@ class Arranger {
     });
     if (done case final done?) {
       _tellMoved(before, channel, isUnchanged: isSame || !done.isFollowing);
+    }
+  }
+
+  /// Moves [place] to [group]. Lets it follow that group if that changes nothing, and asks
+  /// otherwise.
+  Future<void> _moveOrAsk(
+    Place place,
+    Group group, {
+    required bool isSame,
+    required Future<Effect> Function() attempt,
+    required _SaveMove save,
+  }) async {
+    final effect = await attempt();
+    if (isSame && effect.people.isEmpty) {
+      await save(follows: true, check: effect.check);
+    } else if (context.mounted) {
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => _MoveQuestion(
+          session: session,
+          place: place,
+          group: group,
+          effect: effect,
+          attempt: attempt,
+          save: save,
+        ),
+      );
     }
   }
 
@@ -343,7 +428,9 @@ class Arranger {
     if (to == null) return;
     await put(
       item,
-      groupId: _rowOf(server!, item)?.groupId,
+      groupId: item is Place && item.isGroup
+          ? _groupOf(server!, item.id)?.parentId
+          : _rowOf(server!, item)?.groupId,
       after: to.id,
       kind: to.kind,
     );
@@ -436,19 +523,113 @@ class Arranger {
     };
   });
 
-  Future<void> _putGroup(Place place, String? after) async {
+  Future<void> _putGroup(
+    Place place, {
+    required String? parentId,
+    required String? after,
+  }) async {
     final serverId = session.serverId!;
-    final ids = [for (final group in session.server!.groups) group.id];
-    final old = ids.indexOf(place.id);
-    if (old < 0) return;
-    Future<void> move(String? after) =>
-        session.api.permissions.moveGroup(serverId, place.id, after: after);
-    if (!await _try(() => move(after))) return;
-    final now = [for (final group in session.server!.groups) group.id];
+    final before = session.server!;
+    final old = _groupOf(before, place.id);
+    if (old == null) return;
+    final api = session.api.permissions;
+    final parent = session.groupOf(parentId);
+    GroupChange? done;
+    var isSame = false;
+    final isDone = await _try(() async {
+      GroupChange move({bool? follows}) => GroupChange(
+        parent: parentId == old.parentId ? null : (id: parentId),
+        after: (id: after),
+        followsParent: follows,
+      );
+      Future<void> save({required bool follows, String? check}) async {
+        final change = move(follows: follows ? true : null);
+        await api.saveGroup(serverId, place.id, change, check: check);
+        done = change;
+      }
+
+      if (parentId == old.parentId ||
+          parent == null ||
+          !mayFollow(old.permissions, parent)) {
+        return save(follows: false);
+      }
+      isSame = await _haveSamePermissions(place, parent);
+      await _moveOrAsk(
+        place,
+        parent,
+        isSame: isSame,
+        attempt: () => api.tryGroup(serverId, place.id, move(follows: true)),
+        save: save,
+      );
+    });
+    if (!isDone) return;
+    if (done case final done?) {
+      _tellMovedGroup(
+        before,
+        old,
+        isUnchanged: isSame || !(done.followsParent ?? false),
+      );
+    }
+  }
+
+  /// Lets the person choose a group to put [group] in from a list.
+  Future<void> chooseParent(Group group) async {
+    final before = session.server!;
+    final change = await moveIntoGroup(context, session, group);
+    if (change == null) return;
+    _tellMovedGroup(
+      before,
+      group,
+      isUnchanged: !(change.followsParent ?? false),
+    );
+  }
+
+  /// Like [_tellMoved], for a group.
+  void _tellMovedGroup(
+    ServerDetails before,
+    Group old, {
+    required bool isUnchanged,
+  }) {
+    final group = session.groupOf(old.id);
+    if (group == null) return;
+    final ids = [for (final one in before.groupsIn(old.parentId)) one.id];
+    final at = ids.indexOf(old.id);
+    final after = (id: at <= 0 ? null : ids[at - 1]);
+    final oldParent = session.groupOf(old.parentId);
+    final GroupChange? back;
+    if (group.parentId == old.parentId) {
+      back = GroupChange(after: after);
+    } else if (old.parentId != null &&
+        !(oldParent?.permissions.contains('arrange_channels') ?? false)) {
+      back = null;
+    } else if (!old.followsParent && isUnchanged) {
+      back = GroupChange(parent: (id: old.parentId), after: after);
+    } else if (old.followsParent &&
+        oldParent != null &&
+        mayFollow(group.permissions, oldParent)) {
+      back = GroupChange(
+        parent: (id: old.parentId),
+        after: after,
+        followsParent: true,
+      );
+    } else {
+      back = null;
+    }
+    final now = [
+      for (final one in session.server!.groupsIn(group.parentId)) one.id,
+    ];
+    final place = 'place ${now.indexOf(group.id) + 1} of ${now.length}';
+    final parent = session.groupOf(group.parentId);
+    final serverId = session.serverId!;
     _tell(
-      'Moved ${session.nameOfPlace(place)} to place '
-      '${now.indexOf(place.id) + 1} of ${now.length}',
-      undo: () => move(old == 0 ? null : ids[old - 1]),
+      group.parentId == old.parentId
+          ? 'Moved ${group.name} to $place'
+          : parent == null
+          ? 'Took ${group.name} out of its group'
+          : 'Moved ${group.name} to ${parent.name}, $place',
+      undo: back == null
+          ? null
+          : () => session.api.permissions.saveGroup(serverId, group.id, back!),
     );
   }
 
@@ -474,7 +655,7 @@ class Arranger {
       back = ChannelChange.move(old.groupId, after: after);
     } else if (old.followsGroup &&
         oldGroup != null &&
-        mayFollow(channel, oldGroup)) {
+        mayFollow(channel.permissions, oldGroup)) {
       back = ChannelChange.move(old.groupId, after: after, followsGroup: true);
     } else {
       back = null;
@@ -543,15 +724,15 @@ class Arranger {
     }
   }
 
-  /// Whether following [group] would leave every rule for [channel] as it is, also for
+  /// Whether following [group] would leave every rule for [place] as it is, also for
   /// people who are not here yet. False when the person may not look.
-  Future<bool> _haveSamePermissions(Channel channel, Group group) async {
+  Future<bool> _haveSamePermissions(Place place, Group group) async {
     if (!group.permissions.contains('change_channel_permissions')) return false;
     final api = session.api.permissions;
     final serverId = session.serverId!;
     // Unlike `.wait` on the list, this throws the ApiException that [_try] shows.
     final [own, others] = await Future.wait([
-      api.overrides(serverId, Place.channel(channel.id)),
+      api.overrides(serverId, place),
       api.overrides(serverId, Place.group(group.id)),
     ]);
     Map<Subject, PermissionOverride> rules(List<PermissionOverride> all) => {
@@ -569,27 +750,34 @@ class Arranger {
   }
 }
 
-/// Asks what happens to the permissions of a channel that was dropped in another group.
+/// Saves a move, where the channel or group then follows the group it is in or keeps the
+/// permissions it had.
+typedef _SaveMove = Future<void> Function({
+  required bool follows,
+  String? check,
+});
+
+/// Asks what happens to the permissions of a channel or group that was dropped in another group.
 class _MoveQuestion extends StatefulWidget {
   const _MoveQuestion({
     required this.session,
-    required this.channel,
+    required this.place,
     required this.group,
     required this.effect,
-    required this.keep,
-    required this.follow,
-    required this.onSaved,
+    required this.attempt,
+    required this.save,
   });
 
   final Session session;
-  final Channel channel;
+  final Place place;
   final Group group;
 
-  /// What [follow] would do.
+  /// What following [group] would do.
   final Effect effect;
-  final ChannelChange keep;
-  final ChannelChange follow;
-  final ValueChanged<ChannelChange> onSaved;
+
+  /// Finds out again.
+  final Future<Effect> Function() attempt;
+  final _SaveMove save;
 
   @override
   State<_MoveQuestion> createState() => _MoveQuestionState();
@@ -600,18 +788,12 @@ class _MoveQuestionState extends State<_MoveQuestion> {
   bool _follows = false;
 
   Future<void> _save() async {
-    final api = widget.session.api.permissions;
-    final id = widget.channel.id;
-    if (!_follows) {
-      await api.saveChannel(id, widget.keep);
-      return widget.onSaved(widget.keep);
-    }
+    if (!_follows) return widget.save(follows: false);
     try {
-      await api.saveChannel(id, widget.follow, check: _effect.check);
-      widget.onSaved(widget.follow);
+      await widget.save(follows: true, check: _effect.check);
     } on ApiException catch (error) {
       if (error.problem != ApiProblem.conflict) rethrow;
-      final effect = await api.tryChannel(id, widget.follow);
+      final effect = await widget.attempt();
       if (mounted) setState(() => _effect = effect);
       throw const FormatException(
         'Something else changed in the meantime. This is what it would do now.',
@@ -624,7 +806,7 @@ class _MoveQuestionState extends State<_MoveQuestion> {
     final group = widget.group.name;
     return ActionDialog(
       session: widget.session,
-      title: 'Move ${widget.channel.name} to $group',
+      title: 'Move ${widget.session.nameOfPlace(widget.place) ?? ''} to $group',
       action: 'Move',
       onAction: _save,
       children: [
@@ -644,7 +826,7 @@ class _MoveQuestionState extends State<_MoveQuestion> {
                 value: true,
                 title: Text('Follow the permissions of $group'),
                 subtitle: Text(
-                  effectText(widget.session, _effect, widget.channel),
+                  effectText(widget.session, _effect, widget.place),
                 ),
               ),
             ],

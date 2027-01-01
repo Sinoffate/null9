@@ -31,6 +31,15 @@ class PlannedEvents extends ChangeNotifier {
   PlannedEvent? find(String? serverId, String? eventId) =>
       of(serverId)?.where((event) => event.id == eventId).firstOrNull;
 
+  /// Those that stand between the messages of a text channel, in that order.
+  List<PlannedEvent> postsIn(String serverId, String channelId) {
+    final time = now();
+    return [
+      for (final event in of(serverId) ?? const <PlannedEvent>[])
+        if (event.post?.channelId == channelId && !event.isOver(time)) event,
+    ]..sort((a, b) => a.post!.seq.compareTo(b.post!.seq));
+  }
+
   /// The one that this person said yes to and that starts next, or runs.
   PlannedEvent? nextOn(String? serverId, DateTime now) => of(serverId)
       ?.where(
@@ -104,6 +113,11 @@ class PlannedEvents extends ChangeNotifier {
 
   Future<void> callOff(String serverId, String eventId) async {
     await _api.callOffEvent(eventId);
+    await load(serverId);
+  }
+
+  Future<void> removePost(String serverId, String eventId) async {
+    await _api.removeEventPost(eventId);
     await load(serverId);
   }
 

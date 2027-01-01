@@ -312,7 +312,7 @@ void main() {
     speech.hold = Completer();
     arrive('first');
     time.elapse(const Duration(seconds: 16));
-    expect(reader.problem, SpeechProblem.failed);
+    expect(reader.problem, SpeechProblem.tooSlow);
     expect(reader.isReading, isFalse);
   });
 

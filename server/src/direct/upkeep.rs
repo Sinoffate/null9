@@ -318,6 +318,7 @@ pub async fn clean_up(db: &PgPool) -> sqlx::Result<()> {
          WHERE welcome IS NOT NULL AND added_at < now() - interval '30 days'",
         "DELETE FROM direct_handouts WHERE made_at < now() - interval '10 minutes'",
         "DELETE FROM direct_key_packages WHERE expires_at < now()",
+        "DELETE FROM direct_missed_calls WHERE called_at < now() - interval '30 days'",
         // Copies of the history for a new device.
         "DELETE FROM files f USING conversations c WHERE c.id = f.conversation_id
              AND c.kind = 'own' AND f.created_at < now() - interval '7 days'",

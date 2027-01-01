@@ -70,7 +70,7 @@ class _World {
     phone = PhoneNotifications(
       phone: FakePhone(),
       device: settings,
-      connect: (_, _) => quiet.connect(),
+      connect: (_, _, {required withStreams}) => quiet.connect(),
       onNotices: (_, _) {},
       onEvents: (_) {},
       onTurnedOff: () {},

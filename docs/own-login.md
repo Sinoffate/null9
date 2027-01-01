@@ -2,7 +2,8 @@
 
 How a host with one login for all services, such as Authentik, Authelia or Keycloak, lets people use it for Null9. This is the
 security design for "Sign in with your own login system" in the [plan for the host and tools](plans/host-and-tools.md).
-**Nothing of it is built.** A [trial](https://github.com/Sinoffate/null9/issues/758#issuecomment-8232962072) with all three
+**The server's part is built.** [The setup](self-hosting.md#sign-in-with-your-own-login-service) and [the requests](server-api.md#the-hosts-own-login-service) have pages of their own. The [app's part](https://github.com/Sinoffate/null9/issues/760) is not built yet.
+A [trial](https://github.com/Sinoffate/null9/issues/758#issuecomment-8232962072) with all three
 services tried what this design needs from them, and it follows what that found. [Decision 0024](decisions/0024-own-login-through-the-null9-server.md) has the choice behind it.
 
 ## What people get
@@ -20,7 +21,7 @@ It uses OpenID Connect, the standard that these services share, with the library
   `secrets/`. No page in the app can change them: whoever could would be able to sign in as anyone.
 - **One login service** for a Null9 server, and only over `https`. A host with certificates of their own can name a file with the certificate authority to trust.
 - **The Null9 server contacts it.** That is new: today the server's machine contacts nobody by itself. So it asks only that one host name, follows no
-  redirects, waits 10 seconds at most and reads 1 MB at most. The [security model](security-model.md#what-the-app-contacts) has to say so when it is built.
+  redirects, waits 10 seconds at most and reads 1 MB at most. The [security model](security-model.md#what-the-app-contacts) says so.
 - **A command tests it** before anyone depends on it, and the feature stays off until all of it worked. It says in plain words what the login service doesn't do. The host goes through this with a person made for the test:
   1. a sign-in and a renewal
   2. a fresh sign-in, **twice in the same browser,** more than 30 seconds apart. With `max_age=0`, Authentik passed the first and failed the second in the trial.
@@ -84,7 +85,9 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **Someone new** needs an invite, as today. They pick a username and a display name and see the youngest age before the browser opens. The app sends these when the attempt starts, and the server says at once if the invite isn't valid or the username is taken. It answers about the username only with a valid invite, where one is needed.
   It keeps and reserves nothing of it. The app sends all of it again with the ticket, and only that counts. If someone took the username meanwhile, the person picks another without the browser. With `NULL9_LOGIN_NEW_PEOPLE=everyone`, no invite is needed for the account. **Until the server has its first account,** nobody can use the login service. That account is made with the setup code, or a stranger could be first.
 - **Tying ends the Null9 password** of that account. Otherwise someone who was removed there would still get in with it. The app says so before. "Change password" is gone for tied accounts.
-- **Tying also ends every session of the account,** and gives the app that did it a new one. The others have no renewal token, so someone who was removed at the service would stay in on another device. **A tied account never has a session without such a token.**
+- **Tying also ends every other session of the account.** They have no renewal token, so someone who was removed at the service would stay in on another device. **A tied account never has a session without such a token.**
+- **The session that ties goes on, with a new token.** A device for private messages is bound to its session, so a new one would cost the person their conversations there. In one step, the server checks that the account isn't tied yet, saves the tie and the renewal token,
+  gives the session its new token and deletes all others. Then it closes every live connection of the account, this device's too. The old token is dead at once, wherever it was in use. If the answer gets lost, the person signs in again as on a new device.
 - **A second step in Null9 stays** if the person has one, and is asked after the login service. It protects them from whoever runs that service.
 - **Deleting a Null9 account** deletes the tie. Changing the address of the login service makes all ties useless, because the ids belong to the old one. The command from above says so.
 - **`untie-all`,** a second command, is for a new login service. It takes off all ties and **ends all sessions of those accounts,** because nobody would check them any more. It makes a code for each account with 128 random bits, which works once within 7 days and is stored
@@ -100,10 +103,15 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **At once:** the server also takes the [back-channel logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) of the login service.
   [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/frontchannel_and_backchannel_logout/) sends it also when an account is disabled or deleted, and Keycloak only when someone signs out or the host ends the sessions. Authelia 4.39 has none. That address is open to
   the internet, so it takes 64 KB at most, checks the signature, the issuer, `typ`, for whom it is, that it has not ended, and that it has not seen this one before then, and answers everything else the same. A message
-  with `sid` ends that session, and one with only `sub` ends all sessions of that person.
+  with `sid` ends that session, and one with only `sub` ends all sessions of that person. If the service never named the sign-in of
+  a session, one with `sid` makes the server renew that person's session at once, because the message may be about another device.
 - **The account stays,** with its messages, until the person or the host deletes it. Only getting in has ended.
-- **Renewal tokens are secrets.** They stand in the database sealed with a key from `secrets/`, like the keys for [two-factor sign-in](security-model.md#two-factor-sign-in). A session that ends deletes its own. If the
+- **Renewal tokens are secrets.** They stand in the database sealed with `two-factor-key` from `secrets/`, like the keys for [two-factor sign-in](security-model.md#two-factor-sign-in), but each for its own purpose and session: one that is moved to another row, or read as the key of an authenticator app, doesn't open.
+  Without that key, own login can't be turned on. A new key seals both tables in one step. A session that ends deletes its own. If the
   login service gives a new one each time, the server saves it before it does anything else, and renews a session only once at a time.
+- **If the person is just proving anew who they are,** a message about their own session doesn't end it at once. Authentik ends the sign-in from before when someone signs in anew in the same browser, and says so before the browser is back. Without this, every
+  [serious step](#steps-that-need-more) would sign the person out. The server renews at once instead, which ends the session if they were removed. It belongs to the new sign-in from the moment the app hands that in. Otherwise it ends after 10 minutes, and starting again puts nothing off.
+  A message about all of someone's sessions always counts at once. Two apps that signed in through the same browser share a sign-in there, so the other one is signed out.
 - **If the answer to a renewal gets lost,** the server tries once more with the same token. A service that had already replaced it may then end the whole sign-in, and the person signs in again. That can't be avoided, and is rare.
 
 ### Authelia
@@ -135,7 +143,7 @@ app opens the browser once more, for a **fresh sign-in**:
 
 | What | Happens |
 | --- | --- |
-| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again. The app says "Your login service can't confirm your sign-in right now", and offers to sign in anew. An hour ahead it says when that will be |
+| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again. The app says "Your login service can't confirm your sign-in right now", and offers to [sign in anew](#a-session-that-rests). An hour ahead it says when that will be |
 | Signing in, serious steps | Not possible, and the app says why |
 | Someone who was removed there meanwhile | Is still in, for 24 hours at most. The host can [remove or ban](security-model.md) them in Null9 at once |
 | The host | Has one account that keeps its Null9 password |
@@ -144,7 +152,13 @@ app opens the browser once more, for a **fresh sign-in**:
 - **On the machine,** `reset-password` works as today. For an account that is tied, it also takes off the tie, and says so.
 - **For the hour ahead,** the server tells a session only its own time, and never why. Someone who was removed sees it too. That is all right: they can't put it off without a sign-in that works, and would notice soon anyway. A session that rests because of [a server error for one person](#authelia) gets no warning.
 - An answer that is broken, late or not signed counts as "down", never as a yes and never as "removed". The one exception is [a server error for one person](#authelia).
-- **On a [spare server](spare-server.md)** people have to get in too. So it gets the client secret and the key that seals the renewal tokens, as it gets `two-factor-key`. Its address has to be allowed at the login service as well.
+- **On a [spare server](spare-server.md)** people have to get in too. So it gets the client secret, as it gets `two-factor-key`, which also seals the renewal tokens. Its address has to be allowed at the login service as well. After a spare is removed, the host has to do [the steps at the login service](self-hosting.md#remove-a-spare),
+  because whoever has the old copy can read the tokens in it.
+
+### A session that rests
+
+Someone can sign in anew before the service has confirmed the old sign-in. If the app also shows the token of the resting session, and the same account with the same `iss` and `sub` signed in, that session goes on with a new token and a new renewal token, and keeps its private messages.
+**A resting session's token may do nothing else.** A session that was ended stays ended, with a new one after it.
 
 ## What is kept
 
@@ -154,9 +168,12 @@ app opens the browser once more, for a **fresh sign-in**:
 | The renewal token of each session, sealed | Database | The session ends |
 | An attempt, with the name of the device | Memory | 10 minutes, or it is used |
 | A finished sign-in that waits for a code or a username, with its renewal token | Memory | 5 minutes, or it is used |
-| When a sign-in ended because the service said so | Log of the server | 90 days |
+| Which session belongs to which sign-in at the service, and when that was last confirmed | Database | The session ends |
+| Why a session ended, with the hash of its token, so that the app can say it. Not whose it was | Database | 90 days |
+| The code of `untie-all`, as a hash | Database | It is used, or 7 days |
+| That some sign-in ended because the service said so, without whose | Log of the server | Newer entries replace it |
 
-These go into the table in [children's privacy](childrens-privacy.md) when it is built.
+What is about a person is also in the table in [children's privacy](childrens-privacy.md).
 
 ## What this does not stop
 
@@ -188,6 +205,7 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 
 ## For whoever builds it
 
-- The trial didn't try people in LDAP or another directory, a second step or passkey at the service, and lifetimes over more than a minute. The rule for a server error of one person is new since then, and comes first.
-- The server's HTTP client has no TLS today. Adding it is a new dependency with a licence check.
+- Nobody has tried people in LDAP or another directory, a second step or passkey at the service, and lifetimes over more than a minute.
+- The server was tried with Authentik 2026.11.1, Authelia 4.39.28 and Keycloak 26.8.4 on 2026-12-31: the test command, tying, signing in, a serious step, renewing, a restart, and disabling someone. Their devices were out at the next renewal with Keycloak, at once with Authentik, and after the third with Authelia, while
+  someone else's renewals worked. That was with the server of this repo and a real browser, but without a call.
 - The security review looks first at the way back to the app, at tying, and at the one function for serious steps.

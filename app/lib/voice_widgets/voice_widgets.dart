@@ -255,7 +255,7 @@ class VoiceWidgets extends ChangeNotifier implements WidgetListener {
     for (final widget in _placed) {
       final serverId = widget.serverId;
       if (session.loadedServer(serverId) == null) continue;
-      if (!session.knowsCalls(serverId)) return null;
+      if (!session.knowsCallsOn(serverId)) return null;
       final inCalls = session.peopleInCalls(serverId);
       for (final channelId in widget.channelIds) {
         final ids = inCalls[channelId]?.toList() ?? const [];

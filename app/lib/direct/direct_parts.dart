@@ -108,6 +108,7 @@ class DirectCard extends StatelessWidget {
     this.icon,
     required this.title,
     this.text = '',
+    this.content,
     this.actions = const [],
     this.before,
     this.isWarning = false,
@@ -117,6 +118,9 @@ class DirectCard extends StatelessWidget {
   final IconData? icon;
   final String title;
   final String text;
+
+  /// Stands below [text].
+  final Widget? content;
   final List<Widget> actions;
 
   /// A button that stands apart from [actions].
@@ -167,6 +171,7 @@ class DirectCard extends StatelessWidget {
                         color: palette.muted,
                       ),
                     ),
+                  ?content,
                   if (actions.isNotEmpty || before != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),

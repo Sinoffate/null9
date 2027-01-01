@@ -137,11 +137,26 @@ void main() {
     final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
     expect(requests.last.$2, endsWith('/channels/c1/streams'));
     expect(requests.last.$3, {'title': 'Hills', 'nonce': 'n'});
+    await api.startStream('c1', title: '', nonce: 'n', tellFollowers: true);
+    expect(requests.last.$3, {
+      'title': '',
+      'nonce': 'n',
+      'tell_followers': true,
+    });
     expect(started.serverKey, [9]);
 
     answer = (request, _) => reply(request, 204);
     await api.endStream('m1');
     expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
+  test('follows the streams of a person', () async {
+    answer = (request, _) => reply(request, 204);
+    await api.followStreams('u1', true);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/me/stream-follows/u1'));
+    await api.followStreams('u1', false);
+    expect(requests.last.$1, 'DELETE');
   });
 
   test('asks for sound beside a share only when it is wanted', () async {
@@ -196,6 +211,31 @@ void main() {
       );
       expect(got, [0, 255, 7]);
       expect(seen, ['PUT', '/api/v1/files/f1/content', 3, 'Bearer secret']);
+    });
+
+    test('moves the parts of the locked backup', () async {
+      final asked = <String>[];
+      final got = <int>[];
+      final server = await serve((request) async {
+        asked.add('${request.method} ${request.uri.path}');
+        await request.forEach(got.addAll);
+        if (request.method == 'PUT') return reply(request, 204);
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      });
+      await server.uploadBackupPart('p1', 2, Stream.value([8, 9]));
+      expect(got, [8, 9]);
+      final folder = Directory.systemTemp.createTempSync('null9');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/part');
+      await server.downloadBackupPart('p1', file, size: 3);
+      expect(file.readAsBytesSync(), [1, 2, 3]);
+      await expectLater(
+        server.downloadBackupPart('p1', file, size: 2),
+        throwsA(isA<ApiException>()),
+      );
+      const path = '/api/v1/me/direct/backup/parts/p1/content';
+      expect(asked, ['PUT $path', 'GET $path', 'GET $path']);
     });
 
     test('sends a message with files', () async {
@@ -366,6 +406,52 @@ void main() {
       ('GET', '/api/v1/channels/c1/pins'),
     );
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
+  });
+
+  test('marks messages as decided, lists them and takes them off', () async {
+    const mark = {
+      'id': 'd1',
+      'line': 'Fridays',
+      'marked_by': 'u2',
+      'marked_by_name': 'Ben',
+      'replaced_by': null,
+    };
+    final decision = {
+      ...mark,
+      'seq': 12,
+      'marked_at': '2026-12-27T10:00:00Z',
+      'replaces': 'd0',
+      'message': {..._message, 'decision': mark},
+    };
+    answer = (request, _) => reply(request, 200, decision);
+    final made = await api.decide('m1', line: 'Fridays', replaces: 'd0');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/decision'),
+    );
+    expect(requests.last.$3, {'line': 'Fridays', 'replaces': 'd0'});
+    expect((made.id, made.seq, made.replaces), ('d1', 12, 'd0'));
+    expect(made.message!.decision!.markedByName, 'Ben');
+
+    answer = (request, _) => reply(request, 200, {
+      'decisions': [
+        {...decision, 'message': null, 'line': '', 'replaced_by': 'd2'},
+      ],
+      'has_more': true,
+    });
+    final page = await api.decisions('c1', before: 20);
+    expect(requests.last.$2, startsWith('/api/v1/channels/c1/decisions?'));
+    expect(requests.last.$2, contains('before=20'));
+    final [listed] = page.decisions;
+    expect(page.hasMore, isTrue);
+    expect((listed.message, listed.mark.replacedBy), (null, 'd2'));
+
+    answer = (request, _) => reply(request, 204, null);
+    await api.removeDecision('d1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/decisions/d1'),
+    );
   });
 
   test('sends a poll, votes in it, lists the votes and ends it', () async {
@@ -1161,6 +1247,7 @@ void main() {
       'people': ['u2', 'u1'],
       'reminder': true,
       'may_change': true,
+      'post': {'channel_id': 'c2', 'seq': 7, 'may_remove': true},
     };
     answer = (request, _) => request.method == 'DELETE'
         ? reply(request, 204)
@@ -1172,6 +1259,8 @@ void main() {
     expect(read.oldStartsAt?.toUtc(), DateTime.utc(2027, 1, 8, 19));
     expect(read.people, ['u2', 'u1']);
     expect(read.isComing, isTrue);
+    expect((read.post!.channelId, read.post!.seq), ('c2', 7));
+    expect(read.post!.mayRemove, isTrue);
     final plan = EventPlan(
       title: 'Raid',
       startsAt: read.startsAt,
@@ -1179,6 +1268,16 @@ void main() {
     );
     await api.planEvent('s1', plan, nonce: 'n1');
     await api.changeEvent('e1', plan);
+    await api.changeEvent(
+      'e1',
+      EventPlan(
+        title: 'Raid',
+        startsAt: read.startsAt,
+        channelId: 'c1',
+        setsPost: true,
+      ),
+    );
+    await api.removeEventPost('e1');
     await api.callOffEvent('e1');
     await api.answerEvent('e1', isComing: true);
     await api.setEventReminder('e1', on: false);
@@ -1196,6 +1295,9 @@ void main() {
         ('GET', '/api/v1/servers/s1/events', 'null'),
         ('POST', '/api/v1/servers/s1/events', '${{...sent, 'nonce': 'n1'}}'),
         ('PUT', '/api/v1/events/e1', '$sent'),
+        // Null takes it away, and left out it stays.
+        ('PUT', '/api/v1/events/e1', '${{...sent, 'post_in': null}}'),
+        ('DELETE', '/api/v1/events/e1/post', 'null'),
         ('DELETE', '/api/v1/events/e1', 'null'),
         ('PUT', '/api/v1/events/e1/answer', '{coming: true}'),
         ('PUT', '/api/v1/events/e1/reminder', '{on: false}'),

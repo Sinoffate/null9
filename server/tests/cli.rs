@@ -1,12 +1,14 @@
 //! Tests the commands that people run on the machine itself.
 
 use std::{
+    fs,
     io::Write,
     process::{Command, Output, Stdio},
 };
 
 use sqlx::{ConnectOptions, PgPool};
 use tokio::net::TcpListener;
+use uuid::Uuid;
 
 const PASSWORD: &str = "a long test password";
 
@@ -153,6 +155,77 @@ async fn an_account_is_deleted_only_after_typing_its_name_again(db: PgPool) {
     fails_with(run(command(&["delete-account", "bob"]), "bob\n").await, "owns these servers");
 }
 
+const LOGIN: [(&str, &str); 6] = [
+    ("NULL9_LOGIN_SERVICE", "https://127.0.0.1:9/realm"),
+    ("NULL9_LOGIN_CLIENT_ID", "null9"),
+    ("NULL9_LOGIN_CLIENT_SECRET", "made-up-secret"),
+    ("NULL9_ADDRESS", "https://voice.example.org:443"),
+    ("NULL9_TWO_FACTOR_KEY", "0707070707070707070707070707070707070707070707070707070707070707"),
+    ("NULL9_LOGIN_NEW_PEOPLE", "invited"),
+];
+
+#[sqlx::test]
+async fn a_login_service_needs_all_its_settings(db: PgPool) {
+    let url = address(&db);
+    let test = |change: &[(&str, &str)]| {
+        let mut settings = vec![("DATABASE_URL", url.as_str())];
+        settings.extend(LOGIN);
+        settings.retain(|(name, _)| !change.iter().any(|(changed, _)| changed == name));
+        settings.extend(change);
+        run(program(&["test-own-login"], &settings), "")
+    };
+    fails_with(test(&[]).await, "did not answer");
+    // What setup.sh makes for those who don't use this.
+    fails_with(test(&[("NULL9_LOGIN_SERVICE", "")]).await, "Set NULL9_LOGIN_SERVICE first");
+    for (name, _) in &LOGIN[1..5] {
+        fails_with(test(&[(name, "")]).await, name);
+    }
+    for wrong in ["http://login.example.org", "https://me:pass@login.example.org", "login"] {
+        fails_with(test(&[("NULL9_LOGIN_SERVICE", wrong)]).await, "https");
+    }
+    fails_with(test(&[("NULL9_LOGIN_NEW_PEOPLE", "all")]).await, "invited or everyone");
+    fails_with(test(&[("NULL9_LOGIN_CA", "nothing")]).await, "certificate authority");
+}
+
+#[sqlx::test]
+async fn people_get_back_in_without_the_login_service(db: PgPool) {
+    let url = address(&db);
+    let command = |args: &[&str]| program(args, &[("DATABASE_URL", &url)]);
+    let untie = ["untie-all"];
+    let none = run(command(&untie), "untie-all\n").await;
+    assert!(String::from_utf8(none.stdout).unwrap().ends_with("No account was tied.\n"));
+    for name in ["ann", "bob"] {
+        assert!(run(command(&["create-admin", name]), PASSWORD).await.status.success());
+    }
+    sqlx::raw_sql(
+        "UPDATE users SET password_hash = '';
+         INSERT INTO login_ties (user_id, issuer, subject)
+             SELECT id, 'https://login.example.org', username FROM users;",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    for wrong in ["", "\n", "yes\n"] {
+        fails_with(run(command(&untie), wrong).await, "Nothing was changed");
+    }
+
+    let reset = run(command(&["reset-password", "ann"]), PASSWORD).await;
+    let said = String::from_utf8(reset.stdout).unwrap();
+    assert!(said.contains("no longer tied to your login service"), "{said}");
+    let codes = run(command(&untie), "untie-all\n").await;
+    let said = String::from_utf8(codes.stdout).unwrap();
+    let last = said.lines().last().unwrap().trim();
+    let (name, code) = last.split_once("  ").unwrap();
+    // Only for bob, and with 128 random bits.
+    assert_eq!((name, code.replace('-', "").len()), ("bob", 32), "{said}");
+    let kept: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT code_hash FROM tie_codes").fetch_all(&db).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    let ties: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM login_ties").fetch_one(&db).await.unwrap();
+    assert_eq!(ties, 0);
+}
+
 #[sqlx::test]
 async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -173,6 +246,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         update_dir: None,
         domain: None,
         guests: true,
+        own_login: None,
         machine: null9_server::health::Machine::real(None, None, None, None),
         spare: None,
     };
@@ -239,6 +313,47 @@ async fn a_restored_backup_is_checked_when_asked(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(ask_about_backup(&db).await, "failed");
+}
+
+/// Another machine may be in charge. Until the server can read who it is, it opens no door.
+#[tokio::test]
+async fn a_record_that_cannot_be_read_keeps_the_server_shut() {
+    let dir = std::env::temp_dir().join(format!("null9-record-{}", Uuid::new_v4()));
+    fs::create_dir(&dir).unwrap();
+    let list = dir.join("machines.json");
+    let group = r#"{"group": "0190a000-0000-7000-8000-000000000000", "machines": []}"#;
+    fs::write(&list, group).unwrap();
+    let secret = "ab".repeat(32);
+    let all = [
+        ("NULL9_SPARE_DIR", dir.to_str().unwrap()),
+        ("NULL9_MACHINE_NUMBER", "1"),
+        ("NULL9_SPARE_KEY", secret.as_str()),
+        ("NULL9_MACHINES", list.to_str().unwrap()),
+    ];
+    let start = |missing: &'static str| {
+        let settings: Vec<_> = all.into_iter().filter(|(name, _)| *name != missing).collect();
+        run(program(&[], &settings), "")
+    };
+
+    // Without a record it goes on, so the next problem is the missing database. A folder that
+    // isn't there holds none either.
+    fails_with(run(program(&[], &all[..1]), "").await, "Set DATABASE_URL");
+    let nowhere = [("NULL9_SPARE_DIR", "/nowhere")];
+    fails_with(run(program(&[], &nowhere), "").await, "Set DATABASE_URL");
+
+    fs::write(dir.join("record"), "not-for-the-log").unwrap();
+    for (missing, reason) in [
+        ("NULL9_MACHINE_NUMBER", "keeps a record of who is in charge"),
+        ("NULL9_SPARE_KEY", "Set NULL9_SPARE_KEY"),
+        ("NULL9_MACHINES", "Set NULL9_MACHINES"),
+        ("", "is not from this group of machines"),
+    ] {
+        let output = start(missing).await;
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("not-for-the-log"));
+        fails_with(output, reason);
+    }
+    fails_with(run(program(&[], &all[..1]), "").await, "Set NULL9_MACHINE_NUMBER");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
