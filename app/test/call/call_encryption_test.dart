@@ -446,6 +446,50 @@ void main() {
       expect(library.keys[('receiver', 3)], isNot(_key(7)));
     });
 
+    testReceiver('takes AV1 for a share, and never for a camera', (
+      tester,
+    ) async {
+      encryption.readCodec = (_) async => 'video/AV1';
+      watchAnn();
+      final share = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'watch:g',
+      );
+      await library.report('ok');
+      expect(encryption.isWorkingOn(share), isTrue);
+
+      await stop(tester, share, 'ann');
+      final camera = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'camera',
+        source: TrackSource.camera,
+      );
+      expect(library.keys[('receiver', 3)], _key(22));
+      receiver.decoded += 1;
+      await library.report('ok');
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 1;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(camera), isFalse);
+      // It is the format that keeps it closed.
+      encryption.readCodec = (_) async => 'video/VP8';
+      final other = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'camera',
+        source: TrackSource.camera,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 1;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(other), isTrue);
+    }, hasSounds: true);
+
     testReceiver('gives a whisper its own key, but only as a voice', (
       tester,
     ) async {

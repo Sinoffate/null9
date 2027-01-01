@@ -35,11 +35,11 @@ class MediaGate {
 
 enum _Check { waiting, confirmed, failed }
 
-/// Whether a codec such as `video/VP8` is one that we know gets encrypted. [played] has the
-/// newer formats of shares that this app plays, or nothing for those of this system.
-bool isAllowedCodec(String codec, {Set<ShareFormat>? played}) => {
+/// Whether a codec such as `video/VP8` is one that we know gets encrypted. [newer] has the
+/// newer formats that may pass too, which is only for shares that arrive.
+bool isAllowedCodec(String codec, {Set<ShareFormat> newer = const {}}) => {
   'audio/opus',
   'video/vp8',
   'video/h264',
-  for (final format in played ?? ShareFormat.playedHere) 'video/${format.name}',
+  for (final format in newer) 'video/${format.name}',
 }.contains(codec.toLowerCase());

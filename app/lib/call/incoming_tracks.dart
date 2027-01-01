@@ -10,6 +10,7 @@ import 'allowed_codecs.dart';
 import 'constant_bitrate.dart';
 import 'resending.dart';
 import 'steady_recording.dart';
+import 'share_support.dart';
 
 /// Sound or a picture from someone else. Only [isOpen] can switch it on.
 class IncomingTrack extends MediaStreamTrackNative {
@@ -118,7 +119,15 @@ class _Connection extends RTCPeerConnectionNative {
     Future<void> apply(String sdp) => super.setRemoteDescription(
       rtc.RTCSessionDescription(sdp, description.type),
     );
-    final named = withOwnNames(withAllowedCodecs(description.sdp ?? ''), _id);
+    // The server offers what we receive, and answers about what we send. The app itself never
+    // sends a newer format: the share part does, on a connection of its own.
+    final newer = description.type == 'offer'
+        ? ShareFormat.playedHere
+        : const <ShareFormat>{};
+    final named = withOwnNames(
+      withAllowedCodecs(description.sdp ?? '', newer: newer),
+      _id,
+    );
     if (description.type != 'offer') {
       final own = (await getLocalDescription())?.sdp ?? '';
       return apply(

@@ -8,11 +8,9 @@ import 'package:null9/call/share_support.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  final allowed = {
-    'opus',
-    'vp8',
-    'h264',
-    'rtx',
+  const sent = {'opus', 'vp8', 'h264', 'rtx'};
+  final received = {
+    ...sent,
     for (final format in ShareFormat.playedHere) format.name,
   };
 
@@ -59,7 +57,7 @@ void main() {
     await ours.setRemoteDescription(everything);
     final answer = await ours.createAnswer();
     expect(codecsIn(answer.sdp), containsAll(['opus', 'vp8', 'rtx']));
-    expect(allowed, containsAll(codecsIn(answer.sdp)));
+    expect(received, containsAll(codecsIn(answer.sdp)));
     await ours.setLocalDescription(answer);
     await other.setRemoteDescription(answer);
 
@@ -67,7 +65,7 @@ void main() {
     await addBoth(sender);
     final offer = await sender.createOffer();
     expect(codecsIn(offer.sdp), containsAll(['opus', 'vp8', 'rtx']));
-    expect(allowed, containsAll(codecsIn(offer.sdp)));
+    expect(sent, containsAll(codecsIn(offer.sdp)));
     await sender.setLocalDescription(offer);
   });
 

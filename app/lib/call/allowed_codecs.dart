@@ -1,4 +1,5 @@
 import 'media_gate.dart';
+import 'share_support.dart';
 
 /// Leaves only the codecs in [sdp], which describes a connection, that
 /// [isAllowedCodec] names, and the resending of their packets. The media library then
@@ -7,7 +8,9 @@ import 'media_gate.dart';
 /// A dishonest server may write it so that the media library reads it differently from
 /// us. So this keeps a codec only if a line in the usual form names it, and drops every
 /// other line about codecs.
-String withAllowedCodecs(String sdp) {
+///
+/// [newer] has the newer formats of shares that may arrive too.
+String withAllowedCodecs(String sdp, {Set<ShareFormat> newer = const {}}) {
   final parts = <List<String>>[[]];
   // As the media library splits them.
   for (final line in sdp.split(RegExp('[\r\n]+'))) {
@@ -16,11 +19,11 @@ String withAllowedCodecs(String sdp) {
   }
   return [
     ...parts.first,
-    for (final part in parts.skip(1)) ..._onlyAllowed(part),
+    for (final part in parts.skip(1)) ..._onlyAllowed(part, newer),
   ].map((line) => '$line\r\n').join();
 }
 
-Iterable<String> _onlyAllowed(List<String> part) {
+Iterable<String> _onlyAllowed(List<String> part, Set<ShareFormat> newer) {
   final heading = part.first.split(' ');
   final kind = switch (heading.first) {
     'm=audio' => 'audio',
@@ -42,7 +45,10 @@ Iterable<String> _onlyAllowed(List<String> part) {
     }
   }
   bool isAllowed(String number) => switch (names[number]?.toList()) {
-    [final name] => isAllowedCodec('$kind/${name.split('/').first}'),
+    [final name] => isAllowedCodec(
+      '$kind/${name.split('/').first}',
+      newer: newer,
+    ),
     _ => false,
   };
   bool isResending(String number) => switch ((

@@ -13,6 +13,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
+import 'share_support.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
 ///
@@ -503,14 +504,27 @@ class CallEncryption extends E2EEManager {
       Future.wait(
         publications.where(isWorkingOn).map((publication) async {
           final track = publication.track!;
-          if (!await _usesAllowedCodec(track)) _fail(publication, track);
+          if (!await _usesAllowedCodec(publication, track)) {
+            _fail(publication, track);
+          }
         }),
       );
 
-  Future<bool> _usesAllowedCodec(Track track) async {
+  /// Only a share that arrives may have a newer format.
+  Future<bool> _usesAllowedCodec(
+    TrackPublication publication,
+    Track track,
+  ) async {
+    final isWatched =
+        track is! LocalTrack &&
+        publication.source == TrackSource.screenShareVideo;
     try {
       final codec = await readCodec(track);
-      return codec != null && isAllowedCodec(codec);
+      return codec != null &&
+          isAllowedCodec(
+            codec,
+            newer: isWatched ? ShareFormat.playedHere : const {},
+          );
     } catch (_) {
       return false;
     }
@@ -662,7 +676,7 @@ class CallEncryption extends E2EEManager {
       case rtc.FrameCryptorState.FrameCryptorStateKeyRatcheted:
         break;
       case rtc.FrameCryptorState.FrameCryptorStateOk:
-        final isAllowed = await _usesAllowedCodec(track);
+        final isAllowed = await _usesAllowedCodec(publication, track);
         if (cryptor.lastReport != state) return;
         if (!isAllowed) {
           _fail(publication, track);

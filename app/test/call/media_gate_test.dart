@@ -84,17 +84,17 @@ void main() {
 
   test('only codecs that the kit encrypts are allowed', () {
     for (final codec in ['audio/opus', 'video/VP8', 'video/H264']) {
-      expect(isAllowedCodec(codec, played: {}), isTrue, reason: codec);
+      expect(isAllowedCodec(codec, newer: {}), isTrue, reason: codec);
     }
     for (final codec in ['video/AV1', 'video/VP9', 'video/H265', '', 'opus']) {
-      expect(isAllowedCodec(codec, played: {}), isFalse, reason: codec);
+      expect(isAllowedCodec(codec, newer: {}), isFalse, reason: codec);
     }
     const played = {ShareFormat.av1};
     for (final codec in ['video/AV1', 'video/av1', 'video/VP8']) {
-      expect(isAllowedCodec(codec, played: played), isTrue, reason: codec);
+      expect(isAllowedCodec(codec, newer: played), isTrue, reason: codec);
     }
     for (final codec in ['video/VP9', 'video/H265', 'audio/av1']) {
-      expect(isAllowedCodec(codec, played: played), isFalse, reason: codec);
+      expect(isAllowedCodec(codec, newer: played), isFalse, reason: codec);
     }
   });
 }
