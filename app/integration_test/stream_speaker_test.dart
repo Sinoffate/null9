@@ -45,11 +45,7 @@ Future<double> _heardOn(String speaker) async {
   await Future<void>.delayed(const Duration(milliseconds: 1300));
   recorder.kill();
   await recorded;
-  final all = Int16List.sublistView(
-    bytes.toBytes(),
-    0,
-    bytes.length ~/ 2 * 2,
-  );
+  final all = Int16List.sublistView(bytes.toBytes(), 0, bytes.length ~/ 2 * 2);
   // PulseAudio puts a speaker to sleep that nothing plays on.
   if (all.isEmpty) return 0;
   // The beginning can be silent while the recorder opens.
