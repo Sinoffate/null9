@@ -55,8 +55,6 @@ Future<Int16List> _record(String speaker) async {
 /// How high the tone goes in what [speaker] plays, where 1 is the highest.
 Future<double> _heardOn(String speaker) async {
   final sound = await _record(speaker);
-  // PulseAudio puts a speaker to sleep that nothing plays on.
-  if (sound.isEmpty) return 0;
   // The middle of short pieces, because a stream's sound can have a tiny gap on a busy
   // machine, and then the tone goes on a bit earlier or later.
   const length = 2400;
@@ -70,6 +68,8 @@ Future<double> _heardOn(String speaker) async {
     }
     pieces.add(2 * sqrt(sine * sine + cosine * cosine) / length / 32767);
   }
+  // PulseAudio puts a speaker to sleep that nothing plays on.
+  if (pieces.isEmpty) return 0;
   pieces.sort();
   return pieces[pieces.length ~/ 2];
 }
