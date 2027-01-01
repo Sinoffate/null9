@@ -496,7 +496,7 @@ async fn no_member_can_write_or_change_an_answer(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_what_a_person_wrote_can_be_pinned(db: PgPool) {
+async fn only_what_a_person_wrote_can_be_pinned_reported_or_copied(db: PgPool) {
     let h = home(db, Model::start().await).await;
     let asked = ask(&h.bob, &h.channel, "@ai hello?").await;
     let answer = answer_to(&h.bob, &asked).await;
@@ -504,8 +504,73 @@ async fn only_what_a_person_wrote_can_be_pinned(db: PgPool) {
     let line = page["messages"].as_array().unwrap().iter().find(|m| m["kind"] == "ai_allowed");
     for message in [&answer, line.unwrap()] {
         h.ann.put(&format!("{}/pin", path(message)), Value::Null).await.ok(409);
+        h.ann.put(&format!("{}/decision", path(message)), json!({ "line": "Yes" })).await.ok(409);
+        let task = json!({ "title": "Say yes", "message_id": message["id"] });
+        h.ann.post(&format!("/channels/{}/tasks", h.channel), task).await.ok(409);
+        let report = json!({ "message_id": message["id"], "reason": "other", "words": "Look" });
+        h.ann.post(&format!("/servers/{}/reports", h.id), report).await.ok(409);
     }
     h.ann.put(&format!("{}/pin", path(&asked)), Value::Null).await.ok(200);
+}
+
+#[sqlx::test]
+async fn people_can_reply_to_what_the_server_wrote(db: PgPool) {
+    let h = home(db, Model::start_silent().await).await;
+    let page = h.bob.get(&format!("/channels/{}/messages", h.channel)).await.ok(200);
+    let line = page["messages"].as_array().unwrap().iter().find(|m| m["kind"] == "ai_allowed");
+    let line = line.unwrap();
+    reply(&h.bob, &h.channel, line, "Nice").await;
+    assert_eq!(replies(&h.ann, line).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn a_question_is_nothing_else(db: PgPool) {
+    let h = home(db, Model::start_silent().await).await;
+    let messages = format!("/channels/{}/messages", h.channel);
+    let poll = json!({ "answers": ["Yes", "No"], "several": false, "minutes": 60 });
+    for (body, more) in [("", json!({ "roll": "2d6" })), ("@ai or not?", json!({ "poll": poll }))] {
+        let mut sent = question(body);
+        sent.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        h.bob.post_message(&h.channel, sent.clone()).await.ok(400);
+        // It was only refused for that.
+        sent.as_object_mut().unwrap().remove("ask_ai");
+        h.bob.post_message(&h.channel, sent).await.ok(201);
+    }
+    assert_eq!(h.model.times_asked(), 0);
+    let page = h.bob.get(&messages).await.ok(200);
+    assert!(page["messages"].as_array().unwrap().iter().all(|m| m["ai_question"].is_null()));
+}
+
+#[sqlx::test]
+async fn hiding_a_reported_message_deletes_the_answers_that_were_given_it(db: PgPool) {
+    let h = home(db, Model::start().await).await;
+    let asked = ask(&h.bob, &h.channel, "@ai hello?").await;
+    let answer = answer_to(&h.bob, &asked).await;
+    let cat = h.server.join(&h.ann, &h.id, "cat").await;
+    let report = json!({ "message_id": asked["id"], "reason": "other", "words": "Look" });
+    cat.post(&format!("/servers/{}/reports", h.id), report).await.ok(201);
+    let reports = h.ann.get(&format!("/servers/{}/reports", h.id)).await.ok(200);
+    let code = text(&reports["reports"][0]["code"]);
+    let hidden = format!("/servers/{}/reports/{code}/hidden", h.id);
+    h.ann.put(&hidden, Value::Null).await.ok(204);
+    assert_eq!(h.bob.get(&path(&answer)).await.ok(200)["deleted"], true);
+    // Showing it again brings no answer back.
+    h.ann.delete(&hidden).await.ok(204);
+    assert_eq!(h.bob.get(&path(&asked)).await.ok(200)["body"], "@ai hello?");
+    assert!(answers(&h.bob, &asked).await.is_empty());
+}
+
+#[sqlx::test]
+async fn a_lockdown_drops_what_waits(db: PgPool) {
+    let h = home(db, Model::start_silent().await).await;
+    let asked = ask(&h.bob, &h.channel, "@ai hello?").await;
+    h.model.is_asked(1).await;
+    let body = json!({ "minutes": 60, "read_only": true });
+    h.ann.post(&format!("/servers/{}/lockdown", h.id), body).await.ok(201);
+    h.bob.post_message(&h.channel, question("@ai more?")).await.ok(403);
+    h.model.answer();
+    waits_for_state(&h.bob, &asked, "dropped").await;
+    assert!(answers(&h.bob, &asked).await.is_empty());
 }
 
 #[sqlx::test]

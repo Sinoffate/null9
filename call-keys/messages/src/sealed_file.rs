@@ -1,6 +1,7 @@
-//! Seals files on the device before the server gets them, piece by piece, in version 1 of the
-//! sealed form in `docs/direct-message-interface.md`. The cryptography is that of the
-//! libraries `aead-stream` and `aes-gcm`.
+//! Seals files on the device before the server gets them, piece by piece, in the sealed form
+//! in `docs/direct-message-interface.md`: version 1 with a key of its own for each file, and
+//! version 2 for the locked backup. The cryptography is that of the libraries `aead-stream`
+//! and `aes-gcm`.
 
 use aead_stream::{DecryptorBE32, EncryptorBE32, Nonce, StreamBE32};
 use aes_gcm::{Aes256Gcm, Key};
@@ -8,15 +9,24 @@ use openmls_rust_crypto::RustCrypto;
 use openmls_traits::random::OpenMlsRand as _;
 use zeroize::Zeroizing;
 
-use crate::error::{Error, Result};
+use crate::{
+    backup_code::{BackupKey, SALT, Use},
+    error::{Error, Result},
+};
 
 const VERSION: u8 = 1;
+const BACKUP_VERSION: u8 = 2;
 const PIECE: usize = 65_536;
 const TAG: usize = 16;
 
 /// Always zero, which is safe only because no key seals two files.
 fn nonce() -> Nonce<Aes256Gcm, StreamBE32<Aes256Gcm>> {
     Default::default()
+}
+
+/// New random bytes from the system.
+pub(crate) fn random<const N: usize>() -> Result<[u8; N]> {
+    RustCrypto::default().random_array().map_err(|_| Error::Internal)
 }
 
 /// How large a file is once it was sealed.
@@ -32,15 +42,26 @@ pub struct Sealer {
     stream: EncryptorBE32<Aes256Gcm>,
     /// Not sealed yet, because it may be the end.
     rest: Zeroizing<Vec<u8>>,
-    has_begun: bool,
+    /// What stands before the first piece, until it was written.
+    front: Vec<u8>,
 }
 
 impl Sealer {
     pub fn new() -> Result<Self> {
-        let random = RustCrypto::default().random_array().map_err(|_| Error::Internal)?;
-        let key = Zeroizing::new(random);
+        Ok(Self::with(Zeroizing::new(random()?), vec![VERSION]))
+    }
+
+    /// For the locked backup. The key is a new one here too, because it is made with new
+    /// random bytes each time.
+    pub(crate) fn for_backup(key: &BackupKey, what: Use) -> Result<Self> {
+        let salt: [u8; SALT] = random()?;
+        let front = [&[BACKUP_VERSION], &salt[..]].concat();
+        Ok(Self::with(key.derive(what, &salt)?, front))
+    }
+
+    fn with(key: Zeroizing<[u8; 32]>, front: Vec<u8>) -> Self {
         let stream = EncryptorBE32::new(<&Key<Aes256Gcm>>::from(&*key), &nonce());
-        Ok(Self { key, stream, rest: Zeroizing::default(), has_begun: false })
+        Self { key, stream, rest: Zeroizing::default(), front }
     }
 
     /// Goes into the message, and nowhere else.
@@ -48,13 +69,9 @@ impl Sealer {
         &*self.key
     }
 
-    fn begin(&mut self) -> Vec<u8> {
-        if std::mem::replace(&mut self.has_begun, true) { vec![] } else { vec![VERSION] }
-    }
-
     /// Takes the next bytes of the file, and returns what is sealed by now.
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
-        let mut sealed = self.begin();
+        let mut sealed = std::mem::take(&mut self.front);
         self.rest.extend_from_slice(bytes);
         let full = self.rest.len().saturating_sub(1) / PIECE * PIECE;
         for piece in self.rest[..full].chunks(PIECE) {
@@ -66,7 +83,7 @@ impl Sealer {
 
     /// Seals the end of the file.
     pub fn finish(mut self) -> Result<Vec<u8>> {
-        let mut sealed = self.begin();
+        let mut sealed = std::mem::take(&mut self.front);
         let last = self.stream.encrypt_last(self.rest.as_slice()).map_err(|_| Error::TooLarge)?;
         sealed.extend(last);
         Ok(sealed)
@@ -77,46 +94,74 @@ impl Sealer {
 /// [`Opener::finish`] was fine.
 pub struct Opener {
     /// `None` after something was wrong.
-    stream: Option<DecryptorBE32<Aes256Gcm>>,
+    state: Option<State>,
     rest: Vec<u8>,
-    has_begun: bool,
+}
+
+type Stream = DecryptorBE32<Aes256Gcm>;
+
+enum State {
+    /// The version still has to come.
+    Key(Stream),
+    /// The version still has to come, and the random bytes that make the key.
+    Backup(BackupKey, Use),
+    Open(Stream),
+}
+
+fn stream(key: &[u8]) -> Result<Stream> {
+    let key = <&Key<Aes256Gcm>>::try_from(key).map_err(|_| Error::Damaged)?;
+    Ok(DecryptorBE32::new(key, &nonce()))
 }
 
 impl Opener {
     pub fn new(key: &[u8]) -> Result<Self> {
-        let key = <&Key<Aes256Gcm>>::try_from(key).map_err(|_| Error::Damaged)?;
-        let stream = Some(DecryptorBE32::new(key, &nonce()));
-        Ok(Self { stream, rest: vec![], has_begun: false })
+        Ok(Self { state: Some(State::Key(stream(key)?)), rest: vec![] })
+    }
+
+    pub(crate) fn for_backup(key: &BackupKey, what: Use) -> Self {
+        Self { state: Some(State::Backup(key.clone(), what)), rest: vec![] }
     }
 
     /// Takes the next sealed bytes, and returns what could be checked by now.
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
         // Stays broken unless all of this goes well.
-        let mut stream = self.stream.take().ok_or(Error::Damaged)?;
-        let mut bytes = bytes;
-        if !self.has_begun
-            && let Some((version, others)) = bytes.split_first()
-        {
-            if *version != VERSION {
+        let state = self.state.take().ok_or(Error::Damaged)?;
+        self.rest.extend_from_slice(bytes);
+        let version = self.rest.first().copied();
+        let mut open = match state {
+            State::Open(stream) => stream,
+            State::Key(_) if version.is_some_and(|version| version != VERSION) => {
                 return Err(Error::Damaged);
             }
-            self.has_begun = true;
-            bytes = others;
-        }
-        self.rest.extend_from_slice(bytes);
+            State::Backup(..) if version.is_some_and(|version| version != BACKUP_VERSION) => {
+                return Err(Error::Damaged);
+            }
+            State::Key(stream) if version.is_some() => {
+                self.rest.drain(..1);
+                stream
+            }
+            State::Backup(key, what) if self.rest.len() > SALT => {
+                let front: Vec<u8> = self.rest.drain(..=SALT).collect();
+                stream(&*key.derive(what, &front[1..])?)?
+            }
+            state => {
+                self.state = Some(state);
+                return Ok(vec![]);
+            }
+        };
         let full = self.rest.len().saturating_sub(1) / (PIECE + TAG) * (PIECE + TAG);
         let mut file = Vec::with_capacity(full);
         for piece in self.rest[..full].chunks(PIECE + TAG) {
-            file.extend(stream.decrypt_next(piece).map_err(|_| Error::Damaged)?);
+            file.extend(open.decrypt_next(piece).map_err(|_| Error::Damaged)?);
         }
         self.rest.drain(..full);
-        self.stream = Some(stream);
+        self.state = Some(State::Open(open));
         Ok(file)
     }
 
     /// Checks that this was the end of the file, and returns the last of it.
     pub fn finish(self) -> Result<Vec<u8>> {
-        let stream = self.stream.ok_or(Error::Damaged)?;
+        let Some(State::Open(stream)) = self.state else { return Err(Error::Damaged) };
         stream.decrypt_last(self.rest.as_slice()).map_err(|_| Error::Damaged)
     }
 }

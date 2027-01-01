@@ -94,6 +94,11 @@ class _CapturePreviewState extends State<CapturePreview> {
   };
 }
 
+/// Shows all of someone's share, whatever its shape. One from a phone is usually upright, and
+/// turns with the phone.
+Widget wholePicture(VideoTrack track) =>
+    VideoTrackRenderer(track, fit: VideoViewFit.contain);
+
 /// Shows the small pictures of the share part. It makes them only while someone listens.
 class PartPreview extends StatefulWidget {
   const PartPreview({super.key, required this.pictures, required this.onSize});

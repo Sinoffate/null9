@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../files/file_source.dart';
 import '../files/outgoing_file.dart';
 import '../theme/look.dart';
 import '../theme/theme_file.dart';
@@ -27,12 +28,12 @@ final _loaded = Expando<Map<String, Look>>();
 const _mostLoaded = 20;
 
 /// A theme that is here already, or null.
-Look? loadedTheme(Null9Api api, String id) => _loaded[api]?[id];
+Look? loadedTheme(FileSource api, String id) => _loaded[api]?[id];
 
 /// Loads a shared theme with [read], and keeps it under [id]. Throws an [ApiException] or
 /// a [ThemeFileException].
 Future<Look> loadTheme(
-  Null9Api api,
+  FileSource api,
   String id,
   Future<List<int>> Function() read,
 ) async {
@@ -42,7 +43,7 @@ Future<Look> loadTheme(
 }
 
 /// So that [theme] does not have to load.
-void keepLoadedTheme(Null9Api api, String id, Look theme) {
+void keepLoadedTheme(FileSource api, String id, Look theme) {
   final all = _loaded[api] ??= {};
   if (all.length >= _mostLoaded) all.remove(all.keys.first);
   all[id] = theme;
