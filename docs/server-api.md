@@ -2805,6 +2805,35 @@ when there is none.
   second it closes every such room that has no running check, also after a restart.
 - It is `503` when 10 checks run on the whole server, or LiveKit can't be reached.
 
+### Checking the setup
+
+These let the app of a host find out whether others can reach the server. Only accounts that may create
+servers can use them.
+
+| Request | Answer |
+| --- | --- |
+| `GET /me/setup-check` | `from` and `in_calls` |
+| `POST /me/setup-check` | `call` and `seconds` |
+| `POST /me/setup-check/upload` | Up to 10 MB (10,000,000 bytes) |
+| `DELETE /me/setup-check` | `204`, also when there is none |
+
+- **`from`** says how the server sees the device. `outside`; `same_house` for a private address, or one that the name of the
+  server leads to (with IPv6, the same /64); `tailscale`; or `shared_address`, when the name leads only to addresses that
+  providers share between customers. The app never gets the address itself.
+- **`in_calls`** is how many people are in calls on the whole server, so that the app can ask before it uses the whole upload.
+- **`call`** is a private room, with `url`, `room`, `send_token` and `hear_token`. It is `null` if the media server doesn't answer,
+  and then the app can still check the rest. The name of the room is random and starts with `setup-check:`. It holds two
+  connections at most, and the identities are `<user id>:<session id>:setup:send` and `:setup:hear`.
+- Neither token may send sound or a picture. `send_token` may only send data, and the app sends random bytes. The other
+  end counts them. The app tries one way at a time by leaving out the addresses for the other one. The call that the person is in stays as it is.
+- **The upload** is random bytes, once for each check, for 8 seconds at most. Without a check it is `409`.
+- A device has one check at a time. It ends after `seconds`, and when someone signs out. Once a second the server closes every such
+  room that has no running check.
+- Checks are limited for the whole server together. With `429`, `wait_seconds` in the error says how long to wait.
+
+An app finds the rest by itself: it reads the certificate, asks `/live-check` outside of the API whether live connections get through, and
+asks port 3478 for its own address.
+
 ### Moderating a call
 
 | Request | Body | Needs |
@@ -4064,6 +4093,7 @@ nobody else, not even the person themselves:
 | Whisper messages from one device | 200, then 5 a second |
 | Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
 | Sound checks by one person | 10, then one every 30 seconds |
+| Checks of the setup by all hosts together | 3, then one every 2 minutes |
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |

@@ -19,6 +19,7 @@ import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
 import 'package:null9/predictions/prediction.dart';
+import 'package:null9/setup_check/findings.dart' show Certificate, Origin;
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
@@ -1956,6 +1957,53 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   Future<void> endSoundCheck() async => _check('end the sound check');
+
+  /// Null as on an old server.
+  ({Origin origin, int inCalls})? setup = (origin: Origin.outside, inCalls: 0);
+  ({Certificate? certificate, bool? passesLive}) front = (
+    certificate: (from: DateTime(2027, 1, 1), until: DateTime(2100, 3, 12)),
+    passesLive: true,
+  );
+
+  /// Null while the part of the server for calls doesn't answer.
+  CheckPlace? setupPlace = const CheckPlace(
+    server: 'wss://calls.example.org',
+    sendToken: 'send',
+    hearToken: 'hear',
+  );
+
+  /// What the server sends of the upload, in parts.
+  List<int> setupUpload = const [];
+
+  @override
+  Future<({Origin origin, int inCalls})?> lookAtSetup() async {
+    _check('look at the setup');
+    return setup;
+  }
+
+  @override
+  Future<({Certificate? certificate, bool? passesLive})> lookAtFront() async {
+    _check('look at the front');
+    return front;
+  }
+
+  @override
+  Future<CheckPlace?> startSetupCheck() async {
+    _check('start a setup check');
+    return setupPlace;
+  }
+
+  @override
+  Future<void> endSetupCheck() async => _check('end the setup check');
+
+  @override
+  Future<void> receiveSetupUpload(
+    void Function(int bytes) onBytes, {
+    required Future<void> stopped,
+  }) async {
+    _check('receive the upload');
+    setupUpload.forEach(onBytes);
+  }
 
   @override
   Future<void> testUpload(

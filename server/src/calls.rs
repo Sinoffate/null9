@@ -774,6 +774,34 @@ pub fn check_token(
     media::sign(config, &grant)
 }
 
+/// A token for one of the two connections of a check of the setup. Neither may send sound or a
+/// picture. One sends a few random bytes, and the other tells its app that they arrived.
+pub fn setup_token(
+    config: &CallConfig,
+    room: &str,
+    (user, session): (Uuid, Uuid),
+    sends: bool,
+) -> Result<String> {
+    let now = get_current_timestamp();
+    let ending = if sends { "send" } else { "hear" };
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: format!("{user}:{session}:setup:{ending}"),
+        nbf: now,
+        exp: now + CHECK_SECONDS,
+        name: String::new(),
+        video: Video {
+            room: room.to_owned(),
+            room_join: true,
+            can_subscribe: !sends,
+            can_publish: false,
+            can_publish_data: sends,
+            can_publish_sources: Vec::new(),
+        },
+    };
+    media::sign(config, &grant)
+}
+
 /// How long a stream may go on after a restart of this server before its app has started a
 /// new group.
 const START_AGAIN: Duration = Duration::from_secs(30);

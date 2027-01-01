@@ -5,6 +5,7 @@ import '../gifs/gifs_page.dart';
 import '../health/health_page.dart';
 import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
+import '../setup_check/setup_page.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../updates/server_updates.dart';
@@ -66,6 +67,7 @@ extension ServerSettings on Session {
 /// Whether [place] is found under [part] of the list.
 bool _isIn(ServerPlace part, ServerPlace? place) => switch (place) {
   WhyPlace() || PreviewPlace() => part is ChannelsPlace,
+  SetupPlace() => part is HealthPlace,
   null => false,
   _ => part.runtimeType == place.runtimeType,
 };
@@ -148,7 +150,13 @@ class ServerSettingsView extends StatelessWidget {
   final ServerPlace place;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
+  Widget build(BuildContext context) =>
+      place is SetupPlace && session.mayOpen(place)
+      // It has buttons that stay at the bottom of a phone.
+      ? SetupPage(key: ValueKey(session.serverId), session: session)
+      : _scrolling(context);
+
+  Widget _scrolling(BuildContext context) => SingleChildScrollView(
     // Another part starts at its top.
     key: ValueKey((
       session.serverId,
@@ -201,6 +209,8 @@ class ServerSettingsView extends StatelessWidget {
                 showsWeek: showsWeek,
               ),
               UpdatesPlace() => ServerUpdatesPage(session: session),
+              // Shown above.
+              SetupPlace() => const SizedBox.shrink(),
             },
     ),
   );

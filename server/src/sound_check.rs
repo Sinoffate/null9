@@ -29,27 +29,46 @@ const AT_ONCE: usize = 10;
 struct Check {
     room: String,
     started: Instant,
+    /// Whether it had what [`Running::measure`] allows once.
+    is_measured: bool,
 }
 
-/// The checks that go on at this moment, by session. A device has one at most.
-#[derive(Default)]
-pub struct Running(Mutex<HashMap<Uuid, Check>>);
+/// The checks of one kind that go on at this moment, by session. A device has one at most.
+pub struct Running {
+    /// What the names of their rooms start with.
+    prefix: &'static str,
+    longest: Duration,
+    /// What someone hears when too many others run one.
+    busy: &'static str,
+    checks: Mutex<HashMap<Uuid, Check>>,
+}
+
+impl Default for Running {
+    fn default() -> Self {
+        Self::new(ROOM_PREFIX, LONGEST, "Others are checking their sound. Try again.")
+    }
+}
 
 impl Running {
+    pub fn new(prefix: &'static str, longest: Duration, busy: &'static str) -> Self {
+        Self { prefix, longest, busy, checks: Mutex::default() }
+    }
+
     fn checks(&self) -> MutexGuard<'_, HashMap<Uuid, Check>> {
-        let mut checks = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        checks.retain(|_, check| check.started.elapsed() < LONGEST);
+        let mut checks = self.checks.lock().unwrap_or_else(|e| e.into_inner());
+        checks.retain(|_, check| check.started.elapsed() < self.longest);
         checks
     }
 
     /// Takes the place of an older one of the same device, whose app may have crashed.
-    fn start(&self, session: Uuid) -> Result<String> {
+    pub fn start(&self, session: Uuid) -> Result<String> {
         let mut checks = self.checks();
         if checks.len() >= AT_ONCE && !checks.contains_key(&session) {
-            return Err(Error::Unavailable("Others are checking their sound. Try again."));
+            return Err(Error::Unavailable(self.busy));
         }
-        let room = format!("{ROOM_PREFIX}{}", Uuid::new_v4().simple());
-        checks.insert(session, Check { room: room.clone(), started: Instant::now() });
+        let room = format!("{}{}", self.prefix, Uuid::new_v4().simple());
+        let check = Check { room: room.clone(), started: Instant::now(), is_measured: false };
+        checks.insert(session, check);
         Ok(room)
     }
 
@@ -59,11 +78,17 @@ impl Running {
     }
 
     /// Ends this check, unless a newer one of the device has taken its place.
-    fn give_up(&self, session: Uuid, room: &str) {
+    pub fn give_up(&self, session: Uuid, room: &str) {
         let mut checks = self.checks();
         if checks.get(&session).is_some_and(|check| check.room == room) {
             checks.remove(&session);
         }
+    }
+
+    /// Says yes once for each check.
+    pub fn measure(&self, session: Uuid) -> bool {
+        let mut checks = self.checks();
+        checks.get_mut(&session).is_some_and(|c| !std::mem::replace(&mut c.is_measured, true))
     }
 
     pub fn is_running(&self, session: Uuid) -> bool {
@@ -93,7 +118,7 @@ pub async fn start(State(app): State<App>, caller: Caller) -> Result<Json<Starte
     let opened = async {
         // From now on `calls::find_fixes` keeps it closed.
         calls::close_microphone(media, device).await?;
-        media.make_room(&room, 2).await
+        media.make_room(&room, 2, Duration::from_secs(1)).await
     };
     if let Err(error) = opened.await {
         app.sound_checks.give_up(device.1, &room);
@@ -120,19 +145,25 @@ pub async fn stop(State(app): State<App>, caller: Caller) -> StatusCode {
     StatusCode::NO_CONTENT
 }
 
-/// Closes the rooms in `open` that have no check. Runs every second, so it also closes what an
+/// Closes the rooms in `open` that have no check of either kind. Runs every second, so it also closes what an
 /// earlier run of this server left behind, and what an old token opened again.
 pub async fn tidy(app: &App, media: &Media, open: &[String]) -> Result<()> {
-    let sessions: Vec<Uuid> = app.sound_checks.checks().keys().copied().collect();
+    let kinds = [&app.sound_checks, &app.setup_checks];
+    let sessions: Vec<Uuid> =
+        kinds.iter().flat_map(|k| k.checks().keys().copied().collect::<Vec<_>>()).collect();
     if !sessions.is_empty() {
         let mut db = app.db.acquire().await?;
         let signed_in = signed_in(&mut db, &sessions).await?;
         for gone in sessions.iter().filter(|session| !signed_in.contains(session)) {
-            app.sound_checks.end(*gone);
+            for kind in kinds {
+                kind.end(*gone);
+            }
         }
     }
-    let running: HashSet<String> =
-        app.sound_checks.checks().values().map(|check| check.room.clone()).collect();
+    let mut running = HashSet::new();
+    for kind in kinds {
+        running.extend(kind.checks().values().map(|check| check.room.clone()));
+    }
     for room in open.iter().filter(|room| !running.contains(*room)) {
         media.delete_room(room).await?;
     }
@@ -158,7 +189,7 @@ mod tests {
         let device = Uuid::new_v4();
         running.start(device).unwrap();
         assert!(running.is_running(device));
-        running.0.lock().unwrap().get_mut(&device).unwrap().started -= LONGEST;
+        running.checks.lock().unwrap().get_mut(&device).unwrap().started -= LONGEST;
         assert!(!running.is_running(device));
         assert_eq!(running.end(device), None);
     }

@@ -7,6 +7,7 @@ import '../api/null9_api.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
+import '../setup_check/setup_page.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'health_card.dart';
@@ -45,6 +46,9 @@ class _HealthPageState extends State<HealthPage> {
   DateTime? _rowsAt;
   ApiException? _problem;
 
+  /// The numbers are still tried out. The check of the setup is there for every host.
+  bool get _showsNumbers => widget.session.triesLater;
+
   @override
   void initState() {
     super.initState();
@@ -66,7 +70,7 @@ class _HealthPageState extends State<HealthPage> {
   }
 
   Future<void> _load() async {
-    if (_isLoading) return;
+    if (_isLoading || !_showsNumbers) return;
     _isLoading = true;
     final api = widget.session.api;
     try {
@@ -102,6 +106,7 @@ class _HealthPageState extends State<HealthPage> {
   );
 
   List<Widget> _content(BuildContext context) {
+    if (!_showsNumbers) return const [SetupCard()];
     final problem = _problem;
     if (problem?.problem == ApiProblem.forbidden) {
       return const [
@@ -113,7 +118,7 @@ class _HealthPageState extends State<HealthPage> {
       ];
     }
     if (!_hasAnswer && problem?.problem == ApiProblem.notReady) {
-      return const [_FirstLook()];
+      return const [_FirstLook(), SetupCard()];
     }
     final health = _health;
     return [
@@ -135,6 +140,8 @@ class _HealthPageState extends State<HealthPage> {
         )
       else if (problem == null)
         const Text('Loading…'),
+      if (!widget.showsWeek && (_hasAnswer || problem != null))
+        const SetupCard(),
     ];
   }
 

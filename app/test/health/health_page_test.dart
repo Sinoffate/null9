@@ -53,7 +53,10 @@ void main() {
     await other.open(tester);
     await tapOn(tester, find.text('Server settings'));
     expect(find.text('Updates'), findsOneWidget);
-    expect(find.text('Health'), findsNothing);
+    await tapOn(tester, settingsPage('Health'));
+    // Without the switch, it only leads to the check of the setup.
+    expect(find.text('How people reach it'), findsOneWidget);
+    expect(find.text('Memory'), findsNothing);
 
     final member = OpenApp();
     member.settings

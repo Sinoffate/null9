@@ -282,6 +282,10 @@ The first version of the app, for testing calls between a few people.
   others would. Null9 then says in one sentence what is wrong and what to do. Nobody in the call
   hears you meanwhile, and the server can't listen. The person who runs the server has to update
   it first. Without that, your voice only goes around in your own device.
+- If you run a server, find out whether others can reach it: open the server's settings, then Health,
+  and press "Check my setup". It tries the address, the certificate, a short test call over each port
+  and your upload, and says what is missing and what to do. It tells most on a phone with Wi-Fi
+  turned off. The server has to be updated first.
 - As the owner or an administrator of a server, see the ping and packet loss of everyone in a
   call: below their name in the call, and behind a right click in the list of channels. A sign
   there marks a bad connection. Their app has to be new enough too, and the person who runs the

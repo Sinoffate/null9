@@ -476,13 +476,13 @@ fn network(routes: &str, devices: &str) -> Option<Bytes> {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
-struct InCalls {
-    people: i32,
+pub struct InCalls {
+    pub people: i32,
     streams: i32,
 }
 
 impl InCalls {
-    fn count(present: &Everywhere) -> Self {
+    pub fn count(present: &Everywhere) -> Self {
         let mut found = Self::default();
         for server in present.values() {
             let (people, streams) = server.count_in_calls();

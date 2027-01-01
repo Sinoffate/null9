@@ -24,6 +24,20 @@ impl<K: Hash + Eq> Bucket<K> {
         self.take_many(key, 1.0)
     }
 
+    /// Like [`Self::take`], and says how long it takes until there is one again.
+    fn take_or_wait(&self, key: K) -> Result<()>
+    where
+        K: Clone,
+    {
+        self.take(key.clone()).map_err(|_| {
+            let uses = self.uses.lock().unwrap_or_else(|e| e.into_inner());
+            let left = uses
+                .get(&key)
+                .map_or(0.0, |(left, at)| left + at.elapsed().as_secs_f64() * self.per_second);
+            Error::Wait(((1.0 - left).max(0.0) / self.per_second).ceil() as i32)
+        })
+    }
+
     /// Takes nothing at all when there is not enough left.
     fn take_many(&self, key: K, amount: f64) -> Result<()> {
         let now = Instant::now();
@@ -122,6 +136,7 @@ pub struct Limits {
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
     sound_checks: Bucket<Uuid>,
+    setup_checks: Bucket<()>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -207,6 +222,8 @@ impl Default for Limits {
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
             sound_checks: Bucket::new(10.0, 1.0 / 30.0),
+            // Each sends 10 MB at most, so this is one of 0.7 Mbit/s in the long run.
+            setup_checks: Bucket::new(3.0, 1.0 / 120.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -534,6 +551,11 @@ impl Limits {
 
     pub fn sound_check(&self, user: Uuid) -> Result<()> {
         self.sound_checks.take(user)
+    }
+
+    /// For the whole server, because each check takes its whole upload for a moment.
+    pub fn setup_check(&self) -> Result<()> {
+        self.setup_checks.take_or_wait(())
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

@@ -295,7 +295,7 @@ The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad"
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, and whether game news is on |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: "Check my setup", which is there without the switch for later features, the host's own AI, and whether game news is on |
 
 ## In the other interfaces
 

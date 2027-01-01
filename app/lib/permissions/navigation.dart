@@ -84,6 +84,11 @@ class HealthPlace extends ServerPlace {
   final bool showsWeek;
 }
 
+/// Whether others can reach the server, for the people who run it. It is a part of its health.
+class SetupPlace extends ServerPlace {
+  const SetupPlace();
+}
+
 /// Which version the server runs, for the people who run it.
 class UpdatesPlace extends ServerPlace {
   const UpdatesPlace();
@@ -175,8 +180,10 @@ extension Openable on Session {
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
     // No role gives this: it is about the installation and every server on it.
-    UpdatesPlace() => account.isAdmin,
-    HealthPlace() => account.isAdmin && triesLater,
+    UpdatesPlace() || SetupPlace() => account.isAdmin,
+    // The page itself leaves out what is still tried.
+    HealthPlace(:final showsWeek) =>
+      account.isAdmin && (triesLater || !showsWeek),
     ChannelsPlace() => manageablePlaces.isNotEmpty,
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
@@ -194,6 +201,7 @@ extension Openable on Session {
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
+    SetupPlace() => 'Check my setup',
     UpdatesPlace() => 'Updates',
   };
 
@@ -215,6 +223,7 @@ extension Openable on Session {
           'on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
     ReportsPlace() => "You don't see who sent a report.",
+    SetupPlace() => '',
     HealthPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>

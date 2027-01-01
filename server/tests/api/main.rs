@@ -68,6 +68,7 @@ mod security_keys;
 mod seerr;
 mod server_log;
 mod setup;
+mod setup_check;
 mod shares;
 mod slow_mode;
 mod sound;

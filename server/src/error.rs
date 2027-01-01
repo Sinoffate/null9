@@ -37,6 +37,8 @@ pub enum Error {
     /// A refusal that an app acts on by its code: that code, and the text for people.
     Refused(StatusCode, &'static str, &'static str),
     TooManyRequests,
+    /// The same, with how many seconds are left.
+    Wait(i32),
     /// How many seconds the person still has to wait in this channel.
     SlowMode(i32),
     /// Which answers in a form were refused.
@@ -98,6 +100,14 @@ impl IntoResponse for Error {
                 "too_many_requests",
                 "Too many requests. Wait a moment and try again.".into(),
             ),
+            Error::Wait(wait) => {
+                wait_seconds = Some(wait);
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "too_many_requests",
+                    "Too many requests. Wait a moment and try again.".into(),
+                )
+            }
             // With a code of its own, because apps send again by themselves after
             // `too_many_requests`.
             Error::SlowMode(wait) => {
