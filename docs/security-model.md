@@ -374,6 +374,8 @@ own microphone, on their device.
 - Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
   else learns of the hint.
 - It never opens the microphone or changes how loud it is.
+- The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
+  does so also when the hint is switched off, because the person started the check.
 
 ## Text files
 
