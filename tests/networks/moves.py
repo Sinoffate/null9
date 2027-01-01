@@ -155,8 +155,11 @@ def servers(folder, system, null9_server):
                "certificate": (folder / "tls.crt").read_text()}, password
 
 
-def measure(stays, moves, whispers, began, new, watched):
-    """What one move did that began then, and was done at `new`."""
+def measure(stays, moves, whispers, began, new, watched, silent=False):
+    """What one move did that began then, and was done at `new`.
+
+    A phone has no speech in its microphone, so there are more than 400 ms between two
+    packets from it."""
     end = new + watched * 1000
     sounds = {
         "others hear them": (stays, "whisper" if whispers else "voice"),
@@ -166,7 +169,8 @@ def measure(stays, moves, whispers, began, new, watched):
     result = {}
     for name, (app, what) in sounds.items():
         said = list(app.said)
-        found = gaps.gaps(gaps.arrivals(said, what), began, end)
+        short = gaps.SILENT if silent and app is stays else gaps.SHORT
+        found = gaps.gaps(gaps.arrivals(said, what), began, end, short)
         result[name] = {
             "gap": sum(b - a for a, b in found),
             "back": max(0, max((b for _, b in found), default=new) - new),
@@ -273,13 +277,14 @@ def main():
                     for turn in range(options.moves * 2):
                         to = ("mobile", "wifi")[turn % 2]
                         quiet = round(time.time() * 1000)
-                        before = measure(stays, moves, options.whispers, quiet - 8000, quiet, 0)
+                        before = measure(stays, moves, options.whispers, quiet - 8000, quiet, 0,
+                                         bool(options.phone))
                         began, new = move(system, to, options)
                         time.sleep(options.watch + 1)
                         result = {
                             "to": to,
                             **measure(stays, moves, options.whispers, round(began * 1000),
-                                      round(new * 1000), options.watch),
+                                      round(new * 1000), options.watch, bool(options.phone)),
                             "before": max(before[one]["gap"] for one in
                                           ("others hear them", "they hear others", "stream")),
                         }

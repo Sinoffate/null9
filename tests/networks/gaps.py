@@ -4,6 +4,8 @@ from bisect import bisect_right
 
 # In milliseconds. Between words there are gaps nearly as long when nothing changes.
 SHORT = 400
+# Without a sound in the microphone, something arrives only every 400 ms.
+SILENT = 600
 
 
 def arrivals(said, what):
@@ -18,13 +20,13 @@ def arrivals(said, what):
     return times
 
 
-def gaps(times, start, end):
-    """Every gap longer than SHORT in that time, as its beginning and end."""
+def gaps(times, start, end, short=SHORT):
+    """Every gap longer than `short` in that time, as its beginning and end."""
     first = bisect_right(times, start) - 1
     seen = times[max(first, 0):bisect_right(times, end)] + [end]
     if first < 0:
         seen.insert(0, start)
-    return [(a, b) for a, b in zip(seen, seen[1:]) if b - a > SHORT]
+    return [(a, b) for a, b in zip(seen, seen[1:]) if b - a > short]
 
 
 def value_at(said, what, when):

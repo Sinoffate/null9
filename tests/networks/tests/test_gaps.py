@@ -10,6 +10,10 @@ class GapsTest(unittest.TestCase):
         self.assertEqual(gaps.gaps(times, 1990, 8000), [(1960, 5000)])
         self.assertEqual(gaps.gaps(times, 5000, 8000), [])
 
+    def test_silence_is_no_gap(self):
+        times = [*range(0, 4000, 410), *range(7000, 9000, 410)]
+        self.assertEqual(gaps.gaps(times, 1000, 8000, gaps.SILENT), [(3690, 7000)])
+
     def test_still_gone_at_the_end(self):
         self.assertEqual(gaps.gaps([100, 200], 150, 9000), [(200, 9000)])
         self.assertEqual(gaps.gaps([], 150, 9000), [(150, 9000)])
