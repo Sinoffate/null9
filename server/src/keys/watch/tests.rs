@@ -137,6 +137,7 @@ impl World {
         let name = reference(&package);
         self.apps.insert(device, app);
         let line = self.line(device);
+        let package = (package, Formats::default());
         self.watching.ask(line, device, group, package, self.limit, self.now)?;
         self.deliver();
         Ok(name)

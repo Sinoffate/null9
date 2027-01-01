@@ -126,6 +126,8 @@ class _SoundPageState extends State<SoundPage> {
             onChanged: voice.change,
             microphones: voice.calls.microphones,
             speakers: voice.calls.speakers,
+            canSplitSpeakers:
+                widget.settings.triesLater && voice.calls.canSplitSpeakers,
             test: voice.test,
             callLevel: _level,
             isForMusic: _isForMusic,

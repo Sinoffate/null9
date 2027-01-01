@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/share_check/share_picks.dart';
 import 'package:null9/state/settings.dart';
@@ -18,6 +19,7 @@ void main() {
     SharePicks(size: (width: 2560, height: 1440), frameRate: 144),
     SharePicks(size: (width: null, height: 1234)),
     SharePicks(size: fullSize, frameRate: 75),
+    SharePicks(format: ShareFormat.h265),
   ]) {
     test('come back after a restart: $picks', () async {
       final store = FakeSettingsStore();
@@ -35,6 +37,7 @@ void main() {
       aim: ShareAim.detail,
       size: fullSize,
       frameRate: 60,
+      format: ShareFormat.av1,
     ).save(settings);
     const SharePicks().save(settings);
     expect(SharePicks.load(settings), const SharePicks());
@@ -46,7 +49,8 @@ void main() {
       final settings = Settings(FakeSettingsStore())
         ..setChoice('share.aim', 'speed')
         ..setChoice('share.size', size)
-        ..setChoice('share.frame_rate', 0);
+        ..setChoice('share.frame_rate', 0)
+        ..setChoice('share.format', 'h266');
       expect(SharePicks.load(settings), const SharePicks(), reason: size);
     }
   });
