@@ -52,6 +52,7 @@ void main() {
     bool? maySpeak,
     bool maySendSound = true,
     bool offersStream = false,
+    bool offersFormats = true,
     ShareLimits limits = const ShareLimits(),
   }) async {
     hold = Completer<void>();
@@ -75,6 +76,7 @@ void main() {
                 maySpeak: maySpeak,
                 maySendSound: maySendSound,
                 offersStream: offersStream,
+                offersFormats: offersFormats,
                 sendTest: sendTest,
               ),
             ),
@@ -527,6 +529,24 @@ void main() {
       await pick(tester, encoders, 'NVIDIA NVENC');
       expect(find.text('AV1'), findsOneWidget);
       await pick(tester, encoders, 'Processor');
+      await share(tester);
+      expect(choice?.encoder?.format, ShareFormat.h264);
+      expect(choice?.picks, picks);
+    });
+
+    testWidgets('sends H.264 and keeps the picked format while newer ones are '
+        'not offered', (tester) async {
+      calls.encoders = {
+        ShareEncoder.nvenc: {ShareFormat.av1},
+      };
+      const picks = SharePicks(format: ShareFormat.av1);
+      await open(
+        tester,
+        startsWithEncoder: const EncoderChoice(),
+        startsWithPicks: picks,
+        offersFormats: false,
+      );
+      expect(formats, findsNothing);
       await share(tester);
       expect(choice?.encoder?.format, ShareFormat.h264);
       expect(choice?.picks, picks);

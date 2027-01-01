@@ -152,7 +152,7 @@ pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Plac
     let member = Access::of_role(db, server_id, everyone).await?;
     let (held, rules) = match place {
         Place::Channel(id) => (member.channel(id), overrides::in_force(db, id).await?),
-        Place::Group(id) => (member.group(id), overrides::stored(db, id).await?),
+        Place::Group(id) => (member.group(id), overrides::in_force_in_group(db, id).await?),
     };
     let view = Permissions::VIEW_CHANNEL;
     if held.contains(view) && !rules.iter().any(|rule| rule.deny.contains(view)) {

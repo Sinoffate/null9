@@ -439,7 +439,11 @@ def main_test(work):
           not (spare.folder / "spare/settings").exists(), said + more)
     del own["two-factor-key"]
     channel_for_calls = ann.ask("POST", f"/servers/{server}/channels", {"name": "calls", "kind": "voice"})["id"]
+    (DEPLOY / "secrets/login-client-secret").write_text("made up: $1 'x'\n")
     join(main, spare)
+    given = spare.folder / "secrets/login-client-secret"
+    check("it gets the secret for the login service", given.read_text() == "made up: $1 'x'" and
+          given.stat().st_mode & 0o777 == 0o600)
     follow(main, spare, ann, server, channel, early, own)
     attack(main, spare, work)
     take_over(main, spare, ann, server, channel, channel_for_calls)
@@ -638,6 +642,8 @@ def take_over(main, spare, ann, server, channel, calls):
     check("the old main serves nobody", refusal(ann, "GET", "/servers") == (503, "not_in_charge"))
     call = there.ask("POST", f"/channels/{calls}/call")
     check("[15] calls go to the media server of the spare", call["url"] == "wss://spare2.example.org:443", call["url"])
+    check("a login service sends people back to the spare",
+          "NULL9_ADDRESS: https://spare2.example.org:443\n" in spare.compose("config").stdout)
     known = there.ask("GET", "/machines")["machines"]
     check("apps learn where both are", [(m["number"], m["address"]) for m in known] ==
           [(1, "https://localhost"), (4, "https://spare2.example.org")], known)
@@ -758,6 +764,7 @@ def several(main, spare, other, ann):
     # A part without a health check must not be in the way of a removal.
     main("./backups.sh", "on")
     done = main("./spare.sh", "remove", "4", input="yes\n")
+    check("the host hears what is left to do at the login service", "client secret there" in done.stdout, done.stdout)
     check("a spare can be removed", "Spare 4 is shut out" in done.stdout and "renew 5" in done.stdout, done.stdout)
     wait_for_server(main)
     check("nobody has to sign in again after that", ann.ask("GET", "/servers")[0]["name"] == "Test")

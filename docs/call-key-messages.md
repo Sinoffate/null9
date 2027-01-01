@@ -47,7 +47,8 @@ They use the same WebSocket as [live updates](server-api.md#live-updates), after
 
 ## From the app
 
-Each also carries `channel_id`. All but `call_join` and `call_leave` carry `group_id`.
+Each also carries `channel_id`, or `conversation_id` for the call of a
+[private conversation](direct-message-interface.md#calls). All but `call_join` and `call_leave` carry `group_id`.
 
 | `type` | Carries | When |
 | --- | --- | --- |
@@ -66,7 +67,7 @@ silence until it is in the group.
 
 ## From the server
 
-Each also carries `channel_id`. All but `call_refused` carry `group_id`, which is `null`
+Each also carries `channel_id` or `conversation_id`. All but `call_refused` carry `group_id`, which is `null`
 in `call_rejoin` and `call_ended` when there is no group.
 
 | `type` | Carries | What the app does |

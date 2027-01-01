@@ -45,6 +45,7 @@ const _labels = {
   'moved': 'Moved to another group',
   'reordered': 'Moved in the list',
   'follows_group': 'Follows its group',
+  'follows_parent': 'Follows the group around it',
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',

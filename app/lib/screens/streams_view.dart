@@ -57,6 +57,7 @@ Future<Message?> startStream(
           limits: Session.shareLimitsOf(server.myScreenLimits),
           limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,
+          offersFormats: session.triesLater,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),

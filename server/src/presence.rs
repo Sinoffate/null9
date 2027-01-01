@@ -66,6 +66,9 @@ pub struct InCall {
     /// Their place among the raised hands, from 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     raised_hand: Option<usize>,
+    /// Who let them in, for this visit only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    let_in_by: Option<Uuid>,
     /// For how many full minutes they have been on a break. Only while they are muted.
     #[serde(skip_serializing_if = "Option::is_none")]
     break_minutes: Option<u64>,
@@ -227,6 +230,7 @@ pub async fn watch(app: App) {
         }
         app.talking.set_devices(&rooms.in_calls);
         let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
+        tell_private_calls(&app, &calls);
         let online = app.connections.people();
         if online.is_empty() && app.guests.connections.people().is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -250,6 +254,42 @@ pub async fn watch(app: App) {
                 database_failed = true;
             }
         }
+    }
+}
+
+/// Tells the people in each private call what the others do in it. Someone whose call goes
+/// directly to the other device is not on the media server, so their keys say who is in it.
+fn tell_private_calls(app: &App, calls: &Calls) {
+    let conversations = app.rings.conversations();
+    if conversations.is_empty() {
+        return;
+    }
+    let recording = app.keys.recordings.people();
+    let shares = app.keys.shares();
+    for id in conversations {
+        let mut people = BTreeMap::<Uuid, InCall>::new();
+        for (user, session) in app.keys.devices_in(id) {
+            let on_server = calls.get(&id).and_then(|people| people.get(&user));
+            let person = people.entry(user).or_insert_with(|| InCall {
+                sharing_screen: on_server.is_some_and(|there| there.sharing_screen),
+                has_camera_on: on_server.is_some_and(|there| there.has_camera_on),
+                being_removed: on_server.is_some_and(|there| there.being_removed),
+                self_muted: true,
+                deafened: true,
+                recording: recording.contains(&(id, user)),
+                ..InCall::default()
+            });
+            let closed = app.voice_states.of(session, id);
+            person.self_muted &= closed.muted;
+            person.deafened &= closed.deafened;
+        }
+        for (_, user, group) in shares.iter().filter(|share| share.0 == id) {
+            if let Some(person) = people.get_mut(user) {
+                person.sharing_screen = true;
+                person.watch_groups.insert(*group);
+            }
+        }
+        app.rings.set_people(id, people);
     }
 }
 
@@ -388,6 +428,7 @@ async fn find(
                 in_call.muted_by_game = app.rounds.mutes(channel, *user, Instant::now());
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
+                in_call.let_in_by = app.knocks.let_in_by(channel, *user);
                 in_call.recording = recording.contains(&(channel, *user));
                 if let Some((guest, muted)) = without_account.get(user) {
                     in_call.muted |= *muted;

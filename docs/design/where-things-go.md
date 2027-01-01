@@ -111,6 +111,9 @@ What stands with a voice channel in the list is its line of what is going on, an
 [their signs](everyday-call-screens.md). The mood, the pet, the timer
 and the music are only on the page of the call.
 
+A group of channels can hold other groups, one level deep. "Make a group in" and "Move to a group" are
+in the menu of a group's heading.
+
 **On Android** the order is the same.
 
 ## Top of a channel

@@ -104,6 +104,7 @@ class ShareDialog extends StatefulWidget {
     this.maySpeak,
     this.maySendSound = true,
     this.offersStream = false,
+    this.offersFormats = false,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -139,6 +140,9 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether to offer [ShareSource.obs] too.
   final bool offersStream;
+
+  /// Whether someone can choose a newer format than H.264.
+  final bool offersFormats;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -301,6 +305,7 @@ class _ShareDialogState extends State<ShareDialog> {
 
   /// The newer formats to choose from. If the best encoder can't make one, another does.
   Set<ShareFormat> get _formats => switch (_chosenEncoder) {
+    _ when !widget.offersFormats => const {},
     ShareEncoder.automatic => {
       for (final formats in _encoders.values) ...formats,
     },

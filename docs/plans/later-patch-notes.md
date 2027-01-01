@@ -8,6 +8,10 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Calls
 
+- **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
+  the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
+  Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
+  H.264, and AV1 comes back by itself.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
