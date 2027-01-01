@@ -15,6 +15,7 @@ use crate::{
     looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
+    protection::{self, Act},
     role_limits::Limit,
     stand_ins::{self, Going},
     statuses::Status,
@@ -128,6 +129,7 @@ pub async fn remove(
     } else {
         access.require(Permissions::KICK_MEMBERS)?;
         access.require_above_member(&mut tx, user_id).await?;
+        protection::require(&mut tx, &access, user_id, Act::Remove, None).await?;
     }
     let (action, why) = match user_id == caller.user_id {
         true => ("member_left", Going::Leaves),
@@ -180,6 +182,7 @@ pub async fn ban(
     // One without an end is longer than any limit.
     access.limits.require(Limit::BanMinutes, body.minutes.unwrap_or(i64::MAX), refusal)?;
     access.require_above_member(&mut tx, user_id).await?;
+    protection::require(&mut tx, &access, user_id, Act::Remove, None).await?;
     let old: Option<(String, Option<OffsetDateTime>)> = sqlx::query_as(
         "SELECT reason, until FROM bans WHERE server_id = $1 AND user_id = $2
              AND (until IS NULL OR until > now())",

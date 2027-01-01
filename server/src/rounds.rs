@@ -1,5 +1,6 @@
-//! Rounds: something short that the people in one call do together, such as a ready check. All
-//! of it is in memory only. A round ends with the call at the latest, and with a restart.
+//! Rounds: something short that the people in one call do together, such as a ready check. Some
+//! can also be for the people who watch a stream. All of it is in memory only. A round ends with
+//! the call or the stream at the latest, and with a restart.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -21,10 +22,13 @@ use crate::{
     error::{Error, Result},
     extract::{Json, Path},
     four::{self, Four},
+    messages,
     permissions::Permissions,
     pick_ban::{self, PickBan},
+    places::{self, Place},
     quiz::{self, Quiz},
     secret_roles::{self, NewGame, SecretRoles},
+    streams,
     wheel::{self, NewEntry, ShownWheel, Wheel},
 };
 
@@ -50,8 +54,9 @@ const WITHOUT_A_MOVE: Duration = Duration::from_secs(10 * 60);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 const OVER: Error = Error::Conflict("That is over already.");
 
-/// At most one in each channel.
 pub struct Rounds {
+    /// At most one for the call of each channel, by the channel. One that is only for a stream is
+    /// there by the stream.
     all: Mutex<HashMap<Uuid, Round>>,
     news: broadcast::Sender<News>,
 }
@@ -67,6 +72,8 @@ struct Round {
     ended: Option<Ended>,
     /// Who stopped it. Nobody did if too few people were left.
     ended_by: Option<Uuid>,
+    /// Set if people who watch a stream take part, with or without a call.
+    beside: Option<Place>,
     kind: Kind,
 }
 
@@ -119,6 +126,11 @@ pub struct Shown {
     ended: Option<Ended>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ended_by: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream_id: Option<Uuid>,
+    /// Beside a stream, whether it is for the call too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    in_call: Option<bool>,
     #[serde(flatten)]
     kind: ShownKind,
 }
@@ -142,16 +154,20 @@ struct Answer {
     ready: bool,
 }
 
-/// On its way to the devices in one call.
+/// On its way to the devices of those who take part.
 #[derive(Clone)]
 pub struct News {
     pub channel_id: Uuid,
     round: Arc<Round>,
-    /// `None` for everyone in the call.
+    /// `None` for everyone who takes part.
     only_for: Option<Arc<HashSet<Uuid>>>,
 }
 
 impl News {
+    pub fn is_for(&self, app: &App, caller: &Caller) -> bool {
+        self.round.is_for(app, caller, self.channel_id)
+    }
+
     /// The only way to what is in it, so that nobody is sent more than they may see. `None` for
     /// someone who may not even learn that something changed.
     pub fn seen_by(&self, user_id: Uuid) -> Option<Shown> {
@@ -169,6 +185,7 @@ impl Round {
             ends_at: now + READY_CHECK,
             ended: None,
             ended_by: None,
+            beside: None,
             kind: Kind::ReadyCheck {
                 people: people.iter().map(|person| (*person, *person == user_id)).collect(),
             },
@@ -183,6 +200,7 @@ impl Round {
             ends_at: now + WITHOUT_A_MOVE,
             ended: None,
             ended_by: None,
+            beside: None,
             kind: Kind::Wheel(wheel),
         }
     }
@@ -195,7 +213,15 @@ impl Round {
             ends_at: now + WITHOUT_A_MOVE,
             ended: None,
             ended_by: None,
+            beside: None,
             kind,
+        }
+    }
+
+    fn is_for(&self, app: &App, caller: &Caller, channel_id: Uuid) -> bool {
+        match self.beside {
+            Some(place) => place.has(app, caller),
+            None => app.keys.is_in_call((caller.user_id, caller.session_id), channel_id),
         }
     }
 
@@ -233,18 +259,20 @@ impl Round {
             seconds_left,
             ended: self.ended,
             ended_by: self.ended_by,
+            stream_id: self.beside.and_then(|place| place.stream_id),
+            in_call: self.beside.map(|place| place.in_call),
             kind,
         }
     }
 
     /// Notices who came, who left and what time it is. Answers whether that changed anything.
-    fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
+    fn follow(&mut self, here: &HashSet<Uuid>, watching: &HashSet<Uuid>, now: Instant) -> bool {
         let people = match &mut self.kind {
             Kind::ReadyCheck { people } => people,
             Kind::Wheel(_) => return false,
             Kind::FourInARow(four) => return four.follow(here, now),
             Kind::Quiz(quiz) => return quiz.follow(here, now),
-            Kind::Bingo(bingo) => return bingo.follow(here, now),
+            Kind::Bingo(bingo) => return bingo.follow(here, watching, now),
             Kind::PickAndBan(game) => return game.follow(here, now),
             Kind::SecretRoles(game) => return game.follow(here, now),
             Kind::BuzzerQuiz(quiz) => return quiz.follow(here, now),
@@ -325,8 +353,8 @@ impl Rounds {
     pub fn running(&self) -> Vec<News> {
         self.lock()
             .iter()
-            .map(|(channel_id, round)| News {
-                channel_id: *channel_id,
+            .map(|(key, round)| News {
+                channel_id: channel_of(*key, round),
                 round: Arc::new(round.clone()),
                 only_for: None,
             })
@@ -350,24 +378,38 @@ impl Rounds {
 
     fn start(&self, channel_id: Uuid, round: Round) -> Result<()> {
         let mut all = self.lock();
-        if all.contains_key(&channel_id) {
+        let meets = |new: &Place| {
+            all.values().filter_map(|old| old.beside.as_ref()).any(|old| old.meets(new))
+        };
+        let only_stream = round.beside.filter(|place| !place.in_call);
+        let key = only_stream.and_then(|place| place.stream_id).unwrap_or(channel_id);
+        if all.contains_key(&key) || round.beside.as_ref().is_some_and(meets) {
             return Err(Error::Conflict("Something else is still going on in this call."));
         }
         self.tell(channel_id, &round);
-        all.insert(channel_id, round);
+        all.insert(key, round);
         Ok(())
     }
 
-    /// Changes the round of a channel. If `change` answers that something is different, or if
-    /// the round is over by now, everyone in the call is told.
+    /// Where a round is, and who it is for if that is not just the call.
+    fn find(&self, (channel_id, round_id): (Uuid, Uuid)) -> Result<(Uuid, Option<Place>)> {
+        let all = self.lock();
+        let is_it =
+            |key: Uuid, one: &Round| one.id == round_id && channel_of(key, one) == channel_id;
+        let found = all.iter().find(|(key, one)| is_it(**key, one));
+        found.map(|(key, one)| (*key, one.beside)).ok_or(OVER)
+    }
+
+    /// Changes the round of a call or a stream. If `change` answers that something is different, or if
+    /// the round is over by now, everyone who takes part is told.
     fn change(
         &self,
-        channel_id: Uuid,
+        key: Uuid,
         now: Instant,
         change: impl FnOnce(&mut Round) -> Result<bool>,
     ) -> Result<()> {
         let mut all = self.lock();
-        let round = all.get_mut(&channel_id).ok_or(OVER)?;
+        let round = all.get_mut(&key).ok_or(OVER)?;
         let changed = change(round)?;
         round.ended = round.ended.or_else(|| round.end(now));
         if let (Some(_), Kind::Quiz(quiz)) = (round.ended, &mut round.kind) {
@@ -375,27 +417,40 @@ impl Rounds {
             quiz.end(now);
         }
         if changed || round.ended.is_some() {
-            self.tell(channel_id, round);
+            self.tell(channel_of(key, round), round);
         }
         if round.ended.is_some() {
-            all.remove(&channel_id);
+            all.remove(&key);
         }
         Ok(())
     }
 
-    /// Notices who is in this call now. Call this at each change of the call.
-    pub fn follow(&self, channel_id: Uuid, here: &HashSet<Uuid>, now: Instant) {
+    /// Notices who is there now, and whether there is still a call or a stream.
+    fn look(&self, key: Uuid, around: Around, now: Instant) {
+        let Around { here, mut watching, ended } = around;
         // Fails only when there is no round.
-        let _ = self.change(channel_id, now, |round| {
-            if here.is_empty() {
+        let _ = self.change(key, now, |round| {
+            let stream = round.beside.and_then(|place| place.stream_id);
+            let lost_stream = stream.is_some_and(|stream| ended.contains(&stream));
+            if lost_stream && !here.is_empty() {
+                // It goes on in the call.
+                round.beside = None;
+            }
+            if here.is_empty() && (stream.is_none() || lost_stream) {
                 round.ended = Some(Ended::Stopped);
             }
-            Ok(round.follow(here, now))
+            if round.beside.is_none() {
+                watching.clear();
+            } else {
+                // Even if nothing is shared for a moment, whoever streams is there.
+                watching.insert(round.started_by);
+            }
+            Ok(round.follow(&here, &watching, now) || lost_stream)
         });
     }
 
-    /// Notices whose apps are connected in this call now. Call this where `follow` is called.
-    pub fn notice(&self, channel_id: Uuid, connected: &HashSet<Uuid>, now: Instant) {
+    /// Notices whose apps are connected in this call now.
+    fn notice(&self, channel_id: Uuid, connected: &HashSet<Uuid>, now: Instant) {
         // Fails only when there is no round, or one that does not depend on this.
         let _ = self
             .change(channel_id, now, |round| Ok(round.kind.secret_roles()?.notice(connected, now)));
@@ -420,15 +475,27 @@ impl Rounds {
         }
     }
 
+    /// Takes out everything about someone whose account was deleted.
+    pub fn forget(&self, user_id: Uuid) {
+        let mut all = self.lock();
+        for (key, round) in all.iter_mut() {
+            if let Kind::Bingo(bingo) = &mut round.kind
+                && bingo.forget(user_id)
+            {
+                self.tell(channel_of(*key, round), round);
+            }
+        }
+    }
+
     /// A move in a game.
     fn play(
         &self,
-        (channel_id, round_id): (Uuid, Uuid),
+        place: (Uuid, Uuid),
         now: Instant,
         change: impl FnOnce(&mut Kind) -> Result<bool>,
     ) -> Result<()> {
-        self.change(channel_id, now, |round| {
-            if round.id != round_id {
+        self.change(self.find(place)?.0, now, |round| {
+            if round.id != place.1 {
                 return Err(OVER);
             }
             let changed = change(&mut round.kind)?;
@@ -458,17 +525,56 @@ impl Rounds {
     }
 }
 
+/// The real channel of a round, which can be in the list by its stream.
+fn channel_of(key: Uuid, round: &Round) -> Uuid {
+    round.beside.map_or(key, |place| place.channel_id)
+}
+
+/// Who is there now.
+struct Around<'a> {
+    /// In the call, if the round is for one.
+    here: HashSet<Uuid>,
+    watching: HashSet<Uuid>,
+    /// Streams that are over.
+    ended: &'a HashSet<Uuid>,
+}
+
 /// Ends rounds whose time is up, for ever.
 pub async fn watch(app: App) {
     let mut often = tokio::time::interval(LOOK_EVERY);
     loop {
         often.tick().await;
-        let channels: Vec<Uuid> = app.rounds.lock().keys().copied().collect();
-        for channel_id in channels {
-            app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
-            app.rounds.notice(channel_id, &app.keys.connected_in(channel_id), Instant::now());
+        let (keys, streams) = {
+            let all = app.rounds.lock();
+            let beside = all.values().filter_map(|round| round.beside?.stream_id);
+            (all.keys().copied().collect::<Vec<_>>(), beside.collect::<Vec<_>>())
+        };
+        let running = streams::still_running(&app.db, &streams).await.unwrap_or_else(|error| {
+            tracing::warn!(?error, "could not look for streams with a round");
+            // Until that is known, they go on.
+            streams.iter().copied().collect()
+        });
+        let ended = streams.into_iter().filter(|stream| !running.contains(stream)).collect();
+        for key in keys {
+            follow(&app, key, &ended);
         }
     }
+}
+
+/// Notices who is there now, for the round of a call or of a stream. Call this at each change of
+/// a call. `ended` are streams that are over.
+pub fn follow(app: &App, key: Uuid, ended: &HashSet<Uuid>) {
+    let Some(beside) = app.rounds.lock().get(&key).map(|round| round.beside) else { return };
+    let stream_id = beside.and_then(|place| place.stream_id);
+    let audience = stream_id.and_then(|stream_id| app.keys.audience(stream_id));
+    let around = Around {
+        // For the key of a stream there is no call, so nobody.
+        here: app.keys.accounts_in(key),
+        watching: audience.map(|audience| audience.people).unwrap_or_default(),
+        ended,
+    };
+    app.rounds.look(key, around, Instant::now());
+    app.rounds.notice(key, &app.keys.connected_in(key), Instant::now());
 }
 
 fn require_in_call(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
@@ -495,6 +601,28 @@ pub async fn get(
     enter(&app, &caller, channel_id).await?;
     let all = app.rounds.lock();
     Ok(Json(all.get(&channel_id).map(|round| round.seen_by(caller.user_id, Instant::now()))))
+}
+
+/// The round beside a stream, for apps that just started to watch it or lost their connection.
+/// `null` if there is none.
+pub async fn get_beside(
+    app: State,
+    caller: Caller,
+    Path(stream_id): Path<Uuid>,
+) -> Result<Json<Option<Shown>>> {
+    let mut db = app.db.acquire().await?;
+    let (message, _) = messages::find_visible(&mut db, stream_id, caller.user_id).await?;
+    drop(db);
+    if !message.is_stream {
+        return Err(Error::NotFound);
+    }
+    if !places::sees_stream(&app, &caller, stream_id) {
+        return Err(Error::Conflict("This device does not watch that stream."));
+    }
+    let all = app.rounds.lock();
+    let is_beside = |round: &&Round| round.beside.is_some_and(|p| p.stream_id == Some(stream_id));
+    let found = all.values().find(is_beside);
+    Ok(Json(found.map(|round| round.seen_by(caller.user_id, Instant::now()))))
 }
 
 pub async fn start_ready_check(
@@ -760,7 +888,10 @@ pub async fn stop(
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     drop(db);
-    let done = app.rounds.change(channel_id, Instant::now(), |round| {
+    let Ok((key, _)) = app.rounds.find((channel_id, round_id)) else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let done = app.rounds.change(key, Instant::now(), |round| {
         if round.id != round_id {
             return Err(OVER);
         }
@@ -804,6 +935,14 @@ mod tests {
         let id = round.id;
         rounds.start(channel, round).unwrap();
         Scene { rounds, news, channel, id, start, people }
+    }
+
+    impl Rounds {
+        /// Notices who is in this call now.
+        fn follow(&self, channel_id: Uuid, here: &HashSet<Uuid>, now: Instant) {
+            let (here, ended) = (here.clone(), HashSet::new());
+            self.look(channel_id, Around { here, watching: HashSet::new(), ended: &ended }, now);
+        }
     }
 
     impl Scene {
@@ -1023,14 +1162,19 @@ mod tests {
     fn a_game_uses_no_name_that_a_round_has() {
         let s = scene();
         let round = |kind| Round::game(s.people[0], String::new(), kind, s.start);
+        let id = s.channel;
+        let place = Place { server_id: id, channel_id: id, in_call: true, stream_id: Some(id) };
         for round in [
             round(Kind::FourInARow(Four::ask(s.people[0]))),
             quiz(&s, 1),
             bingo(&s.people, s.start).0,
             round(Kind::SecretRoles(secret_roles(s.people[0], s.start))),
+            Round { beside: Some(place), ..bingo(&s.people, s.start).0 },
         ] {
             let sent = serde_json::to_string(&round.seen_by(s.people[0], s.start)).unwrap();
-            for name in ["id", "kind", "started_by", "seconds_left", "ended"] {
+            for name in
+                ["id", "kind", "started_by", "seconds_left", "ended", "stream_id", "in_call"]
+            {
                 let times = sent.matches(&format!("\"{name}\":")).count();
                 assert!(times <= 1, "{name} is in {sent}");
             }
@@ -1081,12 +1225,128 @@ mod tests {
         assert_eq!(last(&mut s).round.ended, Some(Ended::TimeUp));
     }
 
+    /// Bingo by Ann beside her stream, on its own or also in the call of the channel. Answers
+    /// with the stream.
+    fn beside(s: &mut Scene, in_call: bool) -> Uuid {
+        let [ann, bob, _] = s.people;
+        let (server_id, stream_id) = (Uuid::new_v4(), Uuid::new_v4());
+        s.channel = Uuid::new_v4();
+        let here: &[Uuid] = if in_call { &[ann, bob] } else { &[ann] };
+        let place = Place { server_id, channel_id: s.channel, in_call, stream_id: Some(stream_id) };
+        let round = Round { beside: Some(place), ..bingo(here, s.start).0 };
+        s.id = round.id;
+        s.rounds.start(s.channel, round).unwrap();
+        // Nobody is in the call of a stream.
+        s.look(if in_call { here } else { &[] }, &[], &[]);
+        last(s);
+        stream_id
+    }
+
+    impl Scene {
+        fn look(&self, here: &[Uuid], watching: &[Uuid], ended: &[Uuid]) {
+            let around = Around {
+                here: here.iter().copied().collect(),
+                watching: watching.iter().copied().collect(),
+                ended: &ended.iter().copied().collect(),
+            };
+            let key = *self.rounds.lock().iter().find(|(_, one)| one.id == self.id).unwrap().0;
+            self.rounds.look(key, around, self.start);
+        }
+
+        fn is_over(&self) -> bool {
+            self.rounds.lock().values().all(|one| one.id != self.id)
+        }
+    }
+
+    #[test]
+    fn bingo_beside_a_stream_ends_with_it() {
+        let mut s = scene();
+        let (stream, dan) = (beside(&mut s, false), Uuid::new_v4());
+        // Whoever streams is there, even if nobody watches for a moment.
+        for watching in [&[][..], &[dan]] {
+            s.look(&[], watching, &[]);
+            assert!(!s.is_over() && s.news.try_recv().is_err());
+        }
+        s.look(&[], &[], &[stream]);
+        assert!(s.is_over());
+        let news = last(&mut s);
+        assert_eq!((news.round.ended, news.channel_id), (Some(Ended::Stopped), s.channel));
+    }
+
+    #[test]
+    fn bingo_for_both_goes_on_with_whichever_is_left() {
+        let mut s = scene();
+        let [ann, bob, _] = s.people;
+        let stream = beside(&mut s, true);
+        s.look(&[ann, bob], &[], &[stream]);
+        assert!(!s.is_over());
+        let news = last(&mut s);
+        assert!(news.round.ended.is_none() && news.round.beside.is_none());
+        s.look(&[], &[], &[]);
+        assert!(s.is_over());
+
+        let stream = beside(&mut s, true);
+        s.look(&[], &[], &[]);
+        assert!(!s.is_over());
+        s.look(&[], &[], &[stream]);
+        assert!(s.is_over());
+    }
+
+    #[test]
+    fn a_stream_and_the_call_beside_it_have_a_round_each() {
+        let mut s = scene();
+        let stream = beside(&mut s, false);
+        let check = || Round::ready_check(s.people[1], "Bob", &s.people.into(), s.start);
+        s.rounds.start(s.channel, check()).unwrap();
+        assert!(s.rounds.start(s.channel, check()).is_err());
+        let again = |in_call, stream_id| {
+            let place = Place { server_id: stream, channel_id: s.channel, in_call, stream_id };
+            Round { beside: Some(place), ..bingo(&s.people, s.start).0 }
+        };
+        assert!(s.rounds.start(s.channel, again(false, Some(stream))).is_err());
+        assert!(s.rounds.start(s.channel, again(true, Some(Uuid::new_v4()))).is_err());
+        assert!(s.rounds.start(s.channel, again(false, Some(Uuid::new_v4()))).is_ok());
+        // Also when the other one is in the call too.
+        let stream = beside(&mut s, true);
+        let place = Place {
+            server_id: stream,
+            channel_id: s.channel,
+            in_call: false,
+            stream_id: Some(stream),
+        };
+        let round = Round { beside: Some(place), ..bingo(&s.people, s.start).0 };
+        assert!(s.rounds.start(s.channel, round).is_err());
+    }
+
+    #[test]
+    fn others_hear_when_the_account_of_a_player_is_deleted() {
+        let mut s = scene();
+        beside(&mut s, true);
+        s.rounds.forget(s.people[1]);
+        assert!(s.news.try_recv().is_err(), "Bob had no card");
+        s.rounds.forget(s.people[0]);
+        let news = last(&mut s);
+        assert_eq!(news.channel_id, s.channel);
+        assert_eq!(serde_json::to_value(news.seen_by(s.people[1])).unwrap()["playing"], 0);
+    }
+
+    #[test]
+    fn a_move_finds_the_round_beside_a_stream() {
+        let mut s = scene();
+        let stream = beside(&mut s, false);
+        let play = |channel, id| s.rounds.play((channel, id), s.start, |_| Ok(true));
+        assert!(play(s.channel, s.id).is_ok());
+        assert!(play(stream, s.id).is_err(), "that is no channel");
+        assert!(play(s.channel, Uuid::new_v4()).is_err());
+        assert_eq!(s.rounds.running().iter().filter(|one| one.channel_id == s.channel).count(), 1);
+    }
+
     #[test]
     fn whoever_judges_bingo_can_end_it_too() {
         let s = scene();
         let [ann, bob, cat] = s.people;
         let (mut round, mut bingo) = bingo(&s.people, s.start);
-        bingo.follow(&[bob, cat].into(), s.start);
+        bingo.follow(&[bob, cat].into(), &HashSet::new(), s.start);
         bingo.take_over(bob, s.start + Duration::from_secs(60)).unwrap();
         round.kind = Kind::Bingo(bingo);
         assert_eq!(s.people.map(|person| round.may_be_ended_by(person)), [true, true, false]);

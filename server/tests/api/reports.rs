@@ -118,6 +118,7 @@ impl Scene {
             guests: true,
             machine: Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         App::new(self.server.db.clone(), config)
     }

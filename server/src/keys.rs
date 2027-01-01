@@ -42,7 +42,7 @@ use crate::{
     guests, knocks,
     limits::Limits,
     permissions::Permissions,
-    streams,
+    protection, rounds, streams,
 };
 
 pub use self::{
@@ -722,6 +722,16 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         answers.groups.insert(question.group_id, refused);
     }
     find_willing(&mut db, questions, &mut answers).await?;
+    for question in questions {
+        let Some(server) = servers.get(&question.channel_id) else { continue };
+        let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
+        // Like those who don't accept it, so that the speaker is not told who they are.
+        let people: Vec<Uuid> = question.people.iter().copied().collect();
+        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        for listener in out {
+            answers.accepts.remove(&(question.group_id, listener));
+        }
+    }
     Ok(answers)
 }
 
@@ -756,6 +766,7 @@ async fn find_willing(
     for question in questions {
         let pairs = question.people.iter().map(|listener| (*listener, question.speaker.user));
         let accepts = pairs.filter(|pair| willing.contains(&pair.0) && !blocked.contains(pair));
+        let accepts = accepts.map(|(listener, _)| (question.group_id, listener));
         answers.accepts.extend(accepts);
     }
     Ok(())
@@ -835,8 +846,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.keys.follow_call(room);
     let people = app.keys.people_in(id);
     app.priority.keep_only(id, |device| app.keys.is_in_call(device, id));
-    app.rounds.follow(id, &app.keys.accounts_in(id), Instant::now());
-    app.rounds.notice(id, &app.keys.connected_in(id), Instant::now());
+    rounds::follow(app, id, &HashSet::new());
     app.tables.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
     app.lines.keep_only(id, &people);
@@ -1126,6 +1136,7 @@ mod tests {
             own_login: None,
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

@@ -147,6 +147,8 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for predictions.
+    has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
     /// The same for a stand-in of the owner.
@@ -315,6 +317,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_decisions: true,
         has_dice: true,
         has_counters: true,
+        has_predictions: true,
         has_picks: true,
         has_stand_ins: true,
         owner_change,

@@ -645,7 +645,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -950,9 +950,9 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
-| `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
+| `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `hidden_in_list`, `limits` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `own_only`, `givers` and `protection` (with the names of the roles), `color`, `hidden_in_list`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite. For a role in one place, the entry names the channel or group. `by_server` is true for the role that comes with a temporary channel |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -1047,8 +1047,8 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `knows_parts`?, `color`?, `limits`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `own_only`?, `knows_parts`?, `color`?, `limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `own_only`?, `expected_own_only`?, `givers`?, `expected_givers`?, `protection`?, `expected_protection`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /servers/{server}/place-roles` | |
@@ -1175,6 +1175,66 @@ role has its place in the same order as the others.
 
 An older server has no `temporary_role_id` in its answers, and knows nothing of this.
 
+### Who may act on a role, and who may give it
+
+Three more settings of a role, all empty at first, so an update changes nothing for anyone:
+
+| Setting | What it holds |
+| --- | --- |
+| `protection` | For each act, the ids of the roles whose people may do it to the people with this role |
+| `givers` | The ids of roles whose people may give this role |
+| `own_only` | Those of its `permissions` that its people may not give to others |
+
+**`protection`** has up to five names. One that is missing means everyone who ranks above, and an
+empty list means nobody.
+
+| Name | Covers | Takes |
+| --- | --- | --- |
+| `remove` | Kicking and banning | `kick_members` and `ban_members` |
+| `time_out` | Giving and ending a timeout | `time_out_members` |
+| `mute` | Muting and stopping a camera, and ending both | `mute_members` |
+| `move` | Moving to another call, taking out of one and letting back in | `move_members` and `take_out_members` |
+| `whisper` | Whispering | `whisper` |
+
+- It only makes the rule about ranks stricter. Whoever acts also needs the permission and the
+  higher rank. Whispers don't go by rank, so there it is the only rule about who.
+- When someone has several roles that say so, whoever acts has to be allowed by each of them.
+- The owner and administrators are always allowed. An administrator still has to rank above.
+- For muting, moving and whispering, a role [held only there](#roles-in-one-channel-or-group)
+  counts on both sides. Moving takes it in both channels.
+- Changing one takes the permissions in the last column, with `manage_roles` and the higher rank.
+- It keeps nobody out who may change the role or take it away from someone.
+- A whisper that a role prevents looks like one that the person does not accept.
+- In a `PATCH`, `protection` holds only the names to change, and `null` stands for everyone who ranks
+  above. `expected_protection` works the same way.
+
+**`givers`** lets people hand out a role without `give_roles`, and without having what it allows.
+
+- They have to rank above the role. They never give it to themselves or take it from themselves,
+  and take it only from people who rank below them. During a timeout, or when a role of theirs says
+  never to `give_roles`, they can do neither.
+- Invites with the role follow the same rules, both when they are made and when someone joins.
+- Their own [limits](#limits-for-roles) still count.
+- In one channel or group, they can give it only if they have everything there that the role allows.
+- **Changing the list** takes what giving the role takes, without being named for it.
+- Such a role can't allow `administrator`, `manage_roles`, `give_roles` or
+  `change_channel_permissions`, also not in a channel or group, and it can't be a giver of another
+  role. Whatever would lead to that is refused with `400`.
+- **Giving someone a role that is a giver** takes being able to give the other role too. Otherwise
+  two people could do for each other what neither may do alone. The same goes for a role for temporary
+  channels.
+
+**`own_only`** makes having a permission and giving it two things.
+
+- Wherever a change takes having a permission, it also takes being allowed to give it: in a role, in a
+  channel, and when giving, taking or deleting a role that has it.
+- With several roles, one that allows the permission without it in `own_only` is enough.
+- It changes nothing for the owner and administrators, so it can't hold `administrator`.
+- It can only hold what the role allows. What leaves `permissions` leaves this list too.
+
+`expected_givers` and `expected_own_only` work like `expected_permissions`. A role that is deleted leaves
+all these lists. A server where roles have no `protection` knows none of this, and would ignore it.
+
 ### Parts of broad permissions
 
 Some permissions used to cover more. Now each of these names stands for one thing, and what
@@ -1248,6 +1308,16 @@ as a whole or in a channel, and the limits that change for them in `old_limits` 
 `new_limits`, where `null` means none. `more_people` is true when there are more than the 200
 that are listed. `opened_channels` holds the channels that someone could not see before. All of
 it is only about channels that the person asking can see, and says nothing of others.
+
+Each of the `people` also has `gained_to_give` and `lost_to_give`, for what they may give to others.
+For a `PATCH`, the answer also says what the change does through
+[the role's other settings](#who-may-act-on-a-role-and-who-may-give-it):
+
+- `handed_out` holds the permissions that the roles in `handed_out_by` could not give with this
+  role before. Apps ask before they save that.
+- `protection` has an entry for each act that changes. `stopped` and `allowed` are the people who
+  may no longer do it or now may, as far as their roles in the whole server go, without the owner
+  and administrators. `more_people` is true when there are more than the 200 that are listed.
 
 ## Channels
 
@@ -1488,7 +1558,12 @@ overrides are a group's, and names that group. It can be the one around the chan
 that their roles allow in the whole server, and the `role_ids` that settle it. Without a limit
 `most` is `null`.
 
-`preview` gives the `permissions` and `limits` that a role or person has in the server, and the `permissions` in each of
+Each permission also has `may_give`: whether their roles let them give it to others there. `protected_by`
+lists their roles that say [who may act on them](#who-may-act-on-a-role-and-who-may-give-it), each with
+`role_id` and `protection`. `hands_out` lists the roles that they may give in the whole server because a role of
+theirs is a giver.
+
+`preview` gives the `permissions`, `own_only`, `hands_out` and `limits` that a role or person has in the server, and the `permissions` in each of
 the `channels` they can see.
 
 All of these leave out channels that the person asking cannot see. Apps say so every
@@ -2765,11 +2840,13 @@ While a priority speaker talks, each app plays the others more quietly for its o
 ### Rounds
 
 A round is something short that the people in one call do together. There are eight kinds: the
-ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). The app does not use them yet.
+ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). Bingo can also be for the
+people who watch a stream. The app does not use rounds yet.
 
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/round` | This device in the call |
+| `GET /streams/{stream}/round` | This device watching or sharing the stream |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call, and `send_messages` |
@@ -2780,11 +2857,11 @@ ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-
 | `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
 | `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
 | `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
-| `POST /channels/{channel}/round/bingo` | This device in the call, `send_messages`, and someone else with an account there |
-| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/round/bingo` | `send_messages`, and this device in the call with someone else who has an account, or [streaming there](#bingo-beside-a-stream) |
+| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | `send_messages`, and this device in the call or watching the stream, whichever it is for |
 | `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
 | `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
-| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
+| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | This device in the call, `send_messages`, and the judge being gone for a minute |
 | `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
 | `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
 | `POST /channels/{channel}/round/buzzer-quiz` | This device in the call, `send_messages`, and someone else with an account there |
@@ -2812,9 +2889,9 @@ ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-
   older servers, and then the app offers none.
 - **An app that does not know the `kind`** shows the `text`. Apps from before there were rounds
   show nothing.
-- **There is one round at a time** in a channel. Starting another answers `409`.
+- **There is one round at a time** in a channel, and one beside each stream. Starting another answers `409`.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
-  does. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
+  does but those that [watch the stream](#bingo-beside-a-stream) it is for. In a game with secret roles, each gets only what its person may see. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
   `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, `leader_gone`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
@@ -2977,6 +3054,7 @@ shuffles a card for each person.
   "deal": 1,
   "count": 18,
   "judge": "<user id>",
+  "playing": 2,
   "players": ["<user id>", "<user id>"],
   "things": [{ "text": "A cat scares someone", "marks": 2 }],
   "your_card": {
@@ -2996,7 +3074,8 @@ A person is sent this and nothing more:
 - **How many marked a thing,** as `marks`, and never who. Those of people who left stay in it, because
   a number that goes down would say what they had marked.
 - **`things` only with a card,** or as the judge. Others get `count`, how many there are.
-- **`players`,** the people with a card who are in the call.
+- **`playing`,** how many people have a card and are there, in the call or watching.
+- **`players`,** those of them who are in the call. It is missing for people who only watch a stream.
 
 How it goes on:
 
@@ -3005,7 +3084,7 @@ How it goes on:
 - **`PATCH …/card`** marks things and takes marks back: `{ "deal": 1, "set": [4], "clear": [0] }`, by
   their places in `things`. An app that was offline can send many at once. If there are new cards
   since then, `deal` is another one, and the answer is `409`.
-- **`POST …/call`** shows a full line of the person to everyone in the call, in `called`. A line goes
+- **`POST …/call`** shows a full line of the person to everyone who takes part, in `called`. A line goes
   across, down or from corner to corner. Of several full lines, one that did not count before comes last.
   If two people call, the first one to reach the server comes first.
 - **`POST …/verdict`** takes `{ "user_id": "<user id>", "counts": true }` about the first line in
@@ -3016,7 +3095,23 @@ How it goes on:
   the first one to send `PUT …/judge` is the judge from then on.
 - **Whoever runs the server can read the list and the cards.** An app says so before the cards are dealt.
 
-People who only watch a stream can't take part yet.
+##### Bingo beside a stream
+
+With `stream_id`, a running stream of this device in that channel, everyone who watches the stream can play too.
+If the device is in the channel's call, the round is for both. The round then has the `stream_id`, and `in_call` says
+whether it is for the call too. Both are missing in any other round.
+
+- **`GET /streams/{stream}/round`** answers with it, or `null` if there is none. Load it after starting to watch or stream,
+  a lost connection or a `resync`. A `404` for a stream that the app can see means that the server is older and
+  does not know bingo beside a stream.
+- **Watching is what counts,** as it does for the picture. Whoever can't see the channel gets a `404`, and
+  a device that does not watch gets a `409`. Taking part gives no right in the call.
+- **Nobody is sent the names of those who play from the stream,** until one of them calls bingo. They
+  don't get `players` either. They do get the ids of whoever started it, the judge, and those who called or won.
+- **People who only watch can't become the judge.** Whoever streams is there for as long as the stream goes on.
+- **When the stream ends,** the round ends too, or goes on in the call without `stream_id` if it was for both. People who
+  watched hear nothing more, so their app closes it with the stream. The marks they made stay counted.
+- **When the call ends,** a round for both goes on beside the stream.
 
 #### Pick and ban
 
@@ -3140,6 +3235,80 @@ Besides what every round has, the round holds:
   someone ends it. While it asks for people, it ends 10 minutes after the last change, with `time_up`. After that,
   the 10 minutes don't count while whoever leads is there, and `seconds_left` stays at 600.
 - Nothing about it is stored or logged.
+
+### Predictions
+
+Someone asks "Who wins?", and people put points on an answer. It is for the people in a call, for those
+who [watch a stream](streams.md), or for both. `has_predictions` in `GET /servers/{server}` says that this server has
+them. The app does not use it yet.
+
+| Request | Needs |
+| --- | --- |
+| `GET /channels/{channel}/predictions` | Seeing the channel. Lists only what this device may see |
+| `POST /channels/{channel}/predictions` | `send_messages`, and this device in the call or streaming there |
+| `PUT /channels/{channel}/predictions/{prediction}/guess` | `send_messages`, and this device in the call or watching the stream, whichever it is for. Not for whoever asked |
+| `POST /channels/{channel}/predictions/{prediction}/close` | Having asked |
+| `POST /channels/{channel}/predictions/{prediction}/result` | Having asked, and that it is closed |
+| `DELETE /channels/{channel}/predictions/{prediction}` | Having asked, or `move_members`. It also works from outside the call |
+
+To ask, send a `question` of up to 120 characters and 2 to 6 different `answers` of up to 60:
+
+```json
+{ "question": "Who wins?", "answers": ["Red", "Blue"], "seconds": 60, "stream_id": "<stream id>" }
+```
+
+- **`seconds`** is from 10 to 600. Without it, the prediction closes only when whoever asked says so.
+- **`stream_id`** is a stream of this device in that channel. Everyone who watches it can then guess. If the
+  device is in the channel's call too, the prediction is for both.
+- **A guess** is `{ "answer": 0, "points": 25 }`, where 0 is the first answer. Another one replaces it, until the prediction
+  closes. After that, the answer is `409`. Someone can always guess with 0 points.
+- **The result** is `{ "answer": 0 }`. It can't be taken back, so the app waits 10 seconds before it sends it.
+
+Someone who guessed sees this:
+
+```json
+{
+  "id": "<prediction id>",
+  "started_by": "<user id>",
+  "in_call": true,
+  "stream_id": "<stream id>",
+  "question": "Who wins?",
+  "answers": [{ "text": "Red" }, { "text": "Blue" }],
+  "closed": false,
+  "seconds_left": 42,
+  "guessed": 5,
+  "points": 75,
+  "own": { "answer": 0, "points": 25 }
+}
+```
+
+- **Until it closes,** each person is sent only their own guess and how many people have `guessed`. Whoever asked gets no more
+  than that. When someone changes their guess, only their own devices hear of it.
+- **Once it is `closed`,** each answer also has its `points` and `people`, without names. One that was called off
+  before never has them.
+- **`points`** is what the person has left. Everyone has 100 at the start of an evening, in each server. A new day
+  starts at 6 in the morning, by the clock in [`NULL9_TIME_ZONE`](#running-it).
+- **Devices that it is for get `prediction_changed`,** and nobody else does. Load the list again after joining a call, starting to watch or
+  stream, a lost connection or a `resync`.
+- **At the end** the prediction comes once more, with `ended`, and is then gone. `own` then has what the person `gets`, with what they
+  put in. `ended` has:
+  - `why`: `settled`, `called_off`, `stream_ended`, `call_ended`, `asker_gone` or `new_day`
+  - `by`, the id of the person who did it, if someone did
+  - `right`, the answer that whoever asked chose
+  - `returned`, whether everyone got their points back
+  - `best`, after it was settled, only for whoever asked and people who guessed. It names everyone whose guess was
+    settled in this channel this evening, with what they `gained` there. That is below 0 if they lost more than they won.
+- **All points go to those who were right,** in proportion to what each put in. Parts of a point are rounded down, and
+  nobody who was right gets less than they put in.
+- **Everyone gets their points back** if it was not settled, if nobody was right, or if those who were right put in 0
+  points.
+- **If whoever asked is gone** after it closed, or before that if it has no time, `away_seconds_left` counts down from 10 minutes. Then it
+  ends. For one on a stream they are there as long as the stream goes on.
+- **There is one in a call at a time, and one beside each stream.** Another answers `409`. [Rounds](#rounds) go on beside them.
+- **[Guests](guests.md) take no part,** and don't hear of any.
+- **Points can't be bought, given away or swapped.** There is no way to do so, and there must never be one.
+- The server keeps all of it in memory only. It is never stored or logged. A restart ends every prediction without a message, and everyone
+  has 100 points again. Whoever runs the server could read the guesses, and the app says so.
 
 ### Dice and turns
 
@@ -3357,7 +3526,8 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
 | `PUT /me/whispers` | `on` |
 | `PUT` or `DELETE /me/whispers/blocked/{user}` | |
 
-- Whispering to a channel needs `whisper`, `view_channel`, `connect` and `speak` there.
+- Whispering to a channel needs `whisper`, `view_channel`, `connect` and `speak` there. A role of the
+  listener can say [who may whisper to them](#who-may-act-on-a-role-and-who-may-give-it).
   Whoever may `speak` has `whisper` too, until someone changes that.
 - `POST /channels/{channel}/whisper` gives a token for
   [the extra connection](call-key-messages.md#the-extra-connection) to a channel that this
@@ -3428,6 +3598,7 @@ start from now. The server then sends:
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `round_changed` | The `round` in the call in `channel_id` started, changed or ended | Replace what it showed before. See [Rounds](#rounds) |
+| `prediction_changed` | The `prediction` in `channel_id` started, changed or ended | Replace what it showed before. See [Predictions](#predictions) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
@@ -3769,8 +3940,8 @@ nobody else, not even the person themselves:
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
-| Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds, spins and moves in games by one person, together | 20, then 1 a second |
+| Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |
+| Answers to rounds, spins, moves in games, guesses, and closing or settling predictions by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
@@ -3831,6 +4002,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. It also encrypts what the sessions of tied accounts are renewed with. After a change, people who have two-factor sign-in need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
+| `NULL9_TIME_ZONE` | Whose clock says when a [day begins](self-hosting.md#set-the-clock), such as `Europe/Berlin`. `UTC` unless set |
 | `NULL9_LOGIN_SERVICE` | The address (issuer) of the [host's own login service](#the-hosts-own-login-service), with `https://`. It needs the next two, `NULL9_ADDRESS` and `NULL9_TWO_FACTOR_KEY` too, and stays off until `test-own-login` worked |
 | `NULL9_LOGIN_CLIENT_ID`, `NULL9_LOGIN_CLIENT_SECRET` | What that service calls this server, and the secret for it |
 | `NULL9_LOGIN_CA` | The certificate authority to trust for that service, in the PEM format, if its certificate is not from a public one |
