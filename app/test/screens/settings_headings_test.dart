@@ -150,7 +150,7 @@ void main() {
         ..triesNext = true
         ..triesLater = true;
       expect(await open(tester), {
-        'Server': ['Server', 'Emoji', 'GIFs'],
+        'Server': ['Server', 'Emoji and GIFs'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
         'This machine': ['Health', 'Updates'],
