@@ -467,10 +467,16 @@ fn messages_are_stored_in_known_places_only() {
         }
     }
     found.sort();
-    assert_eq!(
-        found,
-        ["answer.rs", "clubs.rs", "copies.rs", "messages.rs", "messages.rs", "streams.rs"]
-    );
+    let known = [
+        "answer.rs",
+        "clubs.rs",
+        "copies.rs",
+        "file_versions.rs",
+        "messages.rs",
+        "messages.rs",
+        "streams.rs",
+    ];
+    assert_eq!(found, known);
 }
 
 #[sqlx::test]

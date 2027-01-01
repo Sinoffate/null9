@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{
     handling::{self, HostHid},
-    set_kept,
+    list_files, set_kept,
 };
 use crate::{
     App,
@@ -153,7 +153,7 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
     let files: Vec<(Uuid, String, i64, bool, bool)> = sqlx::query_as(
         "SELECT file_id, name, size, kept,
              EXISTS (SELECT FROM files f WHERE f.id = file_id AND f.gone_at IS NOT NULL)
-         FROM report_files WHERE report_id = $1 ORDER BY position",
+         FROM report_files WHERE report_id = $1 ORDER BY position, file_id DESC",
     )
     .bind(report.id)
     .fetch_all(&mut *tx)
@@ -230,7 +230,7 @@ pub async fn open_file(app: &App, code: &str, number: i64) -> Result<tokio::fs::
     let ids: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT k.file_id, coalesce(f.gif_id, k.file_id)
          FROM report_files k LEFT JOIN files f ON f.id = k.file_id
-         WHERE k.report_id = $1 ORDER BY k.position
+         WHERE k.report_id = $1 ORDER BY k.position, k.file_id DESC
          OFFSET greatest($2 - 1, 0) LIMIT least($2, 1)",
     )
     .bind(report.id)
@@ -271,6 +271,7 @@ pub async fn act(app: &App, code: &str, action: Action) -> Result<String> {
                 // Not in the server's log. The entry could only come from a report to the host.
                 Some(id) => {
                     // The space on the machine is theirs to use.
+                    list_files(&mut tx, report.id).await?;
                     set_kept(&mut tx, app, report.id, None).await?;
                     handling::hide_for_host(&mut tx, id, report.id, report.message_id).await?
                 }

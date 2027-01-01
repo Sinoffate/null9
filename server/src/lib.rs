@@ -68,6 +68,7 @@ mod emoji;
 pub mod error;
 pub mod events;
 mod extract;
+mod file_versions;
 mod files;
 mod forms;
 mod four;
@@ -963,6 +964,7 @@ fn router(app: App) -> Router {
         .route("/boards/{board}/open", post(boards::reopen))
         .route("/boards/{board}/close", post(boards::close))
         .route("/boards/{board}/live", get(boards::connect))
+        .route("/files/{file}/versions", get(file_versions::list).post(file_versions::add))
         .route(
             "/files/{file}/words",
             get(picture_words::show).put(picture_words::set).delete(picture_words::remove),

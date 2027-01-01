@@ -973,3 +973,31 @@ async fn nobody_sees_or_clears_a_file_of_a_closed_talk_to_make_space(db: PgPool)
     assert_eq!(found().await, (1, json!(1), [1, 1, 1]));
     assert_eq!(clear().await, 1);
 }
+
+#[sqlx::test]
+async fn a_new_version_in_a_closed_talk_names_no_file(db: PgPool) {
+    let s = Scene::new(db).await;
+    let cat = s.more(&["cat"]).await.pop().unwrap();
+    let club = s.start().await;
+    let upload = async |name: &str| {
+        let file = cat.announce(&s.channel, name, 5).await;
+        assert_eq!(cat.upload(&file, b"hello".to_vec()).await, 204);
+        file
+    };
+    let first = upload("dragon.png").await;
+    let said = json!({ "club_part_id": club.parts[0], "file_ids": [first] });
+    let root = cat.post_message(&s.channel, said).await.ok(201)["thread_root_id"].clone();
+    let second = upload("dragon 2.png").await;
+    let versions = format!("/files/{first}/versions");
+    let body = json!({ "file_id": second, "nonce": Uuid::new_v4() });
+    let line = cat.post(&versions, body).await.ok(201);
+    assert_eq!((&line["thread_root_id"], &line["new_version"]["version"]), (&root, &json!(2)));
+
+    let path = format!("/messages/{}", text(&line["id"]));
+    let closed = s.bob.get(&path).await.ok(200);
+    assert!(!closed.to_string().contains("dragon"), "{closed}");
+    s.bob.get(&versions).await.ok(404);
+    open(&s.bob, &root, true).await.ok(204);
+    assert_eq!(s.bob.get(&path).await.ok(200)["new_version"]["name"], "dragon 2.png");
+    assert_eq!(s.bob.get(&versions).await.ok(200)["versions"].as_array().unwrap().len(), 2);
+}

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::io::AsyncReadExt;
+use uuid::Uuid;
 
 use crate::{
     common::{Client, Live, PASSWORD, TestServer, text},
@@ -854,6 +855,50 @@ async fn files_that_reports_keep_have_a_limit(db: PgPool) {
         s.bob.get(&format!("/messages/{message}")).await.ok(200)["files"][0]["size"],
         100_000
     );
+}
+
+/// Reports may hold 250,000 bytes here, and those for moderators half of that.
+#[sqlx::test]
+async fn older_versions_get_the_room_that_is_left(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let app = s.on_the_machine();
+    let two_versions = async |size: usize| {
+        let (message, old) = s.picture(&s.dan, &vec![1; size]).await;
+        let new = s.dan.announce(&s.channel, "beach.png", size).await;
+        assert_eq!(s.dan.upload(&new, vec![2; size]).await, 204);
+        let body = json!({ "file_id": new, "nonce": Uuid::new_v4() });
+        s.dan.post(&format!("/files/{old}/versions"), body).await.ok(201);
+        (message, old, new)
+    };
+    let shown = async |message: &str| {
+        s.bob.get(&format!("/messages/{message}")).await.ok(200)["files"].clone()
+    };
+
+    let (message, old, new) = two_versions(100_000).await;
+    let code = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
+    let listed = s.list(&s.mo).await[0]["files"].clone();
+    assert_eq!((&listed[0]["id"], &listed[1]["id"]), (&json!(new), &json!(old)));
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(409);
+    // One that is gone needs no room, and there was room for the newest.
+    s.dan.delete(&format!("/files/{old}")).await.ok(204);
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    s.mo.delete(&hidden).await.ok(204);
+    assert_eq!(shown(&message).await[0]["id"], json!(new));
+    s.dan.delete(&format!("/messages/{message}")).await.ok(204);
+    sqlx::query("DELETE FROM reports").execute(&db).await.unwrap();
+
+    // An older one that was reported comes first, but never comes back in the place of the newest.
+    let (message, old, _) = two_versions(130_000).await;
+    let code = s.report(&s.bob, json!({ "file_id": old, "reason": "spam" })).await;
+    let why = json!({ "reason": "intimate_image" });
+    s.mo.post(&s.path(&format!("/{code}/pass-on")), why).await.ok(204);
+    let kept = "SELECT file_id FROM report_files WHERE kept";
+    let kept: Vec<Uuid> = sqlx::query_scalar(kept).fetch_all(&db).await.unwrap();
+    assert_eq!(kept, [old.parse::<Uuid>().unwrap()]);
+    host::act(&app, &code, Action::ShowAgain).await.unwrap();
+    assert_eq!(shown(&message).await, json!([]));
+    s.bob.get(&format!("/files/{old}")).await.ok(404);
 }
 
 #[sqlx::test]

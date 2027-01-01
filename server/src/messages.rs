@@ -19,6 +19,7 @@ use crate::{
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
+    file_versions,
     files::{self, File},
     forms,
     free_times::{self, FreeTimes},
@@ -60,6 +61,9 @@ pub struct Message {
     /// The form that it was made with. The body then says the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub form: Option<sqlx::types::Json<forms::Filled>>,
+    /// Which file got a new version, if this is the line about it. The body then says the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_version: Option<sqlx::types::Json<file_versions::Notice>>,
     /// The id the sender chose, so their app can match this to what it sent.
     pub nonce: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -268,24 +272,28 @@ macro_rules! select_messages {
                          LEFT JOIN celebration_days d ON d.id = p.day_id
                          WHERE p.message_id = m.id))
                      FROM celebrations ce WHERE ce.message_id = m.id) END AS celebration,
-                 m.emoji, m.roll, m.form, m.nonce, m.created_at,
+                 m.emoji, m.roll, m.form, m.new_version, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
-                         'size', f.size, 'cleared', f.clearing_id IS NOT NULL, 'has_words',
+                         'size', f.size, 'version', f.version, 'cleared', f.clearing_id IS NOT NULL, 'has_words',
                          f.clearing_id IS NULL
                              AND EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
                          ORDER BY f.position)
-                     FROM files f WHERE f.message_id = m.id), '[]') AS files,
+                     FROM files f WHERE f.message_id = m.id AND f.replaced_at IS NULL),
+                     '[]') AS files,
                  coalesce((SELECT json_agg(json_build_object('file_id', f.id,
                          'stays_off', w.stays_off, 'for_good', w.for_good, 'put_at', w.put_at,
                          'put_by', CASE WHEN w.put_at IS NOT NULL THEN
                              coalesce(w.put_by, '00000000-0000-0000-0000-000000000000') END,
                          'put_by_name', CASE WHEN w.put_at IS NOT NULL THEN
-                             coalesce(p.display_name, 'Deleted account') END)
+                             coalesce(p.display_name, 'Deleted account') END,
+                         'file', CASE WHEN f.replaced_at IS NOT NULL THEN json_build_object(
+                             'id', f.id, 'name', f.name, 'size', f.size, 'version', f.version) END)
                          ORDER BY f.position)
                      FROM files f JOIN wall w ON w.file_id = f.id
                      LEFT JOIN users p ON p.id = w.put_by
-                     WHERE f.message_id = m.id AND (w.put_at IS NOT NULL OR w.stays_off)),
+                     WHERE f.message_id = m.id AND (w.put_at IS NOT NULL
+                         OR w.stays_off AND f.replaced_at IS NULL)),
                      '[]') AS wall,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  m.saved_copy AND m.deleted_at IS NULL AS saved_copy,
@@ -315,6 +323,7 @@ macro_rules! select_messages {
                  EXISTS (SELECT FROM game_votes gv WHERE gv.message_id = m.id) AS has_game_vote,
                  (SELECT q.id FROM quotes q WHERE q.message_id = m.id) AS quote_id,
                  m.kind = 'message' AND NOT m.saved_copy AND m.roll IS NULL AND m.form IS NULL
+                     AND m.new_version IS NULL
                      AND NOT EXISTS (SELECT FROM refused_quotes q WHERE q.message_id = m.id)
                      AND NOT EXISTS (SELECT FROM polls po WHERE po.message_id = m.id)
                      AND NOT EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id)
@@ -844,6 +853,7 @@ pub async fn update(
     forms::refuse_edit(&message)?;
     free_times::refuse_edit(&message)?;
     game_votes::refuse_edit(&message)?;
+    file_versions::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -909,6 +919,7 @@ pub async fn delete(
         access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
     }
     copies::refuse_change(&message)?;
+    file_versions::refuse_own_deletion(&message, caller.user_id)?;
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
@@ -959,9 +970,12 @@ pub fn deletion_entry(message: &Message) -> Entry {
 /// Lock the server first, and call `App::wake_file_removal` after committing. False if the
 /// message was already deleted.
 pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) -> Result<bool> {
+    for line in file_versions::lines_to_erase(db, message.id).await? {
+        Box::pin(erase(db, server_id, &line)).await?;
+    }
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', emoji = NULL, roll = NULL, form = NULL,
-             deleted_at = now()
+             new_version = NULL, deleted_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message.id)
@@ -1102,7 +1116,8 @@ pub async fn search(
               WHERE id IN (
                       SELECT f.message_id FROM picture_words w JOIN files f ON f.id = w.file_id
                       WHERE w.search @@ websearch_to_tsquery('simple', $1)
-                          AND f.clearing_id IS NULL)
+                          AND f.clearing_id IS NULL
+                          AND f.replaced_at IS NULL)
                   AND channel_id = ANY($2)
                   AND ($3::uuid IS NULL OR author_id = $3) AND seq < $4 AND deleted_at IS NULL
               ORDER BY seq DESC LIMIT $5)))

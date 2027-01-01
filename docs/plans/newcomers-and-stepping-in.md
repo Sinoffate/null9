@@ -110,6 +110,8 @@ The [server part](../server-api.md#who-can-help-with-what) is built. The app par
 - **An older app** shows the newest one without the list.
 - **Left out:** several people changing one file, showing what is different between two versions, and private messages at first.
 
+The [server part](../server-api.md#new-versions-of-a-file) is built. The app part follows [the screens](https://github.com/Sinoffate/null9/issues/961).
+
 ## Suggestion box
 
 **Done when:** members see which of their ideas the group wants most, and what became of them.

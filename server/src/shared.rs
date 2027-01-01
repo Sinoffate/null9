@@ -132,7 +132,7 @@ pub async fn list(
         "
                   AND ($3::uuid IS NULL OR f.uploader_id = $3)
                   AND ($4::text IS NULL OR strpos(lower(f.name), lower($4)) > 0)
-                  AND f.clearing_id IS NULL
+                  AND f.clearing_id IS NULL AND f.replaced_at IS NULL
                   AND ($5::text IS NULL OR $5 = ",
         file_kind!(),
         ")
@@ -207,7 +207,8 @@ pub async fn people(
         "SELECT u.id AS user_id, u.username, u.display_name AS name FROM users u
          WHERE u.id IN (
              SELECT f.uploader_id FROM files f JOIN messages m ON m.id = f.message_id
-             WHERE f.channel_id = $1 AND f.clearing_id IS NULL AND ",
+             WHERE f.channel_id = $1 AND f.clearing_id IS NULL
+                 AND f.replaced_at IS NULL AND ",
         not_closed!(2),
         "
              UNION

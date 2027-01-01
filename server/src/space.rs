@@ -29,6 +29,7 @@ use crate::{
     error::{Error, Result, invalid},
     events,
     extract::{Json, Path},
+    file_versions::put_in_at,
     log::Entry,
     permissions::Permissions,
     shared::{file_kind, not_closed},
@@ -290,7 +291,7 @@ pub struct Wanted {
 
 #[derive(Serialize)]
 pub struct Found {
-    /// The largest first.
+    /// Versions that a newer one replaced, and then the rest. The largest of each first.
     files: Vec<OldFile>,
     /// Whether there are more. Clear these, and ask again.
     has_more: bool,
@@ -308,6 +309,12 @@ struct OldFile {
     #[serde(with = "time::serde::rfc3339")]
     sent_at: OffsetDateTime,
     pinned: bool,
+    /// Only from the second version on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<i32>,
+    /// The message shows a newer version.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    replaced: bool,
 }
 
 /// The large old files that the person could clear.
@@ -336,15 +343,19 @@ pub async fn find(
     let (places, people) = clearable(&mut db, &access, &ids, None).await?;
     let mut files: Vec<OldFile> = sqlx::query_as(concat!(
         "SELECT f.id, f.name, f.size, f.channel_id, f.message_id, u.id AS author_id,
-             u.display_name AS author_name, m.created_at AS sent_at,
+             u.display_name AS author_name, ",
+        put_in_at!(),
+        " AS sent_at, f.version, f.replaced_at IS NOT NULL AS replaced,
              EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned
          FROM files f JOIN messages m ON m.id = f.message_id JOIN users u ON u.id = f.uploader_id
          WHERE (f.channel_id, f.uploader_id) IN (SELECT * FROM unnest($1::uuid[], $5::uuid[]))
              AND f.clearing_id IS NULL AND f.gif_id IS NULL AND f.size > $2
              AND NOT EXISTS (SELECT FROM wall w WHERE w.file_id = f.id AND w.put_at IS NOT NULL)
-             AND m.created_at < now() - make_interval(days => $3) AND",
+             AND ",
+        put_in_at!(),
+        " < now() - make_interval(days => $3) AND",
         not_closed!(6),
-        "ORDER BY f.size DESC, f.id LIMIT $4"
+        "ORDER BY f.replaced_at IS NULL, f.size DESC, f.id LIMIT $4"
     ))
     .bind(&places)
     .bind(wanted.larger_than)

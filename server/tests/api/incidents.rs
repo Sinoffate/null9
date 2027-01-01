@@ -795,6 +795,7 @@ const REFUSED: &[&str] = &[
     "PUT /tournaments/{tournament}/matches/{number}",
     "POST /channels/{channel}/files",
     "PUT /files/{file}/content",
+    "POST /files/{file}/versions",
     "POST /channels/{channel}/gifs",
     "PUT /channels/{channel}/ai",
     "PATCH /game-news/{game}",
@@ -1173,6 +1174,8 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
         assert!(gone.iter().all(|name| !names(&shown).contains(*name)), "{shown}");
         assert!(names(&shown).contains("manage_messages"));
         let (task, version) = (text(&task["id"]), &task["version"]);
+        let sent = who.get(&format!("/messages/{message}")).await.ok(200);
+        let sent = text(&sent["files"][0]["id"]);
         let cup = text(&cup["id"]);
         let reaction = |on: bool| json!({ "emoji": "🎉", "reacted": on });
         let mut tried = BTreeSet::new();
@@ -1368,6 +1371,11 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 json!({ "name": "b.txt", "size": 5 }),
             ),
             ("PUT /files/{file}/content", format!("/files/{file}/content"), json!("abc")),
+            (
+                "POST /files/{file}/versions",
+                format!("/files/{sent}/versions"),
+                json!({ "file_id": file, "nonce": Uuid::new_v4() }),
+            ),
             (
                 "POST /incidents/{incident}/entries",
                 format!("/incidents/{}/entries", it.id),
