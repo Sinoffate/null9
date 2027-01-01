@@ -514,6 +514,19 @@ address in the server's settings, under "Server". What it needs:
 **If you are a member:** a separate, free Plex account that has only the group's library shared with
 it is safer than your main one. Whoever misuses its token then gets little.
 
+### Set the clock
+
+The points of a [prediction](server-api.md#predictions) are gone at 6 in the morning. That is 6:00 UTC, which can be in the
+middle of your evening, until you say in `deploy/settings.env` whose clock counts. Then run `docker compose up -d`:
+
+```sh
+NULL9_TIME_ZONE=Europe/Berlin
+```
+
+- The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
+  one that doesn't exist, the server uses UTC and says so in its log.
+- The app does not have the screens for predictions yet.
+
 ### Delete an account
 
 People can delete their own account. You can do it for them, for example when a parent asks:

@@ -56,7 +56,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
   @override
-  late final DirectApi direct = DirectApi(_ask);
+  late final DirectApi direct = DirectApi(_ask, _send);
 
   @override
   late final ReportApi reports = HttpReportApi(_ask);
