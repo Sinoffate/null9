@@ -2,7 +2,7 @@
 
 use crate::{
     common::{Client, Reply, TestServer, text},
-    free_times,
+    free_times, goals,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -311,6 +311,7 @@ async fn a_form_stands_alone_and_belongs_to_its_channel(db: PgPool) {
         ("file_ids", json!([Uuid::new_v4()])),
         ("poll", json!({ "answers": ["a", "b"], "several": false, "minutes": 60 })),
         ("free_times", free_times::question(free_times::evenings())["free_times"].clone()),
+        ("goal", goals::goal("x", None)["goal"].clone()),
     ] {
         let mut both = good.clone();
         both[name] = value;
@@ -412,6 +413,9 @@ async fn a_channel_can_take_only_its_form(db: PgPool) {
             reply["thread_root_id"] = json!(root);
             who.post_message(&channel, reply).await.ok(201);
         }
+        // That has no place in a thread either.
+        let refused = who.post_message(&channel, goals::goal("x", None)).await.ok(403);
+        assert_eq!(refused["error"]["code"], "form_only");
         let sent = who.post_message(&channel, filled(&form, &[json!("x")])).await.ok(201);
         let reply = json!({ "body": "reply", "thread_root_id": sent["id"] });
         who.post_message(&channel, reply).await.ok(201);
@@ -444,7 +448,8 @@ async fn managing_messages_is_not_enough_to_take_only_the_form(db: PgPool) {
 }
 
 /// A new place that stores messages has to look at `form_only` too. Those of a stream are in
-/// voice channels, which have no forms.
+/// voice channels, which have no forms. What was reached with a goal is from the server itself, about
+/// a goal that was there before.
 #[test]
 fn messages_are_stored_in_known_places_only() {
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
@@ -465,7 +470,7 @@ fn messages_are_stored_in_known_places_only() {
         }
     }
     found.sort();
-    assert_eq!(found, ["messages.rs", "streams.rs"]);
+    assert_eq!(found, ["goals.rs", "messages.rs", "streams.rs"]);
 }
 
 #[sqlx::test]

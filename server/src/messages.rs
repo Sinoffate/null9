@@ -20,6 +20,7 @@ use crate::{
     files::{self, File},
     forms,
     free_times::{self, FreeTimes},
+    goals::{self, Goal},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -53,6 +54,9 @@ pub struct Message {
     /// The form that it was made with. The body then says the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub form: Option<sqlx::types::Json<forms::Filled>>,
+    /// What the server wrote when a goal was over. The body then says the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal_result: Option<sqlx::types::Json<goals::Outcome>>,
     /// The id the sender chose, so their app can match this to what it sent.
     pub nonce: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -78,6 +82,11 @@ pub struct Message {
     /// The same for a question about when people are free.
     #[sqlx(skip)]
     pub free_times: Option<FreeTimes>,
+    #[serde(skip)]
+    pub has_goal: bool,
+    /// The same for a goal.
+    #[sqlx(skip)]
+    pub goal: Option<Goal>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -95,7 +104,10 @@ pub struct Message {
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some() || self.free_times.is_some()
+        !self.reactions.is_empty()
+            || self.poll.is_some()
+            || self.free_times.is_some()
+            || self.goal.is_some()
     }
 
     /// Turns a copy that people share into the one for this person.
@@ -107,6 +119,9 @@ impl Message {
         if let Some(question) = &mut self.free_times {
             question.seen_by(viewer);
         }
+        if let Some(goal) = &mut self.goal {
+            goal.seen_by(viewer);
+        }
     }
 }
 
@@ -117,7 +132,7 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.form, m.nonce, m.created_at,
+                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.form, m.goal_result, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size, 'has_words',
@@ -133,6 +148,7 @@ macro_rules! select_messages {
                      WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
+                 EXISTS (SELECT FROM goals g WHERE g.message_id = m.id) AS has_goal,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -191,6 +207,8 @@ pub struct Create {
     form: Option<forms::Sent>,
     /// The same, with the body as what it is for.
     free_times: Option<free_times::Create>,
+    /// The same, with the body as what to finish.
+    goal: Option<goals::Create>,
 }
 
 #[derive(Deserialize)]
@@ -304,7 +322,8 @@ async fn load_page(
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
     polls::fill(db, messages, viewer).await?;
-    free_times::fill(db, messages, viewer).await
+    free_times::fill(db, messages, viewer).await?;
+    goals::fill(db, messages, viewer).await
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -360,7 +379,7 @@ pub async fn create(
     let form = body.form.take();
     if form.is_some() {
         let has_more = !body.body.is_empty() || !body.file_ids.is_empty();
-        let asks = body.poll.is_some() || body.free_times.is_some();
+        let asks = body.poll.is_some() || body.free_times.is_some() || body.goal.is_some();
         if has_more || asks || body.roll.is_some() || body.thread_root_id.is_some() {
             return invalid("A form is a message of its own, outside of threads.");
         }
@@ -379,6 +398,16 @@ pub async fn create(
             return invalid("A message that asks when people are free holds no poll and no files.");
         }
         body.body.clone_from(&question.title);
+    }
+    let goal = body.goal.take().map(|goal| goal.check(&body.body, now)).transpose()?;
+    if let Some(goal) = &goal {
+        if poll.is_some() || question.is_some() || !body.file_ids.is_empty() {
+            return invalid("A message with a goal holds nothing else.");
+        }
+        if body.thread_root_id.is_some() {
+            return invalid("A goal is for the whole channel, outside of threads.");
+        }
+        body.body.clone_from(&goal.title);
     }
     let roll = match &body.roll {
         None => None,
@@ -496,6 +525,9 @@ pub async fn create(
     if let Some(question) = &question {
         question.add(&mut tx, id).await?;
     }
+    if let Some(goal) = &goal {
+        goal.add(&mut tx, access.server_id, channel_id, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -529,6 +561,7 @@ pub async fn update(
     polls::refuse_edit(&message)?;
     forms::refuse_edit(&message)?;
     free_times::refuse_edit(&message)?;
+    goals::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -538,23 +571,7 @@ pub async fn update(
         text::message(&body.body, !message.files.is_empty())?.to_owned()
     };
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
-    // The title of a stream tells nobody, and is only text.
-    let text = if message.is_stream { "" } else { &new };
-    let before = message.emoji.map(|names| names.0).unwrap_or_default();
-    let emoji = emoji::in_text(&mut tx, access.server_id, text, &before).await?;
-    let changed = sqlx::query(
-        "UPDATE messages SET body = $2, emoji = $3, edited_at = now()
-         WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(message_id)
-    .bind(&new)
-    .bind(emoji)
-    .execute(&mut *tx)
-    .await?;
-    if changed.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
+    let mentioned = set_body(&mut tx, access.server_id, &message, &new).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
         threads::follow(&mut tx, reply, &access, mentioned).await?;
@@ -567,8 +584,35 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
-/// what tasks and decisions copied from it. An empty record stays so that threads hold together
+/// Gives a message other words, and returns those it did not mention before. The server has to
+/// be locked.
+pub async fn set_body(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    message: &Message,
+    new: &str,
+) -> Result<Vec<Uuid>> {
+    // The title of a stream tells nobody, and is only text.
+    let text = if message.is_stream { "" } else { new };
+    let before = message.emoji.as_ref().map(|names| names.0.clone()).unwrap_or_default();
+    let emoji = emoji::in_text(db, server_id, text, &before).await?;
+    let changed = sqlx::query(
+        "UPDATE messages SET body = $2, emoji = $3, edited_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(message.id)
+    .bind(new)
+    .bind(emoji)
+    .execute(&mut *db)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    set_mentions(db, server_id, message.id, text).await
+}
+
+/// Erases the text, form, files, reactions, pin, poll, goal and question about free times at once,
+/// and what tasks and decisions copied from it. An empty record stays so that threads hold together
 /// and apps that were offline learn of it.
 pub async fn delete(
     app: State,
@@ -616,7 +660,7 @@ pub fn deletion_entry(message: &Message) -> Entry {
 pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) -> Result<bool> {
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', emoji = NULL, roll = NULL, form = NULL,
-             deleted_at = now()
+             goal_result = NULL, deleted_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message.id)
@@ -634,6 +678,7 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     pins::remove(db, message.id).await?;
     polls::remove(db, message.id).await?;
     free_times::remove(db, message.id).await?;
+    goals::remove(db, message.id).await?;
     for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
         events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
     }

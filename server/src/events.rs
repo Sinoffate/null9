@@ -412,6 +412,13 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
              SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
              WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
+        // The same for a goal, once the server counted what was reached.
+        "DELETE FROM goal_people WHERE ctid = ANY(ARRAY(
+             SELECT p.ctid FROM goal_people p JOIN goals g USING (message_id)
+             WHERE g.reached IS NOT NULL AND g.ends_at < now() - interval '7 days' LIMIT 5000))",
+        "UPDATE goals SET changed_by = NULL, changed_at = NULL WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM goals WHERE changed_at IS NOT NULL
+                 AND ends_at < now() - interval '7 days' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent. Also parts of a backup that no
         // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(

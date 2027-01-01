@@ -2,7 +2,7 @@
 
 use crate::{
     common::{Client, PASSWORD, Reply, TestServer, text},
-    free_times, planned, themes,
+    free_times, goals, planned, themes,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -253,6 +253,32 @@ async fn only_moderators_say_when_they_are_free_while_it_is_read_only(db: PgPool
     free_times::answer(&mod_, &question, evenings, &Value::Null).await.ok(200);
     // Like a vote, an answer can be taken back.
     bob.put(&path, own).await.ok(200);
+}
+
+#[sqlx::test]
+async fn only_moderators_work_on_a_goal_while_it_is_read_only(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mod_ = server.join(&ann, &id, "mod").await;
+    ann.give_role(&id, &mod_, json!(["manage_messages"])).await;
+    let alone = goals::set(&bob, &channel, "Beat the boss", None).await;
+    let together = goals::set(&ann, &channel, "Rescue villagers", Some(100)).await;
+    goals::say(&bob, &alone, "on_the_way").await.ok(200);
+    goals::count(&bob, &together, 5).await.ok(200);
+
+    start(&ann, &id, true).await.ok(201);
+    refused(goals::say(&bob, &alone, "done").await, "read_only");
+    refused(goals::count(&bob, &together, 5).await, "read_only");
+    refused(goals::change(&bob, &alone, json!({ "title": "spam" })).await, "read_only");
+    refused(bob.post_message(&channel, goals::goal("spam", None)).await, "read_only");
+    goals::say(&mod_, &alone, "done").await.ok(200);
+    goals::count(&mod_, &together, 5).await.ok(200);
+    // Like a vote, it can be taken back.
+    for message in [&alone, &together] {
+        goals::take_back(&bob, message).await.ok(200);
+    }
 }
 
 /// Everyone who sees the channel sees what a planned stream is called.
