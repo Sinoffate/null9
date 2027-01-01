@@ -154,6 +154,34 @@ class Place implements Movable {
   int get hashCode => Object.hash(id, isGroup);
 }
 
+/// A role that someone holds in one channel or group only.
+@immutable
+class PlaceRole {
+  const PlaceRole(this.place, {required this.userId, required this.roleId});
+
+  PlaceRole.fromJson(Json json)
+    : place = switch (json['group_id']) {
+        final String groupId => Place.group(groupId),
+        _ => Place.channel(json['channel_id'] as String),
+      },
+      userId = json['user_id'] as String,
+      roleId = json['role_id'] as String;
+
+  final Place place;
+  final String userId;
+  final String roleId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaceRole &&
+      other.place == place &&
+      other.userId == userId &&
+      other.roleId == roleId;
+
+  @override
+  int get hashCode => Object.hash(place, userId, roleId);
+}
+
 /// What a role or person is allowed or denied in one place. Anything in neither
 /// set is not set there.
 @immutable
@@ -407,6 +435,7 @@ class ChannelChange {
     this.followsGroup,
     this.after,
     this.sound,
+    this.isFormOnly,
   }) : isMove = false,
        groupId = null;
 
@@ -418,7 +447,8 @@ class ChannelChange {
       emoji = null,
       color = null,
       topic = null,
-      sound = null;
+      sound = null,
+      isFormOnly = null;
 
   final String? name;
   final String? topic;
@@ -430,6 +460,9 @@ class ChannelChange {
   final ({Color? value})? color;
   final bool? followsGroup;
   final VoiceSound? sound;
+
+  /// Whether new messages need a form of the channel.
+  final bool? isFormOnly;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -453,6 +486,7 @@ class ChannelChange {
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
+    'form_only': ?isFormOnly,
   };
 }
 

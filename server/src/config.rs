@@ -154,14 +154,28 @@ pub fn database_url() -> Result<String> {
 }
 
 fn spare() -> Result<Option<Arc<Spare>>> {
-    let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else { return Ok(None) };
+    let settings = spare_settings()?;
+    settings.map(|settings| Spare::open(settings).map(Arc::new)).transpose()
+}
+
+/// `None` if this machine is the only one.
+pub fn spare_settings() -> Result<Option<spare::Settings>> {
+    let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else {
+        let dir = setting("NULL9_SPARE_DIR")?.map(PathBuf::from);
+        return match dir.map(spare::has_record).transpose()? {
+            // Another machine may be in charge, so a lost setting must not open the door.
+            Some(true) => Err("This machine keeps a record of who is in charge, and can't tell \
+                               whether that is this one. Set NULL9_MACHINE_NUMBER"
+                .into()),
+            _ => Ok(None),
+        };
+    };
     let machine = machine.parse().ok().filter(|number| *number > 0);
     let machine = machine.ok_or("NULL9_MACHINE_NUMBER must be a whole number from 1")?;
     let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;
     let list = setting("NULL9_MACHINES")?.ok_or("Set NULL9_MACHINES too")?.into();
-    let settings =
-        spare::Settings { machine, key, dir: spare_dir()?, list, database: "spares".into() };
-    Spare::open(settings).map(Arc::new).map(Some)
+    let database = "spares".into();
+    Ok(Some(spare::Settings { machine, key, dir: spare_dir()?, list, database }))
 }
 
 /// Where a machine keeps who is in charge.

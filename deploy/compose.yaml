@@ -31,6 +31,7 @@ services:
       NULL9_DATABASE_DISK: /run/postgresql
       NULL9_UPDATE_DIR: /update
       NULL9_BACKUP_STATUS: /backup-status
+      NULL9_SPARE_DIR: /spare/takeover
     volumes:
       - database-socket:/run/postgresql
       # A folder made by setup.sh, because a volume would not belong to this user.
@@ -40,6 +41,9 @@ services:
       - {type: bind, source: ./update/status, target: /update/status, read_only: true, bind: *existing}
       # How the nightly backups went, to warn the host. It can't see the backups.
       - {type: bind, source: ./nightly/status, target: /backup-status, read_only: true, bind: *existing}
+      # Which machine is in charge, if there ever was another one. The server stays shut if it
+      # can't read that. Outside the database, so that no copy or backup sets it back.
+      - {type: bind, source: ./spare/takeover, target: /spare/takeover, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}
@@ -59,7 +63,9 @@ services:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     # The full error log would include the values of a refused row, such as a
     # message.
-    command: ["postgres", "-c", "listen_addresses=", "-c", "log_error_verbosity=terse"]
+    # The last one is for a spare that spare.sh added once. Without it, what the database
+    # keeps for that one could fill the disk.
+    command: ["postgres", "-c", "listen_addresses=", "-c", "log_error_verbosity=terse", "-c", "max_slot_wal_keep_size=5GB"]
     network_mode: none
     user: postgres
     environment:

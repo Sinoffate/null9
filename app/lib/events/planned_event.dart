@@ -2,6 +2,30 @@ import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
 
+/// Where an event stands among the messages of a text channel. It is not a message, so that
+/// nobody who may not see the event comes across it.
+@immutable
+class EventPlacing {
+  const EventPlacing({
+    required this.channelId,
+    required this.seq,
+    this.mayRemove = false,
+  });
+
+  EventPlacing.fromJson(Json json)
+    : channelId = json['channel_id'] as String,
+      seq = json['seq'] as int,
+      mayRemove = json['may_remove'] as bool;
+
+  final String channelId;
+
+  /// As that of a message.
+  final int seq;
+
+  /// Whether this person may take it away there.
+  final bool mayRemove;
+}
+
 /// Something that people plan to do together. What live updates carry is called an event too,
 /// and is something else.
 @immutable
@@ -21,6 +45,7 @@ class PlannedEvent {
     this.reminder,
     this.mayChange = false,
     this.isStream = false,
+    this.post,
   });
 
   PlannedEvent.fromJson(Json json)
@@ -37,7 +62,11 @@ class PlannedEvent {
       people = [for (final id in json['people'] as List) id as String],
       reminder = json['reminder'] as bool?,
       mayChange = json['may_change'] as bool,
-      isStream = json['is_stream'] as bool? ?? false;
+      isStream = json['is_stream'] as bool? ?? false,
+      post = switch (json['post']) {
+        final Json post => EventPlacing.fromJson(post),
+        _ => null,
+      };
 
   /// How long one without an end stays, as on the server.
   static const _usualLength = Duration(hours: 4);
@@ -73,6 +102,9 @@ class PlannedEvent {
 
   /// Whether it is a stream that [madeBy] plans. It is gone once that starts.
   final bool isStream;
+
+  /// Null for an event that is in no text channel that this person can see.
+  final EventPlacing? post;
 
   bool get isComing => reminder != null;
   DateTime get _end =>
@@ -115,6 +147,9 @@ class EventPlan {
     this.words = '',
     this.endsAt,
     this.isStream = false,
+    this.fromMessage,
+    this.postIn,
+    this.setsPost = false,
   });
 
   final String title;
@@ -126,6 +161,13 @@ class EventPlan {
   final DateTime? endsAt;
   final String channelId;
 
+  /// The message that asked when people are free. Whoever is free then comes to it.
+  final String? fromMessage;
+
+  /// The text channel to post it in, or null for none. It counts only if [setsPost].
+  final String? postIn;
+  final bool setsPost;
+
   Json toJson() => {
     'title': title,
     'words': words,
@@ -133,6 +175,8 @@ class EventPlan {
     'ends_at': endsAt?.toUtc().toIso8601String(),
     'channel_id': channelId,
     if (isStream) 'is_stream': true,
+    'from_message': ?fromMessage,
+    if (setsPost) 'post_in': postIn,
   };
 }
 

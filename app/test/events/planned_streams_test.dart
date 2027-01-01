@@ -261,6 +261,8 @@ void main() {
       await openPage(tester);
       await tapOn(tester, button('Plan a stream'));
       expect(find.text('Add an end'), findsNothing);
+      // It is on the Streams page, and not on a card in a text channel.
+      expect(find.text('Tell people in'), findsNothing);
       expect(
         find.textContaining('whoever runs this server can read it'),
         findsOne,

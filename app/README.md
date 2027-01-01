@@ -150,6 +150,13 @@ first.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
   the palette made for it, and a test reads every dot of every scene. A picture of someone's
   own (`theme_picture.dart`) lies under the background colour, for the same reason.
+- `lib/theme/reading.dart` has the space and the font that make text easier to read for one person.
+  They come from `Settings.reading` and never from a theme. `ReadingScope` gives them to
+  messages, or to all text with "the whole app". Anything that measures text itself has to
+  use `ReadingScope.spaced`, and a font is asked from `palette.font` or `SceneFont`, not written
+  down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
+  buttons that do not take the letters of the command line. A part whose size depends on its
+  text asks `ReadingScope.room`, not the text scale alone.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
@@ -182,12 +189,17 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
+  on this device and tells a start by the person from one by a link, a notification or an update.
+  `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
 - `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
   `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
+- `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
+  [Moving in](../docs/moving-in.md). It must never log or keep a key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
@@ -197,7 +209,8 @@ first.
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
-  time and camera out of photos before they are sent, or has the person decide.
+  time and camera out of photos before they are sent, or has the person decide. Show the
+  content of a text file only through `shown_text.dart`, which marks signs that hide or turn text.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
 - `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
@@ -220,7 +233,11 @@ first.
 - `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
   sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
   stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
-  switch for 0.5.0 off, nothing about private messages shows.
+  switch for 0.5.0 off, nothing about private messages shows. The real one is
+  `synced_direct.dart`: it talks to the server through `direct_api.dart`, and leaves keys,
+  sealing and storing to `call-keys/messages/`. `direct_storage.dart` says where each account
+  has its sealed file, whose key is in the system's key store. Signing out deletes both, also
+  with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
@@ -261,6 +278,9 @@ first.
   its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
+- `lib/picture_words/` reads the words in a picture, with the locked program in
+  [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
+  [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -509,6 +529,26 @@ extension for that, which Ubuntu has. Where there is no tray, minimizing and clo
 what they always did. Starting the app while it is hidden brings that window back, instead of a
 second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
 camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+
+`integration_test/sound_check_test.dart` lets someone hear themselves back, with real sound. It
+needs a Null9 server with its own media server, PulseAudio, and an account named `ann` that may make
+servers:
+
+```sh
+export NULL9_SERVER=127.0.0.1:8080
+export NULL9_PASSWORD="the password of ann"
+flutter test integration_test/sound_check_test.dart -d linux
+```
+
+One of its tests needs a connection that loses packets. This throws away 5 of 100 on the way to the
+media server on this machine, as root, and goes on until the last line:
+
+```sh
+rule="INPUT -i lo -p udp --dport 7882 -m statistic --mode random --probability 0.05 -j DROP"
+iptables -I $rule
+NULL9_TEST_LOSS=1 flutter test integration_test/sound_check_test.dart -d linux
+iptables -D $rule
+```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

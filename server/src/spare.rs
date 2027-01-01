@@ -205,12 +205,39 @@ fn read_group(list: &PathBuf) -> Result<Group, String> {
     }
 }
 
+/// Whether a machine keeps a record of who is in charge in this folder.
+pub fn has_record(dir: PathBuf) -> Result<bool, String> {
+    let found = Shelf::new(dir).record();
+    found.map(|record| record.is_some()).map_err(unreadable)
+}
+
+fn unreadable(error: std::io::Error) -> String {
+    format!("cannot read what this machine keeps about takeovers: {error}")
+}
+
+/// Signs the record that this machine keeps with a new key. Doing it twice changes nothing, so
+/// it can be done again after a power cut. Returns whether there is a record.
+pub fn sign_again(settings: Settings, new: &[u8; 32]) -> Result<bool, String> {
+    let group = read_group(&settings.list)?.group;
+    let shelf = Shelf::new(settings.dir);
+    let failed = |e| format!("cannot use what this machine keeps about takeovers: {e}");
+    let Some(token) = shelf.record().map_err(failed)? else { return Ok(false) };
+    let new = Key::new(new);
+    if new.read_record(group, token.trim()).is_some() {
+        return Ok(true);
+    }
+    let record = Key::new(&settings.key).read_record(group, token.trim());
+    let record = record.ok_or("The record of who is in charge was signed with another key.")?;
+    let token = new.sign_record(&record).map_err(|e| format!("{e:?}"))?;
+    shelf.keep_record(&token).map_err(failed)?;
+    Ok(true)
+}
+
 impl Spare {
     pub fn open(settings: Settings) -> Result<Self, String> {
         let key = Key::new(&settings.key);
         let group = read_group(&settings.list)?;
         let shelf = Shelf::new(settings.dir);
-        let unreadable = |e| format!("cannot read what this machine keeps about takeovers: {e}");
         let known = shelf.record().map_err(unreadable)?;
         // Without the right one, it might open the door though another machine is in charge.
         let known = known

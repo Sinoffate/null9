@@ -16,6 +16,7 @@ import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
+import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
@@ -27,6 +28,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../tour/tour.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
@@ -96,6 +98,8 @@ class ChannelList extends StatefulWidget {
     required this.onStreams,
     this.onRequests,
     required this.onSettings,
+    required this.onTool,
+    this.openTool,
     this.onBeside,
     this.onPeople,
     this.above,
@@ -136,6 +140,12 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the settings of the server.
   final VoidCallback onSettings;
+
+  /// Opens a page of that part.
+  final void Function(ServerPlace place) onTool;
+
+  /// The one that is on screen.
+  final ServerPlace? openTool;
 
   /// Opens a channel beside the one on screen. Null where there is no room for two.
   final void Function(Channel channel)? onBeside;
@@ -694,11 +704,31 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isInThreads &&
         !widget.isInEvents &&
         !widget.isInStreams &&
+        widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
         widget.onBeside != null &&
         (widget.isElsewhere || channel.id != session.channel?.id);
+    // What the tour points at: the first channel to talk in, and on a phone to write in.
+    final isOnTour = TourScope.maybeOf(context)?.notifier?.isOn ?? false;
+    final inOrder = [
+      for (final section in channelSections(server)) ...section.channels,
+    ];
+    final firstToTalk = inOrder.where(session.mayTalkIn).firstOrNull;
+    final firstToWrite = widget.showSelection
+        ? null
+        : inOrder
+              .where(
+                (one) =>
+                    one.kind == ChannelKind.text && one.may('send_messages'),
+              )
+              .firstOrNull;
+    TourStop? tourStopOf(Channel channel) => channel.id == firstToTalk?.id
+        ? TourStop.talk
+        : channel.id == firstToWrite?.id
+        ? TourStop.write
+        : null;
     Widget newChannelRow(
       Channel channel,
       Group? group, {
@@ -715,43 +745,46 @@ class _ChannelListState extends State<ChannelList> {
         key: _callKey(channel.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListenableBuilder(
-            // It is about this person's own call, and changes with everything in it.
-            listenable: Listenable.merge([
-              if (channel.id == session.callChannel?.id) widget.recordings,
-            ]),
-            builder: (_, _) => _ChannelRow(
-              focusNode: _focusOf(Place.channel(channel.id)),
-              channel: channel,
-              people: session.callers(channel.id).length,
-              isRecorded:
-                  session
-                      .callers(channel.id)
-                      .values
-                      .any((caller) => caller.isRecording) ||
-                  channel.id == session.callChannel?.id &&
-                      widget.recordings.isRecorded,
-              // Whoever is there sees the message itself.
-              hasVoiceDraft:
-                  !isSelected(channel) && session.hasVoiceDraft(channel.id),
-              isMuted: switch (muteOf(channel)) {
-                Mute.channel || Mute.server => true,
-                Mute.none || null => false,
-              },
-              isSelected: isSelected(channel),
-              isInCall: channel.id == session.callChannel?.id,
-              isJoining: session.isJoining(channel),
-              joins: session.canJoin(channel),
-              moves: session.callChannel != null,
-              onTap: () => widget.onSelected(channel),
-              onShown: () => widget.onShown(channel),
-              onBeside: opensBeside(channel)
-                  ? () => widget.onBeside?.call(channel)
-                  : null,
-              actions: channelActions(channel, group),
-              deleter: channel.may('delete_channels')
-                  ? deleter(Place.channel(channel.id), channel.name)
-                  : null,
+          TourTarget(
+            stop: tourStopOf(channel),
+            child: ListenableBuilder(
+              // It is about this person's own call, and changes with everything in it.
+              listenable: Listenable.merge([
+                if (channel.id == session.callChannel?.id) widget.recordings,
+              ]),
+              builder: (_, _) => _ChannelRow(
+                focusNode: _focusOf(Place.channel(channel.id)),
+                channel: channel,
+                people: session.callers(channel.id).length,
+                isRecorded:
+                    session
+                        .callers(channel.id)
+                        .values
+                        .any((caller) => caller.isRecording) ||
+                    channel.id == session.callChannel?.id &&
+                        widget.recordings.isRecorded,
+                // Whoever is there sees the message itself.
+                hasVoiceDraft:
+                    !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                isMuted: switch (muteOf(channel)) {
+                  Mute.channel || Mute.server => true,
+                  Mute.none || null => false,
+                },
+                isSelected: isSelected(channel),
+                isInCall: channel.id == session.callChannel?.id,
+                isJoining: session.isJoining(channel),
+                joins: session.canJoin(channel),
+                moves: session.callChannel != null,
+                onTap: () => widget.onSelected(channel),
+                onShown: () => widget.onShown(channel),
+                onBeside: opensBeside(channel)
+                    ? () => widget.onBeside?.call(channel)
+                    : null,
+                actions: channelActions(channel, group),
+                deleter: channel.may('delete_channels')
+                    ? deleter(Place.channel(channel.id), channel.name)
+                    : null,
+              ),
             ),
           ),
           for (final (id, name, caller) in _callersOf(channel))
@@ -800,6 +833,7 @@ class _ChannelListState extends State<ChannelList> {
         joins: session.canJoin(channel),
         moves: session.callChannel != null,
         opensBeside: opensBeside(channel),
+        tourStop: tourStopOf(channel),
         goesUp: stepAfter(server, place, isUp: true) != null,
         goesDown: stepAfter(server, place, isUp: false) != null,
       );
@@ -972,31 +1006,36 @@ class _ChannelListState extends State<ChannelList> {
     }
 
     final list = ListView(
-      scrollCacheExtent: _makesAll ? const ScrollCacheExtent.pixels(1e6) : null,
+      scrollCacheExtent: _makesAll || isOnTour
+          ? const ScrollCacheExtent.pixels(1e6)
+          : null,
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
         SizedBox(height: palette.headingTop / 2),
         // An older server has none.
         if (session.streams.of(server.id) case StreamList(:final running))
-          ListButton(
-            icon: Icons.podcasts,
-            text: 'Streams',
-            label: [
-              'Streams',
-              if (running.isNotEmpty) '${running.length} live',
-            ].join(', '),
-            isBold: widget.isInStreams || running.isNotEmpty,
-            isSelected: widget.isInStreams,
-            colour: widget.isInStreams || running.isNotEmpty
-                ? palette.listText
-                : palette.listMuted,
-            trailing: running.isEmpty
-                ? null
-                : Text(
-                    '${running.length} live',
-                    style: TextStyle(fontSize: 13, color: palette.listMuted),
-                  ),
-            onTap: widget.onStreams,
+          TourTarget(
+            stop: TourStop.share,
+            child: ListButton(
+              icon: Icons.podcasts,
+              text: 'Streams',
+              label: [
+                'Streams',
+                if (running.isNotEmpty) '${running.length} live',
+              ].join(', '),
+              isBold: widget.isInStreams || running.isNotEmpty,
+              isSelected: widget.isInStreams,
+              colour: widget.isInStreams || running.isNotEmpty
+                  ? palette.listText
+                  : palette.listMuted,
+              trailing: running.isEmpty
+                  ? null
+                  : Text(
+                      '${running.length} live',
+                      style: TextStyle(fontSize: 13, color: palette.listMuted),
+                    ),
+              onTap: widget.onStreams,
+            ),
           ),
         if (widget.onRequests case final onRequests?)
           ListButton(
@@ -1076,6 +1115,13 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ?widget.above,
+        if (session.hasModeration)
+          ModerationPart(
+            session: session,
+            settings: widget.settings,
+            open: widget.openTool,
+            onOpen: widget.onTool,
+          ),
         ...channelSections(server).expand(section),
         SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)

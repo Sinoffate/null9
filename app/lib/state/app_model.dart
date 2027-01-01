@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
@@ -19,6 +20,8 @@ import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
+import '../start/start_choice.dart';
+import '../start/starter.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -56,12 +59,13 @@ class AppModel extends ChangeNotifier {
     this.gameSwitcher,
     this.seerr,
     this.makeDirect,
+    this.eraseDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
-        _erase(_deviceKeys?.of(ServerAddress.parse(server), accountId));
+        _eraseLeftBehind(ServerAddress.parse(server), accountId);
   }
 
   final SessionStore store;
@@ -120,7 +124,12 @@ class AppModel extends ChangeNotifier {
   final SeerrAccounts? seerr;
 
   /// Null in an app without private conversations.
-  final DirectMessages Function(Session session)? makeDirect;
+  final DirectMessages? Function(Session session)? makeDirect;
+
+  /// Deletes the private messages that an account has on this device, also while the person
+  /// does not see what is coming. Nobody may have them open. Answers whether nothing is left.
+  final Future<bool> Function(ServerAddress server, String accountId)?
+  eraseDirect;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -137,6 +146,9 @@ class AppModel extends ChangeNotifier {
 
   /// The person's own run timer.
   late final openRun = OpenRun(settings, presses: hotkeys?.presses);
+
+  /// Goes where the person wants to be when they start Null9.
+  late final starter = Starter(settings, now: now);
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -155,12 +167,14 @@ class AppModel extends ChangeNotifier {
       if (saved != null) {
         _isSaved = true;
         final api = makeApi(saved.address)..token = saved.token;
+        settings.metPerson(isNew: false);
         _open(saved.address, api, saved.account);
       }
     } on SessionStoreException {
       // Signing in explains what is missing.
     }
     isStarting = false;
+    starter.use(session);
     notifyListeners();
   }
 
@@ -182,6 +196,7 @@ class AppModel extends ChangeNotifier {
   }) => _enter(
     address,
     (api) => api.signIn(username: username, password: password, proof: proof),
+    isNew: false,
   );
 
   /// Makes the first account on the new server at [address].
@@ -199,6 +214,7 @@ class AppModel extends ChangeNotifier {
       password: password,
       displayName: displayName,
     ),
+    isNew: true,
   );
 
   Future<void> register(
@@ -214,12 +230,14 @@ class AppModel extends ChangeNotifier {
       password: password,
       displayName: displayName,
     ),
+    isNew: true,
   );
 
   Future<void> _enter(
     ServerAddress address,
-    Future<SignedIn> Function(Null9Api api) ask,
-  ) async {
+    Future<SignedIn> Function(Null9Api api) ask, {
+    required bool isNew,
+  }) async {
     final api = makeApi(address);
     final SignedIn(:account, :token) = await () async {
       try {
@@ -230,6 +248,7 @@ class AppModel extends ChangeNotifier {
       }
     }();
     api.token = token;
+    settings.metPerson(isNew: isNew);
     notice = null;
     try {
       await store.save(SavedSession(address, token, account));
@@ -240,6 +259,7 @@ class AppModel extends ChangeNotifier {
           'again next time.';
     }
     _open(address, api, account, isNewSignIn: true);
+    starter.use(session);
     notifyListeners();
   }
 
@@ -294,7 +314,10 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
-        settings.saveWhispers(session.account.id, const []);
+        settings
+          ..saveWhispers(session.account.id, const [])
+          ..setStartPlace(session.signedInId, null);
+        _forgetForms(session);
       }
     }
     unawaited(
@@ -342,19 +365,43 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    starter.use(null);
     notice = reason;
     notifyListeners();
-    final directEnd = closing.closeDirect(erases: isByPerson);
-    closing.dispose();
-    openRun.close();
-    gameSwitcher?.close();
-    // Another account can't see what stays, but their own can once they are back.
-    if (!isByPerson) {
-      plex?.close();
-      seerr?.close();
+    // Before anything that can fail.
+    if (isByPerson) _forgetForms(closing);
+    final directEnd = _closeDirect(closing, erases: isByPerson);
+    try {
+      closing.dispose();
+      // Another account can't see what stays, but their own can once they are back.
+      if (!isByPerson) {
+        plex?.close();
+        seerr?.close();
+      }
+      openRun.close();
+      gameSwitcher?.close();
+    } finally {
+      // Whatever went wrong there, nothing of the person may stay behind.
+      await _forget(reason, directEnd, isByPerson: isByPerson);
     }
-    await directEnd;
+    return !_isSaved;
+  }
+
+  void _forgetForms(Session session) {
+    session.areFormsErased = true;
+    settings.forgetFormDrafts(session.signedInId);
+  }
+
+  /// Deletes what a session leaves on this device, and says what could not go.
+  Future<void> _forget(
+    String? reason,
+    Future<bool> directEnd, {
+    required bool isByPerson,
+  }) async {
+    final isDirectGone = await directEnd;
     final left = [
+      if (!isDirectGone)
+        'Your private messages could not be deleted from this device.',
       if (isByPerson && !(await seerr?.signOut() ?? true)) "Your sign-in to Seerr could not be erased from the system's key store.",
       if (isByPerson && !(await plex?.signOut() ?? true))
         "Your sign-in to Plex could not be erased from the system's key store.",
@@ -374,7 +421,31 @@ class AppModel extends ChangeNotifier {
     } on SessionStoreException {
       // Nothing to erase if it was never saved.
     }
-    return !_isSaved;
+  }
+
+  /// Answers whether nothing is left that should go.
+  Future<bool> _closeDirect(Session closing, {required bool erases}) async {
+    var isGone = true;
+    // Whatever goes wrong here, the rest of the sign-out has to go on.
+    try {
+      await closing.closeDirect(erases: erases);
+    } on Object {
+      isGone = false;
+    }
+    if (!erases) return true;
+    try {
+      // Also if they were never opened, and once more if that went wrong.
+      return await eraseDirect?.call(closing.address, closing.signedInId) ??
+          isGone;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<bool> _eraseLeftBehind(ServerAddress server, String accountId) async {
+    final isKeyGone = await _erase(_deviceKeys?.of(server, accountId));
+    final areMessagesGone = await eraseDirect?.call(server, accountId) ?? true;
+    return isKeyGone && areMessagesGone;
   }
 
   /// Answers whether nothing is left there.
@@ -394,6 +465,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    starter.dispose();
     session?.dispose();
     gameSwitcher?.dispose();
     openRun.dispose();

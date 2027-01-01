@@ -402,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StoredEntry> dco_decode_list_stored_entry(dynamic raw);
 
   @protected
+  List<StoredMessage> dco_decode_list_stored_message(dynamic raw);
+
+  @protected
   List<StoredReaction> dco_decode_list_stored_reaction(dynamic raw);
 
   @protected
@@ -874,6 +877,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<StoredEntry> sse_decode_list_stored_entry(SseDeserializer deserializer);
+
+  @protected
+  List<StoredMessage> sse_decode_list_stored_message(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<StoredReaction> sse_decode_list_stored_reaction(
@@ -1454,6 +1462,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_stored_entry(
     List<StoredEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_stored_message(
+    List<StoredMessage> self,
     SseSerializer serializer,
   );
 

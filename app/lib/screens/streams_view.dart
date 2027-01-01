@@ -15,6 +15,7 @@ import '../state/settings.dart';
 import '../state/streams.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../ui/share_dialog.dart';
 import '../permissions/person_menu.dart';
 import 'call_bar.dart';
@@ -357,7 +358,7 @@ class _StreamsViewState extends State<StreamsView> {
 
   Widget _ended(Message stream, double width) {
     final palette = context.palette;
-    final isNarrow = width < MediaQuery.textScalerOf(context).scale(480);
+    final isNarrow = width < ReadingScope.room(context, 480);
     final chat = OutlinedButton.icon(
       onPressed: () => widget.onOpen(stream),
       icon: const Icon(Icons.chat_bubble_outline, size: 16),

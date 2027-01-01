@@ -9,6 +9,7 @@ import '../sleep_timer/sleep_timer.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/in_reach.dart';
 import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
@@ -26,6 +27,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.openEvent,
     this.sheet,
     required super.child,
   });
@@ -54,6 +56,9 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
+  /// Shows an event on the server on screen.
+  final void Function(String eventId) openEvent;
+
   /// What a phone opens above the call panel. Null in a window of its own.
   final PhoneSheet? sheet;
 
@@ -67,6 +72,9 @@ class CallPlaces extends InheritedWidget {
 }
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
+///
+/// With [keepsCall], the buttons of the call can still be pressed beside it, and only the
+/// window itself closes it.
 Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
@@ -74,6 +82,7 @@ Future<T?> showCallWindow<T>(
 
   /// Whether a click beside it closes it.
   bool closesBeside = true,
+  bool keepsCall = false,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -83,24 +92,30 @@ Future<T?> showCallWindow<T>(
   }
 
   if (replaces) navigator.pop();
+  Widget build(BuildContext _) => CallPlaces(
+    session: places.session,
+    priority: places.priority,
+    recordings: places.recordings,
+    whispers: places.whispers,
+    settings: places.settings,
+    sleepTimer: places.sleepTimer,
+    openCall: () => leave(places.openCall),
+    openVerified: () => leave(places.openVerified),
+    watch: (channelId, userId) => leave(() => places.watch(channelId, userId)),
+    openWatched: () => leave(places.openWatched),
+    openStream: (id) => leave(() => places.openStream(id)),
+    openEvent: (id) => leave(() => places.openEvent(id)),
+    child: window,
+  );
+  if (keepsCall) {
+    return navigator.push(
+      InReachRoute<T>(context: navigator.context, builder: build),
+    );
+  }
   return showDialog<T>(
     context: navigator.context,
     barrierDismissible: closesBeside,
-    builder: (_) => CallPlaces(
-      session: places.session,
-      priority: places.priority,
-      recordings: places.recordings,
-      whispers: places.whispers,
-      settings: places.settings,
-      sleepTimer: places.sleepTimer,
-      openCall: () => leave(places.openCall),
-      openVerified: () => leave(places.openVerified),
-      watch: (channelId, userId) =>
-          leave(() => places.watch(channelId, userId)),
-      openWatched: () => leave(places.openWatched),
-      openStream: (id) => leave(() => places.openStream(id)),
-      child: window,
-    ),
+    builder: build,
   );
 }
 
@@ -142,7 +157,6 @@ class CallWindow extends StatelessWidget {
       children: children,
     );
     if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      final places = CallPlaces.of(context);
       final buttons = [...actions.reversed, ?before];
       final all = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -186,20 +200,7 @@ class CallWindow extends StatelessWidget {
               ),
               if (!scrolls && buttons.isNotEmpty)
                 Padding(padding: const EdgeInsets.all(20), child: all),
-              ListenableBuilder(
-                listenable: places.session,
-                builder: (_, _) => CallBar(
-                  session: places.session,
-                  priority: places.priority,
-                  recordings: places.recordings,
-                  settings: places.settings,
-                  onOpen: places.openCall,
-                  onWatch: places.openWatched,
-                  isPhone: true,
-                  isTyping: isTyping,
-                  isCallOpen: false,
-                ),
-              ),
+              CallBarBelow(isTyping: isTyping),
             ],
           ),
         ),
@@ -248,6 +249,35 @@ class CallWindow extends StatelessWidget {
                   ),
                 ),
               ],
+      ),
+    );
+  }
+}
+
+/// The call's buttons, for the bottom of a window that fills the screen. Needs [CallPlaces].
+class CallBarBelow extends StatelessWidget {
+  const CallBarBelow({super.key, this.isTyping = false, this.isLow = false});
+
+  /// See [CallBar]. A [Dialog] hides the keyboard from what is in it, so ask above it.
+  final bool isTyping;
+  final bool isLow;
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    return ListenableBuilder(
+      listenable: places.session,
+      builder: (_, _) => CallBar(
+        session: places.session,
+        priority: places.priority,
+        recordings: places.recordings,
+        settings: places.settings,
+        onOpen: places.openCall,
+        onWatch: places.openWatched,
+        isPhone: true,
+        isTyping: isTyping,
+        isLow: isLow,
+        isCallOpen: false,
       ),
     );
   }

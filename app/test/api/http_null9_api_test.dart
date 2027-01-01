@@ -9,7 +9,9 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/free_times/free_times.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -113,6 +115,42 @@ void main() {
     addTearDown(uploader.close);
     return uploader;
   }
+
+  test('moves in to a new server or to one that is there', () async {
+    api.token = 'secret';
+    const everything = {
+      'from': 'discord',
+      'roles': [
+        {'name': 'Mods'},
+      ],
+    };
+    answer = (request, _) => request.uri.path.endsWith('/move-in')
+        ? reply(request, 201, {
+            'roles': ['r1'],
+          })
+        : reply(request, 201, {'id': 's1', 'name': 'Ours', 'seq': 0});
+    await api.createServer('Ours', moveIn: everything);
+    await api.createServer('Ours');
+    expect(await api.moveIn('s1', everything), ['r1']);
+    expect(
+      [
+        for (final (method, path, body, _) in requests) [method, path, body],
+      ],
+      [
+        [
+          'POST',
+          '/api/v1/servers',
+          {'name': 'Ours', 'move_in': everything},
+        ],
+        [
+          'POST',
+          '/api/v1/servers',
+          {'name': 'Ours'},
+        ],
+        ['POST', '/api/v1/servers/s1/move-in', everything],
+      ],
+    );
+  });
 
   test('lists, starts and ends streams', () async {
     final message = {..._message, 'is_stream': true};
@@ -385,6 +423,52 @@ void main() {
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
   });
 
+  test('marks messages as decided, lists them and takes them off', () async {
+    const mark = {
+      'id': 'd1',
+      'line': 'Fridays',
+      'marked_by': 'u2',
+      'marked_by_name': 'Ben',
+      'replaced_by': null,
+    };
+    final decision = {
+      ...mark,
+      'seq': 12,
+      'marked_at': '2026-12-27T10:00:00Z',
+      'replaces': 'd0',
+      'message': {..._message, 'decision': mark},
+    };
+    answer = (request, _) => reply(request, 200, decision);
+    final made = await api.decide('m1', line: 'Fridays', replaces: 'd0');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/decision'),
+    );
+    expect(requests.last.$3, {'line': 'Fridays', 'replaces': 'd0'});
+    expect((made.id, made.seq, made.replaces), ('d1', 12, 'd0'));
+    expect(made.message!.decision!.markedByName, 'Ben');
+
+    answer = (request, _) => reply(request, 200, {
+      'decisions': [
+        {...decision, 'message': null, 'line': '', 'replaced_by': 'd2'},
+      ],
+      'has_more': true,
+    });
+    final page = await api.decisions('c1', before: 20);
+    expect(requests.last.$2, startsWith('/api/v1/channels/c1/decisions?'));
+    expect(requests.last.$2, contains('before=20'));
+    final [listed] = page.decisions;
+    expect(page.hasMore, isTrue);
+    expect((listed.message, listed.mark.replacedBy), (null, 'd2'));
+
+    answer = (request, _) => reply(request, 204, null);
+    await api.removeDecision('d1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/decisions/d1'),
+    );
+  });
+
   test('sends a poll, votes in it, lists the votes and ends it', () async {
     final poll = {
       'question': 'When?',
@@ -448,6 +532,237 @@ void main() {
       ('GET', '/api/v1/messages/m1/votes'),
     );
     expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
+  });
+
+  test('asks when people are free, reads the answers and saves one', () async {
+    final times = {
+      'title': 'Raid',
+      'days': [
+        {'starts_at': '2027-01-05T17:00:00Z', 'half_hours': 3},
+      ],
+      'ends_at': '2027-01-05T18:30:00Z',
+      'answered': 1,
+      'people': [
+        {'user_id': 'u2', 'name': 'Ben'},
+      ],
+      'mine': false,
+      'event': null,
+      'answers_deleted': false,
+    };
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'When are you free? Raid',
+      'free_times': times,
+    });
+    final day = AskedDay(DateTime.utc(2027, 1, 5, 17), 3);
+    final sent = await api.send(
+      'c1',
+      body: 'Raid',
+      nonce: 'n1',
+      freeTimes: [day],
+    );
+    expect(requests.last.$3, {
+      'body': 'Raid',
+      'nonce': 'n1',
+      'free_times': {
+        'days': [
+          {'starts_at': '2027-01-05T17:00:00.000Z', 'half_hours': 3},
+        ],
+      },
+    });
+    expect(sent.words, 'Raid');
+    expect(sent.freeTimes!.days.single.endsAt, sent.freeTimes!.endsAt);
+
+    answer = (request, _) => reply(request, 200, {
+      ...times,
+      'event': {'id': 'e1', 'starts_at': '2027-01-05T17:30:00Z'},
+      'answers': [
+        {
+          'user_id': 'u2',
+          'name': 'Ben',
+          'days': ['210'],
+        },
+      ],
+      'version': 'v1',
+    });
+    final all = await api.freeTimes('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/messages/m1/free-times'),
+    );
+    expect(all.version, 'v1');
+    expect(all.event!.startsAt, DateTime.utc(2027, 1, 5, 17, 30));
+    expect(all.answers.single.marks, [
+      [FreeMark.free, FreeMark.ifNeedBe, FreeMark.not],
+    ]);
+
+    await api.answerFreeTimes(
+      'm1',
+      all.answers.single.marks,
+      insteadOf: all.version,
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/free-times'),
+    );
+    expect(requests.last.$3, {
+      'days': ['210'],
+      'instead_of': 'v1',
+    });
+    await api.answerFreeTimes('m1', null, insteadOf: 'v1');
+    expect(requests.last.$3, {'days': <String>[], 'instead_of': 'v1'});
+
+    answer = (request, _) => reply(request, 409, {
+      'error': {'code': 'answer_changed', 'message': 'Look at it again.'},
+    });
+    await expectLater(
+      api.answerFreeTimes('m1', null, insteadOf: 'v1'),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.answerChanged,
+        ),
+      ),
+    );
+  });
+
+  test('lists, makes, changes, deletes and fills in forms', () async {
+    const Map<String, dynamic> form = {
+      'id': 'f1',
+      'version': 3,
+      'name': 'Bug report',
+      'fields': [
+        {
+          'id': 'w1',
+          'kind': 'choice',
+          'name': 'System',
+          'hint': '',
+          'required': true,
+          'choices': ['Windows', 'Linux'],
+        },
+        {
+          'id': 'w2',
+          'kind': 'yes_no',
+          'name': 'Every time?',
+          'hint': 'Try it twice',
+          'required': false,
+          'choices': <String>[],
+        },
+      ],
+    };
+    answer = (request, _) => reply(request, 200, {
+      'forms': [form],
+    });
+    final found = (await api.forms('c1')).single;
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/channels/c1/forms'),
+    );
+    expect(found.fields.first.choices, ['Windows', 'Linux']);
+
+    answer = (request, _) => reply(request, 200, form);
+    await api.changeForm(found);
+    expect((requests.last.$1, requests.last.$2), ('PUT', '/api/v1/forms/f1'));
+    expect(requests.last.$3, {
+      'version': 3,
+      'name': 'Bug report',
+      'fields': [
+        form['fields'].first,
+        // Only a field to choose from has choices.
+        {...form['fields'].last as Json}..remove('choices'),
+      ],
+    });
+    await api.createForm(
+      'c1',
+      const ChannelForm(
+        name: 'Loot',
+        fields: [AskedField(kind: FieldKind.line, name: 'Item')],
+      ),
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/forms'),
+    );
+    // The server gives out the ids.
+    expect(requests.last.$3, {
+      'name': 'Loot',
+      'fields': [
+        {'kind': 'line', 'name': 'Item', 'hint': '', 'required': false},
+      ],
+    });
+
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'Bug report\n\nSystem: Linux',
+      'form': {
+        'name': 'Bug report',
+        'answers': [
+          {'name': 'System', 'kind': 'choice', 'value': 'Linux'},
+          {'name': 'Every time?', 'kind': 'yes_no', 'value': true},
+          {'name': 'Mood', 'kind': 'from_a_newer_server', 'value': 4},
+        ],
+      },
+    });
+    final sent = await api.send(
+      'c1',
+      body: '',
+      nonce: 'n1',
+      form: (id: 'f1', version: 3, answers: {'w1': 'Linux', 'w2': true}),
+    );
+    expect(requests.last.$3, {
+      'body': '',
+      'nonce': 'n1',
+      'form': {
+        'id': 'f1',
+        'version': 3,
+        'answers': [
+          {'field_id': 'w1', 'value': 'Linux'},
+          {'field_id': 'w2', 'value': true},
+        ],
+      },
+    });
+    expect(
+      [for (final one in sent.form!.answers) one.text],
+      ['Linux', 'Yes', '4'],
+    );
+
+    answer = (request, _) => reply(request, 400, {
+      'error': {
+        'code': 'form_wrong',
+        'message': 'Some fields of the form are missing or not right.',
+        'fields': [
+          {'field_id': 'w1', 'problem': 'missing'},
+        ],
+      },
+    });
+    await expectLater(
+      api.forms('c1'),
+      throwsA(
+        isA<ApiException>().having((e) => e.fields, 'fields', {
+          'w1': 'missing',
+        }),
+      ),
+    );
+    answer = (request, _) => reply(request, 409, {
+      'error': {'code': 'form_changed', 'message': 'This form was changed.'},
+    });
+    await expectLater(
+      api.changeForm(found),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.problem,
+          'problem',
+          ApiProblem.formChanged,
+        ),
+      ),
+    );
+    answer = (request, _) => reply(request, 204, null);
+    await api.deleteForm('f1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/forms/f1'),
+    );
   });
 
   group('the emoji of a server', () {
@@ -538,6 +853,19 @@ void main() {
         api.readFile('f1', limit: 199999),
         throwsA(isA<ApiException>()),
       );
+    });
+
+    test('stops where the app has enough of it', () async {
+      final never = Completer<void>();
+      addTearDown(never.complete);
+      answer = (request, _) async {
+        request.response.add(List.filled(200000, 1));
+        await request.response.flush();
+        await never.future;
+      };
+      expect(await api.readStart('f1', bytes: 1000), List.filled(1000, 1));
+      answer = (request, _) => send(request, [1, 2]);
+      expect(await api.readStart('f1', bytes: 1000), [1, 2]);
     });
 
     test('says why the server refused', () async {
@@ -1165,6 +1493,7 @@ void main() {
       'people': ['u2', 'u1'],
       'reminder': true,
       'may_change': true,
+      'post': {'channel_id': 'c2', 'seq': 7, 'may_remove': true},
     };
     answer = (request, _) => request.method == 'DELETE'
         ? reply(request, 204)
@@ -1176,6 +1505,8 @@ void main() {
     expect(read.oldStartsAt?.toUtc(), DateTime.utc(2027, 1, 8, 19));
     expect(read.people, ['u2', 'u1']);
     expect(read.isComing, isTrue);
+    expect((read.post!.channelId, read.post!.seq), ('c2', 7));
+    expect(read.post!.mayRemove, isTrue);
     final plan = EventPlan(
       title: 'Raid',
       startsAt: read.startsAt,
@@ -1183,6 +1514,16 @@ void main() {
     );
     await api.planEvent('s1', plan, nonce: 'n1');
     await api.changeEvent('e1', plan);
+    await api.changeEvent(
+      'e1',
+      EventPlan(
+        title: 'Raid',
+        startsAt: read.startsAt,
+        channelId: 'c1',
+        setsPost: true,
+      ),
+    );
+    await api.removeEventPost('e1');
     await api.callOffEvent('e1');
     await api.answerEvent('e1', isComing: true);
     await api.setEventReminder('e1', on: false);
@@ -1200,6 +1541,9 @@ void main() {
         ('GET', '/api/v1/servers/s1/events', 'null'),
         ('POST', '/api/v1/servers/s1/events', '${{...sent, 'nonce': 'n1'}}'),
         ('PUT', '/api/v1/events/e1', '$sent'),
+        // Null takes it away, and left out it stays.
+        ('PUT', '/api/v1/events/e1', '${{...sent, 'post_in': null}}'),
+        ('DELETE', '/api/v1/events/e1/post', 'null'),
         ('DELETE', '/api/v1/events/e1', 'null'),
         ('PUT', '/api/v1/events/e1/answer', '{coming: true}'),
         ('PUT', '/api/v1/events/e1/reminder', '{on: false}'),

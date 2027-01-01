@@ -20,7 +20,7 @@ use crate::{
     error::Result,
     guests, keys,
     media::{Media, Rooms},
-    priority,
+    priority, sound_check,
     talking::Talkers,
     temporary, voice_state,
 };
@@ -48,6 +48,9 @@ pub struct InCall {
     pub camera_stopped: bool,
     /// By a moderator.
     pub muted: bool,
+    /// By a game with secret roles, until its night ends.
+    #[serde(skip_serializing_if = "is_false")]
+    pub muted_by_game: bool,
     /// By themselves, on every device that they are in the call with. Their apps say so.
     #[serde(skip_serializing_if = "is_false")]
     pub self_muted: bool,
@@ -152,7 +155,9 @@ impl Present {
             if listens.is_some_and(|guest| !guest.may_speak) {
                 continue;
             }
-            if person.is_some_and(|person| !person.muted && !person.being_removed) {
+            if person.is_some_and(|person| {
+                !person.muted && !person.muted_by_game && !person.being_removed
+            }) {
                 talkers.entry(*channel).or_default().insert(*user);
             }
         }
@@ -272,11 +277,12 @@ async fn correct(
     };
     let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
     let watching = calls::end_watching(app, media, &rooms.watching).await;
+    let checks = sound_check::tidy(app, media, &rooms.sound_checks).await;
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
         temporary::delete_empty(app, seen, Instant::now()).await
     };
-    enforced.and(whispers).and(watching).and(tidied.await)
+    enforced.and(whispers).and(watching).and(checks).and(tidied.await)
 }
 
 /// Everyone in a call. Those in `removing` have to go and are still on the media server.
@@ -379,6 +385,7 @@ async fn find(
             for (user, in_call) in &mut people {
                 let has = |kind: &str| limits.contains(&(kind.to_owned(), channel, *user));
                 in_call.muted = has("muted");
+                in_call.muted_by_game = app.rounds.mutes(channel, *user, Instant::now());
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));

@@ -120,6 +120,8 @@ enum ToApp {
     },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
+    /// Who picks next in a channel changed. An app that shows it loads it again.
+    PicksChanged { server_id: Uuid, channel_id: Uuid },
     /// What the people who run this machine should know, replacing what was sent before.
     Health { warnings: Arc<Vec<health::Warning>> },
     /// Someone wants this person's attention.
@@ -128,7 +130,7 @@ enum ToApp {
         news: Arc<pokes::News>,
     },
     /// Something that the people in this device's call do together started, changed or ended.
-    RoundChanged { channel_id: Uuid, round: rounds::Shown },
+    RoundChanged { channel_id: Uuid, round: Box<rounds::Shown> },
     /// Another device wants to connect directly.
     DirectSignal {
         #[serde(flatten)]
@@ -307,6 +309,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     // These come by themselves, below.
                     Ok(Wake::Counters(..)) => {}
+                    Ok(Wake::Picks(server_id, channel_id)) => {
+                        if feed.can_view_now(server_id, channel_id).await? {
+                            feed.wire.send(&ToApp::PicksChanged { server_id, channel_id }).await?;
+                        }
+                    }
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     Ok(Wake::User(_)) => feed.update_all().await?,
                     Ok(Wake::Everyone) => {
@@ -378,8 +385,10 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     for news in news {
                         let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
                         let device = (user_id, feed.wire.caller.session_id);
-                        if app.keys.is_in_call(device, channel_id) {
-                            let round = news.seen_by(user_id);
+                        if app.keys.is_in_call(device, channel_id)
+                            && let Some(round) = news.seen_by(user_id)
+                        {
+                            let round = Box::new(round);
                             feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
                         }
                     }
@@ -648,12 +657,20 @@ impl Feed {
 
     async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {
         let counters::News { server_id, channel_id, counters } = news;
-        if !self.cursors.contains_key(&server_id) {
-            return Ok(());
+        if self.can_view_now(server_id, channel_id).await? {
+            self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await?;
         }
-        let Some(access) = self.current_access(server_id).await? else { return Ok(()) };
+        Ok(())
+    }
+
+    /// For news about a channel that is not an event.
+    async fn can_view_now(&mut self, server_id: Uuid, channel_id: Uuid) -> Result<bool, End> {
+        if !self.cursors.contains_key(&server_id) {
+            return Ok(false);
+        }
+        let Some(access) = self.current_access(server_id).await? else { return Ok(false) };
         if !access.can_view(channel_id) {
-            return Ok(());
+            return Ok(false);
         }
         // What closed a channel to someone goes with the channel. So if it is still there now,
         // that counted above.
@@ -662,10 +679,7 @@ impl Feed {
                 .bind(channel_id)
                 .fetch_one(&self.app.db)
                 .await?;
-        if !is_there {
-            return Ok(());
-        }
-        self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await
+        Ok(is_there)
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.

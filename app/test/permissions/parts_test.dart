@@ -34,6 +34,7 @@ const _onServer = {
   'move_members',
   'time_out_members',
   'view_log',
+  'handle_reports',
   'add_reactions',
   'whisper',
   'priority_speaker',
@@ -149,6 +150,7 @@ void main() {
         'manage_channels',
         'delete_channels',
         'arrange_channels',
+        'give_roles',
         'change_channel_permissions',
         'explain_access',
       });
@@ -193,6 +195,7 @@ void main() {
           'poke',
           'make_events',
           'pin_messages',
+          'handle_reports',
           'manage_emoji',
           'use_camera',
         }),

@@ -6,6 +6,7 @@ import '../theme/lettering.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import 'app_interface.dart';
+import 'scene_fonts.dart';
 
 /// How the pages of the normal view look while an interface is chosen: search, streams,
 /// settings, menus and windows. An interface that is a picture has colours of its own, and
@@ -20,7 +21,9 @@ class PageLook {
 
   /// Its colours, corners and backdrop. Everything else stays as the person has it.
   final Look Function(Settings settings) look;
-  final Lettering lettering;
+
+  /// Asked again for each palette, because the font can change.
+  final Lettering Function() lettering;
 
   /// Marks talking on the list of channels. Null for the accent of [look].
   final Color? listAccent;
@@ -35,7 +38,7 @@ class PageLook {
     return _kept.of(
       settings,
       look(settings).copyWith(side: side, spacing: spacing, textSize: textSize),
-      lettering: lettering,
+      lettering: lettering(),
       listAccent: listAccent,
       sceneStrength: sceneStrength,
     );
@@ -46,7 +49,7 @@ class PageLook {
 /// whole app is drawn again. The sizes of its buttons depend on the platform, which changes
 /// between tests.
 class _Kept {
-  ((Look, bool, bool, TargetPlatform), Palette)? _last;
+  ((Look, bool, bool, TargetPlatform, String?), Palette)? _last;
 
   Palette of(
     Settings settings,
@@ -61,6 +64,7 @@ class _Kept {
       showsRoleColours,
       showsChannelLooks,
       defaultTargetPlatform,
+      SceneFont.standIn,
     );
     if (_last case (final before, final palette)? when before == from) {
       return palette;

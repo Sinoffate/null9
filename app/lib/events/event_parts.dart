@@ -272,6 +272,51 @@ class _ComingButtonState extends State<ComingButton> {
   }
 }
 
+/// Turns the reminder of one event on or off.
+class ReminderSwitch extends StatefulWidget {
+  const ReminderSwitch({
+    super.key,
+    required this.session,
+    required this.event,
+    required this.isOn,
+  });
+
+  final Session session;
+  final PlannedEvent event;
+  final bool isOn;
+
+  @override
+  State<ReminderSwitch> createState() => _ReminderSwitchState();
+}
+
+class _ReminderSwitchState extends State<ReminderSwitch> {
+  bool _isBusy = false;
+
+  Future<void> _set(bool on) async {
+    final session = widget.session;
+    final serverId = session.serverId!;
+    setState(() => _isBusy = true);
+    await tryWithEvent(
+      context,
+      session,
+      serverId,
+      () => session.events.setReminder(serverId, widget.event.id, on: on),
+    );
+    if (mounted) setState(() => _isBusy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text(
+      'Remind me 15 minutes before',
+      style: TextStyle(fontSize: 16),
+    ),
+    value: widget.isOn,
+    onChanged: _isBusy ? null : _set,
+  );
+}
+
 /// Joins the call of an event that runs, and says who is there.
 class JoinEvent extends StatelessWidget {
   const JoinEvent(this.session, this.event, {super.key, required this.onJoin});
@@ -308,10 +353,13 @@ class JoinEvent extends StatelessWidget {
 
 /// What else someone who may change an event can do with it. Shows nothing for others.
 class EventMenu extends StatelessWidget {
-  const EventMenu(this.session, this.event, {super.key});
+  const EventMenu(this.session, this.event, {super.key, this.isPost = false});
 
   final Session session;
   final PlannedEvent event;
+
+  /// Whether it is on the card in a text channel.
+  final bool isPost;
 
   Future<void> _callOff(BuildContext context) {
     final serverId = session.serverId!;
@@ -338,21 +386,40 @@ class EventMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!event.mayChange || event.isCalledOff) return const SizedBox.shrink();
+    final mayChange = event.mayChange && !event.isCalledOff;
+    final mayRemove = isPost && (event.post?.mayRemove ?? false);
+    if (!mayChange && !mayRemove) return const SizedBox.shrink();
+    final serverId = session.serverId!;
     return MenuAnchor(
       menuChildren: [
-        MenuRow(
-          icon: Icons.edit_outlined,
-          text: 'Change…',
-          onPressed: () =>
-              unawaited(showPlanWindow(context, session, before: event)),
-        ),
-        MenuRow(
-          icon: Icons.event_busy_outlined,
-          text: 'Call it off…',
-          isHarmful: true,
-          onPressed: () => unawaited(_callOff(context)),
-        ),
+        if (mayChange)
+          MenuRow(
+            icon: Icons.edit_outlined,
+            text: 'Change…',
+            onPressed: () =>
+                unawaited(showPlanWindow(context, session, before: event)),
+          ),
+        if (mayRemove)
+          MenuRow(
+            icon: Icons.close,
+            text: 'Take it out of this channel',
+            onPressed: () => unawaited(
+              tryWithEvent(
+                context,
+                session,
+                serverId,
+                () => session.events.removePost(serverId, event.id),
+              ),
+            ),
+          ),
+        if (mayChange && mayRemove) const MenuLine(),
+        if (mayChange)
+          MenuRow(
+            icon: Icons.event_busy_outlined,
+            text: 'Call it off…',
+            isHarmful: true,
+            onPressed: () => unawaited(_callOff(context)),
+          ),
       ],
       builder: (context, menu, _) => IconButton(
         tooltip: 'More',

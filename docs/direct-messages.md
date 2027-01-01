@@ -234,11 +234,15 @@ is on purpose.
   any other device is in the own group. The new device takes one only from a device that its person approved and hasn't
   revoked. Both forget the key as soon as it was used.
 - A copy says nothing about whose a device is. Each device goes on by what it saw itself.
+- **It says who left a group,** and so does the locked backup. So the new device keeps out [whoever left](#in-the-code) too. What it
+  saw itself counts more than the copy.
 - The server never fills in history, and couldn't.
 - **Without another device,** the [locked backup](#the-locked-backup) brings older messages back. Without that too, they are
   gone. The app says this before signing out of the last device.
 
-Copying is a part of its own and can be built after the rest.
+The app does this in `app/lib/direct/history_copies.dart`. The new device reads every line first, so that a welcome
+from before the copy isn't passed over. A conversation that ended before the new device was there is only in
+the copy. The app shows it as closed, with the people who wrote in it.
 
 ### The locked backup
 
@@ -445,7 +449,8 @@ back in who has left since. After restoring:
 - Everyone signs in again anyway. Their apps still have the device keys and the history.
 - Own groups and conversations get new groups. Devices that knew each other need no code.
 - Messages and files that were waiting for someone are lost for that person. Whoever left a group after the
-  backup is in the server's list again, but no app adds them, because it goes by its last group.
+  backup is in the server's list again, but no app adds them, because it goes by its last group. If they make the
+  new group themselves, [the others' apps hold back everything](#in-the-code) until someone decides.
 
 ## Calls in a conversation
 
@@ -561,9 +566,11 @@ rest for the app.
 | Where | What |
 | --- | --- |
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
-| `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from the locked backup and calls |
+| `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from calls |
 | `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, copying it to another device, sealing files, and the locked backup. It talks to no server |
-| `call-keys/bridge/src/messages.rs` | Lets the app use it. Nothing in the app does so yet |
+| `call-keys/bridge/src/messages.rs` | Lets the app use it |
+| `app/lib/direct/` | The screens, and what goes between them, the library and the server: `synced_direct.dart`, `synced_chat.dart`, and `line_sync.dart` for the line of one conversation |
+| `app/lib/direct/message_file.dart` | Makes the key of the sealed file, keeps it in the system's key store only, and deletes both |
 
 What the library decides where this page leaves it open:
 
@@ -585,6 +592,16 @@ What the library decides where this page leaves it open:
   can come before it. A deletion takes the text away for good, with every correction of it.
 - **A device that nobody vouched for changes nothing older.** Its messages show, but its corrections, deletions, reactions and names count only
   once somebody vouches for it. A dishonest server could otherwise bring in a device and delete what someone wrote.
+- **Someone who left stays out.** A server that was restored from a backup may list them again and offer their devices. A new
+  group leaves them out, the app doesn't list them, and it adds them only if the person does so. Someone whose last device
+  only the server took out has not left, so the app lets their next device in as usual.
+- **Nor can they bring themselves back.** An app that was taken out of a group never makes a new one for it. It keeps the id of
+  the group for that, also when the person deletes the rest. Another app of theirs could do it all the same. So a device that comes
+  into a new group looks for people who had left before. If it finds one, it holds back everything, even if their device is
+  verified, until its person takes them out or lets them stay. It doesn't take them out by itself, because after a gap it can't know
+  whether a member added them again. Until then, another new group leaves them out too. A device that learns from a copy or the
+  backup that someone in the group had left does the same. If its person let them stay on the other device, it asks once more,
+  because a copy doesn't bring such answers along.
 - **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
   look as if the server held something back.
 - **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error

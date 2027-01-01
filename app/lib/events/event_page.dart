@@ -121,7 +121,7 @@ class EventPage extends StatelessWidget {
         else
           ComingButton(session, event),
         if (event.reminder case final reminder? when !isRunning)
-          _ReminderSwitch(session: session, event: event, isOn: reminder),
+          ReminderSwitch(session: session, event: event, isOn: reminder),
       ],
       const SizedBox(height: 20),
       PageHeading(
@@ -167,47 +167,4 @@ class EventPage extends StatelessWidget {
       ],
     ];
   }
-}
-
-class _ReminderSwitch extends StatefulWidget {
-  const _ReminderSwitch({
-    required this.session,
-    required this.event,
-    required this.isOn,
-  });
-
-  final Session session;
-  final PlannedEvent event;
-  final bool isOn;
-
-  @override
-  State<_ReminderSwitch> createState() => _ReminderSwitchState();
-}
-
-class _ReminderSwitchState extends State<_ReminderSwitch> {
-  bool _isBusy = false;
-
-  Future<void> _set(bool on) async {
-    final session = widget.session;
-    final serverId = session.serverId!;
-    setState(() => _isBusy = true);
-    await tryWithEvent(
-      context,
-      session,
-      serverId,
-      () => session.events.setReminder(serverId, widget.event.id, on: on),
-    );
-    if (mounted) setState(() => _isBusy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) => SwitchListTile(
-    contentPadding: EdgeInsets.zero,
-    title: const Text(
-      'Remind me 15 minutes before',
-      style: TextStyle(fontSize: 16),
-    ),
-    value: widget.isOn,
-    onChanged: _isBusy ? null : _set,
-  );
 }
