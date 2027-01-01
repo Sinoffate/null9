@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use ::time::OffsetDateTime;
 use axum::{
     extract::{
         WebSocketUpgrade,
@@ -18,6 +19,7 @@ use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio::{sync::broadcast::error::RecvError, time};
+use tracing::{Instrument, Span};
 use uuid::Uuid;
 
 use crate::{
@@ -32,6 +34,7 @@ use crate::{
     events::{self, Personal, Wake},
     health, keys,
     messages::Message,
+    own_login::ties::HOURS_WITHOUT,
     planned, pokes,
     presence::Present,
     quality::{self, Qualities},
@@ -58,6 +61,8 @@ pub const SILENCE_LIMIT: Duration = Duration::from_secs(75);
 const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");
 pub const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
 const ACCOUNT_DELETED: (u16, &str) = (4002, "the account was deleted");
+/// Until the login service can confirm the sign-in again.
+const SESSION_RESTS: (u16, &str) = (4003, "the login service can't confirm the sign-in");
 pub const RESTARTING: (u16, &str) = (1012, "the server is restarting");
 pub const TRY_AGAIN: (u16, &str) = (1013, "try again");
 
@@ -135,6 +140,12 @@ enum ToApp {
     DirectSignal {
         #[serde(flatten)]
         news: Arc<direct::SignalNews>,
+    },
+    /// The login service hasn't confirmed this sign-in for almost a day. Without a yes, the
+    /// session rests from then on. `None` once it did.
+    SignInRests {
+        #[serde(with = "::time::serde::rfc3339::option")]
+        at: Option<OffsetDateTime>,
     },
     /// Something about an event that this person comes to.
     EventNotice {
@@ -216,17 +227,40 @@ pub fn accept<F: Future<Output = ()> + Send + 'static>(
 ) -> Result<Response> {
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
     let upgrade = upgrade.max_message_size(most_bytes).max_frame_size(most_bytes);
-    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| async move {
-        let _slot = slot;
-        run(socket).await;
+    let request = Span::current();
+    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| {
+        async move {
+            let _slot = slot;
+            run(socket).await;
+        }
+        .instrument(request)
     }))
 }
 
 /// Why a connection ended.
 pub enum End {
-    /// The app went away, so there is nobody to tell.
-    Gone,
+    /// There is nobody to tell. Says why, for the log.
+    Gone(&'static str),
     Close((u16, &'static str)),
+}
+
+/// The app closed the connection, or it broke.
+pub const LEFT: End = End::Gone("the app went away");
+/// Nothing came from the app for too long.
+pub const SILENT: End = End::Gone("the app went silent");
+/// The app did not take what we sent it.
+const STUCK: End = End::Gone("the app did not take a message");
+
+impl End {
+    /// Logs why the connection ended, but not whose it was.
+    pub fn log(&self, kind: &'static str, opened: time::Instant) {
+        let (code, why) = match self {
+            End::Gone(why) => (None, *why),
+            End::Close((code, why)) => (Some(*code), *why),
+        };
+        let seconds = opened.elapsed().as_secs();
+        tracing::info!(kind, code, why, seconds, "live connection ended");
+    }
 }
 
 impl From<Error> for End {
@@ -245,6 +279,7 @@ impl From<sqlx::Error> for End {
 }
 
 async fn run(app: App, caller: Caller, mut socket: WebSocket) {
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
@@ -252,6 +287,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut rings = app.rings.told.subscribe();
     let mut rounds = app.rounds.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
@@ -270,9 +306,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         present: HashMap::new(),
         talkers: HashMap::new(),
         qualities: HashMap::new(),
+        rests_at: None,
         warnings: Arc::default(),
     };
     let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
+        End::Close(BAD_HELLO).log("app", opened);
         feed.wire.close(BAD_HELLO).await;
         return;
     };
@@ -342,7 +380,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     feed.update_warnings().await?;
                 }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
                         if let Frame::Text(text) = frame
@@ -394,6 +432,13 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                 }
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
+                told = rings.recv() => match told {
+                    Ok(told) => if told.to.contains(&feed.wire.caller.user_id) {
+                        feed.show_call(&told.call).await?;
+                    },
+                    // It has to know which calls are over.
+                    Err(_) => return Err(End::Close(TRY_AGAIN)),
+                },
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -401,15 +446,18 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
-                    feed.wire.require_session().await?;
+                    feed.check_session().await?;
                     feed.wire.send_frame(Frame::Ping(Default::default())).await?;
                 }
             }
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("app", opened);
+    }
     app.talking.forget(feed.wire.caller.session_id);
     app.activities.forget(feed.wire.caller.session_id, connection);
     app.idle.forget(connection);
@@ -434,6 +482,8 @@ struct Feed {
     talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
     /// The same for how the connections of people in calls do.
     qualities: HashMap<Uuid, (Arc<Qualities>, Arc<Qualities>)>,
+    /// When the app was last told that the session will rest.
+    rests_at: Option<OffsetDateTime>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
 }
@@ -448,6 +498,16 @@ struct Shown {
 }
 
 impl Feed {
+    /// Ends the connection if the session is over, and says if it will rest soon.
+    async fn check_session(&mut self) -> Result<(), End> {
+        let at = self.wire.require_session().await?;
+        if at != self.rests_at {
+            self.rests_at = at;
+            self.wire.send(&ToApp::SignInRests { at }).await?;
+        }
+        Ok(())
+    }
+
     async fn start(&mut self, asked: HashMap<Uuid, i64>) -> Result<(), End> {
         self.wire.require_session().await?;
         let servers = self.servers().await?;
@@ -479,7 +539,9 @@ impl Feed {
         self.update_talkers().await?;
         self.update_qualities().await?;
         self.show_standing().await?;
+        self.show_calls().await?;
         self.update_warnings().await?;
+        self.check_session().await?;
         self.tell_devices().await
     }
 
@@ -512,6 +574,27 @@ impl Feed {
         drop(db);
         match standing {
             Some(standing) => self.wire.send(&standing).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Every private call that this device should know of.
+    async fn show_calls(&mut self) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let calls = direct::standing_calls(&self.app, &mut db, self.wire.caller).await?;
+        drop(db);
+        for call in calls {
+            self.wire.send(&call).await?;
+        }
+        Ok(())
+    }
+
+    async fn show_call(&mut self, call: &direct::ShownCall) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let call = direct::about_call(&mut db, self.wire.caller, call).await?;
+        drop(db);
+        match call {
+            Some(call) => self.wire.send(&call).await,
             None => Ok(()),
         }
     }
@@ -696,7 +779,7 @@ impl Feed {
     }
 
     async fn update_all(&mut self) -> Result<(), End> {
-        self.wire.require_session().await?;
+        self.check_session().await?;
         let mut ids: HashSet<Uuid> = self.servers().await?.into_keys().collect();
         ids.extend(self.cursors.keys());
         for id in ids {
@@ -888,19 +971,29 @@ pub struct Wire {
 }
 
 impl Wire {
-    pub async fn require_session(&self) -> Result<(), End> {
-        let (is_valid, has_account): (bool, bool) = sqlx::query_as(
-            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND expires_at > now()),
-                 EXISTS (SELECT FROM users WHERE id = $2 AND NOT being_deleted)",
+    /// Returns when the session will rest, if that is within the hour.
+    pub async fn require_session(&self) -> Result<Option<OffsetDateTime>, End> {
+        let (is_valid, is_resting, has_account, rests_at): (bool, bool, bool, _) = sqlx::query_as(
+            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND token_hash = $3
+                     AND expires_at > now()),
+                 EXISTS (SELECT FROM sessions WHERE id = $1 AND token_hash = $3
+                     AND resting_until > now()),
+                 EXISTS (SELECT FROM users WHERE id = $2 AND NOT being_deleted),
+                 (SELECT confirmed_at + make_interval(hours => $4) FROM login_renewals
+                     WHERE session_id = $1
+                         AND confirmed_at < now() - make_interval(hours => $4 - 1))",
         )
         .bind(self.caller.session_id)
         .bind(self.caller.user_id)
+        .bind(self.caller.token_hash)
+        .bind(HOURS_WITHOUT)
         .fetch_one(&self.db)
         .await?;
-        match (is_valid, has_account) {
-            (true, _) => Ok(()),
-            (false, true) => Err(End::Close(SESSION_ENDED)),
-            (false, false) => Err(End::Close(ACCOUNT_DELETED)),
+        match (is_valid, is_resting, has_account) {
+            (true, ..) => Ok(rests_at),
+            (_, true, _) => Err(End::Close(SESSION_RESTS)),
+            (.., true) => Err(End::Close(SESSION_ENDED)),
+            (.., false) => Err(End::Close(ACCOUNT_DELETED)),
         }
     }
 
@@ -921,7 +1014,7 @@ impl Wire {
 pub async fn send_frame(sink: &mut SplitSink<WebSocket, Frame>, frame: Frame) -> Result<(), End> {
     match time::timeout(PATIENCE, sink.send(frame)).await {
         Ok(Ok(())) => Ok(()),
-        _ => Err(End::Gone),
+        _ => Err(STUCK),
     }
 }
 

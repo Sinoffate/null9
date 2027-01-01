@@ -127,6 +127,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// So that an app can tell that groups can lie in other groups.
+    has_inner_groups: bool,
     /// The same for forms of a channel.
     has_forms: bool,
     /// The same for messages that ask when people are free.
@@ -288,6 +290,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
         has_tasks: true,

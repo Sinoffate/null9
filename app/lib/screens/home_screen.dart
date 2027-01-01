@@ -1045,7 +1045,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _hasWideHeader =>
       MediaQuery.sizeOf(context).width >= ReadingScope.room(context, 1000);
 
-  Widget _startButton() => canShare(_session.calls)
+  Widget _startButton() => canShare(_session.calls, widget.settings)
       ? ValueListenableBuilder(
           valueListenable: _session.calls.streaming.state,
           builder: (context, state, _) => FilledButton(
@@ -2322,7 +2322,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pane = _paneView(isPhone: false);
     final hasSide = _hasSide && pane == null;
     final isSideBeside = _session.hasRoomForThread;
-    final listWidth = palette.listWidth;
+    final listWidth = ReadingScope.listWidth(context);
     const sideWidth = 360.0, leastForMessages = 400.0;
     final hasRoomBeside =
         width >= Beside.leastWindow &&
@@ -2514,7 +2514,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         (one) => one.kind == ChannelKind.text && one.may('send_messages'),
       ),
       TourStop.share =>
-        canShare(_session.calls) && channelsToStreamIn(_session).isNotEmpty,
+        canShare(_session.calls, widget.settings) &&
+            channelsToStreamIn(_session).isNotEmpty,
       TourStop.settings => true,
     };
   }

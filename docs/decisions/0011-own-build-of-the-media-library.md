@@ -48,4 +48,6 @@ For the decoder:
   AV1 gives no picture without them. They know no key and leave the encryption itself as it is.
 - Since 2026-12-30 another patch passes on an opening that WebRTC has itself: frames that are
   decrypted, but still encoded, for a buffer in memory. It adds no way around the encryption.
+- Since 2026-12-31 one more patch lets the app tell the echo removal about sound that it plays on
+  another device. That sound is never played, sent or recorded by the library.
 - If `libwebrtc` gets openings like these, we can go back to its ready-made files.

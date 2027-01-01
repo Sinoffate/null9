@@ -3,6 +3,9 @@
 What [step 5](step-5-social.md) adds, in the words that people will read in the app. Each pull
 request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagged.
 
+- Share your screen from Android, from the page of a call. From Android 15 on, you can share a
+  single app instead. Android asks you each time, and "Stop sharing" is in the notification. The
+  share ends when the screen turns off. The sound of other apps is not shared yet.
 - Blocking someone now covers private messages as well as whispers and pokes.
 - Say how you are doing: choose Online, Away or Do not disturb in the menu behind your picture, and
   write a few words with an emoji. The words can go away by themselves. People who share a server
@@ -62,3 +65,6 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   asks you first, because the other person can then see your internet address. You can change it
   under "Direct messages" in the settings. If someone is away, the server keeps the message, sealed,
   until they are back.
+- Put groups of channels inside other groups, one level deep. Right click or hold a group's heading
+  and choose "Make a group in", or drag a group below another heading. The person who runs the
+  server has to update it first.
