@@ -14,6 +14,7 @@ mod counters;
 mod decisions;
 mod deletion;
 mod direct;
+mod earlier_texts;
 mod emoji;
 mod files;
 mod forms;

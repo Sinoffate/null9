@@ -11,6 +11,7 @@ use crate::{
     away::{self, Away},
     cameras::CameraLimits,
     channels::{self, Channel, Group, Listed},
+    earlier_texts,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, present},
@@ -48,6 +49,8 @@ pub struct Server {
     /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
     /// no roles that are held in one place.
     temporary_role_id: Option<Uuid>,
+    /// Whether people can see what messages said before. Older servers have none of this.
+    earlier_texts_kept: bool,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -170,6 +173,8 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     temporary_role_id: Option<Option<Uuid>>,
+    /// Turning it off deletes all that there are.
+    earlier_texts_kept: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -182,7 +187,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.temporary_role_id, s.earlier_texts_kept
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -253,7 +258,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.temporary_role_id, s.earlier_texts_kept
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -322,11 +327,14 @@ pub async fn update(
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
-    let (old_name, old_recording, old_viewers): (String, bool, i32) =
-        sqlx::query_as("SELECT name, recording_allowed, max_viewers FROM servers WHERE id = $1")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (old_name, old_recording, old_viewers, old_kept): (String, bool, i32, bool) =
+        sqlx::query_as(
+            "SELECT name, recording_allowed, max_viewers, earlier_texts_kept FROM servers
+             WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     let old_limits: ScreenLimits = sqlx::query_as(
         "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
     )
@@ -355,6 +363,7 @@ pub async fn update(
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
         || new_temporary_role.is_some()
+        || body.earlier_texts_kept.is_some_and(|kept| kept != old_kept)
     {
         needed = needed | Permissions::MANAGE_SERVER;
     }
@@ -437,6 +446,17 @@ pub async fn update(
             .bind(role_id)
             .execute(&mut *tx)
             .await?;
+    }
+    if let Some(kept) = body.earlier_texts_kept {
+        entry = entry.change("earlier_texts_kept", old_kept, kept);
+        sqlx::query("UPDATE servers SET earlier_texts_kept = $2 WHERE id = $1")
+            .bind(id)
+            .bind(kept)
+            .execute(&mut *tx)
+            .await?;
+        if !kept {
+            earlier_texts::forget_server(&mut tx, id).await?;
+        }
     }
     entry.add_if_changed(&mut tx, &access).await?;
     if let Some(away) = body.away {
