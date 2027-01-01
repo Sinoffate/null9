@@ -345,12 +345,14 @@ The app shows the start of every text file that people share, and all of it when
 What is in it can be anything.
 
 - **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
-  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+  turns text around shows as a mark with its number, such as `[U+202E, turns text]`. That goes for
+  characters that a terminal acts on, too. The marks have a color that a file can't give to its own
+  words. After 5,000 of them the app shows only a plain sign, so that a file can't make it slow.
 - **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
   themselves". A larger file shows its start. In a private conversation, a larger one shows only its
   name, because all of a file has to be there before the app can tell that nobody changed it.
 - **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
-  pasting the text presses no keys. "Save" gives the file as it was sent.
+  pasting the text presses no keys. The same goes for copying one line. "Save" gives the file as it was sent.
 - **A link to a line** has the server's address and the ids of the message and the file, and for a
   private conversation its id. It has no name and no text, and gives nobody access: the server answers only
   people who can see the message, and a private one opens only on a device that has it. Only the app's own
