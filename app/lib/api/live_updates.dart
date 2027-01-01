@@ -165,6 +165,14 @@ sealed class LiveUpdate {
       userId: json['user_id'] as String,
       isTyping: json['typing'] as bool,
     ),
+    'stream_reactions' => LiveStreamReactions(json['stream_id'] as String, [
+      for (final one in (json['reactions'] as List).cast<Json>())
+        (
+          emoji: one['emoji'] as String,
+          customId: one['custom_id'] as String?,
+          count: one['count'] as int,
+        ),
+    ]),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_camera_stopped' => _moderated(json, CallModeration.cameraStopped),
@@ -409,6 +417,18 @@ class LiveTyping extends LiveUpdate {
   final String? rootId;
   final String userId;
   final bool isTyping;
+}
+
+/// How many people sent the same emoji to a stream at about the same time. For an emoji of the
+/// server, [emoji] is its name between colons.
+typedef StreamReaction = ({String emoji, String? customId, int count});
+
+/// Emoji to show over a stream that this device watches, or that it sends.
+class LiveStreamReactions extends LiveUpdate {
+  const LiveStreamReactions(this.streamId, this.reactions);
+
+  final String streamId;
+  final List<StreamReaction> reactions;
 }
 
 /// The reports on a server that this person can read are no longer as they were.

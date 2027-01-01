@@ -120,6 +120,8 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Always true, as above. Such servers pass on reactions to streams.
+    has_stream_reactions: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
@@ -294,6 +296,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_stream_reactions: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,

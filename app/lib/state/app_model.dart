@@ -302,6 +302,7 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      settings: settings,
       games: games,
       makeDirect: makeDirect,
       streamLog: streamLog,
