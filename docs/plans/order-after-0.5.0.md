@@ -23,7 +23,8 @@ These plans say what each feature does:
 - **K:** [mods, maps, shared costs and seasons](mods-maps-and-seasons.md)
 - **E:** [full teams, one press for the evening, and goals](evenings-and-goals.md)
 - **C:** [calls and streams](calls-and-streams.md) and [more of them](more-calls-and-streams.md), and the
-  [third batch](third-calls-and-streams.md). The newest ten are in [#947](https://github.com/Sinoffate/null9/pull/947)
+  [third batch](third-calls-and-streams.md). The newest ten are in the
+  [fourth](fourth-calls-and-streams.md) and the [fifth](fifth-calls-and-streams.md)
 - **H:** [chat and hosting](chat-and-hosting.md), [the host and tools](host-and-tools.md), and [everyday tools and moving a
   server](everyday-tools-and-moving.md)
 
