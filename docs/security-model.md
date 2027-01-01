@@ -578,8 +578,9 @@ lists the commands. This part comes after 0.5.0.
   even one of this computer alone, so no web page can reach it.
 - **A key is 140 random bits.** The app shows it once and keeps only its SHA-256 hash. The `null9` command reads it
   from a file or from its input, and never takes it as an argument, because every user of a Linux computer can read those.
-  On Linux it refuses a file that others can open. It sends the key only after the system has confirmed that the same user
-  runs the other end.
+  On Linux it refuses a file that others can open. On Windows it doesn't check: there the person's own folder keeps
+  others out, and a file elsewhere needs its permissions set by hand. The command sends
+  the key only after the system has confirmed that the same user runs the other end.
 - **The list of commands is short.** None starts a share or a camera, reads or writes messages, changes settings, or does
   anything to other people. Unmuting, joining with an open microphone and playing sounds are off for each program until the
   person allows them. A mute by a moderator stays.

@@ -29,6 +29,8 @@ open your own folder:
 Read-Host "Key" | Set-Content "$HOME\null9-box.txt"
 ```
 
+Keep the file in your own folder. On Windows, `null9` doesn't check whether others can read a file somewhere else.
+
 Give each program a key of its own. Then you see which one did something, and can take out one alone.
 
 **Never write the key into the command itself.** Other people on the computer can read the commands that run,
