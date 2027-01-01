@@ -6,7 +6,7 @@ tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), an
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |
 | **Better chats** | [Your own short commands](#your-own-short-commands) | Small | Nothing | [#963](https://github.com/Sinoffate/null9/issues/963) |
-| | [What was changed](#what-was-changed) | Small | A review of its rules by `security-engineer` | After the review |
+| | [What was changed](#what-was-changed) | Small | Nothing | [#984](https://github.com/Sinoffate/null9/issues/984) |
 | | [Tables in messages](#tables-in-messages) | Medium | [Long pastes](https://github.com/Sinoffate/null9/issues/838), for large tables | [#965](https://github.com/Sinoffate/null9/issues/965) |
 | | [Who knows about this?](#who-knows-about-this) | Small | Nothing | [#966](https://github.com/Sinoffate/null9/issues/966) |
 | | [Come back to this later](#come-back-to-this-later) | Small | Nothing | [#967](https://github.com/Sinoffate/null9/issues/967) |
@@ -17,7 +17,7 @@ tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), an
 | | [See it as someone else](#see-it-as-someone-else) | Small | Nothing. Half of it is there already | [#964](https://github.com/Sinoffate/null9/issues/964) |
 | | [A short first tour](#a-short-first-tour) | Small | Nothing. Better after the [welcome page](https://github.com/Sinoffate/null9/issues/615) | [#949](https://github.com/Sinoffate/null9/issues/949) |
 | **It goes on** | [Works when the internet doesn't](#works-when-the-internet-doesnt) | Medium | A trial | [#971](https://github.com/Sinoffate/null9/issues/971) |
-| | [Someone who can step in](#someone-who-can-step-in) | Medium | A review of its rules by `security-engineer` | After the review |
+| | [Someone who can step in](#someone-who-can-step-in) | Medium | A security design | [#985](https://github.com/Sinoffate/null9/issues/985) |
 
 The screens are in [#961](https://github.com/Sinoffate/null9/issues/961). The order: the command for "Check my setup", short commands, "See it as someone else" and the trial for working without the internet can start at once, in this order. The screens for the twelve come next, and the rest follows them. In the app, all but the tour and "Check my setup"
 stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffate/null9/issues/603) until 0.5.0 is out.
@@ -39,7 +39,7 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 **Done when:** a press on "edited" shows what a message said before, and a host who doesn't want that turns it off.
 
 - **What it does:** "edited" becomes a button. It opens the earlier texts with their times, the newest first, with what came and went marked by more than color.
-- **Who sees it:** everyone who can read the message now. Nobody else, also not by way of a reply, a pin or a task.
+- **Who sees it:** everyone who can read the message now. Nobody else, also not by way of a reply, a pin or a task, and they don't learn how many changes there were. The server checks it at each look.
 - **Typing mistakes stay private.** A change within the first minute after sending leaves no earlier text.
 - **You can take an earlier text out,** because the reason for a change is sometimes a password. Moderators can too. "An earlier text was removed" stays in its place.
 - **The app says so before your first change:** "Others can see what it said before."
@@ -48,7 +48,7 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **The switch** is with the rules for messages, for the whole server. Turning it off deletes all earlier texts at once, after a question.
 - **Not in** search, notifications, reading aloud, the [host's AI](../own-ai.md) or a [saved copy of a channel](everyday-tools-and-moving.md#take-a-channel-with-you).
 - **The last 20** of each message are kept. Files that were taken out of a message don't come back.
-- **Private messages are left out** at first. Each device has the earlier text there, and showing it needs a word on what "deleted" means between two people.
+- **Private messages are left out.** They are sealed, and keeping earlier texts of them on the server would undo that.
 
 ## Tables in messages
 
@@ -172,15 +172,15 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 
 **Done when:** someone who never used Null9 has found in under a minute where to talk, write and share.
 
-- **What it does:** the first time someone opens a server, four small notes point at real places in the window: the voice channels, the message box, "Share", and the settings. Each has one sentence and "Next".
-- **"Skip"** is on every note but the last, which has "Done", and Escape does the same. It never comes back by itself. "Show the tour" in the settings, under "The app", starts it again.
-- **It presses nothing.** It joins no call and sends nothing. People can use the app meanwhile, and the notes step aside.
+- **What it does:** someone who just made an account sees four small notes that point at real places in the window: the voice channels, the message box, the line "Streams", and the settings. "Share" itself is only there during a call, so that note names both. Each has one sentence and "Next".
+- **"Skip"** is on every note but the last, which has "Done", and Escape does the same while the note has the keyboard. It never comes back by itself. "Show the tour" on the page "Updates" in the settings starts it again.
+- **It presses nothing.** It joins no call and sends nothing. People can use the app meanwhile: a note goes away when they open a page or join a call, and the next one comes afterwards.
 - **Only what is there:** without the right to share, that note is left out.
 - **The microphone** is the one thing that newcomers get wrong most often, so the first note offers to test it, with the page that exists.
 - **After the [welcome page](chat-and-hosting.md#welcome-page),** not on top of it. Never during a call, and not for guests, who have one call and no time.
-- **On a phone** there are three, because the message box is on its own page. In the [other interfaces](../design/where-things-go.md#in-the-other-interfaces) the same sentences stand in one window without arrows.
+- **On a phone** the note about writing points at the first text channel, because the message box is on its own page. The one about sharing comes once Android can share a screen. In the [other interfaces](../design/where-things-go.md#in-the-other-interfaces) the same sentences stand in one window without arrows.
 - **With a screen reader** each note is read out and the keyboard is where it points.
-- **Once for a person,** not for each server or device.
+- **Only for new people.** Someone who uses Null9 already doesn't get it with an update, and neither does a second device. The device remembers it from the first note on.
 - **Nobody counts** who skipped it.
 - **Left out:** tours for hosts and for single features. The patch notes tell about new things.
 
@@ -190,7 +190,7 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 
 - **What goes wrong today:** the server stands in the next room, but the app looks for its name on the internet. Nobody answers there, so it can't even begin. What people say already takes the short way through the home network, once they are connected.
 - **What it does:** the host turns on "Works in the home network", and the app remembers the server's address there. If the name doesn't answer, it tries that address by itself. A line says "Without internet, within your network".
-- **It is still the same server.** The app asks the machine for the certificate of the real name, as always, and sends nothing before that fits. There is no "connect anyway". So another device that took the address gets nothing.
+- **It is still the same server.** The app asks the machine for the certificate of the real name, as always, and sends nothing before that fits. There is no "connect anyway". So another device that took the address gets nothing. An address, remembered or found, is only a hint where to ask.
 - **For how long:** until the certificate ends, because a new one needs the internet. Servers with Let's Encrypt have at least three weeks left at any time, if renewing works: from [February 2027](https://letsencrypt.org/2026/10/07/64-day-certs.html) a certificate lasts 64 days and is renewed after about 43. After that the app says why it stops.
 - **At a LAN party,** the server's machine has come along and has another address. "Look in this network" finds it, only after a press, so that a laptop in a café doesn't ask for your server by name. What answers has to have the certificate too.
 - **What members learn:** the address of the server in the home network, such as `192.168.…`. It says little and leads nowhere from outside, but the host's page says it before turning this on. It is off at first.
@@ -221,7 +221,11 @@ The [security design](../stepping-in.md) has the details. Where it says more tha
 
 ## What needs a security review
 
-`security-engineer` was asked early about "What was changed", "Works when the internet doesn't" and "Someone who can step in". Their answer goes in here before anything of these three is built.
+`security-engineer` [looked at three of these early](https://github.com/Sinoffate/null9/pull/930) and agreed with their rules:
+
+- **What was changed** can be built by them. What is deleted or switched off has to be gone from the database, and not only hidden.
+- **Works when the internet doesn't** can be built after its trial. The review looks for two things: the name is checked and never the address, and there is no way around a certificate that doesn't fit.
+- **Someone who can step in** needs a short design and a record of the decision first, because ownership is hard to give back. It says above all how the server itself keeps the 30 days, and that the new owner gets no way to the old one's account, keys and private messages.
 
 ## Choices that the owner may want to change
 
