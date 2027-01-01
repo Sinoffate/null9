@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:markdown/markdown.dart' as md;
 
+import '../files/line_link.dart';
 import 'web_link.dart';
 
 /// A message split into the parts that the app draws.
@@ -71,7 +72,7 @@ class MessageLink {
   MessageLink(this.uri, {required this.showsAddress});
   final Uri uri;
 
-  /// Whether the link's text is its address. If not, the app must show the address.
+  /// Whether the link's text is its address, or there is no address to show. If not, the app must show the address.
   final bool showsAddress;
 }
 
@@ -100,8 +101,13 @@ final _absurdNesting = RegExp(
 /// Headings, tables, HTML, images and link definitions are not formatting here and
 /// stay as typed.
 ///
-/// [emoji] has the names of the server's emoji that count, in small letters.
-List<MessageBlock> parseMessage(String text, {Set<String> emoji = const {}}) {
+/// [emoji] has the names of the server's emoji that count, in small letters. [hasLineLinks]
+/// says whether a [LineLink] can be pressed.
+List<MessageBlock> parseMessage(
+  String text, {
+  Set<String> emoji = const {},
+  bool hasLineLinks = false,
+}) {
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -117,6 +123,7 @@ List<MessageBlock> parseMessage(String text, {Set<String> emoji = const {}}) {
         md.CodeSyntax(),
         _MentionSyntax(),
         if (emoji.isNotEmpty) _EmojiSyntax(emoji),
+        if (hasLineLinks) _LineLinkSyntax(),
         _BareLinkSyntax(),
         md.EmphasisSyntax.asterisk(),
         md.EmphasisSyntax.underscore(),
@@ -234,6 +241,15 @@ class _Reader {
         // Within a link, a picture could not be pressed.
         case 'emoji' when style.link == null:
           runs.add(_styled(style, text: node.textContent, emoji: true));
+        case 'line' when style.link == null:
+          final link = LineLink.parse(node.textContent)!;
+          runs.add(
+            _styled(
+              style,
+              text: '${lineText(link.line)} of a file',
+              link: MessageLink(Uri.parse('$link'), showsAddress: true),
+            ),
+          );
         case 'a' when style.link == null:
           final uri = Uri.parse(node.attributes['href']!);
           final shown = node.textContent;
@@ -448,6 +464,27 @@ class _AsTypedSyntax extends md.InlineSyntax {
   @override
   bool onMatch(md.InlineParser parser, Match match) {
     parser.addNode(md.Text(match[0]!));
+    return true;
+  }
+}
+
+/// A [LineLink] on its own. It never leaves the app, so it shows as words.
+class _LineLinkSyntax extends md.InlineSyntax {
+  _LineLinkSyntax() : super(LineLink.pattern, startCharacter: 0x6E);
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final start = startMatchPos ?? parser.pos;
+    if (start > 0 &&
+        _BareLinkSyntax._wordCharacter.hasMatch(parser.source[start - 1])) {
+      return false;
+    }
+    return super.tryMatch(parser, startMatchPos);
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text('line', match[0]!));
     return true;
   }
 }

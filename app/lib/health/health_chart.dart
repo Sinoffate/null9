@@ -167,6 +167,12 @@ String momentText(BuildContext context, DateTime time) {
   return '${dayName(local)} $at';
 }
 
+/// Like [momentText], but with the date for what is so long ago that the day could be another.
+String dateText(BuildContext context, DateTime time) =>
+    DateTime.now().difference(time) < const Duration(days: 6)
+    ? momentText(context, time)
+    : MaterialLocalizations.of(context).formatShortDate(time.toLocal());
+
 String dayName(DateTime day) =>
     const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day.weekday - 1];
 

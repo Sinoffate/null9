@@ -146,6 +146,20 @@ For [#552](https://github.com/Sinoffate/null9/issues/552).
   "Notifications" in the settings. At the start itself nothing comes.
 - **Not loaded:** "The events could not be loaded", with "Try again".
 
+**As built, so far:**
+
+- A press on an event opens its own page on a computer too, with the words about it, the reminder
+  and everyone who comes. On the page of events itself there would be no room for them.
+- "Tell people in" and the event as a message in a channel come after
+  [polls](https://github.com/Sinoffate/null9/issues/477), and "Start a vote" comes with
+  [#553](https://github.com/Sinoffate/null9/issues/553).
+- "Copy a link" is not there, because Null9 opens no links to its own pages yet.
+- The end has its own day, so that something can last a whole weekend, up to 7 days.
+- An event is only for voice channels that stay. A temporary one could be gone before it.
+- The notification about a new time has "Not coming", which takes the yes back. On a locked phone
+  a notification says "News about an event" and has no buttons.
+- A reminder waits until streamer mode ends, unless the event has started by then.
+
 ![The events, one event, planning one, and an empty page on Android](android-events.png)
 
 | From | What |

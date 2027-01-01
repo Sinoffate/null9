@@ -6,6 +6,7 @@ import 'dart:math';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
@@ -22,6 +23,7 @@ class QuietConnection {
     required this._connect,
     required this._phone,
     required this._onNotices,
+    required this._onEvents,
     required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
@@ -41,6 +43,9 @@ class QuietConnection {
   final Future<LiveSocket> Function() _connect;
   final Phone _phone;
   final void Function(Notices notices) _onNotices;
+
+  /// Gets all news about events that still matters.
+  final void Function(List<EventNotice> notices) _onEvents;
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
@@ -123,6 +128,7 @@ class QuietConnection {
           final json = jsonDecode(text) as Json;
           if (readNotices(json) case final notices?) {
             _onNotices(notices);
+            _onEvents(readEventNotices(json));
             _onWarnings(HealthWarning.readAll(json['warnings']));
           }
           if (json['calls'] case final Json calls) _onCalls?.call(calls);
@@ -176,6 +182,12 @@ Notices? readNotices(Json json) => switch (json['notices']) {
   ),
   _ => null,
 };
+
+/// The server leaves them out if there are none.
+List<EventNotice> readEventNotices(Json json) => [
+  for (final notice in (json['events'] as List? ?? const []).cast<Json>())
+    ?EventNotice.read(notice),
+];
 
 DirectNotice _directNotice(Json json) => DirectNotice(
   chatId: json['conversation_id'] as String,

@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_details.dart';
+import 'check_microphone.dart';
 import 'cameras.dart';
+import 'microphone_trouble.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
@@ -15,6 +17,8 @@ import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
+
+export 'microphone_trouble.dart' show MicrophoneTrouble;
 
 /// Everything the app needs from a call.
 ///
@@ -90,6 +94,18 @@ abstract interface class CallService {
     Set<String> userIds, {
     required double others,
   });
+
+  /// Whether to bring loud and quiet people closer to the same volume, on this device only,
+  /// for this call and later ones. What [setVolume] set counts on top. Whispers, sounds and
+  /// channels for music are left alone.
+  void setEvenVoices(bool isOn);
+
+  /// Whether to look for [CallState.microphoneTrouble], for this call and later ones. A
+  /// closed microphone is never listened to for that, and nothing leaves this device.
+  void setMicrophoneAlerts(bool isOn);
+
+  /// The person has read [CallState.microphoneTrouble]. It does not come back in this call.
+  void closeMicrophoneTrouble();
 
   /// Whether this device can play sounds into a call.
   bool get canPlaySounds;
@@ -240,6 +256,9 @@ abstract interface class CallService {
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
+
+  /// Lends the microphone to a check for bad sound.
+  CheckMicrophone get check;
 }
 
 /// How long after the sign a recording begins.
@@ -308,8 +327,11 @@ class CallState {
     this.isDeafened = false,
     this.maySpeak = true,
     this.microphoneProblem,
+    this.microphoneTrouble,
     this.isMicrophoneOpen = false,
     this.isForMusic = false,
+    this.isChecking = false,
+    this.opensAfterCheck = false,
     this.people = const [],
     this.shares = const [],
     this.overdue = const {},
@@ -342,11 +364,21 @@ class CallState {
   /// They can listen meanwhile, and are muted. They stay muted when it is over.
   final MicrophoneProblem? microphoneProblem;
 
+  /// Why others may hear this person badly. Comes once in a call, and stays until
+  /// [CallService.closeMicrophoneTrouble].
+  final MicrophoneTrouble? microphoneTrouble;
+
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;
 
   /// Whether the channel wants music, so that no noise is taken out.
   final bool isForMusic;
+
+  /// Whether they are muted because they check their sound. See [CheckMicrophone].
+  final bool isChecking;
+
+  /// Whether the microphone comes back after that.
+  final bool opensAfterCheck;
 
   final List<CallPerson> people;
 

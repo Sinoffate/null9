@@ -5,9 +5,11 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../sleep_timer/sleep_timer.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/in_reach.dart';
 import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
@@ -19,8 +21,10 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
+    required this.openSound,
     required this.watch,
     required this.openWatched,
     required this.openStream,
@@ -32,6 +36,7 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+  final SleepTimer sleepTimer;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -41,6 +46,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows everyone that the person verified.
   final VoidCallback openVerified;
+
+  /// Shows the settings of the microphone.
+  final VoidCallback openSound;
 
   /// Shows what someone shares in a channel, and starts to watch it if needed.
   final void Function(String channelId, String userId) watch;
@@ -64,10 +72,17 @@ class CallPlaces extends InheritedWidget {
 }
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
-Future<void> showCallWindow(
+///
+/// With [keepsCall], the buttons of the call can still be pressed beside it, and only the
+/// window itself closes it.
+Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
   bool replaces = false,
+
+  /// Whether a click beside it closes it.
+  bool closesBeside = true,
+  bool keepsCall = false,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -77,22 +92,30 @@ Future<void> showCallWindow(
   }
 
   if (replaces) navigator.pop();
-  return showDialog<void>(
+  Widget build(BuildContext _) => CallPlaces(
+    session: places.session,
+    priority: places.priority,
+    recordings: places.recordings,
+    whispers: places.whispers,
+    settings: places.settings,
+    sleepTimer: places.sleepTimer,
+    openCall: () => leave(places.openCall),
+    openVerified: () => leave(places.openVerified),
+    openSound: () => leave(places.openSound),
+    watch: (channelId, userId) => leave(() => places.watch(channelId, userId)),
+    openWatched: () => leave(places.openWatched),
+    openStream: (id) => leave(() => places.openStream(id)),
+    child: window,
+  );
+  if (keepsCall) {
+    return navigator.push(
+      InReachRoute<T>(context: navigator.context, builder: build),
+    );
+  }
+  return showDialog<T>(
     context: navigator.context,
-    builder: (_) => CallPlaces(
-      session: places.session,
-      priority: places.priority,
-      recordings: places.recordings,
-      whispers: places.whispers,
-      settings: places.settings,
-      openCall: () => leave(places.openCall),
-      openVerified: () => leave(places.openVerified),
-      watch: (channelId, userId) =>
-          leave(() => places.watch(channelId, userId)),
-      openWatched: () => leave(places.openWatched),
-      openStream: (id) => leave(() => places.openStream(id)),
-      child: window,
-    ),
+    barrierDismissible: closesBeside,
+    builder: build,
   );
 }
 
@@ -134,15 +157,15 @@ class CallWindow extends StatelessWidget {
       children: children,
     );
     if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      final places = CallPlaces.of(context);
       final buttons = [...actions.reversed, ?before];
       final all = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: buttons,
       );
-      // Large text needs the room for what is above.
-      final scrolls = hasLargeText(context);
+      // Large text and the keyboard need the room for what is above.
+      final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final scrolls = hasLargeText(context) || isTyping;
       return Dialog.fullscreen(
         backgroundColor: palette.main,
         child: SafeArea(
@@ -177,19 +200,7 @@ class CallWindow extends StatelessWidget {
               ),
               if (!scrolls && buttons.isNotEmpty)
                 Padding(padding: const EdgeInsets.all(20), child: all),
-              ListenableBuilder(
-                listenable: places.session,
-                builder: (_, _) => CallBar(
-                  session: places.session,
-                  priority: places.priority,
-                  recordings: places.recordings,
-                  settings: places.settings,
-                  onOpen: places.openCall,
-                  onWatch: places.openWatched,
-                  isPhone: true,
-                  isCallOpen: false,
-                ),
-              ),
+              CallBarBelow(isTyping: isTyping),
             ],
           ),
         ),
@@ -238,6 +249,35 @@ class CallWindow extends StatelessWidget {
                   ),
                 ),
               ],
+      ),
+    );
+  }
+}
+
+/// The call's buttons, for the bottom of a window that fills the screen. Needs [CallPlaces].
+class CallBarBelow extends StatelessWidget {
+  const CallBarBelow({super.key, this.isTyping = false, this.isLow = false});
+
+  /// See [CallBar]. A [Dialog] hides the keyboard from what is in it, so ask above it.
+  final bool isTyping;
+  final bool isLow;
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    return ListenableBuilder(
+      listenable: places.session,
+      builder: (_, _) => CallBar(
+        session: places.session,
+        priority: places.priority,
+        recordings: places.recordings,
+        settings: places.settings,
+        onOpen: places.openCall,
+        onWatch: places.openWatched,
+        isPhone: true,
+        isTyping: isTyping,
+        isLow: isLow,
+        isCallOpen: false,
       ),
     );
   }

@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/check_microphone.dart';
+import 'package:null9/call/check_room.dart';
+import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/share_support.dart';
@@ -15,6 +18,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 
+import 'call_check/fake_check_room.dart';
 import 'fake_cameras.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
@@ -152,6 +156,70 @@ class FakeViewerVoice implements ViewerVoice {
   void turnOff([String? why]) => state.value = ViewerVoiceState(notice: why);
 }
 
+/// Lends a microphone that nothing hears, by the same rules as the real one.
+class FakeCheckMicrophone implements CheckMicrophone {
+  FakeCheckMicrophone(this._calls);
+
+  final FakeCallService _calls;
+  FakePause? now;
+  MicrophoneProblem? problem;
+
+  @override
+  int get kbps => _calls.sound.kbps;
+
+  @override
+  CallPause? pause({required void Function() onUnmute}) {
+    final state = _calls.state.value;
+    if (state.phase != CallPhase.inCall) return null;
+    final pause = now = FakePause(_calls, onUnmute, opens: !state.isMuted);
+    _calls._change(isMuted: true);
+    return pause;
+  }
+
+  @override
+  Future<MicrophoneProblem?> ask() async => problem;
+
+  /// The next check runs in this one.
+  FakeCheckRoom room = FakeCheckRoom();
+  @override
+  final HeldPlayer player = HeldPlayer();
+  int settingsOpened = 0;
+
+  @override
+  CheckRoom makeRoom() => room;
+
+  @override
+  Future<void> openSettings() async => settingsOpened++;
+
+  @override
+  Future<GatedMicrophone> open(
+    bool Function() isAllowed, {
+    required bool isSent,
+    AudioDevice? device,
+  }) => throw UnimplementedError();
+
+  @override
+  void closed() {}
+}
+
+class FakePause implements CallPause {
+  FakePause(this._calls, this.onUnmute, {required this.opens});
+
+  final FakeCallService _calls;
+  final void Function() onUnmute;
+  bool opens;
+
+  @override
+  bool isQuiet = false;
+
+  @override
+  Future<void> end({required bool opensAgain}) async {
+    if (_calls.check.now != this) return;
+    _calls.check.now = null;
+    _calls._change(isMuted: !(opensAgain && opens));
+  }
+}
+
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
   FakeCallService({
@@ -181,6 +249,9 @@ class FakeCallService implements CallService {
 
   @override
   final FakeWatching watching = FakeWatching();
+
+  @override
+  late final FakeCheckMicrophone check = FakeCheckMicrophone(this);
 
   int leaveCount = 0;
   int stopShareCount = 0;
@@ -260,6 +331,7 @@ class FakeCallService implements CallService {
   @override
   Future<void> leave() async {
     leaveCount++;
+    check.now = null;
     await holdLeave?.future;
     state.value = const CallState();
   }
@@ -281,6 +353,26 @@ class FakeCallService implements CallService {
     if (fixError case final error?) throw error;
   }
 
+  MicrophoneTrouble? microphoneTrouble;
+  bool evensVoices = false;
+  bool hasMicrophoneAlerts = false;
+
+  /// Says that others may hear this person badly.
+  void findTrouble(MicrophoneTrouble? trouble) {
+    microphoneTrouble = trouble;
+    _change();
+  }
+
+  /// Says whose encryption does not work, by [CallPerson.id].
+  void findOverdue(Set<String> people) => _change(overdue: people);
+
+  @override
+  void setEvenVoices(bool isOn) => evensVoices = isOn;
+  @override
+  void setMicrophoneAlerts(bool isOn) => hasMicrophoneAlerts = isOn;
+  @override
+  void closeMicrophoneTrouble() => findTrouble(null);
+
   /// Changes the state as a call does, and leaves the rest of it as it is.
   void _change({
     bool? isMuted,
@@ -291,6 +383,7 @@ class FakeCallService implements CallService {
     OwnRecording? Function()? own,
     FinishedRecording? end,
     CallWhispers? whispers,
+    Set<String>? overdue,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -298,16 +391,20 @@ class FakeCallService implements CallService {
       phase: old.phase,
       isMuted: muted,
       microphoneProblem: microphoneProblem,
+      microphoneTrouble: microphoneTrouble,
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
       isForMusic: sound.isForMusic,
+      isChecking: check.now != null,
+      opensAfterCheck: check.now?.opens ?? false,
       people: people ?? old.people,
       shares: shares ?? old.shares,
       code: old.code,
       notPrivate: old.notPrivate,
       recordings: recordings ?? old.recordings,
       whispers: whispers ?? old.whispers,
+      overdue: overdue ?? old.overdue,
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
     );
@@ -322,6 +419,12 @@ class FakeCallService implements CallService {
   @override
   Future<void> setMuted(bool muted) async {
     if (muteDoesNothing) return;
+    if (check.now case final pause?) {
+      pause.opens = !muted;
+      _change();
+      if (!muted) pause.onUnmute();
+      return;
+    }
     if (muted && muteFails) throw const CallException('It did not work.');
     if (microphoneProblem case final problem? when !muted) {
       throw CallException(problem.message);

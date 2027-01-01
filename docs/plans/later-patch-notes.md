@@ -6,12 +6,48 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Calls
+
+- **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
+  at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
+  Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
+  computer or phone stays on.
+- Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
+  Null9 settings, under Voice and sound, what it does. There you can also try what your headset
+  sends. It does nothing until you choose.
+- On Android, a call keeps going while the screen is off or another app is in front, and shows a
+  notification meanwhile.
+
 ## Chat
 
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
-  and on are under Hotkeys. They work during a call.
+  and on are under Hotkeys. They work during a call. Private messages are read only if you turn that
+  on too, and never in streamer mode.
+
+- **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. You can also
+  give the file another name.
+- **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
+  copy it. Press a line number to copy a link that leads others to that line.
+
+## Game nights
+
+- **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
+  in your own time zone. Say "I'm coming" with one press, and take it back with another.
+- Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
+  time or is called off. You can turn the reminder off for one event, or for all of them in the
+  settings under "Notifications".
+- While an event runs, "Join voice" takes you to where people meet.
+- A role can have the new permission "Plan events". At first only the owner, administrators and
+  the ready-made role Moderator have it.
+- Only people who can see the voice channel of an event see the event.
+- **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
+  teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
+- Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
+  planned it enters the results, and can let the players enter their own.
+- Null9 tells you when you can play, and against whom.
 
 ## Calls
 
@@ -40,3 +76,7 @@ without the switch "Try what comes after 0.5.0", which
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
   warning comes once, on your computer or your phone.
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
+- The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
+  when there was no good backup for 3 days.
+- An update from the app first tries the new version on a copy of your database. If it does not
+  start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.

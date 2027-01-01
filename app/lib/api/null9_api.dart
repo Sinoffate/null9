@@ -1,7 +1,10 @@
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
+import '../events/planned_event.dart';
 import '../files/file_source.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
@@ -9,6 +12,7 @@ import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -22,6 +26,10 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -268,7 +276,17 @@ abstract interface class Null9Api implements FileSource {
     required String nonce,
     String? threadRootId,
     List<String> fileIds,
+    NewPoll? poll,
   });
+
+  /// Chooses these answers of a poll, by their places, and nothing else.
+  Future<Message> vote(String messageId, Set<int> answers);
+
+  /// A poll with everyone who voted.
+  Future<Poll> votes(String messageId);
+
+  /// Ends a poll before its time. Only for whoever made it.
+  Future<Message> endPoll(String messageId);
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
@@ -314,6 +332,21 @@ abstract interface class Null9Api implements FileSource {
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
 
+  /// The events of a server that the person can see and that are not over.
+  Future<List<PlannedEvent>> plannedEvents(String serverId);
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  });
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
+  Future<void> callOffEvent(String eventId);
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// For the reminders of all events.
+  Future<void> setEventReminders(bool on);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
@@ -357,6 +390,14 @@ abstract interface class Null9Api implements FileSource {
     required Future<void> stopped,
   });
 
+  /// Opens a private room in which this device hears itself back, for a minute at most.
+  /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
+  /// old for it, or can't do it now.
+  Future<CheckPlace?> startSoundCheck();
+
+  /// Closes that room.
+  Future<void> endSoundCheck();
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);
@@ -398,6 +439,23 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,

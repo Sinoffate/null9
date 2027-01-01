@@ -18,6 +18,7 @@ import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
@@ -25,6 +26,8 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import '../polls/poll_view.dart';
+import '../polls/poll_window.dart';
 import 'pins_view.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
@@ -117,6 +120,7 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      _session.showsPolls,
     );
   }
 
@@ -263,6 +267,10 @@ class _TimelineViewState extends State<TimelineView>
     _writing.requestFocus();
   }
 
+  Future<void> _makePoll() async {
+    if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
+  }
+
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     final text = readMentions(message.body, _session.usernameOf);
@@ -358,7 +366,11 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
       ),
-      onEdit: isMine ? () => _edit(message) : null,
+      // The votes would stand for something else then.
+      onEdit: isMine && message.poll == null ? () => _edit(message) : null,
+      onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
+          ? () => unawaited(endPoll(context, _session, message.id))
+          : null,
       onPin: PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
@@ -606,6 +618,9 @@ class _TimelineViewState extends State<TimelineView>
                       maxFileBytes: widget.channel.may('attach_files')
                           ? _session.server?.maxFileBytes
                           : null,
+                      onMakePoll: _session.hasPolls
+                          ? () => unawaited(_makePoll())
+                          : null,
                       onSend: _send,
                       // Otherwise it would take the keyboard from the command line.
                       takesFocus: _isThread || !context.palette.hasLines,
@@ -820,6 +835,7 @@ class Composer extends StatelessWidget {
     required this.files,
     this.timeline,
     required this.maxFileBytes,
+    required this.onMakePoll,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -839,6 +855,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
+
+  /// Null when no polls can be made here.
+  final VoidCallback? onMakePoll;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -869,7 +888,19 @@ class Composer extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LongPastes(
+    files: files,
+    text: controller,
+    maxFileBytes: maxFileBytes,
+    fits: (text) => tooLong(text) <= 0,
+    builder: _box,
+  );
+
+  Widget _box(
+    BuildContext context,
+    List<TextInputFormatter> formatters,
+    VoidCallback? Function(OutgoingFile file) asText,
+  ) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
@@ -885,7 +916,8 @@ class Composer extends StatelessWidget {
             if (over > 0) Problem('$over characters too long to send.'),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
-            if (files.value.isNotEmpty) AttachedFiles(files: files),
+            if (files.value.isNotEmpty)
+              AttachedFiles(files: files, asText: asText),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -901,6 +933,7 @@ class Composer extends StatelessWidget {
                   focusNode: focusNode,
                   child: TextField(
                     controller: controller,
+                    style: ReadingScope.messageStyle(context),
                     focusNode: focusNode,
                     onChanged: onTyped,
                     autofocus: takesFocus && hasKeyboard,
@@ -908,16 +941,17 @@ class Composer extends StatelessWidget {
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
+                    inputFormatters: formatters,
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
-                      prefixIcon: switch (maxFileBytes) {
-                        final max? => AttachButton(
-                          files: files,
-                          maxFileBytes: max,
-                        ),
-                        null => null,
-                      },
+                      prefixIcon: maxFileBytes == null && onMakePoll == null
+                          ? null
+                          : AttachButton(
+                              files: files,
+                              maxFileBytes: maxFileBytes,
+                              onMakePoll: onMakePoll,
+                            ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1031,6 +1065,7 @@ class _EditDialogState extends State<EditDialog> {
               controller: _text,
               child: TextField(
                 controller: _text,
+                style: ReadingScope.messageStyle(context),
                 autofocus: true,
                 minLines: 2,
                 maxLines: 12,

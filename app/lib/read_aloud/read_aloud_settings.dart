@@ -96,6 +96,16 @@ class _ReadAloudSettingsState extends State<ReadAloudSettings> {
               label: '${choices.speed.toStringAsFixed(1)}×',
               onChanged: (speed) => choices.speed = speed,
             ),
+            if (widget.session.direct != null)
+              SwitchListTile(
+                title: const Text('Read private messages too'),
+                subtitle: const Text(
+                  'Never in streamer mode, and not from people whose request you '
+                  "haven't accepted.",
+                ),
+                value: choices.readsPrivate,
+                onChanged: (on) => choices.readsPrivate = on,
+              ),
             const ListTile(
               title: Text('Channels to read'),
               subtitle: Text(

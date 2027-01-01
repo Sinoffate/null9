@@ -33,6 +33,7 @@ class Notifier {
     required this._textOf,
     this._openHealth,
     this._isHeldBack = _never,
+    this._onSleepAnswer,
     this._now = DateTime.now,
   });
 
@@ -58,6 +59,9 @@ class Notifier {
   final bool Function() _isHeldBack;
   final DateTime Function() _now;
 
+  /// Gets whether the person stays in the call that the sleep timer is about to leave.
+  final void Function({required bool stays})? _onSleepAnswer;
+
   static bool _never() => false;
 
   final _ids = <String, int>{};
@@ -67,6 +71,10 @@ class Notifier {
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
+
+  /// What a press does on the notices that are not about messages. It gets the key of the
+  /// button.
+  final _others = <int, void Function(String action)>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -75,7 +83,8 @@ class Notifier {
   /// without a notification service.
   ValueListenable<bool> get working => _working;
 
-  Future<void> start() => _inOrder(() => _system.start(onOpened: _opened));
+  Future<void> start() =>
+      _inOrder(() => _system.start(onOpened: _opened, onAction: _onAction));
 
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
@@ -303,6 +312,84 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
+  /// Shows a notice that is not about a message, in place of the last one for [key].
+  Future<void> showOther(
+    String key, {
+    required String title,
+    required String body,
+    required String lockedTitle,
+    required List<NoticeAction> actions,
+    required void Function(String action) onAction,
+  }) {
+    final id = _ids.putIfAbsent(key, () => _ids.length + 1);
+    _others[id] = onAction;
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: title,
+          body: body,
+          lockedTitle: lockedTitle,
+          actions: actions,
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearOther(String key) async {
+    final id = _ids[key];
+    if (id == null || _others.remove(id) == null) return;
+    await _inOrder(() => _system.clear(id));
+  }
+
+  static const _sleepId = -4;
+  static const _stay = 'stay';
+  static const _leave = 'leave';
+
+  /// Says that the sleep timer is about to leave the call. This and [leftToSleep] name no
+  /// channel and nobody in it, and ignore do not disturb: they make no sound.
+  Future<void> leavingToSleep({required bool isWholeMinute}) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: isWholeMinute
+            ? 'Leaving in 1 minute'
+            : 'Leaving in less than a minute',
+        body: 'Your sleep timer ends.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+        actions: const [
+          NoticeAction(_stay, 'Stay'),
+          NoticeAction(_leave, 'Leave now'),
+        ],
+      ),
+    ),
+  );
+
+  /// [time] is in words.
+  Future<void> leftToSleep(String time) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: 'You left the call at $time',
+        body: 'Your sleep timer ended.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+      ),
+    ),
+  );
+
+  Future<void> clearSleep() => _inOrder(() => _system.clear(_sleepId));
+
+  void _onAction(int id, String action) {
+    if (id == _sleepId && const [_stay, _leave].contains(action)) {
+      _onSleepAnswer?.call(stays: action == _stay);
+    }
+    _others[id]?.call(action);
+  }
+
   static const _pokeId = -3;
 
   /// Says that [name] poked this person. The newest poke replaces the one before.
@@ -320,7 +407,8 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
-  static int _healthId(HealthPart about) => -4 - about.index;
+  /// These go on downwards, far from the others, so that both can grow.
+  static int _healthId(HealthPart about) => -100 - about.index;
 
   /// Warns the person who runs the server. A newer warning about the same thing replaces
   /// the one before.
@@ -340,6 +428,7 @@ class Notifier {
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
     _shown.clear();
+    _others.clear();
     _shownDirect.clear();
     _ids.clear();
     _read.clear();
@@ -374,6 +463,7 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();
     }
