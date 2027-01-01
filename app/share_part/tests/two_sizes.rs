@@ -1,0 +1,127 @@
+//! Shares in two sizes, as for viewers with a slow connection, with a made-up graphics card.
+
+// The made-up picture runs on Linux only, as in tests/calls.rs.
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Duration;
+
+use livekit::track::VideoQuality::{High, Low};
+use serde_json::json;
+use tokio::time::sleep;
+
+use common::{App, FIRST, SECOND, Viewer, limits, room, share_token, to_server, two_sizes};
+
+/// Shares in two sizes, encrypted with the first key.
+fn share(room: &str, name: &str, value: &str) -> App {
+    let mut app = App::start_with(|part| part.env("ENCODED_FOR", "600").env(name, value));
+    app.join_with_limits(room, two_sizes());
+    app
+}
+
+fn encrypt(app: &mut App) {
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_those_with_the_key_see_either_size() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let other = Viewer::join(&room, "other", &[(0, FIRST)]).await;
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let mut app = share(&room, "LIGHT_FOR", "600");
+    app.wait(1).await;
+    assert_eq!(watcher.packets().await, 0);
+    encrypt(&mut app);
+    friend.sees_more().await;
+    friend.wants(High, 360).await;
+    for (quality, height) in [(Low, 180), (High, 360), (Low, 180)] {
+        other.sees_more().await;
+        other.wants(quality, height).await;
+        for viewer in [&watcher, &stranger] {
+            viewer.ask_for(quality);
+        }
+        app.wait(1).await;
+        // What one of them wants changes nothing for the others.
+        assert_eq!(friend.size.load(Relaxed), 360);
+    }
+    assert!(watcher.packets().await > 0);
+    assert_eq!((watcher.right(), stranger.right()), (0, 0));
+
+    // A new key goes for both sizes, and so does a pause.
+    for slot in [json!(null), json!(0)] {
+        app.say(json!({ "use": { "slot": slot } }));
+        app.wait(1).await;
+    }
+    for viewer in [&friend, &other] {
+        viewer.sees_more().await;
+    }
+    assert_eq!((friend.size.load(Relaxed), other.size.load(Relaxed)), (360, 180));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loses_nothing_of_either_size() {
+    let room = room();
+    let viewers = [
+        Viewer::join(&room, "a", &[(0, FIRST)]).await,
+        Viewer::join(&room, "b", &[(0, FIRST)]).await,
+    ];
+    // A card that is busy with a game gives two at once.
+    let mut app = share(&room, "IN_PAIRS", "1");
+    encrypt(&mut app);
+    for (viewer, (quality, height)) in viewers.iter().zip([(High, 360), (Low, 180)]) {
+        viewer.sees_more().await;
+        viewer.wants(quality, height).await;
+    }
+    app.wait(1).await;
+    let before = viewers.each_ref().map(Viewer::right);
+    app.wait(5).await;
+    for (viewer, before) in viewers.iter().zip(before) {
+        let count = viewer.right() - before;
+        assert!(count > 125, "{count} of 150 pictures with {} lines", viewer.size.load(Relaxed));
+    }
+}
+
+/// When there is no room for two, whoever watched the small size gets the large one.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_with_one_size_when_the_card_can_not_make_two() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = share(&room, "LIGHT_FOR", "8");
+    encrypt(&mut app);
+    friend.sees_more().await;
+    friend.wants(Low, 180).await;
+    for _ in 0..25 {
+        app.wait(1).await;
+    }
+    friend.gets(360).await;
+    friend.sees_more().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_with_one_size_when_the_app_wants_that() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = share(&room, "LIGHT_FOR", "600");
+    encrypt(&mut app);
+    friend.sees_more().await;
+    friend.wants(Low, 180).await;
+    app.say(json!({ "limit": limits(360) }));
+    friend.gets(360).await;
+    // It must not come back: nobody knows then whether a nonce does too.
+    app.say(json!({ "limit": two_sizes() }));
+    app.wait(3).await;
+    friend.sees_more().await;
+    assert_eq!(friend.size.load(Relaxed), 360);
+    // A new connection has a new encryptor, and begins with both.
+    app.say(to_server(share_token(&room)));
+    app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    sleep(Duration::from_secs(1)).await;
+    friend.sees_more().await;
+    friend.wants(Low, 180).await;
+}

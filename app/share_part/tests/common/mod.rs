@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions};
 use livekit::e2ee::{E2eeOptions, EncryptionType};
 use livekit::prelude::*;
+use livekit::track::VideoQuality;
 use livekit::webrtc::audio_stream::native::NativeAudioStream;
 use livekit::webrtc::prelude::*;
 use livekit::webrtc::stats::RtcStats;
@@ -160,6 +161,11 @@ pub fn limits(height: u32) -> Value {
     json!({ "frame_rate": 30, "height": height, "kbps": 2000 })
 }
 
+/// The picture as it is, and one of half that size.
+pub fn two_sizes() -> Value {
+    json!({ "frame_rate": 30, "height": 360, "kbps": 2000, "light": { "height": 180, "kbps": 500 } })
+}
+
 /// A small picture of what is shared.
 pub struct Preview {
     pub width: u32,
@@ -279,7 +285,12 @@ impl App {
     }
 
     pub fn join_with_card(&mut self, room: &str) {
-        self.say_what();
+        self.join_with_limits(room, limits(180));
+    }
+
+    /// The same with other limits.
+    pub fn join_with_limits(&mut self, room: &str, limits: Value) {
+        self.say(json!({ "start": { "name": NAME, "cursor": true, "limits": limits } }));
         self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
         self.join(room);
@@ -560,6 +571,29 @@ impl Viewer {
                 self.subscribe_again().await;
                 self.wrong.store(noise, Relaxed);
             }
+        }
+    }
+
+    /// Asks for one of two sizes.
+    pub fn ask_for(&self, quality: VideoQuality) {
+        let people = self.room.remote_participants();
+        for publication in people.values().flat_map(|person| person.track_publications()) {
+            publication.1.set_video_quality(quality);
+        }
+    }
+
+    /// The same, and waits until pictures with this many lines arrive.
+    pub async fn wants(&self, quality: VideoQuality, height: u32) {
+        self.ask_for(quality);
+        self.gets(height).await;
+    }
+
+    /// Waits until pictures with this many lines arrive.
+    pub async fn gets(&self, height: u32) {
+        let start = Instant::now();
+        while self.size.load(Relaxed) != height {
+            assert!(start.elapsed() < Duration::from_secs(8), "no pictures of {height} lines");
+            sleep(Duration::from_millis(20)).await;
         }
     }
 
