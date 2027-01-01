@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
@@ -5,6 +7,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call_signs/sign_parts.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
+import 'package:null9/profiles/person_picture.dart';
 import 'package:null9/screens/channel_list.dart';
 
 import '../fake_null9_api.dart';
@@ -121,6 +124,46 @@ void main() {
     await tapOn(tester, button('Lower my hand'));
     expect(it.api.log.last, 'hand room false');
     expect(find.text('1 hand up'), findsOneWidget);
+  });
+
+  testDesktop('Hands have their names while another server is on screen', (
+    tester,
+  ) async {
+    it.api.serverList = [
+      serverWith(),
+      const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
+    ];
+    it.api.membersOn['s2'] = const [];
+    await join(tester);
+    await tell(tester, {
+      'tess': {'raised_hand': 1},
+    });
+    final session = it.session;
+    final channel = session.callChannel!;
+    session.selectServer('s2');
+    await tester.pumpAndSettle();
+    unawaited(
+      Navigator.of(tester.element(find.byType(ChannelList))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: HandsUp(session: session, channel: channel),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('1 hand up'));
+    expect(
+      find.descendant(
+        of: find.byType(MenuAnchor),
+        matching: find.byWidgetPredicate(
+          (one) => one is PersonPicture && one.name == 'Tess',
+        ),
+      ),
+      findsNWidgets(2),
+      reason: 'on the button and in the list',
+    );
+    expect(find.text('Tess'), findsOne);
   });
 
   testDesktop('"More" has both first, on every page', (tester) async {

@@ -58,8 +58,13 @@ class CallSigns extends ChangeNotifier {
   /// Whether the microphone is being closed for a break.
   bool _isClosing = false;
 
-  /// Whether the person was muted before their break. Their talk key did nothing then.
-  bool _wasMuted = false;
+  /// Whether the break that goes on now closed the microphone of this device, and nothing
+  /// touched it since. A break can also begin on another device, and then whoever muted this
+  /// one meant it.
+  bool _closedByBreak = false;
+
+  /// The whisper key that a break was ended for.
+  String? _endedForWhisper;
 
   Timer? _lowered;
   Timer? _quietSounds;
@@ -91,19 +96,20 @@ class CallSigns extends ChangeNotifier {
 
   bool get isAway => _askedBreak ?? _callers[_me]?.breakMinutes != null;
 
-  /// The place of someone's raised hand, in any call on the server on screen. Null without.
+  /// The place of someone's raised hand, in this person's own call or on the server on screen.
+  /// Null without.
   int? handOf(String channelId, String userId) => !_session.triesLater
       ? null
       : channelId == _channelId && userId == _me
       ? place
-      : _session.callers(channelId)[userId]?.raisedHand;
+      : _session.callersIn(channelId)[userId]?.raisedHand;
 
   /// For how many minutes someone has been on a break. Null without one.
   int? breakOf(String channelId, String userId) => !_session.triesLater
       ? null
       : channelId == _channelId && userId == _me
       ? (isAway ? breakMinutes : null)
-      : _session.callers(channelId)[userId]?.breakMinutes;
+      : _session.callersIn(channelId)[userId]?.breakMinutes;
 
   int get breakMinutes => _callers[_me]?.breakMinutes ?? 0;
 
@@ -203,8 +209,10 @@ class CallSigns extends ChangeNotifier {
         ? null
         : Timer(_patience, () {
             _askedBreak = null;
+            if (!isAway) _closedByBreak = false;
             notifyListeners();
           });
+    if (!isAway) _closedByBreak = false;
   }
 
   void _forgetProblem() {
@@ -230,7 +238,7 @@ class CallSigns extends ChangeNotifier {
     final channelId = _channelId;
     if (channelId == null) return;
     _forgetProblem();
-    _wasMuted = _calls.state.value.isMuted;
+    final wasOpen = !_calls.state.value.isMuted;
     _isClosing = true;
     try {
       await _calls.setMuted(true);
@@ -244,6 +252,7 @@ class CallSigns extends ChangeNotifier {
     if (channelId != _channelId || !_calls.state.value.isMuted) return;
     _isStillMuted = false;
     _askBreak(true);
+    _closedByBreak = wasOpen;
     _asksCamera = _session.isCameraOn;
     _asksShare = _isSharing;
     _news.add((
@@ -279,9 +288,9 @@ class CallSigns extends ChangeNotifier {
   }
 
   /// To call when the person presses the key or button to talk. That ends a break, and opens
-  /// the microphone if it was open to that key before.
+  /// the microphone if nothing but the break closed it.
   void onTalkKey() {
-    if (!isAway || _wasMuted || !_calls.state.value.maySpeak) return;
+    if (!isAway || !_closedByBreak || !_calls.state.value.maySpeak) return;
     unawaited(_unmute());
   }
 
@@ -318,12 +327,16 @@ class CallSigns extends ChangeNotifier {
 
   void _onCall() {
     final state = _calls.state.value;
+    final whisper = state.whispers.heldKey;
+    if (whisper == null) _endedForWhisper = null;
+    if (!state.isMuted || state.isDeafened) _closedByBreak = false;
     if (!state.isMuted) {
       _isStillMuted = false;
       // The server hears that from the call, and ends the break by itself.
       if (isAway && !_isClosing) _askBreak(false);
-    } else if (isAway && state.whispers.heldKey != null) {
+    } else if (isAway && whisper != null && whisper != _endedForWhisper) {
       // Someone hears them, so they are back.
+      _endedForWhisper = whisper;
       unawaited(_endBreak());
     }
     _update();
@@ -343,7 +356,7 @@ class CallSigns extends ChangeNotifier {
     if (_askedBreak != null && _askedBreak == (mine?.breakMinutes != null)) {
       _askBreak(null);
     }
-    if (!isAway) _asksCamera = _asksShare = false;
+    if (!isAway) _asksCamera = _asksShare = _closedByBreak = false;
     _asksCamera = _asksCamera && _session.isCameraOn;
     _asksShare = _asksShare && _isSharing;
     _hear(callers);
@@ -423,7 +436,8 @@ class CallSigns extends ChangeNotifier {
     _hands = const {};
     _loweredBy = null;
     _hasLooked = _isStillMuted = _keepsHandUp = false;
-    _asksCamera = _asksShare = false;
+    _asksCamera = _asksShare = _closedByBreak = false;
+    _endedForWhisper = null;
   }
 
   bool _isDisposed = false;

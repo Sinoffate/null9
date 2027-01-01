@@ -50,6 +50,7 @@ void main() {
         permissions: server.permissions,
         cameraLimits: const CameraLimits(maxCameras: 4),
       ),
+      const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
     ];
     live = FakeLive();
     calls = FakeCallService();
@@ -70,7 +71,7 @@ void main() {
     signs.news.listen(news.add);
     session.start();
     time.flushMicrotasks();
-    live.ready({'s1': 100});
+    live.ready({'s1': 100, 's2': 7});
     time.flushMicrotasks();
     session.joinCall(
       session.server!.channels.firstWhere((one) => one.id == 'workshop'),
@@ -147,6 +148,20 @@ void main() {
       });
       expect(signs.hands, isEmpty);
     }, triesLater: false);
+  });
+
+  test('stay known while another server is on screen', () {
+    inCall((time) {
+      session.selectServer('s2');
+      time.flushMicrotasks();
+      tell(time, {
+        'ann': {},
+        benId: {'raised_hand': 1},
+        'cleo': {'break_minutes': 4, 'self_muted': true},
+      });
+      expect(signs.handOf('workshop', benId), 1);
+      expect(signs.breakOf('workshop', 'cleo'), 4);
+    });
   });
 
   group('a hand', () {
@@ -382,6 +397,69 @@ void main() {
         expect(calls.state.value.isMuted, true);
         expect(signs.isAway, true);
       }, mode: VoiceMode.pushToTalk);
+    });
+
+    test(
+      'from another device never lets the talk key open this microphone',
+      () {
+        inCall((time) {
+          calls.setMuted(true);
+          time.flushMicrotasks();
+          isOn(time);
+          expect(signs.isAway, true);
+          voice.hold(true);
+          time.flushMicrotasks();
+          expect(calls.state.value.isMuted, true);
+        }, mode: VoiceMode.pushToTalk);
+      },
+    );
+
+    test('does not count any more once the person muted or deafened', () {
+      for (final change in [
+        () async {
+          await calls.setMuted(false);
+          await calls.setMuted(true);
+        },
+        () async {
+          await calls.setDeafened(true);
+          await calls.setDeafened(false);
+          await calls.setMuted(true);
+        },
+      ]) {
+        inCall((time) {
+          signs.toggleBreak();
+          time.flushMicrotasks();
+          isOn(time);
+          change();
+          time.flushMicrotasks();
+          // The server still shows it.
+          time.elapse(const Duration(seconds: 6));
+          expect(signs.isAway, true);
+          voice.hold(true);
+          time.flushMicrotasks();
+          expect(calls.state.value.isMuted, true);
+        }, mode: VoiceMode.pushToTalk);
+      }
+    });
+
+    test('that did not end with a whisper is not ended again and again', () {
+      inCall((time) {
+        signs.toggleBreak();
+        time.flushMicrotasks();
+        isOn(time);
+        api.failure = ApiException.offline;
+        for (var i = 0; i < 3; i++) {
+          calls.state.value = CallState(
+            phase: CallPhase.inCall,
+            isMuted: true,
+            people: [...calls.state.value.people],
+            whispers: const CallWhispers(heldKey: 'w1'),
+            notPrivate: null,
+          );
+          time.flushMicrotasks();
+        }
+        expect(asked(), ['break workshop true', 'break workshop false']);
+      });
     });
 
     test('ends with a whisper, which leaves the call muted', () {

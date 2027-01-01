@@ -153,6 +153,7 @@ class HandsUp extends StatelessWidget {
           for (final hand in hands)
             _HandRow(
               session: session,
+              channel: channel,
               hand: hand,
               onLower: hand.userId == session.account.id || mayLower
                   ? () => unawaited(
@@ -199,7 +200,7 @@ class HandsUp extends StatelessWidget {
                               ),
                               PersonPicture(
                                 id: hand.userId,
-                                name: session.nameOf(hand.userId),
+                                name: session.nameIn(channel.id, hand.userId),
                                 size: 24,
                               ),
                             ],
@@ -229,11 +230,13 @@ class HandsUp extends StatelessWidget {
 class _HandRow extends StatelessWidget {
   const _HandRow({
     required this.session,
+    required this.channel,
     required this.hand,
     required this.onLower,
   });
 
   final Session session;
+  final Channel channel;
   final ({String userId, int place}) hand;
 
   /// Null for who may not lower it.
@@ -242,7 +245,7 @@ class _HandRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final name = session.nameOf(hand.userId);
+    final name = session.nameIn(channel.id, hand.userId);
     final isMine = hand.userId == session.account.id;
     return Container(
       width: 280,
