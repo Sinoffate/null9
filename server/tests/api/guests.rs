@@ -854,6 +854,8 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     earlier(10).await;
     gus.client.post("/guest/call", Value::Null).await.ok(401);
     s.media.wait_for(&s.lounge, &[]).await;
+    // The log hears of it at the next look, which can be after the guest is out.
+    s.look_around().await;
     assert_eq!(s.reasons().await, ["nobody_there"]);
 }
 
