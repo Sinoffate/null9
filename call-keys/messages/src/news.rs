@@ -122,6 +122,34 @@ impl Hole {
     }
 }
 
+/// Who was added, was taken out or left, in a copy of the history. Without it, a device that
+/// only has a copy would let someone back in who had left.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct NewsLine {
+    pub conversation_id: Uuid,
+    pub number: u64,
+    pub sent_at: i64,
+    news: String,
+    by: Option<Uuid>,
+    about: Vec<Uuid>,
+}
+
+impl NewsLine {
+    /// Nothing for what a copy doesn't say, or only a newer one.
+    pub fn kind(&self) -> Option<NewsKind> {
+        NewsKind::read(&self.news)
+            .filter(|kind| matches!(kind, NewsKind::Added | NewsKind::TakenOut | NewsKind::Left))
+    }
+
+    pub fn by(&self) -> Option<Uuid> {
+        self.by
+    }
+
+    pub fn about(&self) -> &[Uuid] {
+        &self.about
+    }
+}
+
 type Devices = Vec<(Uuid, Vec<u8>)>;
 
 fn users<'a>(devices: impl IntoIterator<Item = &'a (Uuid, Vec<u8>)>) -> BTreeSet<Uuid> {
@@ -170,6 +198,41 @@ impl Change<'_> {
             .prepare_cached("SELECT user, key FROM device WHERE conversation = ?1 AND here = 1")?;
         let all = found.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether this person left or was taken out, and nobody has added them since. Someone
+    /// whose devices only the server took out has not left. Someone who is back has, until the
+    /// person decides.
+    pub fn has_left(&self, id: Uuid, user: Uuid) -> Result<bool> {
+        if self.is_back(id, user)? {
+            return Ok(true);
+        }
+        if self.was_here(id, user)? {
+            return Ok(false);
+        }
+        self.news_say_left(id, user)
+    }
+
+    /// The same, but only from the last news about this person.
+    fn news_say_left(&self, id: Uuid, user: Uuid) -> Result<bool> {
+        let mut found = self.db.prepare_cached(
+            "SELECT kind, by_user, about FROM news
+             WHERE conversation = ?1 AND kind IN ('added', 'taken_out', 'left')
+             ORDER BY number DESC, seq DESC",
+        )?;
+        let mut all = found.query([id])?;
+        while let Some(row) = all.next()? {
+            let kind: String = row.get(0)?;
+            let by: Option<Uuid> = row.get(1)?;
+            let about: Vec<Uuid> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+            match NewsKind::read(&kind) {
+                Some(NewsKind::Left) if by == Some(user) => return Ok(true),
+                Some(NewsKind::TakenOut) if about.contains(&user) => return Ok(true),
+                Some(NewsKind::Added) if about.contains(&user) => return Ok(false),
+                _ => {}
+            }
+        }
+        Ok(false)
     }
 
     /// Says what this device has not seen when it comes into a group.
@@ -231,6 +294,53 @@ impl Change<'_> {
             })
         })?;
         Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Everyone in the last group who had left before, going by the news.
+    pub fn here_but_left(&self, id: Uuid) -> Result<BTreeSet<Uuid>> {
+        let mut all = BTreeSet::new();
+        for user in users(&self.who_was_here(id)?) {
+            if !self.is_me(user) && self.news_say_left(id, user)? {
+                all.insert(user);
+            }
+        }
+        Ok(all)
+    }
+
+    /// Hands over who was added, was taken out or left between these numbers.
+    pub fn pack_news(
+        &self,
+        id: Uuid,
+        (first, last): (u64, u64),
+        mut take: impl FnMut(&NewsLine) -> Result<()>,
+    ) -> Result<()> {
+        let mut found = self.db.prepare_cached(
+            "SELECT number, at, kind, by_user, about FROM news
+             WHERE conversation = ?1 AND number BETWEEN ?2 AND ?3
+                AND kind IN ('added', 'taken_out', 'left')
+             ORDER BY number, seq",
+        )?;
+        let mut rows = found.query(params![id, first, last])?;
+        while let Some(row) = rows.next()? {
+            take(&NewsLine {
+                conversation_id: id,
+                number: row.get(0)?,
+                sent_at: row.get(1)?,
+                news: row.get(2)?,
+                by: row.get(3)?,
+                about: serde_json::from_str(&row.get::<_, String>(4)?)?,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Forgets what a copy said about entries that this device is about to read itself.
+    pub fn forget_news_behind(&self, id: Uuid, number: u64) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM news WHERE conversation = ?1 AND number > ?2 AND first IS NULL",
+            params![id, number],
+        )?;
+        Ok(())
     }
 
     /// Says what a commit changed for the people here. `before` is who was here until then.

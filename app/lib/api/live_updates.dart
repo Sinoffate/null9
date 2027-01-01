@@ -7,6 +7,11 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../debug_log/debug_log.dart';
+import '../debug_log/network_entries.dart';
+import '../events/planned_event.dart';
+import '../health/machine_health.dart';
+import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -28,9 +33,13 @@ Future<LiveSocket> connectLive(ServerAddress address, String token) =>
     _connect(address.live, token, pingEvery: const Duration(seconds: 25));
 
 /// The same for the connection that only carries notifications. It sends nothing by
-/// itself, because that would keep a phone awake.
-Future<LiveSocket> connectQuiet(ServerAddress address, String token) =>
-    _connect(address.liveNotifications, token);
+/// itself, because that would keep a phone awake. [withStreams] asks for those of people
+/// whom the person follows, too.
+Future<LiveSocket> connectQuiet(
+  ServerAddress address,
+  String token, {
+  required bool withStreams,
+}) => _connect(address.liveNotifications(withStreams: withStreams), token);
 
 Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
   try {
@@ -41,6 +50,9 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
     socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);
   } on WebSocketException catch (error) {
+    debugLog.add(
+      LiveRefused(RequestProblem.notNull9, status: error.httpStatusCode),
+    );
     if (error.httpStatusCode == HttpStatus.unauthorized) {
       throw const ApiException(
         ApiProblem.signedOut,
@@ -48,9 +60,21 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
       );
     }
     throw ApiException.offline;
-  } on IOException {
+  } on HandshakeException catch (error) {
+    debugLog.add(
+      LiveRefused(RequestProblem.notSecure, systemError: systemErrorOf(error)),
+    );
+    throw ApiException.offline;
+  } on IOException catch (error) {
+    debugLog.add(
+      LiveRefused(
+        RequestProblem.noConnection,
+        systemError: systemErrorOf(error),
+      ),
+    );
     throw ApiException.offline;
   } on TimeoutException {
+    debugLog.add(const LiveRefused(RequestProblem.tookTooLong));
     throw ApiException.offline;
   }
 }
@@ -89,6 +113,9 @@ sealed class LiveUpdate {
         _ => null,
       },
       userId: json['user_id'] as String?,
+      tournamentId: json['tournament_id'] as String?,
+      channelId: json['channel_id'] as String?,
+      taskId: json['task_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -161,6 +188,22 @@ sealed class LiveUpdate {
       userId: json['user_id'] as String,
       isTyping: json['typing'] as bool,
     ),
+    'stream_reactions' => LiveStreamReactions(json['stream_id'] as String, [
+      for (final one in (json['reactions'] as List).cast<Json>())
+        (
+          emoji: one['emoji'] as String,
+          customId: one['custom_id'] as String?,
+          count: one['count'] as int,
+        ),
+    ]),
+    'prediction_changed' => LivePrediction(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      prediction: Prediction.fromJson(
+        json['prediction'] as Json,
+        heardAt: DateTime.now(),
+      ),
+    ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_camera_stopped' => _moderated(json, CallModeration.cameraStopped),
@@ -175,13 +218,48 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'reports_changed' => LiveReportsChanged(
+      json['server_id'] as String,
+      isNew: json['is_new'] as bool,
+    ),
+    'report_handled' => LiveReportHandled(json['server_id'] as String),
+    'stream_started' => LiveStreamStarted(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      messageId: json['message_id'] as String,
+    ),
+    'match_ready' => LiveMatchReady(
+      channelId: json['channel_id'] as String,
+      tournamentId: json['tournament_id'] as String,
+      number: json['number'] as int,
+    ),
+    'event_notice' => switch (EventNotice.read(json)) {
+      final notice? => LiveEventNotice(notice),
+      null => null,
+    },
+    'event_reminder_changed' => LiveEventReminderChanged(
+      json['event_id'] as String,
+    ),
+    'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
+    'hand_lowered' => LiveHandLowered(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
+    'friends_changed' => const LiveFriendsChanged(),
+    'task_given' => LiveTaskGiven(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      taskId: json['task_id'] as String,
+    ),
+    'task_seen' => LiveTaskSeen(json['task_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
       LiveCall(json),
     final String type when type.startsWith('watch_') => LiveWatch(json),
+    final String type when type.startsWith('direct') => LiveDirect(json),
     _ => null,
   };
 
@@ -278,6 +356,18 @@ class LiveWatch extends LiveUpdate {
   final Json message;
 }
 
+/// Something about private messages, as `docs/direct-message-interface.md` describes.
+class LiveDirect extends LiveUpdate {
+  const LiveDirect(this.message);
+  final Json message;
+}
+
+/// Everything that the server warns the people about who run it.
+class LiveHealth extends LiveUpdate {
+  const LiveHealth(this.warnings);
+  final List<HealthWarning> warnings;
+}
+
 class LiveReady extends LiveUpdate {
   const LiveReady(this.cursors);
   final Map<String, int> cursors;
@@ -290,6 +380,9 @@ class LiveEvent extends LiveUpdate {
     required this.kind,
     this.message,
     this.userId,
+    this.tournamentId,
+    this.channelId,
+    this.taskId,
   });
 
   final String serverId;
@@ -299,6 +392,15 @@ class LiveEvent extends LiveUpdate {
 
   /// Whom it is about, if it is about someone.
   final String? userId;
+
+  /// The tournament that it is about, if it is about one.
+  final String? tournamentId;
+
+  /// The channel that it is about, if it is about one.
+  final String? channelId;
+
+  /// The task that it is about, if it is about one.
+  final String? taskId;
 }
 
 /// Too much was missed: load the server again.
@@ -365,6 +467,50 @@ class LiveTyping extends LiveUpdate {
   final bool isTyping;
 }
 
+/// How many people sent the same emoji to a stream at about the same time. For an emoji of the
+/// server, [emoji] is its name between colons.
+typedef StreamReaction = ({String emoji, String? customId, int count});
+
+/// Emoji to show over a stream that this device watches, or that it sends.
+class LiveStreamReactions extends LiveUpdate {
+  const LiveStreamReactions(this.streamId, this.reactions);
+
+  final String streamId;
+  final List<StreamReaction> reactions;
+}
+
+/// A prediction that this device takes part in started, changed or ended.
+class LivePrediction extends LiveUpdate {
+  const LivePrediction({
+    required this.serverId,
+    required this.channelId,
+    required this.prediction,
+  });
+
+  final String serverId;
+  final String channelId;
+
+  /// Null if this version of the app can't show it.
+  final Prediction? prediction;
+}
+
+/// The reports on a server that this person can read are no longer as they were.
+class LiveReportsChanged extends LiveUpdate {
+  const LiveReportsChanged(this.serverId, {this.isNew = false});
+
+  final String serverId;
+
+  /// Whether someone just sent one.
+  final bool isNew;
+}
+
+/// Someone looked at a report that this person sent.
+class LiveReportHandled extends LiveUpdate {
+  const LiveReportHandled(this.serverId);
+
+  final String serverId;
+}
+
 /// Someone wants this person's attention.
 class LivePoke extends LiveUpdate {
   const LivePoke({
@@ -387,14 +533,86 @@ class LivePoke extends LiveUpdate {
   final String message;
 }
 
+/// Someone whom this person follows went live.
+class LiveStreamStarted extends LiveUpdate {
+  const LiveStreamStarted({
+    required this.serverId,
+    required this.channelId,
+    required this.messageId,
+  });
+
+  final String serverId;
+  final String channelId;
+
+  /// The id of the stream.
+  final String messageId;
+}
+
+/// This person can play a match of a tournament now.
+class LiveMatchReady extends LiveUpdate {
+  const LiveMatchReady({
+    required this.channelId,
+    required this.tournamentId,
+    required this.number,
+  });
+
+  final String channelId;
+  final String tournamentId;
+  final int number;
+}
+
+/// News for whoever comes to an event that people planned.
+class LiveEventNotice extends LiveUpdate {
+  const LiveEventNotice(this.notice);
+  final EventNotice notice;
+}
+
+/// Another device of this person changed whether it reminds them of an event.
+class LiveEventReminderChanged extends LiveUpdate {
+  const LiveEventReminderChanged(this.eventId);
+  final String eventId;
+}
+
+/// Someone else lowered the hand that this person had raised in a call.
+class LiveHandLowered extends LiveUpdate {
+  const LiveHandLowered(this.channelId, {required this.by});
+
+  final String channelId;
+  final String by;
+}
+
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
 }
 
+/// Someone gave this person a task.
+class LiveTaskGiven extends LiveUpdate {
+  const LiveTaskGiven({
+    required this.serverId,
+    required this.channelId,
+    required this.taskId,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String taskId;
+}
+
+/// This person saw a task that was new for them, or it is no longer theirs.
+class LiveTaskSeen extends LiveUpdate {
+  const LiveTaskSeen(this.taskId);
+  final String taskId;
+}
+
 /// Another device of this person changed whose whispers they accept.
 class LiveWhispersChanged extends LiveUpdate {
   const LiveWhispersChanged();
+}
+
+/// A friend or a request came or went.
+class LiveFriendsChanged extends LiveUpdate {
+  const LiveFriendsChanged();
 }
 
 @immutable
@@ -467,12 +685,23 @@ class LiveUpdates {
   }
 
   Future<void> _run(int attempt) async {
+    final since = Stopwatch()..start();
+    var isOpen = false;
+    var isBroken = false;
+    int? code;
+    void lost([Duration? retryIn]) => debugLog.add(
+      LiveLost(
+        wasOpen: isOpen,
+        code: code,
+        isUnreadable: isBroken,
+        retryIn: retryIn,
+      ),
+    );
     try {
       final socket = await connect();
       if (attempt != _attempt) return socket.close();
       _socket = socket;
       socket.send(jsonEncode({'type': 'resume', 'cursors': cursors()}));
-      var isBroken = false;
       await for (final text in socket.messages) {
         if (attempt != _attempt) return;
         if (isBroken) continue;
@@ -489,13 +718,20 @@ class LiveUpdates {
         if (update == null) continue;
         if (update is LiveReady) {
           _failures = 0;
+          isOpen = true;
+          debugLog.add(LiveOpened(since.elapsed));
           status.value = const LiveStatus(isConnected: true);
         }
         onUpdate(update);
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == sessionEnded) return _end();
-      if (socket.closeCode == accountDeleted) {
+      code = socket.closeCode;
+      if (code == sessionEnded) {
+        lost();
+        return _end();
+      }
+      if (code == accountDeleted) {
+        lost();
         stop();
         return onAccountDeleted();
       }
@@ -506,7 +742,7 @@ class LiveUpdates {
       if (attempt != _attempt) return;
     }
     _socket = null;
-    _waitThenRetry();
+    lost(_waitThenRetry());
   }
 
   void _end() {
@@ -514,7 +750,8 @@ class LiveUpdates {
     onSignedOut();
   }
 
-  void _waitThenRetry() {
+  /// Answers how long it waits.
+  Duration _waitThenRetry() {
     final seconds = min(_longestWait, 1 << min(_failures++, 5));
     // Spread out, so that a restarted server is not asked by everyone at once.
     final wait = Duration(
@@ -522,5 +759,6 @@ class LiveUpdates {
     );
     status.value = LiveStatus(retryAt: DateTime.now().add(wait));
     _retry = Timer(wait, start);
+    return wait;
   }
 }

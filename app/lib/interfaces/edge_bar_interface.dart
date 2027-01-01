@@ -11,10 +11,13 @@ import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../screens/call_bar.dart';
 import '../screens/caller_menu.dart';
+import '../screens/closed_sign.dart';
 import '../screens/encryption_sign.dart';
 import '../screens/watch_parts.dart' show WatchButton;
 import '../screens/who_is_here.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../ui/edge_window.dart';
 import 'app_interface.dart';
 import 'edge_face.dart';
@@ -446,7 +449,13 @@ class _EdgeBarViewState extends State<EdgeBarView> {
                 ),
                 child: SingleChildScrollView(
                   reverse: true,
-                  child: _controls(context, isLow: box.maxHeight < 720),
+                  child: _controls(
+                    context,
+                    isLow:
+                        box.maxHeight < 720 ||
+                        ReadingScope.isRoomy(context) &&
+                            box.maxHeight < 720 * ReadingScope.room(context),
+                  ),
                 ),
               ),
             ],
@@ -557,6 +566,12 @@ class _EdgeBarViewState extends State<EdgeBarView> {
                                   : palette.listText,
                             ),
                           ),
+                          if (hidesWarning && SignShapes.hasSecondIn(context))
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: palette.listDanger,
+                            ),
                           if (all.any(
                             (one) => one.isTalking && !shown.contains(one),
                           ))
@@ -655,8 +670,8 @@ class _EdgeBarViewState extends State<EdgeBarView> {
               foregroundColor: palette.listText,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               minimumSize: const Size(EdgeBarView.barWidth - 8, 36),
-              textStyle: const TextStyle(
-                fontFamily: Palette.textFont,
+              textStyle: TextStyle(
+                fontFamily: palette.buttonFont,
                 fontSize: 14,
               ),
             ),
@@ -749,6 +764,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     final calls = _host.session.calls;
     return calls.streaming.state.value.isOn ||
         calls.viewerVoice.state.value.isOn ||
+        _host.session.streamLog?.news != null ||
         calls.watching.state.value.watched.isNotEmpty;
   }
 }
@@ -872,7 +888,8 @@ class _MutedByOther extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        Icon(Icons.mic_off_outlined, size: 16, color: colour),
+        // A folded bar has room for nothing else.
+        TakenIcon(Icons.mic_off_outlined, colour: colour, isNarrow: true),
         Flexible(
           child: Text(reason, style: TextStyle(fontSize: 14, color: colour)),
         ),

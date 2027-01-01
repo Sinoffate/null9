@@ -1,17 +1,17 @@
 # Debug logs
 
 What the app and the server write down about themselves, so that a fault can be found
-afterwards. This is a design. The [last section](#order) says what is built.
+afterwards. All of it is built.
 
-## What is missing today
+## What was missing
 
-- The app keeps nothing. After a dropped call, a failed share or a crash there is only what the
-  person remembers. The media library's own log is off, because it can hold server addresses and
+- The app kept nothing. After a dropped call, a failed share or a crash there was only what the
+  person remembered. The media library's own log is off, because it can hold server addresses and
   parts of messages.
-- The server writes a line for each request and for its own faults, but nothing ties the two
-  together. "Request failed" doesn't say which request.
-- The server doesn't say which version started, or why an app's live connection ended.
-- A health check writes a line every 30 seconds, and says nothing when all is well.
+- The server wrote a line for each request and for its own faults, but nothing tied the two
+  together. "Request failed" didn't say which request.
+- The server didn't say which version started, or why an app's live connection ended.
+- A health check wrote a line every 30 seconds, and said nothing when all was well.
 
 ## Never in a log
 
@@ -33,7 +33,8 @@ in the database anyway:
   missing from the disk.
 - It holds the text of errors from its own database, disk and media server. Without that, nobody
   could tell a full disk from a wrong setting. From the database it takes only the summary, because
-  the details can hold a refused row. From the media server it leaves out the address.
+  the details can hold a refused row. From the media server it takes the kind of error and the
+  system's own reason, never the error's text, which can name an address.
 
 The media server and Caddy write network addresses, as [self-hosting](self-hosting.md) says.
 
@@ -59,10 +60,10 @@ A test sends made-up secrets through each kind of entry and fails if one comes o
 | --- | --- |
 | The start | Version, system and its version, whether the last run ended normally |
 | The server | Requests that failed or took over 2 seconds, the live connection opening and closing with its code, waits before trying again |
-| Calls | Each step of joining and its time, lost connections, leaving and why, how many people |
+| Calls | Joining, being in the call, lost connections and leaving, with how long each took, why it failed, and how many people |
 | Quality | Ping, loss and jitter, only when they get bad and when they recover |
-| Sharing | Start, encoder, size, frame rate, and why it ended |
-| Sound | Microphone lost, blocked or changed, without its name |
+| Sharing | Start, encoder, whether sound goes along, and why it ended |
+| Sound | Microphone missing or blocked, and working again |
 | Updates | Each step, and why one failed |
 | Faults | Every error that nothing caught |
 
@@ -71,14 +72,14 @@ Muting, talking and typing are left out: they say what a person did, and rarely 
 ## Where the app keeps it
 
 In two files of at most 512 KB in the app's own folder. When one is full, the older is replaced.
-Entries older than 7 days are deleted when the app starts. Without a file, the log of a crash
-would be lost with the app.
+Entries older than 7 days are deleted when the app starts, and once an hour while it is open.
+Without a file, the log of a crash would be lost with the app.
 
 It is on from the start, because a fault rarely waits until someone turns a log on. A switch turns
 it off and deletes both files. The log says when this device was in a call, so removing an
 account from the device deletes it too.
 
-**The app never sends it.** Under "Debug log" in the settings, people read all of it, then copy
+**The app never sends it.** Under "Updates", also before signing in, people read all of it, then copy
 it, save it to a file, or delete it. What they save is exactly the text they saw. There is no
 button that sends it anywhere, and no server to send it to.
 
@@ -93,6 +94,8 @@ second, and a disk that is full or fails turns the log off without a word.
 - The version, when it starts and stops.
 - Live connections: that one ended, why, and how long it lasted. Not whose it was.
 - Health checks only when they fail.
+- A part of the server that crashed: the place in the code, never the message, which can hold
+  anything.
 
 It keeps going to the container's log, with the limit of 30 MB that
 [compose.yaml](../deploy/compose.yaml) sets. Nobody can read it from the app.
@@ -102,14 +105,3 @@ It keeps going to the container's log, with the limit of 30 MB that
 - Sending logs or crash reports anywhere by itself
 - The logs of LiveKit, the media library and the share program, which write addresses
 - A more detailed level that logs more private things
-
-## Order
-
-Each is a pull request of its own.
-
-1. This design, agreed with `security-engineer`
-2. The server: numbers for requests, the version, live connections, health checks, and no address in
-   errors from the media server
-3. The app: the log, its file, faults, and the page in the settings
-4. The app: requests and the live connection
-5. The app: calls, sharing, sound and updates

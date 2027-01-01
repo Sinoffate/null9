@@ -1,8 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../big_screen/pick.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
+import '../theme/reading.dart';
 
 /// The Null9 sign: a crossed zero and a nine.
 class Mark extends StatelessWidget {
@@ -118,6 +121,15 @@ class Avatar extends StatelessWidget {
   }
 }
 
+/// For a text field that has to fit into [longest] characters, as the server counts them.
+List<TextInputFormatter> noLongerThan(int longest) => [
+  LengthLimitingTextInputFormatter(longest),
+  // An emoji can be several of the characters that are counted there.
+  TextInputFormatter.withFunction(
+    (old, now) => now.text.runes.length > longest ? old : now,
+  ),
+];
+
 /// A text field with its name above it.
 class LabelledField extends StatelessWidget {
   const LabelledField({
@@ -129,12 +141,14 @@ class LabelledField extends StatelessWidget {
     this.button,
     this.lines = 1,
     this.isSecret = false,
+    this.isCode = false,
     this.isEnabled = true,
     this.autofocus = false,
     this.keyboardType,
     this.autofillHints,
     this.onSubmitted,
     this.onChanged,
+    this.longest,
   });
 
   final String label;
@@ -150,12 +164,18 @@ class LabelledField extends StatelessWidget {
   /// How many lines of text it has room for.
   final int lines;
   final bool isSecret;
+
+  /// Whether it is for a code that no keyboard should learn. What is typed can be read.
+  final bool isCode;
   final bool isEnabled;
   final bool autofocus;
   final TextInputType? keyboardType;
   final Iterable<String>? autofillHints;
   final VoidCallback? onSubmitted;
   final ValueChanged<String>? onChanged;
+
+  /// How many characters fit. Null for no limit.
+  final int? longest;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -175,7 +195,8 @@ class LabelledField extends StatelessWidget {
           minLines: lines,
           maxLines: lines,
           autocorrect: false,
-          enableSuggestions: !isSecret,
+          enableSuggestions: !isSecret && !isCode,
+          enableIMEPersonalizedLearning: !isSecret && !isCode,
           keyboardType: keyboardType,
           autofillHints: autofillHints,
           textInputAction: lines > 1
@@ -183,6 +204,9 @@ class LabelledField extends StatelessWidget {
               : onSubmitted == null
               ? TextInputAction.next
               : TextInputAction.done,
+          inputFormatters: [
+            if (longest case final longest?) ...noLongerThan(longest),
+          ],
           onChanged: onChanged,
           onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
           decoration: InputDecoration(
@@ -226,6 +250,11 @@ class Note extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final colour = isError ? palette.danger : palette.warning;
+    // Beside a button, such words could get one letter to a line.
+    final isBelow =
+        this.isBelow ||
+        LargeForm.of(context) ||
+        ReadingScope.isRoomy(context) && hasLargeText(context);
     return Semantics(
       container: true,
       liveRegion: true,
@@ -373,5 +402,4 @@ String dayInWords(DateTime day, {bool withYear = false}) {
 }
 
 /// Whether text is so large that things side by side on a phone need lines of their own.
-bool hasLargeText(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(14) > 16;
+bool hasLargeText(BuildContext context) => ReadingScope.room(context, 14) > 16;

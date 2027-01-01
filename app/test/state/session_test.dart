@@ -1248,7 +1248,7 @@ void main() {
       await start();
       await session.joinCall(channel('workshop'));
       final stream = (await calls.joined!.beginStream!())!;
-      expect(api.log, contains('stream  in workshop'));
+      expect(api.log, contains('stream  in workshop, not the planned one'));
       expect(session.streams.find(stream.id)!.channelId, 'workshop');
       stream.end();
       await pumpEventQueue();
@@ -1348,6 +1348,19 @@ void main() {
         await session.joinCall(channel('lounge'));
         expect(calls.state.value.isDeafened, isFalse);
         expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('stay muted after a phone call, but hear again', () async {
+        for (final wasDeafened in [false, true]) {
+          calls.showPhone(
+            PhoneBreak(isBusy: true, wasDeafened: wasDeafened),
+            isMuted: true,
+            isDeafened: true,
+          );
+          await session.joinCall(channel(wasDeafened ? 'workshop' : 'lounge'));
+          expect(calls.state.value.isMuted, isTrue);
+          expect(calls.state.value.isDeafened, wasDeafened);
+        }
       });
 
       test('keep a mute from while the server was asked', () async {

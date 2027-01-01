@@ -89,6 +89,23 @@ void main() {
         expect(again(message), isPlain ? isNotNull : isNull, reason: address);
       }
     }
+    // The address behind the one that others see.
+    for (final (behind, isPlain) in [
+      (' raddr 192.0.2.1 rport 9', true),
+      (' raddr example.org rport 9', false),
+      (' raddr 192.0.2.1 rport 9 raddr example.org', false),
+      (' raddr', false),
+    ]) {
+      expect(
+        again(
+          Addresses([
+            (line: '${_line('192.0.2.1')}$behind', part: '0', place: 0),
+          ]),
+        ),
+        isPlain ? isNotNull : isNull,
+        reason: behind,
+      );
+    }
     const hidden = 'candidate:1 1 udp 1 192.0.2.1 9 typ host\r\na=candidate:1';
     expect(
       again(const Addresses([(line: hidden, part: null, place: null)])),

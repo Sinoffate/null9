@@ -115,7 +115,7 @@ impl<'a> Kept<'a> {
     /// Whether it belongs into a copy for another device: what people see, and what changes
     /// that. Not what is about devices.
     pub fn goes_along(&self) -> bool {
-        !matches!(self.kind, "other" | "history")
+        !matches!(self.kind, "other" | "history" | "backup")
     }
 }
 
@@ -194,9 +194,10 @@ impl Change<'_> {
         doubtful: bool,
     ) -> Result<()> {
         let kind = match (kept.kind, conversation.kind) {
-            // Only a group has a name, and copies come only from the person's own devices.
+            // Only a group has a name, and copies and the key of the backup come only from the
+            // person's own devices.
             ("name", Kind::Own(_) | Kind::Pair(..)) => "other",
-            ("history", Kind::Pair(..) | Kind::Group) => "other",
+            ("history" | "backup", Kind::Pair(..) | Kind::Group) => "other",
             (kind, _) => kind,
         };
         // The key of a copy is only of use to the device that it is for.
@@ -438,6 +439,32 @@ impl Change<'_> {
         Ok(Page { entries, has_older })
     }
 
+    pub fn with_files(&self, id: Uuid, before: Option<u64>, most: u32) -> Result<Vec<Message>> {
+        self.conversation(id)?;
+        let before = before.unwrap_or(i64::MAX.unsigned_abs());
+        // Only leaves out what surely has none, because someone can write about "files" too.
+        let question = format!(
+            "SELECT {COLUMNS} FROM message
+             WHERE conversation = ?1 AND kind = 'text' AND number < ?2 AND content IS NOT NULL
+                AND instr(CAST(content AS TEXT), '\"files\"') > 0
+                AND number > (SELECT emptied FROM conversation WHERE id = ?1)
+             ORDER BY number DESC"
+        );
+        let mut found = self.db.prepare_cached(&question)?;
+        let mut rows = found.query_map(params![id, before], stored)?;
+        let mut all = Vec::new();
+        while all.len() < most as usize {
+            let Some(row) = rows.next() else { break };
+            if let Shown::Message(message) = self.shown(row?)?
+                && !message.text.files.is_empty()
+                && !message.text.voice
+            {
+                all.push(message);
+            }
+        }
+        Ok(all)
+    }
+
     fn news(&self, id: Uuid, first: u64, before: u64) -> Result<Vec<Shown>> {
         let mut found = self.db.prepare_cached(
             "SELECT number, at, kind, by_user, about, until FROM news
@@ -565,12 +592,16 @@ impl Change<'_> {
             [id],
         )?;
         self.db.execute("DELETE FROM news WHERE conversation = ?1", [id])?;
-        self.db.execute("UPDATE conversation SET emptied = number WHERE id = ?1", [id])?;
+        self.db.execute(
+            "UPDATE conversation SET emptied = max(number, copied_to) WHERE id = ?1",
+            [id],
+        )?;
         Ok(())
     }
 
     pub fn forget(&self, id: Uuid) -> Result<()> {
-        self.delete_group(self.conversation(id)?.group_id)?;
+        let Some(conversation) = self.find(id)? else { return Ok(()) };
+        self.delete_group(conversation.group_id)?;
         self.delete_words(id)?;
         self.db.execute("DELETE FROM conversation WHERE id = ?1", [id])?;
         Ok(())

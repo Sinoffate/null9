@@ -12,7 +12,12 @@ import 'tones.dart';
 /// Tells people by ear that they were muted, unmuted, deafened or undeafened, and that they
 /// or someone else joined, or someone left, because they can't see the call behind a game.
 class CallSounds {
-  CallSounds({required this.voice, required this.player, this.joinSounds}) {
+  CallSounds({
+    required this.voice,
+    required this.player,
+    this.headsetPlayer,
+    this.joinSounds,
+  }) {
     voice.calls.state.addListener(_onCall);
     _heard = voice.calls.state.value;
   }
@@ -21,6 +26,13 @@ class CallSounds {
 
   /// Null on a phone, which has only the [joinSounds].
   final TonePlayer? player;
+
+  /// Plays what the button on a headset did, also on a phone.
+  final TonePlayer? headsetPlayer;
+
+  /// Whether that button does something now, and whether its sound came already.
+  var _isHeadset = false;
+  var _hasSign = false;
 
   /// The sounds that people chose for others to hear.
   final JoinSounds? joinSounds;
@@ -84,7 +96,7 @@ class CallSounds {
           personId,
           // Whoever they turned down or off in the call is so here too.
           volume: voice.settings.joinSounds * min(person.volume, 1),
-          speakerId: voice.settings.speakerId,
+          speakerId: voice.speakerForSounds,
           onFailed: () => _announce(person.isMe ? Tone.join : Tone.arrive),
         ) ??
         false;
@@ -107,21 +119,56 @@ class CallSounds {
       ] else if (now.isMuted != before.isMuted)
         if (now.isMuted) Tone.mute else Tone.unmute,
     ];
-    if (voice.settings.sounds) unawaited(_play(tones));
+    if (_isHeadset) {
+      _hasSign = true;
+      unawaited(_play(tones, player: headsetPlayer));
+    } else if (voice.settings.sounds) {
+      unawaited(_play(tones));
+    }
   }
 
-  Future<void> _play(List<Tone> tones) async {
-    final player = this.player;
+  /// Does [action] for the button on a headset. Then the sound for open or for muted always
+  /// comes, because the button can be pressed in a pocket. It also comes if the person turned
+  /// the sounds for muting off, and if nothing changed.
+  Future<void> withHeadsetSign(Future<void> Function()? action) async {
+    _isHeadset = true;
+    _hasSign = false;
+    try {
+      await action?.call();
+      // What changed is told a moment later.
+      if (_settling != null) await Future<void>.delayed(settleTime * 1.5);
+    } finally {
+      _isHeadset = false;
+      final state = voice.calls.state.value;
+      if (!_hasSign && _isInCall(state)) {
+        // Without an action, someone else muted them.
+        final isMuted = action == null || state.isMuted || !state.maySpeak;
+        unawaited(
+          _play([isMuted ? Tone.mute : Tone.unmute], player: headsetPlayer),
+        );
+      }
+    }
+  }
+
+  /// Plays the sound for an open microphone before one opens by itself. It comes in any
+  /// case, because nobody pressed anything.
+  Future<void> signOpen() => _play(const [Tone.unmute], player: headsetPlayer);
+
+  Future<void> _play(List<Tone> tones, {TonePlayer? player}) async {
+    player ??= this.player;
     if (player == null) return;
     for (final tone in tones) {
       final settings = voice.settings;
       await player.play(
         tone,
         settings.tones[tone] ?? const ToneChoice(),
-        speakerId: settings.speakerId,
+        speakerId: voice.speakerForSounds,
       );
     }
   }
+
+  /// Says that someone else raised a hand.
+  void sayHandUp() => _announce(Tone.hand);
 
   /// Asks whether the person is still there.
   void askStillThere() {

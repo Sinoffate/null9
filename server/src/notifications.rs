@@ -35,6 +35,8 @@ pub struct Settings {
     do_not_disturb: bool,
     /// Whether others can poke this person.
     accepts_pokes: bool,
+    /// Whether to remind this person of events they come to.
+    event_reminders: bool,
     /// Every server the person is in.
     servers: HashMap<Uuid, Level>,
     /// Only the channels that differ from their server.
@@ -87,11 +89,12 @@ pub async fn get(app: State, caller: Caller) -> Result<Json<Settings>> {
 }
 
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
-    let (do_not_disturb, accepts_pokes) =
-        sqlx::query_as("SELECT do_not_disturb, accepts_pokes FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(&mut *db)
-            .await?;
+    let (do_not_disturb, accepts_pokes, event_reminders) = sqlx::query_as(
+        "SELECT do_not_disturb, accepts_pokes, event_reminders FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *db)
+    .await?;
     let servers: Vec<(Uuid, Level, bool)> =
         sqlx::query_as("SELECT server_id, notify, notify_muted FROM members WHERE user_id = $1")
             .bind(user_id)
@@ -105,6 +108,7 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
     Ok(Settings {
         do_not_disturb,
         accepts_pokes,
+        event_reminders,
         servers: servers.iter().map(|&(id, level, _)| (id, level)).collect(),
         channels: channels.iter().filter_map(|&(id, level, _)| Some((id, level?))).collect(),
         muted_servers: servers.iter().filter(|server| server.2).map(|server| server.0).collect(),

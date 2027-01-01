@@ -212,6 +212,26 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('after a call, it asks about one that waited', (tester) async {
+    await open(tester, isSignedIn: true);
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await press(tester, _link);
+    // Changing to another channel is not the end.
+    calls.state.value = const CallState();
+    await tester.pump(const Duration(seconds: 1));
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await tester.pump(const Duration(seconds: 40));
+    await tester.pumpAndSettle();
+    expect(find.text('Look at it'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+
+    calls.state.value = const CallState();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Join this server?'), findsOneWidget);
+    expect(api.log, isNot(contains('accept $_code')));
+  });
+
   testWidgets('one for another address is not used', (tester) async {
     await open(tester, isSignedIn: true);
     const other = 'null9://other.example.org/invite#$_code';

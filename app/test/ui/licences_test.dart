@@ -25,6 +25,8 @@ void main() {
     );
     expect(notices('WebRTC'), contains('The WebRTC project authors'));
     expect(notices('FFmpeg'), contains('LESSER GENERAL PUBLIC LICENSE'));
+    expect(notices('Tesseract'), contains('Hewlett-Packard'));
+    expect(notices('Leptonica'), contains('Redistributions of source code'));
     // Those of the Dart packages are still there.
     expect(
       notices('DeepFilterNet') + notices('voice_cleaner'),

@@ -2,8 +2,11 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
+import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../screens/call_bar.dart';
+import '../../screens/closed_sign.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../interface_host.dart';
@@ -31,6 +34,7 @@ final powerInterface = AppInterface(
     page: (_) => PowerLook.desk,
   ),
   pages: PowerLook.pages.of,
+  trim: powerTrim,
   fonts: const [SceneFont.dotGothic16],
 );
 
@@ -118,7 +122,7 @@ class _PowerInterfaceState extends State<PowerInterface> {
   Widget _small(BuildContext context, ValueNotifier<double> time) =>
       LayoutBuilder(
         builder: (context, box) {
-          final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+          final text = max(1.0, ReadingScope.room(context));
           final full = 70 + 60 * text;
           // Then the monitors are only names at the top, and the street gets the height.
           final isLow = box.maxHeight < 330 * text + full;
@@ -214,8 +218,7 @@ class _PowerInterfaceState extends State<PowerInterface> {
     // A small window needs the height for the street.
     final isLow = box.maxHeight < 600;
     // Many warnings about the call can take most of it.
-    final isTiny =
-        box.maxHeight < 330 * max(1, MediaQuery.textScalerOf(context).scale(1));
+    final isTiny = box.maxHeight < 330 * max(1, ReadingScope.room(context));
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -430,7 +433,9 @@ class _Key extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 2,
         children: [
-          Icon(icon, size: 20, color: ink),
+          isTaken
+              ? TakenIcon(icon, size: 20, colour: ink)
+              : Icon(icon, size: 20, color: ink),
           Text(
             text,
             semanticsLabel: label,

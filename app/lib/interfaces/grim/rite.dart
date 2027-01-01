@@ -4,6 +4,7 @@ import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/channel_list.dart' show channelSections;
 import '../../theme/palette.dart';
+import '../../theme/reading.dart';
 import 'breakable.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
@@ -307,35 +308,38 @@ class RiteOfPassage extends StatelessWidget {
           child: Breakable(
             GrimModule.rite,
             hasTape: false,
-            child: Still(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
-                children: [
-                  Expanded(
-                    // The plain button below says the same in the full size of the text.
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.15,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 5,
-                        children: [
-                          SizedBox(height: 48, child: wheel),
-                          Expanded(child: writ),
-                          SizedBox(
-                            height:
-                                Theme.of(context).platform ==
-                                    TargetPlatform.android
-                                ? 48
-                                : 38,
-                            child: seal,
-                          ),
-                        ],
+            // The plain button has the space in text that the person chose.
+            child: ReadingScope.fixed(
+              child: Still(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      // The plain button below says the same in the full size of the text.
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.15,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 5,
+                          children: [
+                            SizedBox(height: 48, child: wheel),
+                            Expanded(child: writ),
+                            SizedBox(
+                              height:
+                                  Theme.of(context).platform ==
+                                      TargetPlatform.android
+                                  ? 48
+                                  : 38,
+                              child: seal,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 72, child: femur),
-                ],
+                    SizedBox(width: 72, child: femur),
+                  ],
+                ),
               ),
             ),
           ),
@@ -359,7 +363,9 @@ class RiteOfPassage extends StatelessWidget {
                         if (isReady) 'The femur is ready.',
                       ].join(' '),
                       // Two lines of large text would take the room of the writ.
-                      maxLines: MediaQuery.textScalerOf(context).scale(15) > 23
+                      maxLines:
+                          ReadingScope.room(context, 15) >
+                              (ReadingScope.isRoomy(context) ? 19 : 23)
                           ? 1
                           : 2,
                       overflow: TextOverflow.ellipsis,
@@ -397,7 +403,10 @@ class PlainButton extends StatelessWidget {
       foregroundColor: const Color(0xFF1A1A1A),
       minimumSize: const Size(48, 34),
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      textStyle: const TextStyle(fontFamily: Palette.textFont, fontSize: 14),
+      textStyle: TextStyle(
+        fontFamily: context.palette.buttonFont,
+        fontSize: 14,
+      ),
     ),
     onPressed: onTap,
     child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),

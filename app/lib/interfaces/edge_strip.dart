@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/call_bar.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import 'edge_face.dart';
 import 'interface_host.dart';
 import 'scene_people.dart';
@@ -122,14 +124,22 @@ class _EdgeStripState extends State<EdgeStrip> {
         for (final one in sceneCallers(_host, call))
           if (!one.isMe) one,
       ];
-      final each =
-          EdgeFace.least + 12 + 18 * MediaQuery.textScalerOf(context).scale(1);
+      final each = EdgeFace.least + 12 + 18 * ReadingScope.room(context);
       final room = box.maxHeight ~/ each;
-      final shown = _places.pick(all, all.length > room ? room - 1 : room);
+      final shown = _places.pick(
+        all,
+        all.length > room ? max(0, room - 1) : room,
+      );
       final hidden = all.length - shown.length;
       final hidesWarning =
           all.where((one) => one.mustShow).length >
           shown.where((one) => one.mustShow).length;
+      final count = Text(
+        '+$hidden',
+        semanticsLabel:
+            'And $hidden more people'
+            '${hidesWarning ? ', some with a warning' : ''}',
+      );
       return Column(
         children: [
           for (final one in shown)
@@ -163,12 +173,20 @@ class _EdgeStripState extends State<EdgeStrip> {
                     : palette.listText,
               ),
               onPressed: _host.openCall,
-              child: Text(
-                '+$hidden',
-                semanticsLabel:
-                    'And $hidden more people'
-                    '${hidesWarning ? ', some with a warning' : ''}',
-              ),
+              child: hidesWarning && SignShapes.hasSecondIn(context)
+                  // Large text leaves no room for both.
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 2,
+                        children: [
+                          const Icon(Icons.warning_amber_rounded, size: 16),
+                          count,
+                        ],
+                      ),
+                    )
+                  : count,
             ),
         ],
       );

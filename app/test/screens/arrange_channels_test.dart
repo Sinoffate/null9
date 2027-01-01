@@ -386,10 +386,10 @@ void main() {
       _server(groups: ['Arc', 'Staff', 'Ops']),
     ];
     await drag(tester, 'Arc', above(tester, 'Staff'));
-    expect(sent(), ['put group Arc after null']);
+    expect(sent(), ['save group null Arc {"after":null}']);
     expect(find.text('Moved Arc to place 1 of 3'), findsOne);
     await tapOn(tester, find.text('Undo'));
-    expect(sent().last, 'put group Arc after Ops');
+    expect(sent().last, 'save group null Arc {"after":"Ops"}');
   });
 
   testDesktop('the keyboard moves and renames too', (tester) async {

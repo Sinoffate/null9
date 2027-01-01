@@ -10,10 +10,18 @@ import '../theme/palette.dart';
 /// Says who else is typing in a channel or thread. Takes the same room when nobody is, so
 /// that nothing moves when someone starts.
 class TypingSign extends StatelessWidget {
-  const TypingSign({super.key, required this.session, required this.timeline});
+  const TypingSign({
+    super.key,
+    required this.session,
+    required this.timeline,
+    this.whenNobody = '',
+  });
 
   final Session session;
   final Timeline timeline;
+
+  /// Stands there while nobody is typing.
+  final String whenNobody;
 
   static const _mostNames = 3;
 
@@ -28,7 +36,18 @@ class TypingSign extends StatelessWidget {
             // Someone who has just joined may not have loaded yet.
             (id: id, name: session.nameOf(id)),
         ];
-        if (people.isEmpty) return const SizedBox.shrink();
+        final style = TextStyle(fontSize: 13, color: context.palette.muted);
+        if (people.isEmpty) {
+          return Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              whenNobody,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          );
+        }
         return Row(
           spacing: 6,
           children: [
@@ -45,7 +64,7 @@ class TypingSign extends StatelessWidget {
                 typingText([for (final person in people) person.name]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: context.palette.muted),
+                style: style,
               ),
             ),
           ],

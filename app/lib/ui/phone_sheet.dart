@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../state/settings.dart' show CallThumb;
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 
 /// A sheet at the bottom of a phone's page that ends above the call panel. One of the system's
 /// kind would cover mute, deafen and leave.
 class PhoneSheet extends ChangeNotifier {
   Widget? _shown;
   Completer<void>? _closed;
+  Object? _name;
+  CallThumb? _side;
   int _places = 0;
   var _isDisposed = false;
 
@@ -16,9 +20,15 @@ class PhoneSheet extends ChangeNotifier {
   bool get hasPlace => _places > 0;
   bool get isOpen => _shown != null;
 
-  /// Opens [sheet] in place of the one that is open. Completes when it closes.
-  Future<void> show(Widget sheet) {
+  /// Whether the sheet that was opened with [name] is open.
+  bool isShowing(Object name) => isOpen && _name == name;
+
+  /// Opens [sheet] in place of the one that is open. Completes when it closes. With a [side]
+  /// it only takes the width that a list needs, at that side.
+  Future<void> show(Widget sheet, {Object? name, CallThumb? side}) {
     close();
+    _name = name;
+    _side = side;
     _shown = KeyedSubtree(key: UniqueKey(), child: sheet);
     final closed = _closed = Completer();
     notifyListeners();
@@ -83,14 +93,26 @@ class _PhoneSheetPlaceState extends State<PhoneSheetPlace> {
             // Room to press beside it, however much it holds.
             Container(
               padding: const EdgeInsets.only(top: 40),
-              alignment: Alignment.bottomCenter,
-              child: Material(
-                color: palette.panel,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(20),
+              alignment: switch (_sheet._side) {
+                null => Alignment.bottomCenter,
+                CallThumb.left => Alignment.bottomLeft,
+                CallThumb.right => Alignment.bottomRight,
+              },
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  // Large words need more of it.
+                  maxWidth: _sheet._side == null
+                      ? double.infinity
+                      : ReadingScope.room(context, 296),
                 ),
-                child: FocusScope(autofocus: true, child: shown),
+                child: Material(
+                  color: palette.panel,
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(20),
+                  ),
+                  child: FocusScope(autofocus: true, child: shown),
+                ),
               ),
             ),
         ],
