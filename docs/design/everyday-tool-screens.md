@@ -92,6 +92,10 @@ For [#839](https://github.com/Sinoffate/null9/issues/839) and [#840](https://git
 
 - **"More"** comes when a channel has more than five tabs. Pins, files, tasks and decisions stay in view.
 - **When a message is deleted,** the list shows none of its words. An own line that repeats them goes too.
+- **A line without its message** can't be changed any more, only taken off, because the server changes a decision through its
+  message. The picture says that whoever marked it can type a new one. That is not built.
+- **When someone else marked it first,** the app says who and how, with "Show it" and "Close". There is no "Use my line", because
+  nobody changes what someone else wrote.
 - **Taking a mark off** asks once. If it had replaced an older decision, that one stands again.
 
 ![The menu, marking, the sign and the list on Android](android-decided.png)
@@ -191,6 +195,8 @@ For [#843](https://github.com/Sinoffate/null9/issues/843) and [#844](https://git
 
 ![Forms in all their states](desktop-form-states.png)
 
+- **Not built yet:** who changed a form and when, because the server only writes that into the log, and the note about
+  webhooks, because there are none.
 - **"Only with the form"** puts one button where the message box was. Threads keep their box. The switch can't be on without a form.
 - **Someone who may not attach files** can leave a field for a file empty, even one that has to be filled in.
 - **A form that changed** while someone filled it in keeps every field that is still there. The words of one that is gone

@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
 import '../free_times/free_draft.dart';
+import '../forms/channel_form.dart';
 import '../polls/poll_draft.dart';
 import '../voice_messages/voice_draft.dart';
 
@@ -71,6 +72,9 @@ class Timeline extends ChangeNotifier {
 
   /// The same for a question about when people are free.
   FreeDraft draftFree = FreeDraft();
+
+  /// The files that someone added to a form here, by the id of their field.
+  final Map<String, OutgoingFile> formFiles = {};
 
   /// The voice message that someone records here, until it is sent or thrown away.
   final voiceDraft = ValueNotifier<VoiceDraft?>(null);
@@ -311,6 +315,31 @@ class Timeline extends ChangeNotifier {
     if (_isDisposed) return;
     apply(sent);
     if (root != null) noteReply(sent);
+  }
+
+  /// Sends a filled in [form], and first the [files] that belong in it, by the ids of their
+  /// fields. Throws an [ApiException] or a [FileSystemException] if that fails. The files that
+  /// arrived need not go again then.
+  Future<void> sendForm(
+    FilledIn form, {
+    required Map<String, OutgoingFile> files,
+    required String nonce,
+  }) async {
+    await _upload(PendingMessage('', files: [...files.values]));
+    final sent = await _api.send(
+      channelId,
+      body: '',
+      nonce: nonce,
+      form: (
+        id: form.id,
+        version: form.version,
+        answers: {
+          ...form.answers,
+          for (final MapEntry(:key, :value) in files.entries) key: value.id!,
+        },
+      ),
+    );
+    if (!_isDisposed) apply(sent);
   }
 
   Future<void> retry(PendingMessage message) {

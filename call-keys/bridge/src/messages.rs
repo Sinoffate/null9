@@ -670,6 +670,9 @@ pub enum DeviceStanding {
     /// The same, and only comparing codes helps.
     OnlyCodes,
     Own,
+    /// This person left or was taken out, and is there again. Nothing is sent until the
+    /// person takes them out or lets them stay. Also for a verified device.
+    Returned,
     /// Under the person's own name, and not approved. Nothing is sent.
     OwnUnknown,
 }
@@ -992,6 +995,12 @@ impl MessageStore {
         Ok(self.library()?.is_known(all.first().ok_or(MessageError::Refused)?)?)
     }
 
+    /// Whether someone left or was taken out, and nobody has added them since. Then only the
+    /// person may add them again, whatever the server says.
+    pub fn has_left(&self, conversation: String, user_id: String) -> Answer<bool> {
+        Ok(self.library()?.has_left(id(&conversation)?, id(&user_id)?)?)
+    }
+
     pub fn add(&mut self, conversation: String, devices: Vec<OfferedDevice>) -> Answer<()> {
         Ok(self.library()?.add(id(&conversation)?, &offered(devices)?)?)
     }
@@ -1022,6 +1031,7 @@ impl MessageStore {
                     Standing::Unvouched { only_codes: false } => DeviceStanding::Unvouched,
                     Standing::Unvouched { only_codes: true } => DeviceStanding::OnlyCodes,
                     Standing::Own => DeviceStanding::Own,
+                    Standing::Returned => DeviceStanding::Returned,
                     Standing::OwnUnknown => DeviceStanding::OwnUnknown,
                 },
             })

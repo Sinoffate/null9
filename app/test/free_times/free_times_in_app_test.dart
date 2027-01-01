@@ -194,7 +194,7 @@ void main() {
         find.textContaining('Update Null9 to answer', findRichText: true),
         findsOneWidget,
       );
-      expect(find.byTooltip('Add to the message'), findsNothing);
+      expect(find.byTooltip('Add something'), findsNothing);
       await openMenu(tester);
       expect(find.text('Edit'), findsNothing);
       expect(find.text('Show as a list'), findsNothing);
@@ -231,7 +231,7 @@ void main() {
     final send = find.text('Ask the channel');
 
     Future<void> openWindow(WidgetTester tester) async {
-      await tapOn(tester, find.byTooltip('Add to the message'));
+      await tapOn(tester, find.byTooltip('Add something'));
       await tapOn(tester, find.text('Find a time'));
     }
 

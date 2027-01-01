@@ -81,7 +81,11 @@ class _ChatViewState extends State<ChatView> {
   void _onChange() {
     final before = _holdBefore;
     final now = _holdBefore = _chat.hold;
-    if (before is! HoldNewDevice || now != null || !mounted) return;
+    if (before is! HoldNewDevice && before is! HoldReturned ||
+        now != null ||
+        !mounted) {
+      return;
+    }
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -152,6 +156,7 @@ class _ChatViewState extends State<ChatView> {
         maxFileBytes: _session.server?.maxFileBytes,
         onMakePoll: null,
         onFindTime: null,
+        onAddTask: null,
         onSend: _send,
         // Nobody sees who is typing in a private conversation.
         onTyped: (_) {},

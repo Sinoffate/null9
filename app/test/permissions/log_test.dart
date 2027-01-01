@@ -94,6 +94,8 @@ void main() {
           'pinned a message by Tess in netcode',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
+      entry('decision_removed', user: 'tess', channel: 'netcode'):
+          'took off a decision that Tess marked in netcode',
       entry(
         'role_given',
         user: 'tess',
@@ -140,6 +142,18 @@ void main() {
         role: 'mod',
         details: change('hidden_in_list', true, false),
       ): 'changed the role Moderator: showed it in the people list',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('form_only', false, true),
+      ): 'let only filled in forms start something new in Staff room',
+      entry('form_created', channel: 'room', details: {'name': 'Loot'}):
+          'made the form Loot in Staff room',
+      entry(
+        'form_updated',
+        channel: 'room',
+        details: change('name', 'Loot', 'Trade'),
+      ): 'renamed the form Loot in Staff room to Trade',
       entry(
         'channel_updated',
         channel: 'room',

@@ -125,7 +125,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 
 - kicks, bans, timeouts, and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
-- taking away a role or permission
+- taking away a role or permission, also a role that someone holds in one channel only
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
 - shutting out a [visitor](linked-servers.md), and ending a link
 

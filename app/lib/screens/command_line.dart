@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../files/outgoing_file.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
@@ -14,6 +15,7 @@ import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
@@ -140,7 +142,8 @@ class _CommandLineState extends State<CommandLine> {
   bool _mayWrite(Channel channel) =>
       widget.writer.isChannelShown &&
       channel.kind == ChannelKind.text &&
-      channel.may('send_messages');
+      channel.may('send_messages') &&
+      !_session.needsForm(channel);
 
   KeyEventResult _onKey(KeyEvent event) {
     if (!isCommand(_text.text) || _text.value.isComposingRangeValid) {
@@ -276,6 +279,14 @@ class _CommandLineState extends State<CommandLine> {
         style: style,
       );
     }
+    if (channel != null &&
+        widget.writer.isChannelShown &&
+        _session.needsForm(channel)) {
+      return Text(
+        'New messages here need the form. Type /form to fill it in.',
+        style: style,
+      );
+    }
     // The bar above has a button for it too.
     if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
@@ -290,15 +301,39 @@ class _CommandLineState extends State<CommandLine> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final channel = _session.channel;
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
     final maxBytes = mayWrite && channel.may('attach_files')
         ? _session.server?.maxFileBytes
         : null;
+    return LongPastes(
+      files: mayWrite ? timeline?.draftFiles : null,
+      text: _text,
+      maxFileBytes: maxBytes,
+      fits: (text) => tooLong(text.trim()) <= 0,
+      builder: (context, formatters, asText) => _line(
+        context,
+        formatters: formatters,
+        asText: asText,
+        maxBytes: maxBytes,
+      ),
+    );
+  }
+
+  Widget _line(
+    BuildContext context, {
+    required List<TextInputFormatter> formatters,
+    required VoidCallback? Function(OutgoingFile file) asText,
+    required int? maxBytes,
+  }) {
+    final palette = context.palette;
+    final channel = _session.channel;
+    final timeline = _session.timeline;
+    final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final hasTasks = mayWrite && _session.hasTasks(channel);
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -334,7 +369,13 @@ class _CommandLineState extends State<CommandLine> {
                   ? const SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-                      child: AttachedFiles(files: timeline.draftFiles),
+                      child: ListenableBuilder(
+                        listenable: _text,
+                        builder: (_, _) => AttachedFiles(
+                          files: timeline.draftFiles,
+                          asText: asText,
+                        ),
+                      ),
                     ),
             ),
           Padding(
@@ -357,9 +398,14 @@ class _CommandLineState extends State<CommandLine> {
                     ),
                   ),
                 ),
-                Expanded(child: _field(channel, mayWrite: mayWrite)),
+                Expanded(
+                  child: _field(channel, formatters, mayWrite: mayWrite),
+                ),
                 if (timeline != null &&
-                    (maxBytes != null || mayMakePolls || mayFindTimes))
+                    (maxBytes != null ||
+                        mayMakePolls ||
+                        mayFindTimes ||
+                        hasTasks))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
@@ -370,6 +416,10 @@ class _CommandLineState extends State<CommandLine> {
                         ? () => unawaited(
                             askForFreeTimes(context, _session, timeline),
                           )
+                        : null,
+                    onAddTask: hasTasks
+                        ? () =>
+                              unawaited(makeTaskIn(context, _session, channel))
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
@@ -404,7 +454,11 @@ class _CommandLineState extends State<CommandLine> {
     );
   }
 
-  Widget _field(Channel? channel, {required bool mayWrite}) {
+  Widget _field(
+    Channel? channel,
+    List<TextInputFormatter> formatters, {
+    required bool mayWrite,
+  }) {
     final field = Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -426,6 +480,7 @@ class _CommandLineState extends State<CommandLine> {
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
+            inputFormatters: formatters,
             style: const TextStyle(fontSize: 18),
             decoration: InputDecoration(
               filled: false,
