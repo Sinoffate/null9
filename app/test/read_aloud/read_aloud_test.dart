@@ -5,12 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/read_aloud/read_aloud.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:speech/speech.dart';
 
+import '../direct/fake_direct.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
@@ -31,6 +34,7 @@ void main() {
   late ReadAloud reader;
   late FakeAsync time;
   late DateTime start;
+  late FakeDirect direct;
 
   DateTime now() => start.add(time.elapsed);
 
@@ -44,7 +48,9 @@ void main() {
       calls = FakeCallService();
       settings = Settings(FakeSettingsStore())
         ..isTestVersion = true
+        ..triesNext = true
         ..triesLater = true;
+      direct = FakeDirect();
       speech = FakeSpeech();
       player = FakeSoundPlayer();
       app = AppModel(
@@ -57,6 +63,7 @@ void main() {
         voice: voiceFor(calls),
         makeApi: (_) => api,
         connectLive: (_, _) => live.connect(),
+        makeDirect: (_) => direct,
         settings: settings,
       );
       reader = ReadAloud(app: app, maker: speech, player: player, now: now);
@@ -321,5 +328,101 @@ void main() {
     end();
     time.elapse(const Duration(seconds: 1));
     expect(speech.spoken.last, endsWith('first'));
+  });
+
+  group('private messages', () {
+    void write(FakeChat chat, String body, {int number = 1}) {
+      direct.arriving.add(
+        DirectArrival(
+          chat,
+          DirectMessage(
+            number,
+            now(),
+            id: 'm$number',
+            authorId: 'tess',
+            body: body,
+          ),
+        ),
+      );
+      time.flushMicrotasks();
+    }
+
+    FakeChat chat({
+      DirectState state = DirectState.open,
+      bool isGroup = false,
+      String name = '',
+    }) => direct.add(
+      FakeChat(
+        others: [tess, if (isGroup) mako],
+        direct: direct,
+        state: state,
+        isGroup: isGroup,
+        name: name,
+      ),
+    );
+
+    run('are read only by a choice of their own', () {
+      final two = chat();
+      write(two, 'psst');
+      expect(speech.spoken, isEmpty);
+      reader.choices.readsPrivate = true;
+      write(two, 'hello', number: 2);
+      expect(speech.spoken.single, 'Tess in private: hello');
+      end();
+      write(chat(isGroup: true, name: 'Raid'), 'now');
+      expect(speech.spoken.last, 'Tess in the private group Raid: now');
+      reader.choices.isOn = false;
+      time.flushMicrotasks();
+      expect(player.started.last.isStopped, isTrue);
+      write(two, 'off', number: 3);
+      expect(speech.spoken, hasLength(2));
+    });
+
+    run('are never read in streamer mode, even if it shows notifications', () {
+      reader.choices.readsPrivate = true;
+      StreamerMode.setHolding(settings, isOn: false);
+      final two = chat();
+      write(two, 'first');
+      write(two, 'second', number: 2);
+      StreamerMode.setUse(settings, StreamerModeUse.always);
+      time.flushMicrotasks();
+      expect(player.started.single.isStopped, isTrue);
+      write(two, 'third', number: 3);
+      time.elapse(const Duration(seconds: 2));
+      expect(speech.spoken, hasLength(1));
+      // Channels go on.
+      arrive('in a channel');
+      expect(speech.spoken.last, endsWith('in a channel'));
+      end();
+      StreamerMode.setUse(settings, StreamerModeUse.whileSharing);
+      write(two, 'fourth', number: 4);
+      expect(speech.spoken.last, endsWith('fourth'));
+    });
+
+    run('are left out of a request and a muted conversation', () {
+      reader.choices.readsPrivate = true;
+      write(chat(state: DirectState.request), 'buy this');
+      write(chat()..notifies = false, 'hush');
+      expect(speech.spoken, isEmpty);
+    });
+
+    run('stop when the conversation is gone', () {
+      reader.choices.readsPrivate = true;
+      write(chat(), 'first');
+      direct.change(() => direct.chats = []);
+      time.flushMicrotasks();
+      expect(player.started.single.isStopped, isTrue);
+    });
+
+    run('are only counted when many come at once', () {
+      reader.choices.readsPrivate = true;
+      arrive('first');
+      final two = chat();
+      for (var i = 1; i < 5; i++) {
+        write(two, 'more $i', number: i);
+      }
+      end();
+      expect(speech.spoken.last, '4 new messages in private');
+    });
   });
 }

@@ -443,8 +443,9 @@ picked:
   settings say so.
 - **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
   addresses.
-- **Private messages are never read.** They need a choice of their own first, and must stay silent
-  in [streamer mode](#streamer-mode).
+- **Private messages** are read only if the person turns that on too, and never in
+  [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
+  people and conversations without notifications are left out.
 
 ## Streamer mode
 
