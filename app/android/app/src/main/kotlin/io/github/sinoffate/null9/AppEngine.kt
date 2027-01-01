@@ -48,6 +48,7 @@ object AppEngine {
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
         ToneChannel(messenger)
+        MoodChannel(messenger)
         VoiceChannel(messenger)
         made.addEngineLifecycleListener(
             object : FlutterEngine.EngineLifecycleListener {

@@ -24,6 +24,7 @@ class VoiceSettings {
     this.tones = const {},
     this.pack,
     this.joinSounds = 0.5,
+    this.moods = 0.5,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -38,6 +39,7 @@ class VoiceSettings {
     final talkKey = json['talkKey'];
     final tones = json['tones'];
     final joinSounds = json['joinSounds'];
+    final moods = json['moods'];
     return VoiceSettings(
       microphoneId: _text(json['microphone']),
       speakerId: _text(json['speaker']),
@@ -60,6 +62,9 @@ class VoiceSettings {
       joinSounds: joinSounds is num && joinSounds >= 0 && joinSounds <= 1
           ? joinSounds.toDouble()
           : defaults.joinSounds,
+      moods: moods is num && moods >= 0 && moods <= 1
+          ? moods.toDouble()
+          : defaults.moods,
     );
   }
 
@@ -97,6 +102,9 @@ class VoiceSettings {
   /// which is off, to 1.
   final double joinSounds;
 
+  /// How loud the mood of a voice channel is, such as rain, from 0, which is off, to 1.
+  final double moods;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
@@ -110,6 +118,7 @@ class VoiceSettings {
   VoiceSettings withPack(PackInUse? pack, Map<Tone, ToneChoice> tones) =>
       _copy(pack: () => pack, tones: tones);
   VoiceSettings withJoinSounds(double volume) => _copy(joinSounds: volume);
+  VoiceSettings withMoods(double volume) => _copy(moods: volume);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
@@ -124,6 +133,7 @@ class VoiceSettings {
     Map<Tone, ToneChoice>? tones,
     PackInUse? Function()? pack,
     double? joinSounds,
+    double? moods,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
@@ -136,6 +146,7 @@ class VoiceSettings {
     tones: tones ?? this.tones,
     pack: pack == null ? this.pack : pack(),
     joinSounds: joinSounds ?? this.joinSounds,
+    moods: moods ?? this.moods,
   );
 
   Map<String, Object?> toJson() => {
@@ -153,5 +164,6 @@ class VoiceSettings {
     },
     'pack': ?pack?.toJson(),
     'joinSounds': joinSounds,
+    'moods': moods,
   };
 }
