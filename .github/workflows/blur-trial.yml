@@ -90,7 +90,8 @@ jobs:
           curl -fsSL --retry 8 --retry-all-errors -o target/library.zip \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$(get .release)/$file"
           echo "$(get ".sha256.$SYSTEM")  target/library.zip" | sha256sum --check
-          unzip -q target/library.zip -d target/library
+          # The Windows machine has no unzip.
+          python -m zipfile -e target/library.zip target/library
       - name: Install a made-up sound card
         if: runner.os == 'Linux'
         run: |
