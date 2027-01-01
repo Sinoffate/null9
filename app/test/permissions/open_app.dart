@@ -99,11 +99,15 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool knowsPlaceRoles = false,
+  String? temporaryRoleId,
 }) => ServerDetails(
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasEvents: hasEvents,
+  knowsPlaceRoles: knowsPlaceRoles,
+  temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
   limits: limits,
   hasTournaments: hasTournaments,
@@ -282,7 +286,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
-      connectQuiet: (_, _) => FakeLive().connect(),
+      connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(

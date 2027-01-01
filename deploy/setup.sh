@@ -82,6 +82,12 @@ if grep -qs '^NULL9_MACHINE_NUMBER=' spare/settings && ! grep -qsFx "NULL9_DOMAI
     fail "this server has a spare, or is one, so its name has to stay $(sed -n 's/^NULL9_DOMAIN=//p' .env)"
 fi
 mkdir -p secrets files update/request update/status nightly/status
+# Also without a spare. The modes are those of spare.sh, which may have made it as root.
+if [ ! -d spare/takeover ]; then
+    mkdir -p spare/takeover
+    chmod 711 spare
+    chmod 755 spare/takeover
+fi
 # The Null9 server looks through the first and reads the second, whoever made them.
 chmod 755 update update/status
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
@@ -118,7 +124,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 # Started with sudo, the servers would otherwise run as root.
 if [ "$(id -u)" -eq 0 ]; then
     chown 65532:65532 secrets/*
-    chown -R 65532:65532 files
+    chown -R 65532:65532 files spare/takeover
     chown 65532:65532 update/request nightly nightly/status
 fi
 # The containers run as other users, and some systems make new files private.

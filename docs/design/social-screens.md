@@ -522,7 +522,8 @@ review.
 ### Writing
 
 - It is the chat of a channel, with formatted text, reactions, replies to a message, files and
-  voice messages. Threads and polls are not there.
+  voice messages. Above a recording it says "Only Tess and you can listen to this." Threads and
+  polls are not there.
 - **"Private"** beside the name opens what stands at the start of every conversation: who can
   read it, and that the server knows who writes to whom, when and how much. It
   is not "Encrypted" with a tick for people, because nobody has compared anything yet.
@@ -571,9 +572,11 @@ itself:
   see. It asks for the password and the second step. The other devices, if there are any, show
   "Someone started over with your account", with "End that sign-in".
 - **Older messages** come from the person's other devices, never from the server. A device without
-  them says so where they would be. Copying them comes later, in
-  [#494](https://github.com/Sinoffate/null9/issues/494). It gets the question in the second
-  picture, and a line that shows how far it is.
+  them says so where they would be. The device that let it in asks the question in the second
+  picture, and shows how far the copy is. The new one shows that too, and says how many messages
+  came. The question stays until it is answered. After "Not now", "Copy your messages to it" is
+  still there under "Your devices". If a copy is damaged or gone, the new device says so and what
+  to do. A lost connection needs nobody: loading begins again, and sending brings the question back.
 - **"A device that you don't know can read this conversation"** is about a device under the person's
   own name. It stands in place of the message box in each conversation it is in, and a note at the top
   of every page leads there with "Look". Nothing is sent before "Remove it", or before both

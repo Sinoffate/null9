@@ -13,6 +13,7 @@ import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
+import '../files/line_link.dart' show countText;
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
@@ -22,6 +23,7 @@ import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
+import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'mention_picker.dart';
@@ -664,8 +666,8 @@ class _TimelineViewState extends State<TimelineView>
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: widget.channel.may('send_messages')
-                ? VoiceBar(
-                    timeline: _timeline,
+                ? VoiceBar.of(
+                    _timeline,
                     onSent: _toNewest,
                     orElse: Composer(
                       session: _session,
@@ -678,7 +680,7 @@ class _TimelineViewState extends State<TimelineView>
                           ? 'Reply'
                           : 'Message ${widget.channel.name}',
                       files: _timeline.draftFiles,
-                      timeline: _timeline,
+                      voiceDraft: _timeline.voiceDraft,
                       maxFileBytes: widget.channel.may('attach_files')
                           ? _session.server?.maxFileBytes
                           : null,
@@ -897,7 +899,7 @@ class Composer extends StatelessWidget {
     required this.focusNode,
     required this.hint,
     required this.files,
-    this.timeline,
+    required this.voiceDraft,
     required this.maxFileBytes,
     required this.onMakePoll,
     required this.onSend,
@@ -914,8 +916,8 @@ class Composer extends StatelessWidget {
   final String hint;
   final ValueNotifier<List<OutgoingFile>> files;
 
-  /// Where a voice message can be recorded. Null for none.
-  final Timeline? timeline;
+  /// Where a voice message is recorded. A [VoiceBar] has to show it.
+  final ValueNotifier<VoiceDraft?> voiceDraft;
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
@@ -960,11 +962,7 @@ class Composer extends StatelessWidget {
     builder: _box,
   );
 
-  Widget _box(
-    BuildContext context,
-    List<TextInputFormatter> formatters,
-    VoidCallback? Function(OutgoingFile file) asText,
-  ) {
+  Widget _box(BuildContext context, PasteChoices pastes) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
@@ -977,11 +975,17 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
-            if (over > 0) Problem('$over characters too long to send.'),
+            if (over > 0)
+              Problem(
+                '$over characters too long to send.'
+                '${maxFileBytes == null ? " You can't attach files here, and a "
+                          'message holds ${countText(_longest)} characters.' : ''}',
+              ),
+            ?pastes.note(),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: asText),
+              AttachedFiles(files: files, asText: pastes.asText),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -1005,7 +1009,7 @@ class Composer extends StatelessWidget {
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
-                    inputFormatters: formatters,
+                    inputFormatters: pastes.formatters,
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
@@ -1027,12 +1031,9 @@ class Composer extends StatelessWidget {
                                 icon: const Icon(Icons.emoji_emotions_outlined),
                                 onPressed: () => _addEmoji(context, own),
                               ),
-                          if ((timeline, maxFileBytes) case (
-                            final timeline?,
-                            final max?,
-                          ))
+                          if (maxFileBytes case final max?)
                             RecordVoiceButton(
-                              timeline: timeline,
+                              draft: voiceDraft,
                               maxFileBytes: max,
                             ),
                           IconButton(

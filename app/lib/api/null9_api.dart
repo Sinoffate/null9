@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
@@ -260,11 +261,13 @@ abstract interface class Null9Api implements FileSource {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   });
 
   /// Only for the person who streams.
@@ -392,6 +395,14 @@ abstract interface class Null9Api implements FileSource {
     required Future<void> stopped,
   });
 
+  /// Opens a private room in which this device hears itself back, for a minute at most.
+  /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
+  /// old for it, or can't do it now.
+  Future<CheckPlace?> startSoundCheck();
+
+  /// Closes that room.
+  Future<void> endSoundCheck();
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);
@@ -401,6 +412,9 @@ abstract interface class Null9Api implements FileSource {
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
+
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
 
   void close();
 }
