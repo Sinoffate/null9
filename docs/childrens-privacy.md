@@ -23,10 +23,15 @@ before opening a server to the public.
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
+| If the account is tied to [the host's own login service](own-login.md): the service's fixed id for them, and for each device a sealed token to ask whether they may still be here. Never their name or email address there | The tie or the account goes, and a token with its session |
+| That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
 | Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
+| Private calls that someone missed: who called, in which conversation, and when | Each of their devices has stored it, after 30 days, or the account of either is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |
 | Files in private messages, sealed too, and which devices still need them | Every device has them, 30 days pass, or the sender or their account deletes them |
+| A locked backup of their private messages, if they turn it on. It is sealed, and only their backup code opens it | They turn it off, or their account is deleted |
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
 | Whom they have blocked, who may write to them, and whether their devices may connect directly to someone else's | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
@@ -54,6 +59,9 @@ before opening a server to the public.
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| Reports that they sent, with what they wrote | The report is erased: 90 days after it was closed, or after a year if nobody closed it. If their account is deleted sooner, their name goes at once, and so do their words, except in a report to whoever runs the server |
+| Reports about them, with a copy of what was reported and a moderator's note | The same. If their account is deleted sooner, everything about them goes at once |
+| Reports to whoever runs the server, about harm to a child, intimate images or the server's owner, with copies, the username and who looked at them | One year, or the end date that the host chose. Deleting the account does **not** erase them, because the law may ask the host to keep them |
 | The name that a [guest](guests.md) typed, the pass they used, and a hash of their token | The pass ends, for whatever reason. The server deletes them within a minute. The log keeps for 90 days that a pass was made and used, without the name |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
@@ -74,7 +82,8 @@ deleted after up to 4 weeks, unless the host chose another time. People's own de
 - **No ads or tracking**, no guessing what someone is like from what they do, and no feed that picks what people see.
 - **No public list of servers or people.** Joining takes an invite.
 - **Store as little as possible.** A feature that stores something new about a person says
-  what, why and until when. Deleting the account must delete it too.
+  what, why and until when. Deleting the account must delete it too. The one exception is a
+  report to whoever runs the server, which has an end date instead.
 - **Safe settings first.** Whatever shares more about a person starts turned off. One
   exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
   who is typing there, unless that person turns it off. The server keeps nothing of it.
@@ -110,15 +119,18 @@ Before you open a server to strangers, also:
 
 - [Say who you are](self-hosting.md#say-who-runs-it), how to reach you and the youngest age you allow, in
   the server's settings.
-- Wait for [#170](https://github.com/Sinoffate/null9/issues/170) to
+- Wait for [#170](https://github.com/Sinoffate/null9/issues/170),
+  [#171](https://github.com/Sinoffate/null9/issues/171) and
   [#172](https://github.com/Sinoffate/null9/issues/172), which let you hand over a person's
-  data, take reports and limit how long messages stay.
+  data, let people report something in the app, and limit how long messages stay.
+- Read [the reports that only you can read](self-hosting.md#reports-that-only-you-can-read) often.
 - Write a privacy notice: who you are, how to reach you, what the server holds, why, and
   for how long. The table above is a starting point.
 - Ask a lawyer which laws apply where you and your members live. In the United Kingdom,
   the [Online Safety Act](https://www.ofcom.org.uk/online-safety) can ask for a written
   assessment of whether children are likely to use the server.
-- Know what to do if you learn of sexual abuse of a child. Do not copy or pass on the
+- Know what to do if you learn of sexual abuse of a child, for example from
+  [a report](self-hosting.md#reports-that-only-you-can-read). Do not copy or pass on the
   material. In the United States, providers must report it to the
   [CyberTipline](https://report.cybertip.org/) and preserve the report. Elsewhere, contact the
   police or your national hotline.

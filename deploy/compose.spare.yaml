@@ -1,0 +1,207 @@
+# What each machine of a group with a spare runs on top of compose.yaml. All run the same parts,
+# and each part looks by itself whether this machine is in charge. So a takeover needs nothing
+# from Docker. spare.sh turns it on and off, and setup.sh keeps it. See docs/spare-server.md.
+x-existing: &existing {create_host_path: false}
+
+x-part: &part
+  user: ${NULL9_USER:?run setup.sh first}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  stop_grace_period: 3s
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-tunnel: &tunnel
+  <<: *part
+  image: ghostunnel/ghostunnel:v1.12.1@sha256:68a6c4ed8d7900c2ee50a4350979c9af246c4dc3cd3550676fa288812dfc3a51
+  environment: &number
+    NULL9_MACHINE_NUMBER: ${NULL9_MACHINE_NUMBER:?run spare.sh}
+  volumes:
+    - &parts {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+    - &key {type: bind, source: ./spare/tunnel, target: /tunnel, read_only: true, bind: *existing}
+    - &known {type: bind, source: ./spare/known, target: /known, read_only: true, bind: *existing}
+    - &record {type: bind, source: ./spare/takeover, target: /takeover, read_only: true, bind: *existing}
+
+services:
+  server:
+    environment:
+      <<: *number
+      NULL9_SPARE_KEY_FILE: /run/secrets/spare-key
+      NULL9_SPARE_DIR: /spare/takeover
+      NULL9_MACHINES: /spare/known/machines.json
+      # Calls go through this machine. NULL9_DOMAIN stays the first one's name on all of them,
+      # because people's security keys are bound to it.
+      LIVEKIT_PUBLIC_URL: wss://${NULL9_MACHINE_NAME:?run spare.sh}:${NULL9_HTTPS_PORT:-443}
+      # People who sign in with the host's own login service come back to this machine too.
+      NULL9_ADDRESS: https://${NULL9_MACHINE_NAME:?run spare.sh}:${NULL9_HTTPS_PORT:-443}
+    volumes:
+      - {type: bind, source: ./secrets/spare-key, target: /run/secrets/spare-key, read_only: true, bind: *existing}
+      # Who is in charge. Outside the database, so that no copy or backup sets it back.
+      - {type: bind, source: ./spare/takeover, target: /spare/takeover, bind: *existing}
+      - {type: bind, source: ./spare/known, target: /spare/known, read_only: true, bind: *existing}
+
+  caddy:
+    environment:
+      NULL9_SITE: ${NULL9_SITE:-${NULL9_MACHINE_SITES:?run spare.sh}}
+
+  database:
+    # An inner network in place of none. Only the two ends of the tunnel are in there with it.
+    network_mode: !reset null
+    networks: [copying]
+    # The first lines are the ones in compose.yaml. The database refuses everyone who comes
+    # over the network but the roles for copying: see pg_hba.conf in spare.sh.
+    command:
+      - postgres
+      - -c
+      - listen_addresses=*
+      - -c
+      - log_error_verbosity=terse
+      # What it keeps for a spare that is away. Without this it would fill the disk.
+      - -c
+      - max_slot_wal_keep_size=${NULL9_SPARE_KEEP:-5GB}
+      # One for each spare, and one to spare while a machine copies everything again.
+      - -c
+      - max_replication_slots=5
+
+  # While this machine is in charge: lets in only the noted certificates of the others, and
+  # passes them on to the database.
+  spare-tunnel:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, tunnel, "7885", "database:5432"]
+    networks: [copying, spare-door]
+    ports: ["127.0.0.1:7885:7885"]
+
+  # The same for the shared files.
+  spare-files-tunnel:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, tunnel, "7886", "spare-files:8080"]
+    networks: [sharing, spare-door]
+    ports: ["127.0.0.1:7886:7886"]
+
+  # Can only read, and only the folder with the files.
+  spare-files:
+    <<: *part
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    command: [caddy, file-server, --root, /files, --listen, ":8080"]
+    networks: [sharing]
+    volumes:
+      - {type: bind, source: ./files, target: /files, read_only: true, bind: *existing}
+    # It has nothing to keep, but the image asks for these two.
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    # The program does not start without it, although it uses no such port here.
+    cap_add: [NET_BIND_SERVICE]
+
+  # While another machine is in charge: the way to its database.
+  spare-way:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, way, "7885"]
+    networks: [copying, spare-out]
+
+  # And to its shared files.
+  spare-files-way:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, way, "7886"]
+    networks: [sharing, spare-out]
+
+  # The way between the Null9 servers of all machines, in both directions. They ask each other
+  # who is in charge. The server listens only on the machine itself, so this has to be there too.
+  spare-ask:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, ask]
+    network_mode: host
+
+  # Carries what arrives at the private address to the tunnels, and holds no key. Docker
+  # can't do this: after a restart of the machine it gives up on an address that is not there
+  # yet, and that of Tailscale or WireGuard comes late.
+  spare-door: &door
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, door, "${NULL9_MACHINE_ADDRESS:?run spare.sh}", "7885", "7886", "7888"]
+    network_mode: host
+    volumes: [*parts]
+
+  # While this machine is in charge, writes the time into the database, and ends the place of a
+  # spare that is away too long. On each machine, it notes for the other parts which machines
+  # the database names.
+  spare-beat:
+    <<: *part
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint: [sh, /spare-parts.sh, beat]
+    environment: *number
+    # Nothing is kept here, but the image asks for it.
+    tmpfs: [/var/lib/postgresql/data]
+    network_mode: none
+    volumes:
+      - *parts
+      - *record
+      - {type: bind, source: ./spare/known, target: /known, bind: *existing}
+      - {type: bind, source: ./spare/aside, target: /aside, bind: *existing}
+      - database-socket:/run/postgresql
+
+  # While the database is a copy: fetches the shared files that it names, and deletes those that
+  # it doesn't.
+  spare-fetch:
+    <<: *part
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint: [sh, /spare-parts.sh, fetch]
+    networks: [sharing]
+    # Nothing is kept in the second one, but the image asks for it.
+    tmpfs: ["/tmp:mode=1777", /var/lib/postgresql/data]
+    volumes:
+      - *parts
+      - {type: bind, source: ./files, target: /files, bind: *existing}
+      - database-socket:/run/postgresql
+
+  # These three run only while spare.sh waits for a machine to join.
+  spare-join-door:
+    <<: *door
+    entrypoint: [sh, /spare-parts.sh, door, "${NULL9_MACHINE_ADDRESS:?run spare.sh}", "7887"]
+    profiles: [joining]
+    restart: "no"
+  spare-join-tunnel:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, join-tunnel]
+    networks: [joining, spare-door]
+    ports: ["127.0.0.1:7887:7887"]
+    volumes:
+      - *parts
+      - *key
+      - {type: bind, source: ./spare/joining/pins, target: /joining/pins, read_only: true, bind: *existing}
+    profiles: [joining]
+    restart: "no"
+  spare-join:
+    <<: *part
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint: [nc, -lk, -p, "8080", -e, sh, /spare-parts.sh, hand-over]
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [joining]
+    volumes:
+      - *parts
+      - &joining {type: bind, source: ./spare/joining, target: /joining, bind: *existing}
+    profiles: [joining]
+    restart: "no"
+
+  # And this one once on the other machine, while it joins.
+  spare-knock:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, knock]
+    networks: [spare-out]
+    volumes:
+      - *parts
+      - {type: bind, source: ./spare/tunnel/cert.pem, target: /tunnel/cert.pem, read_only: true, bind: *existing}
+      - *joining
+    profiles: [joining]
+    restart: "no"
+
+networks:
+  # They lead nowhere, also not to the machine itself.
+  copying: &inner
+    internal: true
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+  sharing: *inner
+  joining: *inner
+  spare-door:
+  spare-out:

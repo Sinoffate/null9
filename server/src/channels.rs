@@ -21,6 +21,7 @@ use crate::{
     order,
     overrides::{self, Override, Place},
     permissions::Permissions,
+    place_roles::{self, Settings},
     previews::{self, Trial},
     slow_mode,
     sound::Sound,
@@ -428,6 +429,9 @@ pub async fn create(
         entry = entry.detail("temporary", true);
     }
     entry.add(&mut tx, &access).await?;
+    if temporary.is_some() {
+        place_roles::give_to_maker(&mut tx, server_id, id, caller.user_id).await?;
+    }
     // It starts with what the group says. So lifting any of that takes an override, which is
     // checked like any other.
     if own {
@@ -506,7 +510,7 @@ pub async fn update(
     let color = body.color.unwrap_or(old_color);
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
     let form_only = body.form_only.unwrap_or(old_form_only);
-    let before = overrides::in_force(&mut tx, channel_id).await?;
+    let before = Settings::of_channel(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
     // A move alone never changes who can get in: the channel keeps what it had.
@@ -636,7 +640,7 @@ pub async fn update(
     if new_overrides {
         events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
     }
-    let after = overrides::in_force(&mut tx, channel_id).await?;
+    let after = Settings::of_channel(&mut tx, channel_id).await?;
     previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
 }
 
@@ -706,6 +710,15 @@ async fn kind_and_sound(db: &mut PgConnection, channel_id: Uuid) -> Result<(Kind
             .fetch_one(db)
             .await?;
     Ok((row.kind, row.sound))
+}
+
+/// The server that a channel is in. It never changes.
+pub async fn server_of(app: &App, channel_id: Uuid) -> Result<Uuid> {
+    let id = sqlx::query_scalar("SELECT server_id FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&app.db)
+        .await?;
+    Ok(id)
 }
 
 pub async fn name(db: &mut PgConnection, channel_id: Uuid) -> Result<String> {
@@ -793,7 +806,7 @@ pub async fn update_group(
             .bind(group_id)
             .fetch_one(&mut *tx)
             .await?;
-    let before = overrides::in_force_in_group(&mut tx, group_id).await?;
+    let before = Settings::of_group(&mut tx, group_id).await?;
     let parent = body.parent_id.unwrap_or(old_parent);
     let moved = parent != old_parent;
     // As for a channel, a move alone never changes who can get in.
@@ -877,7 +890,7 @@ pub async fn update_group(
     if new_overrides {
         events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     }
-    let after = overrides::in_force_in_group(&mut tx, group_id).await?;
+    let after = Settings::of_group(&mut tx, group_id).await?;
     let place = Place::Group(group_id);
     if let Some(effect) = previews::tried(&mut tx, &access, trial, &before, &after, place).await? {
         tx.rollback().await?;

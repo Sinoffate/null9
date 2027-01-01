@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
@@ -34,7 +35,7 @@ typedef _Send = Future<HttpClientResponse> Function(
 /// What an upload sends.
 typedef _Content = ({int size, Stream<List<int>> parts});
 
-class HttpNull9Api implements Null9Api {
+class HttpNull9Api implements Null9Api, PartialFileSource {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
     : _client = HttpClient()..connectionTimeout = timeout;
 
@@ -1019,6 +1020,19 @@ class HttpNull9Api implements Null9Api {
       _readAll('/files/$fileId', limit);
 
   @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final start = BytesBuilder(copy: false);
+    await _receive('/files/$fileId', (parts) async {
+      await for (final part in parts) {
+        start.add(part);
+        if (start.length >= bytes) break;
+      }
+    });
+    final all = start.takeBytes();
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
+
+  @override
   Future<Uint8List> readPicture(String pictureId) =>
       _readAll('/pictures/$pictureId', maxPictureBytes);
 
@@ -1148,6 +1162,10 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> callOffEvent(String eventId) =>
       _ask('DELETE', '/events/$eventId');
+
+  @override
+  Future<void> removeEventPost(String eventId) =>
+      _ask('DELETE', '/events/$eventId/post');
 
   @override
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing}) =>

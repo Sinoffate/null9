@@ -168,7 +168,7 @@ echo "ok: starts with HTTPS, also when two network interfaces have the same addr
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True, "spares": 0, "login_service": None}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
@@ -224,6 +224,21 @@ if docker compose logs server | grep -q 'NULL9_TWO_FACTOR_KEY'; then
     exit 1
 fi
 echo "ok: the server gets a key for two-factor sign-in, and setup adds a missing one"
+if [ ! -e secrets/login-client-secret ] || [ -s secrets/login-client-secret ] || [ -s secrets/login-ca.pem ]; then
+    echo "FAIL: setup.sh should make empty files for a login service" >&2
+    exit 1
+fi
+# Whatever is in there stays, and the server gets it with its own address.
+echo made-up > secrets/login-client-secret
+./setup.sh localhost > /dev/null
+login=$(docker compose run --rm --no-deps -T -e NULL9_LOGIN_SERVICE=https://127.0.0.1:1/ -e NULL9_LOGIN_CLIENT_ID=null9 \
+    server test-own-login < /dev/null 2>&1) || true
+if [ "$(cat secrets/login-client-secret)" != made-up ] || ! echo "$login" | grep -q "login service"; then
+    echo "FAIL: the server did not get its settings for a login service: $login" >&2
+    exit 1
+fi
+: > secrets/login-client-secret
+echo "ok: the server gets the settings for a login service"
 if docker compose logs server | grep -q 'NULL9_DOMAIN'; then
     echo "FAIL: the server does not know its domain name, which security keys need" >&2
     exit 1
@@ -338,10 +353,22 @@ restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "
 echo "ok: shared files are restored too"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
+kept_leftover=files/kept/00000000-0000-4000-8000-0000000000fe
+reported=files/kept/00000000-0000-4000-8000-0000000000fd
 stray=files/zz/$file
-mkdir -p files/ff files/zz files/partial
+mkdir -p files/ff files/zz files/partial files/kept
 echo stray > "$stray"
 echo left > "$leftover"
+echo left > "$kept_leftover"
+echo reported > "$reported"
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+    VALUES ('00000000-0000-4000-8000-000000000001', 'TEST', true, 'file', 'someone',
+        now() + interval '1 day', '', '{}');
+INSERT INTO report_files (report_id, file_id, position, name, size, kept)
+    VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000fd', 0,
+        'reported.txt', 9, true);
+EOF
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
     echo "FAIL: clear-files.sh went on without a yes" >&2
@@ -359,11 +386,14 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ -e "$kept_leftover" ] || [ ! -e "$reported" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi
 expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
+copy=$(docker compose exec -T server /null9-server report TEST file 1)
+[ "$copy" = reported ] || { echo "FAIL: a reported file could not be read, got '$copy'" >&2; exit 1; }
+echo "ok: whoever runs the machine can read a reported file"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {

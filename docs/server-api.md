@@ -6,7 +6,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 
 - Every address starts with `/api/v1`. Bodies are JSON, in both directions.
 - Ids are UUIDs and times are RFC 3339 text.
-- Except for `about`, `setup`, `register`, `sign-in`, `guest/look` and `guest/join`, send `Authorization: Bearer <token>`. Send
+- Except for `about`, `setup`, `register`, `sign-in`, `guest/look`, `guest/join` and what starts with [`own-login/`](#the-hosts-own-login-service), send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
@@ -37,7 +37,7 @@ wording:
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
-[Private messages](#private-messages), [guests](#guests) and [taking over](#taking-over) have a few codes of their own.
+[Private messages](#private-messages), [guests](#guests), [taking over](#taking-over) and [the host's own login service](#the-hosts-own-login-service) have a few codes of their own.
 
 ## Who runs the server
 
@@ -45,7 +45,7 @@ wording:
 
 ```json
 { "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null,
-  "needs_setup": false, "spares": 1 }
+  "needs_setup": false, "spares": 1, "login_service": { "host": "login.example.org", "is_open": false } }
 ```
 
 - `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
@@ -57,6 +57,8 @@ wording:
   offers to [make the first one](#accounts). Older servers leave it out.
 - `spares` says how many other machines hold a copy of everything that this server can read. The app shows
   it, so that members know. Older servers leave it out.
+- `login_service` is there if people can sign in with [the host's own login service](#the-hosts-own-login-service), and otherwise `null`.
+  With `is_open`, someone new needs no invite. Older servers leave it out.
 - A server from before this answers `404`.
 
 ## Accounts
@@ -75,7 +77,7 @@ wording:
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
-| `POST /me/delete` | `password` | `204`. [Deletes the account](#deleting-an-account) |
+| `POST /me/delete` | `password`, or [a fresh sign-in](#serious-steps) and proof | `204`. [Deletes the account](#deleting-an-account) |
 
 - `setup` makes the first account, with `is_admin`. It needs the setup code that the owner
   of the machine has. A wrong code answers `403`. Once there is any account, everything
@@ -268,6 +270,86 @@ The change counts at once in any case. Without the headers, nobody knows whether
 `GET /machines/has?change=0.1.0/16B3D48` answers `in_charge` and `machines`. `in_charge` is `false` if another machine took over
 without this change. Then the app offers to do it again. `machines` are the spares that have it by now.
 
+### The host's own login service
+
+A host can let people sign in with the login service that they have for everything, such as Authentik. [The
+design](own-login.md) says why each step is there. `about` says whether there is one, and which host it is on. Without
+one, everything here answers `404` with `no_login_service`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /own-login/attempts` | `secret_hash`, `back`, `device_name`?, `newcomer`? | `attempt` and `url`. Needs no account |
+| `POST /own-login/sign-in` | `attempt`, `secret`, `ticket`?, `newcomer`?, `tie_code`?, [proof](#two-factor-sign-in)? | `account` and `token`. Needs no account |
+| `GET /me/own-login` | | `tied_at`, `is_last_host` and `rests_at` |
+| `POST /me/own-login/attempts` | `secret_hash`, `back`, `device_name`?, `aim` | `attempt` and `url` |
+| `POST /me/own-login/tie` | `attempt`, `secret`, `ticket`?, `password`, [proof](#two-factor-sign-in)? | `token`, the new one of this device |
+| `POST /me/own-login/confirm` | `attempt`, `secret`, `ticket`, `aim` | `204`. For a [serious step](#serious-steps), before its last button |
+| `GET /own-login/accounts` | | Who is tied: `user_id`, `username`, `tied_at`, `is_resting`. Needs `is_admin` |
+
+Browsers and the login service use `/own-login/back`, `/own-login/press` and `/own-login/logout`. An app never does.
+
+#### Going through the browser
+
+1. The app makes a random secret and keeps it. `secret_hash` is its SHA-256, in base64url without padding.
+2. `back` is `{ "port": 40123 }`, where the app listens on `127.0.0.1`, or `"android"`. `device_name` is shown on a page and shortened to 40 characters.
+3. The app opens `url` in the system's browser. **It must be `https` and on the `host` from `about`,** or the app stops. The app shows that host before.
+4. The person signs in there and presses a button on a page of the Null9 server. The browser then goes to `http://127.0.0.1:40123/?ticket=...`, or on Android to
+   `null9://<the server's own name>/signed-in#...` with the ticket after the `#`. That can take 10 minutes.
+5. The app hands in the `attempt`, the `secret` and the `ticket`, within a minute.
+6. If something is missing, the answer says what. The app then sends all of it again within 5 minutes, **without `ticket`,** as that works only once.
+
+#### Signing in
+
+- Someone new sends `newcomer`, with `username`, `display_name`? and `invite`. An open server needs no invite. The app sends it when it starts, to hear early what would
+  fail, and again with the ticket. Only the second time counts.
+- `tie_code` is from the host, after they changed the login service. The app asks for it after `no_account`, and sends it only with or after the ticket.
+- **A session that rests:** send its old token as `Authorization`. If the same person signed in, the session goes on with a new token, and private messages stay.
+  In every other case it is a new session.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 403 | `sign_in_over` | Too late, used already, or not from the app that started it. Start again |
+| 403 | `no_account` | Nobody here is tied to this login. Offer to make an account, to enter a code, or to sign in with a password and tie it |
+| 403 | `wrong_code` | The `tie_code` is wrong, was used, or is older than 7 days |
+| 409 | `username_taken` | Pick another. The browser isn't needed again |
+| 409 | `login_has_account` | This login has another account already |
+| 503 | `login_service_down` | It doesn't answer |
+
+`forbidden` means that the invite is missing or not valid.
+
+#### Tying an account
+
+`aim` is `tie`. It takes the password, and the second step if there is one. After it:
+
+- **The password is gone,** and `PUT /me/password` answers `409`.
+- **Every other session is over.** This one goes on with the `token` in the answer. The old one is dead at once, also on the live connection. If the answer gets lost, the person signs in
+  as on a new device.
+
+`409` with `last_host` means that this is the only account with `is_admin` that has a password. It can't be tied or deleted. `is_last_host` says so ahead.
+
+#### Serious steps
+
+Wherever a signed-in person sends their `password` to show that it is really them, a tied account sends `fresh_sign_in` in its place, with `attempt`, `secret` and `ticket`. These are updating the server,
+deleting the account, each change to [two-factor sign-in](#two-factor-sign-in), and [starting over](#private-messages) with private messages. The second step is asked as well, for all of them.
+
+- `aim` says for what: `update_server`, `delete_account`, `change_second_step` or `start_over`. It counts for one step of that kind and for the session that started it.
+- The ticket lasts a minute. So the app sends it to `POST /me/own-login/confirm` as soon as the browser is back. That does nothing by itself, and the person then has 5 minutes for the
+  last button in the app. The step itself gets `fresh_sign_in` without `ticket`.
+- Without it, the answer is `403` with `fresh_sign_in_needed`. With another login than the account's, it is `someone_else`.
+
+#### When a session ends or rests
+
+These come with `401`, in place of `unauthorized`:
+
+| `code` | Meaning |
+| --- | --- |
+| `session_resting` | The login service hasn't confirmed this sign-in for 24 hours. **Keep the token.** The session goes on when the service answers again. Try now and then, and offer to sign in anew |
+| `login_service_ended` | The login service ended it. It doesn't say whether the person was removed or signed out |
+| `account_tied` | The account was tied on another device |
+| `login_service_changed` | The host changed the login service. The person needs a code from them |
+
+The live connection closes with `4003` when the session rests, and with `4001` when it ended. In the last hour before it rests, the live connection sends `sign_in_rests`, and `rests_at` is set.
+
 ### Two-factor sign-in
 
 A person can add a second step to signing in: a code from any authenticator app that follows
@@ -290,6 +372,7 @@ TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), [security keys](#secu
 | `POST /me/two-factor/certificates/{certificate}/remove` | `password`, proof | `204` |
 
 - **Proof** is a `code`, a `security_key` or a `certificate`, for an account that has a second step already.
+- An account that is tied to [the host's own login service](#the-hosts-own-login-service) has no password. It sends [a fresh sign-in](#serious-steps) in its place.
 - **Signing in:** the right password without proof answers `403` with `two_factor_needed`.
   The `error` then has `second_step`: `has_app`, and `security_key` and `certificate`, which are
   `null` or what a [security key](#security-keys) or a [card](#certificates) has to sign. Send
@@ -364,7 +447,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over) |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over), 7 to [delete](#deleting-an-account) a tied account, 8 to [tie an account](#tying-an-account) |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -501,7 +584,7 @@ see it, in the account, the profile and the list of members:
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
-`is_admin`. If no answer arrives, the account may be gone: signing in shows which.
+`is_admin` that has a password. If no answer arrives, the account may be gone: signing in shows which.
 
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
@@ -529,7 +612,7 @@ see it, in the account, the profile and the list of members:
 | `POST /servers` | `name`, `move_in`? | `is_admin`. `move_in` is what [moves in](#moving-in) |
 | `POST /servers/{server}/move-in` | [See below](#moving-in) | A permission for each kind of thing in it |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`? | `manage_server` for the name and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`?, `temporary_role_id`? | `manage_server` for the name, Seerr's address and the [role for temporary channels](#temporary-channels), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -554,7 +637,9 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), and `has_inner_groups`, for those with [groups in groups](#groups-in-groups). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
-`seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
+`seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
+`temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
+or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `forms` and `form_only` for [forms](#forms). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -707,7 +792,7 @@ or name of a person.
 | `action` | `details` |
 | --- | --- |
 | `member_joined` | `invite_id`. `user_id` is who made the invite |
-| `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
+| `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`, and `held_in_places` if they held roles in one place (how many). Deleting an account adds no entry |
 | `owner_changed`, `server_created` | |
 | `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
@@ -722,7 +807,7 @@ or name of a person.
 | `guest_joined` | `pass_id`, `uses`. `user_id` is who made the pass, and `by_server` is true. Never the name that the guest typed |
 | `guest_pass_ended` | `pass_id`, `uses`, `max_uses`, and the [`reason`](#guests). `user_id` is who made the pass |
 | `guest_muted`, `guest_unmuted` | `pass_id` |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `form_created`, `form_deleted` | `name` |
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
@@ -730,8 +815,10 @@ or name of a person.
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
+| `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
-| `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
+| `event_changed`, `event_called_off`, `event_post_removed` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
 | `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
@@ -740,9 +827,9 @@ or name of a person.
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
-| `role_deleted` | The same, and `position` and `people` (how many had it) |
+| `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `hidden_in_list`, `limits` |
-| `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
+| `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite. For a role in one place, the entry names the channel or group. `by_server` is true for the role that comes with a temporary channel |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
@@ -754,13 +841,16 @@ or name of a person.
 | `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
-| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address` |
+| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address`, `temporary_role_id` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
 names of files, themes, sound packs or events, invite codes, internet addresses or devices.
+
+Entries about a report are only shown to someone who can read that report now. The log never
+holds what a report says or who sent it.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
@@ -837,11 +927,15 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 | `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `hidden_in_list`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
+| `GET /servers/{server}/place-roles` | |
+| `PUT` or `DELETE /channels/{channel}/members/{user}/roles/{role}` | |
+| `PUT` or `DELETE /servers/{server}/groups/{group}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
 
 `GET /ready-made-roles` lists roles to offer as a starting point, each with `name` and
-`permissions`. For now that is "Moderator". Adding one is an ordinary `POST`, after which
-it can be changed like any other role.
+`permissions`. "Moderator" is for the whole server. "Channel Admin", "Operator" and "Voice" are
+meant to be held [in one channel or group](#roles-in-one-channel-or-group). Adding one is an
+ordinary `POST`, after which it can be changed like any other role.
 
 `permissions` replaces the whole list. So that two people do not undo each other's
 changes, apps always send `expected_permissions` with it: the list as it was when they
@@ -857,20 +951,26 @@ Apps put the people who are online under their highest role in the list of peopl
 looks: every member can still read the role and who has it. The role that everyone has cannot
 be hidden, because it is never a group.
 
-Giving and taking a role needs `give_roles`, and everything else here `manage_roles`.
+Giving and taking a role needs `give_roles`, for a role in one place only there, and everything
+else here `manage_roles`. Listing takes nothing.
 Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
+  someone who doesn't rank below, or from a channel that the person can't see.
+  [Roles held in one channel or group](#roles-in-one-channel-or-group) count neither for who has it
+  nor for the rank.
 - `make_events` lets someone plan [events](#events), and also change and call off those of others.
   Planning a [stream](#planned-streams) of one's own needs what streaming needs instead.
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
+- `give_roles` in a channel or group is for [roles held only there](#roles-in-one-channel-or-group).
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
 - `invite_guests` lets someone bring people without an account into a call, together with `connect`.
@@ -906,13 +1006,47 @@ permission can also be in one of these lists, which every role has:
   `view_channel` in it opens every private channel to the role, but gives no `connect` or
   `speak` with it.
 - **Never takes the same as taking a permission away**: `manage_roles`, a higher role than the
-  one that changes, and the permission itself. So nobody can free themselves of it. On the role
+  one that changes, and the permission itself. So nobody can take it off themselves, but someone
+  who leaves the server and comes back has none of their roles. On the role
   that everyone has, it counts for people with higher roles too.
 - A list that is sent replaces the old one, and one that is missing stays. But `permissions`
   goes first: what it now holds leaves `never`, and what it no longer holds leaves `always`. So
   an app that doesn't know the two lists still does what it shows.
 - `expected_always` and `expected_never` work like `expected_permissions`.
 - A server where roles have no `always` and `never` doesn't know them, and would ignore them.
+
+### Roles in one channel or group
+
+Someone can hold any role in one channel or group only. There is one list of roles, so such a
+role has its place in the same order as the others.
+
+- **What it gives.** Only what can be set for a channel, and only there. It counts after the
+  overrides for roles, so it beats what the channel denies to everyone, and before the override
+  for the person. `always` and `never` count there too. The role's limits and its color do not.
+- **Overrides for the role** are for people who have it in the whole server. They change nothing
+  for someone who holds it only in one place.
+- **Rank.** For anything done in that place, a person ranks by the highest role that they hold
+  there or in the server, and so does whoever they act on. Everywhere else it changes nothing.
+  Moving someone takes the rank in both channels. A change in a group takes it in every group and
+  channel that follows the group too.
+- **Giving and taking** needs `give_roles` there, a higher rank there, and everything there that
+  the role allows or says never to. For one that says `always`, it takes having the same always
+  there. Someone with [limits](#limits-for-roles) can't lift a person above them this way.
+- **Changing or deleting the role** also takes having what changes in every place where someone
+  holds it, because it changes what they can do there.
+- **Groups.** A channel that follows its group uses the roles held in the group as well as its own.
+  So does a group that follows the group around it, and with it the channels that follow it.
+  When one stops following, it gets a copy of them. When it follows again, its own are dropped, and
+  whoever does that must be allowed to give or take each one that this changes.
+- **It ends** when the person leaves the server, and with the role, the channel or the group.
+- `place-roles` lists each with `user_id`, `role_id`, and `channel_id` or `group_id`. It leaves out
+  channels that the person asking cannot see. A group is in it if they can see the group or a channel
+  that follows it, also by way of an inner group.
+- `?dry_run=true` on a `PUT` or `DELETE` saves nothing and answers like a
+  [trial run of a role](#limits-for-roles).
+- Up to 100 roles can be held in one channel or group.
+
+An older server has no `temporary_role_id` in its answers, and knows nothing of this.
 
 ### Parts of broad permissions
 
@@ -941,8 +1075,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke`, `give_badges`, `make_events` and
-  `invite_guests` belong to none either, but any app can change them.
+  screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
+  `make_events` and `invite_guests` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1096,7 +1230,10 @@ the 5 minutes start again.
   `manage_channels` does not include it.
 - The channel always follows its group, and is listed last in it. Giving it overrides,
   `after` or another group answers `409`. If its group is deleted, it keeps the permissions it had.
-- Making one gives no permission in it. The maker can only use the second request above.
+- Making one gives no permission in it unless the server has a `temporary_role_id`. Then the maker
+  holds that role in the new channel. Choosing it takes `manage_server` and being allowed to give
+  the role. It is `null` at first, and again once the role is deleted. Channels from before a
+  change stay as they are.
 - A channel has `temporary` with `made_by` and `max_people`, or `null` for one that stays.
   `made_by` is `null` once that person has deleted their account.
 - `max_people` is from 1 to 100, and `null` means no limit. A person counts once, however
@@ -1131,9 +1268,10 @@ The server works through these in order, and a later step beats an earlier one:
 1. everything the person's roles allow
 2. the override for everyone
 3. the overrides for the person's other roles, where an allow beats a deny
-4. the override for the person
-5. what a role of theirs [always](#always-and-never) allows
-6. what a role of theirs never allows
+4. what the roles that they [hold only here](#roles-in-one-channel-or-group) allow
+5. the override for the person
+6. what a role of theirs [always](#always-and-never) allows
+7. what a role of theirs never allows
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
 timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
@@ -1156,7 +1294,7 @@ timeout, a mute, a stopped camera and being taken out of a call can only take pe
   `people`, those for people stay. It needs `change_channel_permissions` in both places. The
   two are not linked afterwards.
 - **Rank.** People cannot change an override for themselves, or for a role or person that
-  is not below their own highest role. When following a group would change such an
+  is not below their own highest role. Roles held only in that place count for both. When following a group would change such an
   override, all of it is refused.
 - **Leaving.** Someone who leaves loses what they were allowed. What they were denied
   still counts if they come back. Until then they rank like a member without roles.
@@ -1190,7 +1328,7 @@ and nothing is saved.
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/access/{user}` | `explain_access` in the channel |
-| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below |
+| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below. With a role also `channel_id=` or `group_id=`, as if it were held only there |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
 overrides are a group's, and names that group. It can be the one around the channel's own. Each entry in `permissions` has `permission`, `allowed`,
@@ -1210,6 +1348,7 @@ overrides are a group's, and names that group. It can be the one around the chan
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |
+| `role_held_here` | The roles in `role_ids`, which they hold only here or in the group, allow it |
 | `roles` | The roles in `role_ids` allow it. An empty list means that none does |
 
 `access` also has `limits`, one entry for each [limit](#limits-for-roles): its name in `limit`, the `most`
@@ -1372,12 +1511,16 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+  If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+  It also looks at the [words in pictures](#words-in-pictures). The text and each picture are searched
+  on their own, so words from two of them don't add up. `found_in_pictures` in the answer has the ids of the files
+  whose words match, also when the text matches too.
 
 ### Polls
 
@@ -1705,6 +1848,98 @@ In a channel with slow mode, each person can write once every so many seconds.
 - Sending the same `nonce` again after a lost answer still answers `200`.
 - Deleting the message, or leaving and coming back, does not end the wait.
 
+## Reports
+
+Every member can report a message, a file or a person. Moderators work through the reports in
+one list. The most serious ones go past them, to whoever runs the machine.
+
+| Request | Body or query | Needs |
+| --- | --- | --- |
+| `POST /servers/{server}/reports` | See below | Membership |
+| `GET /servers/{server}/reports/sent` | | Membership |
+| `GET /servers/{server}/reports/readers?user_id=` | | Membership |
+| `GET /servers/{server}/reports?closed=&before=` | | `handle_reports`, as everything below |
+| `PUT` or `DELETE /servers/{server}/reports/{code}/taken` | | |
+| `PUT` or `DELETE /servers/{server}/reports/{code}/hidden` | | Also `manage_messages` in the channel |
+| `POST /servers/{server}/reports/{code}/pass-on` | `reason` | |
+| `POST /servers/{server}/reports/{code}/close` | `outcome`, `note`?, `hidden`? | `manage_messages` too if the message is hidden |
+| `POST /servers/{server}/reports/{code}/reopen` | | |
+
+### Sending a report
+
+| Field | What it is |
+| --- | --- |
+| `message_id`, `file_id` or `user_id` | Exactly one of them |
+| `reason` | `spam`, `harassment`, `threats`, `private_information`, `intimate_image`, `harm_to_child` or `other` |
+| `words`? | What the person adds, up to 1,000 characters in 20 lines. Required for `other`, for something said in a call, and for private messages without an `excerpt` |
+| `channel_id`? | With `user_id`: the voice channel where they said something |
+| `from_private_messages`? | With `user_id`: whether it is about their private messages |
+| `excerpt`? | The texts of the private messages by them that the person chose to show, up to 20 with 16,000 characters together |
+
+- The answer has `code`, `kind`, `channel_id`, `reason`, `created_at`, `state`, and `is_new`, which is
+  false if the person already reported this. A code is four letters and digits, drawn at random, so it says nothing about how many reports there are.
+- `state` is `sent`, `taken` once a moderator works on it, or `done`. It never says what came of
+  it. The list under `sent` has the last 100.
+- **The server copies** the text and files of a message at that moment. Editing or deleting it
+  afterwards changes nothing in the report. All reports together can keep half of the space for
+  files, and those for moderators half of that. There is also a limit for the files of one person.
+  Beyond it, a report keeps the name and size of a file, and the file goes with its message.
+- **Repeats.** Reporting the same thing again answers `200` with the first report. When several
+  people report the same thing, it is one report. After an edit, a message is something new. Each
+  file of a message is something of its own.
+- **Private messages** are encrypted, so the server can't check an `excerpt`. Apps must say so to
+  whoever reads it, and must tell the person beforehand that the reader will know who sent it,
+  because only two people have those messages.
+- **For `intimate_image` and `harm_to_child`** the server refuses an `excerpt`, so that nothing is
+  passed around again. Ask for a description instead.
+
+### Who reads it
+
+- `intimate_image`, `harm_to_child` and every report about the server's owner go only to
+  [whoever runs the machine](self-hosting.md#reports-that-only-you-can-read). Nobody in the app
+  ever learns that such a report exists. Only the person who sent it sees it, in their own list.
+- For the others, see `handle_reports` under
+  [Roles and permissions](#roles-and-permissions). The rank that the reported person had then
+  counts as well as today's, so leaving opens nothing. If the person becomes the owner, their
+  open reports go to whoever runs the machine.
+- When a channel is deleted, reports from it stay with the same people if everyone could see the
+  channel. Otherwise only the owner and administrators still see them, as in the log.
+- `readers` says beforehand who reads a report about someone, for the other reasons:
+  `moderators`, only those `above` that person, or the `host`.
+- Moderators never see who reported something, or how many did. A report in the list has the
+  `reasons` and `words` of everyone who sent it, without repeats and without names.
+- A report that someone may not read answers `404`, as one that doesn't exist.
+
+### Handling a report
+
+The list has the newest first, 50 at a time, as `reports` and `has_more`. For the next ones, pass
+the last `code` as `before`. `closed=true` lists the closed ones. `new` counts the open ones that
+nobody has taken, and `people` has the names of everyone mentioned, as in [the log](#the-log).
+
+Apart from what was reported, each has `is_there` (whether the message can still be read in its
+channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `outcome` and
+`note`. Files can be opened only while the message is there.
+
+- **Taking** one tells the others that someone works on it. Only whoever took it can let it go,
+  and for others both requests answer `409`. Nothing else depends on it. Once that person leaves or
+  can no longer read the report, it is free again.
+- **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
+  deleted one. Showing it again brings back the text, files, a
+  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. The author can delete
+  it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
+  `409`.
+- **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
+  hides the message at once, and the report leaves every moderator's list for good. It takes only
+  `handle_reports`, so that such a message goes quickly. Whoever runs the machine sees who did it.
+- **Closing** takes an `outcome`: `acted`, `no_rule_broken` or `not_enough`. If the message is
+  hidden, `hidden` says whether to `delete` or `show` it, and leaving that out answers `409`.
+  The `note` is only for others who can read the report.
+- Everyone who reported it hears once that it was looked at, never with an outcome.
+
+A closed report is erased after 90 days, and one that nobody closed after a year. If someone
+deletes their account, reports about them lose the name, text, files, words and note. Those for
+whoever runs the machine stay whole until their end date.
+
 ## Files
 
 | Request | Body | Needs |
@@ -1713,6 +1948,9 @@ In a channel with slow mode, each person can write once every so many seconds.
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel` |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
+| `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
+| `GET /files/{file}/words` | | `view_channel` |
+| `DELETE /files/{file}/words` | | Having sent it, and `view_channel` |
 
 To share a file:
 
@@ -1723,17 +1961,37 @@ To share a file:
 3. Send a message with the id in `file_ids`, up to 10 for each message. `body` may then
    be left out.
 
-- A message lists its `files`, each with `id`, `name` and `size`.
+- A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
+  [words](#words-in-pictures) to ask for.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
-  downloads that are still running.
+  downloads that are still running. A [report](#reports) keeps its copy on the disk, but
+  nobody can download that.
 - A download can ask for part of a file with `Range`, for example to resume.
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
 
 Files in [private messages](#private-messages) work the same, with a few
 [differences](direct-message-interface.md#files).
+
+### Words in pictures
+
+The app can read the words in a picture on the person's own device, and give them to the server
+before it sends the message. Search then finds the picture. The server never reads a picture itself.
+
+- `PUT` takes plain text with line breaks, up to 8,000 characters for each picture. Cut longer text at a
+  word. Empty text takes the words out again. Signs that nobody can see are left out.
+- Once the picture is sent, its words can't change, and `PUT` answers `404`. Whoever sent it can still take
+  them out with `DELETE`. Then the message arrives again as `message_updated`.
+- Without words, or if `PUT` fails, send the picture anyway. A server from before this answers `404`.
+- `GET` answers with `words`, for anyone who can see the picture, or `404` if there are none.
+- **They are for searching and for screen readers only.** Programs misread, and a changed app can send
+  other words. So show the picture with them, and show them as plain text without links. They mention
+  and notify nobody, are not in the message or what arrives live, and never go to the host's [own AI](own-ai.md).
+- File names and paths are found whole and in parts: `services` finds `/registry/services`.
+- They go with the picture. In a private message they belong inside the sealed message, so the server
+  refuses them there.
 
 ## Tournaments
 
@@ -1811,7 +2069,8 @@ limit.
 - An app that never sends key packages, such as one of 0.4, gets none of it: no live message, no notice,
   and nobody can write to it.
 - It needs `NULL9_CALL_SIGNING_KEY`, like calls. Without it, the answer is `503`.
-- The locked backup and calls from a conversation are not built yet.
+- The locked backup is not built yet. [Calls from a conversation](direct-message-interface.md#calls) are built here, and
+  not in the app.
 
 ### Blocked people
 
@@ -1960,9 +2219,10 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `post_in`?, `nonce`, [`from_message`](#planning-an-event-from-it)?, `is_stream`? | `make_events`. For a [stream](#planned-streams), what streaming there needs |
 | `PUT /events/{event}` | The same without `nonce` and `from_message` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
+| `DELETE /events/{event}/post` | | Having planned it, `make_events`, or `manage_messages` in the text channel |
 | `PUT /events/{event}/answer` | `coming` | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
 
@@ -1988,7 +2248,8 @@ An event looks like this:
   "people": ["<user id>"],
   "reminder": true,
   "may_change": false,
-  "is_stream": false
+  "is_stream": false,
+  "post": { "channel_id": "<text channel id>", "seq": 1042, "may_remove": false }
 }
 ```
 
@@ -2035,6 +2296,22 @@ what is said above holds for it too, apart from this:
   them away by itself.
 - An app shows those of the next two weeks on the page with the streams. "Remind me" there is
   `PUT /events/{event}/answer`.
+
+### Posting an event in a text channel
+
+`post_in` puts the event into a text channel. That needs `send_messages` there, and slow mode counts
+it as a message. The app shows a card at the place that `seq` has among the messages.
+
+- **It is not a message.** No page of messages, search, pin, thread or notification has it, so none
+  of them can give it to someone who can't see the event's voice channel. Nobody can answer it or react
+  to it, and older apps don't show it.
+- `post` is `null` for an event that is in no text channel, and for someone who can't see that channel.
+- In a `PUT`, `post_in` can be left out for no change, or `null` to take the card away. Another channel
+  moves the card there, after everything that was written before. Other changes keep its place.
+- `DELETE` takes only the card away. Doing that to someone else's event goes into the log.
+- `unread` of the channel doesn't count the card. An app adds those after `read_seq` from the list of
+  events. [Reading](#messages) the channel up to the `seq` of a card works as for a message.
+- The card goes when the event leaves the list, and when either channel is deleted.
 
 ### Notices about events
 
@@ -2180,6 +2457,30 @@ what to share.
 - The app sends random bytes at a steady speed, a little faster each time, and stops when
   they arrive late, because voice would then be late too. It never sends the result.
 
+### Hearing oneself back
+
+`POST /me/sound-check` opens a private room in which a device hears itself back from the media
+server, to find out why a call sounds bad. It has no body and answers with `url`, `room`,
+`send_token`, `hear_token` and `seconds`. `DELETE /me/sound-check` ends it, and answers `204` also
+when there is none.
+
+- The device joins twice, because LiveKit sends nobody their own sound. `send_token` may only send
+  `microphone`, and `hear_token` may only receive. The identities are
+  `<user id>:<session id>:check:send` and `:check:hear`. Both tokens are for this room alone and
+  last a minute.
+- The name of the room is random and starts with `sound-check:`. No request takes it, and the room
+  holds two connections at most.
+- The app must encrypt the sound with a key that it makes for this one check and gives to nobody.
+  It must stop sending as soon as anyone else is in the room.
+- **Until the check ends, the call doesn't get this device's microphone.** The server takes
+  `microphone` out of its rights before it answers, and gives it back about a second after the end.
+  Someone who was muted meanwhile doesn't get it back. The app has to send its microphone
+  anew. The voice for those who only watch a share ends, and doesn't come back by itself.
+- A device has one check at a time, and a new one takes the place of the old one. Joining a call or
+  signing out ends it. So does the server after `seconds`, whatever the app does. Once a
+  second it closes every such room that has no running check, also after a restart.
+- It is `503` when 10 checks run on the whole server, or LiveKit can't be reached.
+
 ### Moderating a call
 
 | Request | Body | Needs |
@@ -2190,7 +2491,7 @@ what to share.
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `take_out_members` |
 | `POST /channels/{channel}/call/members/{user}/move` | `channel_id` | `move_members` in both channels |
 
-All of these work only on someone ranked below the caller, never on oneself or the owner.
+All of these work only on someone ranked below the caller [in that channel](#roles-in-one-channel-or-group), never on oneself or the owner.
 They hold for every device of that person, and for the one voice channel.
 
 - **Mute.** Takes away `speak`, so also the sound of a shared screen. It also takes away
@@ -2312,8 +2613,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are two kinds: the
-ready check and the wheel. The app does not use them yet.
+A round is something short that the people in one call do together. There are six kinds: the
+ready check, the wheel, four in a row, the quiz, bingo, and pick and ban. The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2322,7 +2623,20 @@ ready check and the wheel. The app does not use them yet.
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call |
 | `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
-| `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
+| `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |
+| `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
+| `POST /channels/{channel}/round/bingo` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT`, `PATCH /channels/{channel}/rounds/{round}/bingo/card` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/bingo/call` | The same, and a full line |
+| `POST /channels/{channel}/rounds/{round}/bingo/verdict`, `…/deal` | The same, and being the judge |
+| `PUT /channels/{channel}/rounds/{round}/bingo/judge` | The same, and the judge being gone for a minute |
+| `POST /channels/{channel}/round/pick-and-ban` | This device in the call, and `send_messages` |
+| `PUT /channels/{channel}/rounds/{round}/pick-and-ban/look`, `…/choice`, `…/decider` | The same, and being in a team |
+| `DELETE /channels/{channel}/rounds/{round}` | Having started it, being the judge of bingo, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
 
@@ -2348,9 +2662,10 @@ ready check and the wheel. The app does not use them yet.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz or the last step of pick and ban, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
-  account were left in a ready check, or nobody at a wheel. Splitting a call into teams can do that too. An app whose
+  account were left in a ready check, or nobody at a wheel or in a game,
+  or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
   `seconds_left` ran out without that message loads the round again.
 - **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
@@ -2368,9 +2683,189 @@ ready check and the wheel. The app does not use them yet.
 - `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
-- A wheel goes away 10 minutes after the last spin, with `time_up`.
+- A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
+  last move.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound, and never touches the call.
+
+#### Four in a row
+
+A round of the kind `four_in_a_row` has these too:
+
+```json
+{
+  "places": [
+    { "user_id": "<user id>", "kept_seconds": null },
+    { "user_id": "<user id>", "kept_seconds": 42 }
+  ],
+  "columns": [[], [], ["second"], ["first", "first"], [], [], []],
+  "turn": "second",
+  "last": { "column": 3, "row": 1 },
+  "over": null
+}
+```
+
+- **Whoever starts it is `first`** and has the first of the `places`. The other one is `null` until someone takes it
+  with `PUT …/place`. The first press counts, and everyone after that gets `409`.
+- **`columns`** has the pieces of each of the 7 columns, from below. There is room for 6 in each. Columns and rows count from 0.
+- **`turn`** is `null` while a place is free, and once the game is over. `POST …/pieces` with `{ "column": 3 }` drops a piece. The
+  answer is `409` if it is not this person's turn or the column is full, and `403` for someone who only watches.
+- **`over`** says how a game ended: `{ "how": "won", "user_id": "…", "cells": […] }`, `{ "how": "full" }`, or
+  `{ "how": "gave_up", "user_id": "…", "winner_id": "…" }`. `cells` are all that are in a line, which can be
+  more than four. The round goes on after that. `POST …/again` empties the board, and this time the other one begins.
+- **Someone who leaves the call** keeps their place for a minute, and `kept_seconds` says how much of it is left. Then
+  the place is `null`. Anyone can take it, and goes on with the pieces that are there.
+
+#### Quiz
+
+To start one, send all questions: 1 to 30 of up to 200 characters, each with 2 to 4 answers of up to 80. `right` is the place of the right answer,
+counted from 0. Each question is open for `seconds`, which is 10, 20, 30 or 60.
+
+```json
+{
+  "seconds": 20,
+  "questions": [{ "text": "Which map do we always lose?", "answers": ["Dust", "Mill"], "right": 1 }]
+}
+```
+
+The first question opens at once. A round of the kind `quiz` has these too:
+
+```json
+{
+  "number": 3,
+  "questions": 8,
+  "counted": 2,
+  "time_left": 14,
+  "question": { "text": "Which map do we always lose?", "answers": ["Dust", "Mill"] },
+  "may_answer": true,
+  "answered": 2,
+  "your_answer": 1,
+  "your_points": 1
+}
+```
+
+- **Whoever started it asks,** and does not answer. `questions` says how many there are, and `counted` how many count so far.
+- **To answer,** send `{ "question": 3, "answer": 1 }`. `question` is the `number`, so that an answer that comes late does not
+  count for the next one, and gets `409`. Another answer replaces it while the question is open.
+- **A question closes** when its time is up. If everyone who can answer has done so, it closes earlier, but not in the first 5 seconds.
+  `time_left` is then missing.
+- **Which answer is `right`** is sent only once the question is closed, together with `took`, how many people took each answer. Whoever asks
+  gets `right` from the start. No later question is ever sent.
+- **Who answered what is never sent.** But if only one person has answered, `took` says what it was. So don't call the answers secret.
+- **Someone who came while a question was open** gets no `question` until the next one opens.
+- **`next`** opens the next question. After the last one it ends the quiz. While a question is open, the answer is `409`.
+- **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
+- **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
+  first. Each right answer is one point. A question that was still open does not count.
+
+#### Bingo
+
+A round of the kind `bingo` starts with a list of 9 to 100 different `things`, of up to 40
+characters each, a `size` of 3, 4 or 5 fields in each direction, and optionally a `title` of up to
+40 characters. A card of 4 by 4 needs at least 16 things, and one of 5 by 5 needs 25. The server
+shuffles a card for each person.
+
+```json
+{
+  "kind": "bingo",
+  "title": "Bad horror films",
+  "size": 3,
+  "deal": 1,
+  "count": 18,
+  "judge": "<user id>",
+  "players": ["<user id>", "<user id>"],
+  "things": [{ "text": "A cat scares someone", "marks": 2 }],
+  "your_card": {
+    "fields": [4, 0, 11, 7, 2, 9, 16, 1, 5],
+    "marked": [true, false, false, false, false, false, false, false, false],
+    "has_line": false
+  },
+  "called": [{ "user_id": "<user id>", "line": [{ "text": "Slow clapping", "marks": 1 }] }],
+  "winners": []
+}
+```
+
+A person is sent this and nothing more:
+
+- **Their own card,** and never the card of someone else. `fields` are places in `things`, counted from
+  0 and row by row. `has_line` says that they can call bingo, and nobody else is told.
+- **How many marked a thing,** as `marks`, and never who. Those of people who left stay in it, because
+  a number that goes down would say what they had marked.
+- **`things` only with a card,** or as the judge. Others get `count`, how many there are.
+- **`players`,** the people with a card who are in the call.
+
+How it goes on:
+
+- **`PUT …/card`** asks for a card, also in the middle of the game. Nobody but whoever dealt gets one without
+  asking. Asking again changes nothing.
+- **`PATCH …/card`** marks things and takes marks back: `{ "deal": 1, "set": [4], "clear": [0] }`, by
+  their places in `things`. An app that was offline can send many at once. If there are new cards
+  since then, `deal` is another one, and the answer is `409`.
+- **`POST …/call`** shows a full line of the person to everyone in the call, in `called`. A line goes
+  across, down or from corner to corner. Of several full lines, one that did not count before comes last.
+  If two people call, the first one to reach the server comes first.
+- **`POST …/verdict`** takes `{ "user_id": "<user id>", "counts": true }` about the first line in
+  `called`, or answers `409` if it is another one by now. If it counts, the person goes to the end of
+  `winners`, and can't call again before there are new cards. If not, they keep their card. The others go on.
+- **`POST …/deal`** starts again with new cards for everyone who has one.
+- **The `judge`** is whoever dealt the cards. While they are gone, `kept_seconds` counts down from 60. At 0,
+  the first one to send `PUT …/judge` is the judge from then on.
+- **Whoever runs the server can read the list and the cards.** An app says so before the cards are dealt.
+
+People who only watch a stream can't take part yet.
+
+#### Pick and ban
+
+Two teams take turns to ban and pick names, such as those of maps:
+
+```json
+{
+  "names": ["Old Harbor", "Glassworks", "Cold Storage"],
+  "teams": [
+    { "people": ["<user id>", "<user id>"], "decides": "<user id>" },
+    { "people": ["<user id>"], "decides": "<user id>" }
+  ],
+  "order": [
+    { "what": "ban", "team": "begins" },
+    { "what": "pick", "team": "follows" }
+  ],
+  "has_last": true,
+  "step_seconds": 30
+}
+```
+
+- **It takes 2 to 200 `names`** of up to 60 characters. The same name twice is a `409`, whatever the
+  capitals. The app keeps lists of names and offers the usual orders. The server knows none.
+- **Everyone in a team** has an account and is in the call. Nobody is there twice. One person in each team
+  `decides`, and needs `send_messages` too. Everyone else in the call watches.
+- **The order** has a `ban` or a `pick` for each step. The server tosses a coin for which team
+  `begins`, and the first step is always theirs. With `has_last`, the steps must leave exactly one name, and that
+  one is played too. Without it, there must be a pick, and names can be left over.
+- **A step** takes 10 to 300 seconds. The first one starts 5 seconds after the coin.
+
+The round then has `names`, `has_last` and `step_seconds` as they were sent, and also:
+
+| Field | Meaning |
+| --- | --- |
+| `steps` | `what`, and the `team` as 0 or 1. Once it is done, the `name` by its place in `names`, and `by` with the id of the person. Without `by`, the time was up and chance decided |
+| `current` | The step that is next, or `null` at the end |
+| `seconds_left` | What is left for this step. It stands still while `waits` is there |
+| `starts_in` | Seconds until the first step. Rounded down, so a choice can come up to a second too early at 0 |
+| `waits` | For how many seconds the time still stands still at most, or `null` |
+| `looks_at` | The name that is about to be chosen. Only the team whose turn it is gets it, and `null` goes to everyone else |
+| `teams` | `people`, `decides`, and `free_in`: while whoever decides is gone, the seconds until a teammate can take over |
+| `last` | At the end, the name that was left, if `has_last` |
+
+- **`PUT …/pick-and-ban/choice`** with `{ "step": 3, "name": 2 }` settles a name for good. `step` is the one that the
+  person had in front of them, so a second press doesn't count for the next step. It is a `409` when it is not their turn, the name is gone
+  or the time was up, and a `403` for someone who doesn't decide.
+- **`PUT …/look`** takes the same, or `null` as `name`. The other team gets a `round_changed` in which nothing is new.
+- **When the time is up,** the server takes one of the names that are left, each with the same chance.
+- **When whoever decides leaves the call** during their turn, the time stops for up to a minute in
+  each step. If they are not back by then, the step starts over with its full time. Once they
+  were gone for a minute, a teammate can take over with `PUT …/decider`.
+- **After the last step** the round comes once more with `ended` as `finished`. The server keeps nothing, so
+  an app that wants to post the result sends it as a normal message.
 
 ### Dice and turns
 
@@ -2594,6 +3089,7 @@ start from now. The server then sends:
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
@@ -2606,6 +3102,8 @@ start from now. The server then sends:
 | `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `reports_changed` | A report in `server_id` changed that the person may read. `is_new` is true for one that just came in | Load the list again if it is open. Say that there is a new report |
+| `report_handled` | Something that the person reported in `server_id` was closed | Say so once, without an outcome |
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
@@ -2776,6 +3274,7 @@ While someone writes, their app sends this over the same connection:
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
 | 4002 | The account was deleted |
+| 4003 | The session [rests](#when-a-session-ends-or-rests). Keep the token, and try again later |
 
 ### Talking
 
@@ -2863,6 +3362,9 @@ nobody else, not even the person themselves:
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
 | Reading `about` or looking at a guest pass from one address, and anything under `/takeover`, together | 60, then 1 a second |
 | Wrong passwords and second steps for letting a spare take over, for one username from any address | 5, then 1 every 12 minutes |
+| Sign-ins in the browser started from one address | 20, then 1 every 3 minutes |
+| Sign-ins in the browser that failed when the app handed them in, from one address | 20, then 1 a minute |
+| Messages of the login service that someone signed out, from one address | 200, then 2 a second |
 | Registrations, tries at `setup`, uses of a guest pass and wrong codes for one, from one address, together | 20, then 1 a minute |
 | Guest passes open on one server | 50 |
 | Guests in one call | 10 |
@@ -2877,18 +3379,20 @@ nobody else, not even the person themselves:
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds by one person | 20, then 1 a second |
+| Answers to rounds, spins and moves in games by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
+| Reports by one person | 10, then 1 every 5 minutes |
+| Reports by one person with one of the two most serious reasons, counted apart | 10, then 1 every 5 minutes |
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji added by one person | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
-| Files announced by one person | 50, then 1 a second |
+| Files announced by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
@@ -2896,6 +3400,7 @@ nobody else, not even the person themselves:
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |
 | Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
+| Sound checks by one person | 10, then one every 30 seconds |
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
@@ -2928,9 +3433,14 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_BACKUP_STATUS` | Folder where the [nightly backups](self-hosting.md#back-up-every-night) say how they went, to [warn](#nightly-backups) the host. Without it, they count as off |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
-| `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
+| `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. It also encrypts what the sessions of tied accounts are renewed with. After a change, people who have two-factor sign-in need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
+| `NULL9_LOGIN_SERVICE` | The address (issuer) of the [host's own login service](#the-hosts-own-login-service), with `https://`. It needs the next two, `NULL9_ADDRESS` and `NULL9_TWO_FACTOR_KEY` too, and stays off until `test-own-login` worked |
+| `NULL9_LOGIN_CLIENT_ID`, `NULL9_LOGIN_CLIENT_SECRET` | What that service calls this server, and the secret for it |
+| `NULL9_LOGIN_CA` | The certificate authority to trust for that service, in the PEM format, if its certificate is not from a public one |
+| `NULL9_LOGIN_NEW_PEOPLE` | `everyone` lets anyone from that service make an account without an invite. `invited` unless set |
+| `NULL9_ADDRESS` | Where browsers find this server, such as `https://voice.example`. The login service sends them back there |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
@@ -2961,13 +3471,19 @@ null9-server create-admin ann
 null9-server reset-password ann
 null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
+null9-server sign-record-again
 null9-server take-over --main-is-off
+null9-server test-own-login
+null9-server untie-all
 null9-server healthcheck
 null9-server check-backups
 ```
 
 `reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
-their authenticator app or security keys, and their recovery codes.
+their authenticator app or security keys, and their recovery codes. For a tied account, `reset-password` also takes off the tie.
+
+`test-own-login` goes through the [login service](self-hosting.md#sign-in-with-your-own-login-service) with a test person, and turns it on if everything worked. The server has to run
+meanwhile. `untie-all` is for a new login service: it asks once more, ends all sessions of tied accounts, and shows a code for each.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a
@@ -2976,6 +3492,9 @@ member of all of them.
 `take-over` lets a spare [take over](#several-machines), also with an old copy. It needs no account, and asks the server that
 runs on the same machine. Without `--main-is-off`, it only does so if the main answers and stops first. If the copy is more than an hour old,
 everyone has to sign in again.
+
+`sign-record-again` is for `deploy/spare.sh`. It reads a new `NULL9_SPARE_KEY` from standard input and signs the
+record of who is in charge with it, while the server is stopped.
 
 `check-backups` runs until it is stopped, next to the [nightly backups](self-hosting.md#back-up-every-night). When a
 backup was restored into the database that `DATABASE_URL` names and a table `backup_check.answer` is there, it

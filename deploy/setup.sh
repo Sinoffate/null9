@@ -77,6 +77,10 @@ is_new=true
 if [ "$is_new" = true ] && elsewhere; then
     fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
 fi
+# People's security keys and the other machines go by this name.
+if grep -qs '^NULL9_MACHINE_NUMBER=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
+    fail "this server has a spare, or is one, so its name has to stay $(sed -n 's/^NULL9_DOMAIN=//p' .env)"
+fi
 mkdir -p secrets files update/request update/status nightly/status
 # The Null9 server looks through the first and reads the second, whoever made them.
 chmod 755 update update/status
@@ -105,6 +109,10 @@ if [ ! -s secrets/setup-code ]; then
     random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code
     mv secrets/new-code secrets/setup-code
 fi
+# For signing in with your own login service. Empty, they do nothing.
+for name in login-client-secret login-ca.pem; do
+    [ -e "secrets/$name" ] || : > "secrets/$name"
+done
 
 # The Null9 server reads the same key and secret, from a file each.
 keys=$(cat secrets/livekit-keys.yaml)

@@ -28,7 +28,7 @@ const LONGEST: Duration = Duration::from_secs(5);
 
 /// Everything that takes something away from someone, as `docs/spare-server.md` lists it. Some
 /// of these can also give something, which does no harm.
-const REMOVALS: [(Method, &str); 30] = [
+const REMOVALS: [(Method, &str); 33] = [
     (Method::DELETE, "/servers/{server}/members/{user}"),
     (Method::PUT, "/servers/{server}/bans/{user}"),
     (Method::PUT, "/servers/{server}/timeouts/{user}"),
@@ -46,8 +46,12 @@ const REMOVALS: [(Method, &str); 30] = [
     (Method::POST, "/me/two-factor/confirm"),
     (Method::POST, "/me/two-factor/security-keys/confirm"),
     (Method::POST, "/me/two-factor/certificates/confirm"),
+    // Signs out all other devices, and ends the password.
+    (Method::POST, "/me/own-login/tie"),
     (Method::PUT, "/servers/{server}/owner"),
     (Method::DELETE, "/servers/{server}/members/{user}/roles/{role}"),
+    (Method::DELETE, "/channels/{channel}/members/{user}/roles/{role}"),
+    (Method::DELETE, "/servers/{server}/groups/{group}/members/{user}/roles/{role}"),
     (Method::PATCH, "/servers/{server}/roles/{role}"),
     (Method::DELETE, "/servers/{server}/roles/{role}"),
     (Method::PATCH, "/channels/{channel}"),

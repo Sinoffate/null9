@@ -97,6 +97,15 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Only for those who can read the report that this is about.
+    ReportsChanged {
+        server_id: Uuid,
+        is_new: bool,
+    },
+    /// Someone looked at a report that the person sent.
+    ReportHandled {
+        server_id: Uuid,
+    },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
     /// Someone else gave the person a task.
@@ -364,7 +373,12 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM events WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM events WHERE created_at < now() - interval '7 days' LIMIT 5000))",
         "DELETE FROM sessions WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM sessions WHERE expires_at < now() LIMIT 5000))",
+             SELECT ctid FROM sessions WHERE lasts_until < now() LIMIT 5000))",
+        "DELETE FROM ended_sessions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM ended_sessions WHERE ended_at < now() - interval '90 days'
+             LIMIT 5000))",
+        "DELETE FROM tie_codes WHERE expires_at < now()",
+        "DELETE FROM login_tests WHERE expires_at < now()",
         "DELETE FROM log WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM log WHERE created_at < now() - interval '90 days' LIMIT 5000))",
         "DELETE FROM timeouts WHERE ctid = ANY(ARRAY(
@@ -376,6 +390,11 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        // Closed ones as long as the log, and those that nobody closed for a year.
+        "DELETE FROM reports WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host
+                 AND (closed_at < now() - interval '90 days'
+                      OR created_at < now() - interval '1 year') LIMIT 5000))",
         // They left the page before, at the latest a day after they were called off. A planned
         // stream did so an hour after its start.
         "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
@@ -387,10 +406,12 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
              SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
              WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
-        // Files that were announced or uploaded, but never sent.
+        // Files that were announced or uploaded, but never sent. Also parts of a backup that no
+        // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
-                 AND created_at < now() - interval '1 day' LIMIT 5000))",
+                 AND in_backup IS NOT TRUE AND created_at < now() - interval '1 day'
+             LIMIT 5000 FOR UPDATE SKIP LOCKED))",
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

@@ -67,6 +67,9 @@ struct Notices {
     /// Private messages, by the name of their author alone. This server has no text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     direct: Vec<direct::Notice>,
+    /// Private calls that ring now or were missed. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    calls: Vec<direct::CallNotice>,
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
@@ -124,6 +127,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut rings = app.rings.told.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
@@ -169,6 +173,13 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     }
                 },
                 Ok(()) = warnings.changed() => true,
+                told = rings.recv() => {
+                    // At once, because someone is waiting.
+                    if told.map_or(true, |told| direct::concerns_phone(&told, caller.user_id)) {
+                        phone.update().await?;
+                    }
+                    false
+                }
                 () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
                     due = None;
                     phone.update().await?;
@@ -302,6 +313,8 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::ReportsChanged { .. }
+            | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
@@ -339,6 +352,7 @@ impl Phone {
             warnings,
             notices: find(&mut db, user_id, self.streams).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
+            calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],

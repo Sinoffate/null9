@@ -153,6 +153,77 @@ async fn an_account_is_deleted_only_after_typing_its_name_again(db: PgPool) {
     fails_with(run(command(&["delete-account", "bob"]), "bob\n").await, "owns these servers");
 }
 
+const LOGIN: [(&str, &str); 6] = [
+    ("NULL9_LOGIN_SERVICE", "https://127.0.0.1:9/realm"),
+    ("NULL9_LOGIN_CLIENT_ID", "null9"),
+    ("NULL9_LOGIN_CLIENT_SECRET", "made-up-secret"),
+    ("NULL9_ADDRESS", "https://voice.example.org:443"),
+    ("NULL9_TWO_FACTOR_KEY", "0707070707070707070707070707070707070707070707070707070707070707"),
+    ("NULL9_LOGIN_NEW_PEOPLE", "invited"),
+];
+
+#[sqlx::test]
+async fn a_login_service_needs_all_its_settings(db: PgPool) {
+    let url = address(&db);
+    let test = |change: &[(&str, &str)]| {
+        let mut settings = vec![("DATABASE_URL", url.as_str())];
+        settings.extend(LOGIN);
+        settings.retain(|(name, _)| !change.iter().any(|(changed, _)| changed == name));
+        settings.extend(change);
+        run(program(&["test-own-login"], &settings), "")
+    };
+    fails_with(test(&[]).await, "did not answer");
+    // What setup.sh makes for those who don't use this.
+    fails_with(test(&[("NULL9_LOGIN_SERVICE", "")]).await, "Set NULL9_LOGIN_SERVICE first");
+    for (name, _) in &LOGIN[1..5] {
+        fails_with(test(&[(name, "")]).await, name);
+    }
+    for wrong in ["http://login.example.org", "https://me:pass@login.example.org", "login"] {
+        fails_with(test(&[("NULL9_LOGIN_SERVICE", wrong)]).await, "https");
+    }
+    fails_with(test(&[("NULL9_LOGIN_NEW_PEOPLE", "all")]).await, "invited or everyone");
+    fails_with(test(&[("NULL9_LOGIN_CA", "nothing")]).await, "certificate authority");
+}
+
+#[sqlx::test]
+async fn people_get_back_in_without_the_login_service(db: PgPool) {
+    let url = address(&db);
+    let command = |args: &[&str]| program(args, &[("DATABASE_URL", &url)]);
+    let untie = ["untie-all"];
+    let none = run(command(&untie), "untie-all\n").await;
+    assert!(String::from_utf8(none.stdout).unwrap().ends_with("No account was tied.\n"));
+    for name in ["ann", "bob"] {
+        assert!(run(command(&["create-admin", name]), PASSWORD).await.status.success());
+    }
+    sqlx::raw_sql(
+        "UPDATE users SET password_hash = '';
+         INSERT INTO login_ties (user_id, issuer, subject)
+             SELECT id, 'https://login.example.org', username FROM users;",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    for wrong in ["", "\n", "yes\n"] {
+        fails_with(run(command(&untie), wrong).await, "Nothing was changed");
+    }
+
+    let reset = run(command(&["reset-password", "ann"]), PASSWORD).await;
+    let said = String::from_utf8(reset.stdout).unwrap();
+    assert!(said.contains("no longer tied to your login service"), "{said}");
+    let codes = run(command(&untie), "untie-all\n").await;
+    let said = String::from_utf8(codes.stdout).unwrap();
+    let last = said.lines().last().unwrap().trim();
+    let (name, code) = last.split_once("  ").unwrap();
+    // Only for bob, and with 128 random bits.
+    assert_eq!((name, code.replace('-', "").len()), ("bob", 32), "{said}");
+    let kept: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT code_hash FROM tie_codes").fetch_all(&db).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    let ties: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM login_ties").fetch_one(&db).await.unwrap();
+    assert_eq!(ties, 0);
+}
+
 #[sqlx::test]
 async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -173,6 +244,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         update_dir: None,
         domain: None,
         guests: true,
+        own_login: None,
         machine: null9_server::health::Machine::real(None, None, None, None),
         spare: None,
     };
@@ -264,4 +336,53 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
         fails_with(run(program(&[], &settings), "").await, reason);
     }
     fails_with(run(program(&["help"], &[]), "").await, "Usage: null9-server");
+}
+
+#[sqlx::test]
+async fn only_the_host_reads_the_most_serious_reports(db: PgPool) {
+    let url = address(&db);
+    let files = std::env::temp_dir().join(format!("null9-cli-{}", uuid::Uuid::new_v4()));
+    let dir = files.to_str().unwrap();
+    let command =
+        |args: &[&str]| program(args, &[("DATABASE_URL", &url), ("NULL9_FILES_DIR", dir)]);
+    let out = |output: Output| {
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(out(run(command(&["reports"]), "").await), "There are no reports for you.\n");
+
+    assert!(run(command(&["create-admin", "ann"]), PASSWORD).await.status.success());
+    // Not valid as text, to see that it comes out unchanged.
+    let picture = [0x89, b'P', 0xff, 0, b'\n'];
+    let id = uuid::Uuid::from_u128(7);
+    std::fs::create_dir_all(files.join("kept")).unwrap();
+    std::fs::write(files.join("kept").join(id.to_string()), picture).unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO servers (id, name, owner_id) SELECT gen_random_uuid(), 'Home', id FROM users;
+         INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+             VALUES (gen_random_uuid(), 'AB23', true, 'message', 'eve', now(), '', '{}');
+         INSERT INTO reports (id, code, server_id, for_host, kind, body, excerpt)
+             SELECT gen_random_uuid(), 'CD45', id, false, 'message', '', '{}' FROM servers;
+         INSERT INTO report_files (report_id, file_id, position, name, size, kept)
+             SELECT id, '00000000-0000-0000-0000-000000000007', 0, E'a\\x1b[2J.png', 5, true
+             FROM reports WHERE code = 'AB23';",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let listed = out(run(command(&["reports"]), "").await);
+    assert!(listed.starts_with("AB23  OPEN") && !listed.contains("CD45"), "{listed}");
+    let shown = out(run(command(&["report", "ab23"]), "").await);
+    assert!(shown.contains("eve") && shown.contains("\\u{1b}[2J.png"), "{shown}");
+    let copy = run(command(&["report", "AB23", "file", "1"]), "").await;
+    assert_eq!(copy.stdout, picture);
+
+    fails_with(run(command(&["report", "CD45"]), "").await, "no such report");
+    fails_with(run(command(&["report", "AB23", "file", "2"]), "").await, "have that file");
+    fails_with(run(command(&["report", "AB23", "hide"]), "").await, "no message to hide");
+    fails_with(run(command(&["report", "AB23", "keep", "soon"]), "").await, "days");
+    let kept = out(run(command(&["report", "AB23", "keep", "30"]), "").await);
+    assert!(kept.starts_with("It is kept until"), "{kept}");
+    assert!(out(run(command(&["report", "AB23", "close"]), "").await).starts_with("Closed."));
+    std::fs::remove_dir_all(files).unwrap();
 }
