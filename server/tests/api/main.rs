@@ -23,6 +23,7 @@ mod friends;
 mod gifs;
 mod guests;
 mod health;
+mod history;
 mod inner_groups;
 mod invites;
 mod join_sounds;

@@ -288,6 +288,7 @@ pub struct Had {
     joined_at: OffsetDateTime,
     /// Names, the highest first.
     roles: Vec<String>,
+    highest_role: Option<Uuid>,
     /// How many roles they held in one channel or group. Not which, because the place may be
     /// hidden from whoever reads the log.
     held_in_places: i64,
@@ -297,6 +298,7 @@ pub struct Had {
 impl Had {
     fn note(self, entry: Entry) -> Entry {
         entry
+            .rank(self.highest_role)
             .moment("joined_at", self.joined_at)
             .detail("roles", self.roles)
             .detail_if("held_in_places", (self.held_in_places > 0).then_some(self.held_in_places))
@@ -314,8 +316,8 @@ pub async fn remove_member(
     why: Going,
 ) -> Result<Option<Had>> {
     stand_ins::member_goes(db, server_id, user_id, why).await?;
-    let roles = sqlx::query_scalar(
-        "SELECT r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
+    let roles: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT r.id, r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
          WHERE m.server_id = $1 AND m.user_id = $2 ORDER BY r.position DESC",
     )
     .bind(server_id)
@@ -345,5 +347,8 @@ pub async fn remove_member(
     tasks::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
-    Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))
+    let highest_role = roles.first().map(|(id, _)| *id);
+    let roles = roles.into_iter().map(|(_, name)| name).collect();
+    let invites = invites.rows_affected();
+    Ok(Some(Had { joined_at, roles, highest_role, held_in_places, invites }))
 }

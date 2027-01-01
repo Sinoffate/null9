@@ -65,6 +65,7 @@ mod gif;
 mod gifs;
 mod guests;
 pub mod health;
+mod history;
 mod home_screen;
 mod invites;
 mod join_sounds;
@@ -469,6 +470,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/history/{user}", get(history::show))
         .route("/servers/{server}/reports", get(handling::list).post(reports::send))
         .route("/servers/{server}/reports/sent", get(reports::list_sent))
         .route("/servers/{server}/reports/readers", get(reports::readers))

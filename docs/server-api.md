@@ -647,6 +647,7 @@ see it, in the account, the profile and the list of members:
 | `PATCH /servers/{server}/lockdown` | `minutes`?, `read_only`? | `lock_down` |
 | `DELETE /servers/{server}/lockdown` | | `lock_down` |
 | `GET /servers/{server}/joined-lately?hours=&before=` | | `lock_down` |
+| `GET /servers/{server}/history/{user}?kind=&before=` | | `time_out_members`, and ranking above them. [See below](#the-history-of-a-person) |
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
@@ -654,7 +655,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -1033,6 +1034,41 @@ Entries about a channel or group that the reader cannot see are left out without
 so an app should always say that such entries are not listed. After a channel or group is
 deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
 of it. Otherwise only the owner and administrators still see them.
+
+### The history of a person
+
+What moderators did about one person and the reports about them, in one list. The server stores
+nothing extra for it: each event goes when the log, the ban or the report does.
+
+Events come newest first, 50 at a time, as `events` and `has_more`. For the next ones, pass the
+last `id` as `before`. `kind=actions` lists only timeouts, removals and bans, and `kind=reports`
+only reports.
+
+| `kind` of an event | What it has | Also needs |
+| --- | --- | --- |
+| `timeout_given` | `reason`, `minutes`, `until` | |
+| `timeout_ended` | `reason` and `until` of the timeout | |
+| `member_kicked` | | `view_bans` |
+| `member_banned` | `reason`, and `minutes` and `until` if it ends | `view_bans` |
+| `member_unbanned` | `reason` of the ban, and `until` if it had an end | `view_bans` |
+| `report` | `report` | `handle_reports`, and being able to [read that report](#who-reads-it) |
+
+- Every event has `id`, `kind` and `created_at`. What does not apply is `null`. `actor_id` is who
+  did it, or `null` for someone who has deleted their account since. It is always `null` for a
+  report, because nobody learns who sent one.
+- `report` has `code`, `kind`, `reasons`, `channel_id`, `taken_by` and `outcome`, as in
+  [the list of reports](#handling-a-report), and never what was reported, added or noted.
+- A ban that is still on stays in the list after the log's 90 days, without `minutes`.
+- `member` is `null` for someone who is not in the server now. Otherwise it has `joined_at`,
+  `role_ids` and `invited_by`, who made the invite they used. That is `null` unless the caller could see that
+  invite in the [list of invites](#servers-and-members), and after 90 days.
+- `people` has the names of everyone mentioned, as in [the log](#the-log).
+
+Nobody reads the history of someone who ranks at or above them, or their own, and the answer is then
+`403`. For someone who left, the highest role that they had then counts for 90 days. If the caller
+may not see anything about a person who isn't a member, the answer is `404`, as for someone who was never
+there. Nothing says that something was left out, so an app should always say that it shows only what
+the reader's roles allow.
 
 ### Badges
 

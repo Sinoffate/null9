@@ -264,7 +264,7 @@ those who should act on it.
   hold no id of theirs. What someone writes, or a private message that only two people have,
   can still give it away. The app has to say that before sending.
 - One rule in the server decides who may know about a report, and the list, every action, the live
-  messages and the log all use it. Nobody reads a report about themselves or about someone who
+  messages, the log and the [history of a person](server-api.md#the-history-of-a-person) all use it. Nobody reads a report about themselves or about someone who
   doesn't rank below them, or from a channel they can't see. For anything else the answer is
   the same as for a report that doesn't exist. Codes are random and don't count up.
 - Harm to a child, intimate images and reports about a server's owner reach only whoever runs
