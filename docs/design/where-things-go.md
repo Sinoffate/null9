@@ -60,8 +60,9 @@ picture. The sign for streamer mode is there only while it is on.
 | --- | --- |
 | Quick switcher | "Search", Ctrl+K, and "Jump to a channel or person" on the empty search page |
 | Catch up | The tray |
-| Your own tasks, saved messages, reminders, drafts and scheduled messages | Tabs in Catch up |
-| Host an evening, move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
+| Your own tasks, messages kept [for later](better-chat-screens.md#unread-and-for-later), reminders, drafts and scheduled messages | Tabs in Catch up |
+| [Who can help](better-chat-screens.md#who-can-help) | The tab "Can help" on "People" |
+| Host an evening, [ready-made servers](easier-start-screens.md#ready-made-servers), move in from Discord or TeamSpeak | "Add a server". The ready-made ones are behind "Make a server". Moving into a server that exists is on its "Server" page |
 | Sign in with your own login | The form for joining a server |
 | Welcome page and message of the day, to read again | The menu of the server's tab |
 | Theme for this server | The menu of the server's tab, which leads to "Look" |
@@ -126,7 +127,7 @@ to favorites".
 | Feature | Where |
 | --- | --- |
 | Mute a channel | "Notifications" |
-| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts, forms, "Save a copy" | Channel settings |
+| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts, forms, [suggestion box](better-chat-screens.md#suggestion-box), "Save a copy" | Channel settings |
 | "Fill in the form", in a channel that has one | Above the message box, in the one line that slow mode and who is typing share |
 | Hide or report the background | The menu of the channel, in the list or on its name at the top |
 | News of games | The page "Game news" of the server. "News from a feed" has a line that leads there |
@@ -176,15 +177,17 @@ That is 10 entries, so the plus is full. The next new one needs another group.
 "Find a time or a game" opens one window with two tabs: "When are you free?" and the vote on games and times. Without the
 permission to plan events it has no tabs, and is called "Find a time".
 
-What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A long paste becomes a file by
+What is typed has no button: diagrams, formulas, `/roll 2d6`, [short commands](better-chat-screens.md#short-commands) and `@ai`. A pasted [table](better-chat-screens.md#tables) stands
+above the box. A long paste becomes a file by
 itself, and stands above the box with its name to type over and "Keep it as text". A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
 
 ## Menu of a message
 
-React, reply, copy, edit, pin, report and delete stand in the menu itself. What takes a message somewhere is
-in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", "Mark as decided", and from
-step 6 "Save for me" and "Remind me". While something is broken, its channel has "Add to the
+React, reply, copy, mark as unread, edit, pin, report and delete stand in the menu itself. "What it said before" joins them for a message that has
+[earlier texts](better-chat-screens.md#what-it-said-before). A file has its versions in its own menu. What takes a message somewhere is
+in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", "Mark as decided",
+"Keep for later", "Save as a short command" for one's own, and from step 6 "Remind me". While something is broken, its channel has "Add to the
 timeline" there too.
 
 ## Menu of a person
@@ -281,22 +284,24 @@ The pages stand under four headings, and new features join a page that exists.
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
+| **You** | Account, Profile, Status, Direct messages, Verified people, Short commands | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, what you can help with, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, [a ringing phone](fifth-calls-and-streams-screens.md#after-a-phone-call), car mode, and "Find out why it sounds bad" for when there is no call |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
 | **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, "Show the tour" |
 
-The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
+The only new pages are "Profile", "Direct messages", "Short commands", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
 ## Settings of a server
+
+"See it like this" stands beside "Save" on the pages "Roles" and "Channel permissions", and in the permissions of a channel.
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
 | **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: the page, its questions, the message of the day, rules to accept, approval |
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
-| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
+| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server, and whether earlier texts are kept |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, "How people reach it" with [Check my setup](easier-start-screens.md#check-my-setup) and the home network, and "If you can't look after it", a page to print |
 
 ## In the other interfaces
 
