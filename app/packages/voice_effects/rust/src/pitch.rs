@@ -61,7 +61,7 @@ impl Pitch {
             waves: Box::new([0.0; KEPT]),
             only_waves: Filter::low_pass(rate, 900.0),
             newest: 0,
-            behind: CLOSEST + fade_length as f32,
+            behind: CLOSEST + fade_length as f32 + 1.0,
             look_at: 0.0,
             fade: None,
         }
