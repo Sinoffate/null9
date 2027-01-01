@@ -26,16 +26,22 @@ const SHARED_FOR: Duration = Duration::from_secs(1);
 pub struct Row {
     pub seq: i64,
     pub kind: String,
-    /// Set for messages, which only people who can see the channel may get.
+    /// Set for whatever only people who can see the channel may get, such as messages.
     pub channel_id: Option<Uuid>,
     pub subject_id: Option<Uuid>,
+}
+
+impl Row {
+    pub fn is_message(&self) -> bool {
+        self.channel_id.is_some() && self.kind.starts_with("message_")
+    }
 }
 
 pub struct Batch {
     /// In order, without gaps.
     pub rows: Vec<Row>,
     /// As they were when the batch was read, by id. Everyone shares them, so
-    /// `reactions::seen_by` has to follow.
+    /// `Message::seen_by` has to follow.
     pub messages: HashMap<Uuid, Arc<Message>>,
 }
 
@@ -54,11 +60,8 @@ impl Batch {
         .bind(SIZE)
         .fetch_all(&mut *db)
         .await?;
-        let ids: Vec<Uuid> = rows
-            .iter()
-            .filter(|row| row.channel_id.is_some())
-            .filter_map(|row| row.subject_id)
-            .collect();
+        let ids: Vec<Uuid> =
+            rows.iter().filter(|row| row.is_message()).filter_map(|row| row.subject_id).collect();
         let messages =
             if ids.is_empty() { vec![] } else { messages::by_ids(&mut db, &ids, None).await? };
         db.commit().await?;
@@ -71,8 +74,8 @@ impl Batch {
         self.rows.len() as i64 == SIZE
     }
 
-    /// Whether these are all about one channel, such as messages, and go up to event `newest`.
-    /// Anything else may have changed what people can see.
+    /// Whether these are all about messages or something else in a channel, and go up to event
+    /// `newest`. Anything else may have changed what people can see.
     pub fn only_in_channels_up_to(&self, newest: i64) -> bool {
         self.rows.last().is_some_and(|row| row.seq >= newest)
             && self.rows.iter().all(|row| row.channel_id.is_some())

@@ -12,7 +12,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart'
-    show RemoteTrack, RemoteTrackPublication, Room, TrackSource, TrackType;
+    show
+        RemoteTrack,
+        RemoteTrackPublication,
+        Room,
+        RoomReconnectedEvent,
+        RoomDebugMethods,
+        TrackSource,
+        TrackType;
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
@@ -537,6 +544,35 @@ void main() {
     viewer.watching.close(open()[1]);
     await until('they are off the list', () => sharers[1].viewersOfOwn.isEmpty);
     await allMove(2);
+  });
+
+  testWidgets('a share comes back after the connection was rebuilt', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+    for (final viewer in [inside, outside]) {
+      await viewer.watch(sharer, call.channel);
+    }
+    final alone = outside.watching.connectionTo(call.channel)!;
+    for (final (viewer, room) in [
+      (inside, inside.service.room!),
+      (outside, (alone as WatchConnection).room!),
+    ]) {
+      // More than once, because people move between networks all day.
+      for (var i = 0; i < 2; i++) {
+        final events = room.createListener();
+        final rebuilt = events.waitFor<RoomReconnectedEvent>(
+          duration: const Duration(seconds: 20),
+        );
+        await room.sendSimulateScenario(fullReconnect: true);
+        await rebuilt;
+        await events.dispose();
+        await viewer.sees(sharer);
+      }
+    }
   });
 
   testWidgets('people see a share again of someone who comes back', (

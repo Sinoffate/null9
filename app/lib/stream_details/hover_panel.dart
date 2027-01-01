@@ -16,6 +16,7 @@ class HoverPanel extends StatefulWidget {
     required this.label,
     required this.icon,
     required this.builder,
+    this.foot,
     this.text,
     this.colour,
     this.onOpen,
@@ -32,6 +33,9 @@ class HoverPanel extends StatefulWidget {
 
   /// The content, which can be scrolled if it is long. It is built only while it is open.
   final WidgetBuilder builder;
+
+  /// Stands below [builder]. It gets what closes the panel.
+  final Widget Function(VoidCallback close)? foot;
   final Color? colour;
 
   /// Hears when the panel opens and closes, also when it goes away while it is open.
@@ -162,11 +166,13 @@ class _HoverPanelState extends State<HoverPanel> {
                     children: [
                       Icon(widget.icon, semanticLabel: widget.label),
                       if (widget.text case final text?)
-                        Text(
-                          text,
-                          style: TextStyle(
-                            fontSize: widget.isSmall ? 14 : 15,
-                            color: IconTheme.of(context).color,
+                        Flexible(
+                          child: Text(
+                            text,
+                            style: TextStyle(
+                              fontSize: widget.isSmall ? 14 : 15,
+                              color: IconTheme.of(context).color,
+                            ),
                           ),
                         ),
                     ],
@@ -222,7 +228,14 @@ class _HoverPanelState extends State<HoverPanel> {
                 ),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
-                  child: widget.builder(context),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      widget.builder(context),
+                      ?widget.foot?.call(_close),
+                    ],
+                  ),
                 ),
               ),
             ),

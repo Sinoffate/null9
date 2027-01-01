@@ -1,0 +1,25 @@
+[package]
+name = "null9-blur-trial"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Tries to blur the room behind a person on their camera. Not part of the app."
+
+[lib]
+name = "blur"
+# The static one is for library/through.cpp.
+crate-type = ["rlib", "staticlib"]
+
+[[bin]]
+name = "blur-trial"
+path = "src/main.rs"
+
+[dependencies]
+tract-tflite = "0.23.12"
+
+[build-dependencies]
+sha2 = "0.11.0"
+
+[profile.release]
+# Without it, the model takes half as long again.
+lto = "thin"

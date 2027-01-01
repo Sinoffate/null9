@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/parts.dart';
 import '../state/session.dart';
+import 'limit_fields.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'parts.dart';
 
@@ -19,6 +21,9 @@ String momentText(BuildContext context, DateTime time) {
     0 => 'Today $clock',
     -1 => 'Yesterday $clock',
     1 => 'Tomorrow $clock',
+    // The end of a ban can be years away.
+    _ when time.year != now.year =>
+      '${MaterialLocalizations.of(context).formatShortDate(time)} $clock',
     _ => '${MaterialLocalizations.of(context).formatMediumDate(time)} $clock',
   };
 }
@@ -77,19 +82,6 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
   final _reason = TextEditingController();
   int _minutes = 10;
 
-  static const _choices = [
-    1,
-    5,
-    10,
-    30,
-    60,
-    6 * 60,
-    24 * 60,
-    3 * 24 * 60,
-    7 * 24 * 60,
-    28 * 24 * 60,
-  ];
-
   @override
   void dispose() {
     _reason.dispose();
@@ -104,6 +96,9 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
     final session = widget.session;
     final server = session.server!;
     final name = session.nameOf(widget.userId);
+    final most = server.limits?[RoleLimit.timeout.id];
+    final choices = choicesUpTo(RoleLimit.timeout.choices, most);
+    final minutes = closestTo(_minutes, choices);
     return ActionDialog(
       session: session,
       title: 'Time out $name',
@@ -112,7 +107,7 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
         await session.api.permissions.timeOut(
           server.id,
           widget.userId,
-          minutes: _minutes,
+          minutes: minutes,
           reason: _reason.text.trim(),
         );
         await session.reload();
@@ -157,10 +152,12 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
           style: const TextStyle(fontSize: 16),
         ),
         DropdownButtonFormField<int>(
-          initialValue: _minutes,
+          // What someone may choose can change while this is open.
+          key: ValueKey(most),
+          initialValue: minutes,
           decoration: const InputDecoration(labelText: 'For how long'),
           items: [
-            for (final minutes in _choices)
+            for (final minutes in choices)
               DropdownMenuItem(
                 value: minutes,
                 child: Text(minutesText(minutes)),
@@ -168,6 +165,7 @@ class _TimeoutDialogState extends State<_TimeoutDialog> {
           ],
           onChanged: (minutes) => setState(() => _minutes = minutes!),
         ),
+        OwnLimitNote(RoleLimit.timeout, most),
         LabelledField(
           label: 'Reason, if you want to give one',
           controller: _reason,

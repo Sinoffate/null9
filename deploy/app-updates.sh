@@ -29,6 +29,8 @@ helper() { docker compose --project-name "$NULL9_UPDATER" -f updater/compose.yam
 if [ "$1" = off ]; then
     helper down
     rm -f update/status/alive
+    # The helper may have been in the middle of trying a version.
+    COMPOSE_PROJECT_NAME=${NULL9_PROJECT:-null9} ./try-update.sh clear
     echo "Off. The server can only be updated on this machine now."
     exit 0
 fi
@@ -47,6 +49,7 @@ fi
 if [ ! -s .env ] || [ ! -d update/request ]; then
     fail "run setup.sh first, as in the steps for updating"
 fi
+! ./spare.sh is-spare || fail "this machine is a spare, so update it by hand"
 [ "$(uname -m)" = x86_64 ] || fail "there are no ready-made servers for this kind of processor yet"
 keys=${NULL9_TEST_KEYS:-app/release-keys}
 if [ "$channel" = test ]; then

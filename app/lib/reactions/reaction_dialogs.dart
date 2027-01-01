@@ -21,17 +21,22 @@ Future<ChosenEmoji?> chooseEmoji(
   String title = 'Add a reaction',
   EmojiList? own,
   String? serverName,
+  VoidCallback? onGifs,
 }) => showDialog<ChosenEmoji>(
   context: context,
-  builder: (_) => _Chooser(title: title, own: own, serverName: serverName),
+  builder: (_) =>
+      _Chooser(title: title, own: own, serverName: serverName, onGifs: onGifs),
 );
 
 class _Chooser extends StatefulWidget {
-  const _Chooser({required this.title, this.own, this.serverName});
+  const _Chooser({required this.title, this.own, this.serverName, this.onGifs});
 
   final String title;
   final EmojiList? own;
   final String? serverName;
+
+  /// Goes on to the GIFs instead.
+  final VoidCallback? onGifs;
 
   @override
   State<_Chooser> createState() => _ChooserState();
@@ -143,6 +148,14 @@ class _ChooserState extends State<_Chooser> {
       ),
     ),
     actions: [
+      if (widget.onGifs case final onGifs?)
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+            onGifs();
+          },
+          child: const Text('GIFs'),
+        ),
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
@@ -150,6 +163,45 @@ class _ChooserState extends State<_Chooser> {
     ],
   );
 }
+
+/// Shows [reactions], where the app knows everyone who reacted.
+Future<void> showKnownReactions(
+  BuildContext context,
+  List<Reaction> reactions, {
+  required String ownId,
+}) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Reactions'),
+    scrollable: true,
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          for (final reaction in reactions)
+            for (final person in reaction.people)
+              Row(
+                spacing: 12,
+                children: [
+                  Text(reaction.emoji, style: const TextStyle(fontSize: 20)),
+                  Expanded(
+                    child: Text(person.id == ownId ? 'You' : person.name),
+                  ),
+                ],
+              ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
 
 /// Shows everyone who reacted to a message.
 Future<void> showReactions(

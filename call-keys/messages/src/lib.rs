@@ -13,8 +13,11 @@
 //! 3. [`Messages::next`], and after sending, [`Messages::accepted`], [`Messages::stale`] or
 //!    [`Messages::refused`]. Then from the start again.
 
+mod backup;
+mod backup_code;
 mod content;
 mod conversation;
+mod copies;
 mod error;
 mod groups;
 mod history;
@@ -22,11 +25,15 @@ mod line;
 mod news;
 mod outbox;
 mod packages;
+mod ranges;
 mod sealed_file;
 mod store;
 mod trust;
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use null9_call_keys::{Device, Identity, Person, direct::Kind};
 use openmls::prelude::tls_codec::Deserialize as _;
@@ -35,8 +42,11 @@ use openmls_basic_credential::SignatureKeyPair;
 use serde_json::Value;
 use uuid::Uuid;
 
+pub use backup::{BackupDraft, BackupPart, BackupPlan, DraftPart, SealedIndex, TakenBack};
+pub use backup_code::{BackupCode, BackupKey};
 pub use content::{Content, DeviceKey, File, Text, base64};
 pub use conversation::State;
+pub use copies::{Copy, Packed};
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
 pub use history::{Message, Page, Reaction, Shown, Summary};
@@ -197,6 +207,9 @@ impl Messages {
     }
 
     /// Says that the line ends at `last`. Nothing is sent before that is reached.
+    /// The place of a message whose contents are still on their way does not count, if only
+    /// messages come after it: an app may name the entry before it, so that nobody can hold
+    /// up a removal with places.
     pub fn caught_up(&mut self, conversation: Uuid, last: u64) -> Result<()> {
         if self.number(conversation)?.is_none_or(|number| number < last) {
             self.caught_up.remove(&conversation);
@@ -235,6 +248,12 @@ impl Messages {
         Ok(())
     }
 
+    /// The sealed bytes of a message of this device that the server gave a place, for as long
+    /// as its entry was not read here.
+    pub fn sealed(&self, conversation: Uuid, nonce: Uuid) -> Result<Option<Vec<u8>>> {
+        self.store.look(|change| change.sealed(conversation, nonce))
+    }
+
     /// The server answered `stale`. Read the line, and ask [`Messages::next`] again.
     pub fn stale(&mut self, conversation: Uuid) -> Result<()> {
         self.caught_up.remove(&conversation);
@@ -248,7 +267,7 @@ impl Messages {
 
     /// Puts a message into the outbox, and returns its id. `now` is this device's clock.
     pub fn write(&mut self, conversation: Uuid, content: &Content, now: i64) -> Result<Uuid> {
-        if content.is_about_devices() {
+        if content.has_own_call() {
             // Those have calls of their own, which check more.
             return Err(Rule::NotAllowed.into());
         }
@@ -265,7 +284,7 @@ impl Messages {
         content: &Content,
         now: i64,
     ) -> Result<()> {
-        if content.is_about_devices() {
+        if content.has_own_call() {
             return Err(Rule::NotAllowed.into());
         }
         self.change(|change| {
@@ -300,6 +319,17 @@ impl Messages {
         self.store.look(|change| change.entries(conversation, before, most))
     }
 
+    /// Messages with files, the newest first, or those before the number `before`. Voice
+    /// messages are left out. Fewer than `most` means that there are no more.
+    pub fn with_files(
+        &self,
+        conversation: Uuid,
+        before: Option<u64>,
+        most: u32,
+    ) -> Result<Vec<Message>> {
+        self.store.look(|change| change.with_files(conversation, before, most))
+    }
+
     /// One message as it is now, or `None` if it is not here or was deleted.
     pub fn message(&self, conversation: Uuid, id: Uuid) -> Result<Option<Message>> {
         self.store.look(|change| change.message(conversation, id))
@@ -331,6 +361,7 @@ impl Messages {
     }
 
     /// Deletes everything about a conversation, also its keys. For one that is over.
+    /// Does nothing if it is gone already.
     pub fn forget(&mut self, conversation: Uuid) -> Result<()> {
         self.caught_up.remove(&conversation);
         self.change(|change| change.forget(conversation))
@@ -364,6 +395,12 @@ impl Messages {
     /// and never revoked. It may come back without comparing codes.
     pub fn is_known(&self, offered: &Offered) -> Result<bool> {
         self.store.look(|change| change.is_known(offered))
+    }
+
+    /// Whether this person left the conversation or was taken out, and nobody has added them
+    /// since. Then only the person may add them, whatever the server says.
+    pub fn has_left(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_left(conversation, user))
     }
 
     /// Adds devices, with the key packages that the server just gave out for them.
@@ -414,7 +451,8 @@ impl Messages {
         self.change(|change| change.approve(own, other, now))
     }
 
-    /// The person chose to send even though nobody vouched for this device.
+    /// The person chose to send even though nobody vouched for this device, or lets someone
+    /// stay who had left. See [`Standing::Returned`].
     pub fn send_anyway(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
         self.change(|change| {
             let (_, group) = change.open(conversation)?;
@@ -449,6 +487,120 @@ impl Messages {
             return Err(Error::NotCaughtUp);
         }
         self.change(|change| change.revoke(key, now))
+    }
+
+    /// Packs the history for another device of this person, which they approved, into a new
+    /// sealed file at `path`. Hand it to the server as it is, and then call
+    /// [`Messages::send_history`]. After an error there is no file.
+    pub fn pack_history(&self, own: Uuid, other: Identity, path: &Path) -> Result<Packed> {
+        self.store.look(|change| change.pack_history(own, other, path))
+    }
+
+    /// Tells that device where the copy is, and gives it the key. Nobody hears it while a
+    /// device that the person has not approved is in their own group.
+    pub fn send_history(
+        &mut self,
+        own: Uuid,
+        other: Identity,
+        file: &File,
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| change.send_history(own, other, file, now))
+    }
+
+    /// The copies that wait for this device, oldest first. Only from devices that the person
+    /// approved, and only once they approved this one.
+    ///
+    /// Before taking one, read every line that has a welcome for this device.
+    pub fn copies(&self, own: Uuid) -> Result<Vec<Copy>> {
+        self.store.look(|change| change.copies(own))
+    }
+
+    /// Puts everything from a copy into the history that is not there, or nothing after an
+    /// error. `number` is that of the [`Copy`], and `sealed` the file from the server.
+    /// Returns how many messages are new.
+    pub fn take_copy(&mut self, own: Uuid, number: u64, sealed: &Path) -> Result<u64> {
+        self.change(|change| change.take_copy(own, number, sealed))
+    }
+
+    /// Forgets a copy that the person doesn't want, or that the server doesn't have.
+    pub fn drop_copy(&mut self, own: Uuid, number: u64) -> Result<()> {
+        self.change(|change| change.drop_copy(own, number))
+    }
+
+    /// Whether the person has a locked backup that this device can add to. Not after they
+    /// revoked a device, until there is a new code.
+    pub fn has_backup(&self, own: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_backup(own))
+    }
+
+    /// Uses a new code from now on, and tells the key to the person's other devices. Only
+    /// after the person wrote the code down. One that they typed is refused, because a
+    /// device that they lost may know its key.
+    ///
+    /// Then make a whole new backup, with no index for [`Messages::pack_backup`].
+    pub fn turn_on_backup(&mut self, own: Uuid, code: &BackupCode, now: i64) -> Result<()> {
+        self.change(|change| change.turn_on_backup(own, code, now))
+    }
+
+    /// Tells every device to add nothing more. The app then deletes what the server has.
+    pub fn turn_off_backup(&mut self, own: Uuid, now: i64) -> Result<()> {
+        self.change(|change| change.turn_off_backup(own, now))
+    }
+
+    /// What there is to do. `index` is the sealed one from the server, or `None` if it has
+    /// none. Fails with [`Error::WrongKey`] if this device can't open it. Never replace it
+    /// then without asking the person.
+    pub fn plan_backup(&self, own: Uuid, index: Option<&[u8]>) -> Result<BackupPlan> {
+        self.store.look(|change| change.plan_backup(own, index))
+    }
+
+    /// Seals what is new into files in `folder`. `old` are the parts that the plan asked for,
+    /// and where they are. One that could not be loaded can be left out. After an error there
+    /// are no new files.
+    pub fn pack_backup(
+        &self,
+        own: Uuid,
+        index: Option<&[u8]>,
+        old: &[(Uuid, PathBuf)],
+        folder: &Path,
+    ) -> Result<BackupDraft> {
+        self.store.look(|change| change.pack_backup(own, index, old, folder))
+    }
+
+    /// Seals the new index, once the server has every part of the draft. `ids` are the ids
+    /// that it gave to them, in the same order.
+    pub fn seal_backup_index(
+        &self,
+        own: Uuid,
+        draft: BackupDraft,
+        ids: &[Uuid],
+    ) -> Result<SealedIndex> {
+        self.store.look(|change| change.seal_backup_index(own, draft, ids))
+    }
+
+    /// The parts to load, to take everything back in. `code` is what the person typed, or
+    /// `None` for the key that this device has. A wrong code gives [`Error::WrongKey`].
+    pub fn backup_parts(
+        &self,
+        own: Uuid,
+        code: Option<&BackupCode>,
+        index: &[u8],
+    ) -> Result<Vec<BackupPart>> {
+        self.store.look(|change| change.backup_parts(own, code, index))
+    }
+
+    /// Puts everything from one part into the history that is not there, or nothing after an
+    /// error. What the other parts have shows as missing until they were taken in too.
+    pub fn take_backup(
+        &mut self,
+        own: Uuid,
+        code: Option<&BackupCode>,
+        index: &[u8],
+        part: Uuid,
+        sealed: &Path,
+    ) -> Result<TakenBack> {
+        self.change(|change| change.take_backup(own, code, index, part, sealed))
     }
 }
 
@@ -491,6 +643,27 @@ impl Messages {
             );
             self.store.look(|change| Ok(change.db.prepare(&question)?.exists([text])?)).unwrap()
         })
+    }
+
+    /// Seals anything with the key of the backup.
+    pub fn seal_backup_raw(&self, own: Uuid, is_index: bool, text: &str) -> Vec<u8> {
+        self.store.look(|change| change.seal_backup_raw(own, is_index, text)).unwrap()
+    }
+
+    pub fn open_backup_raw(&self, own: Uuid, is_index: bool, sealed: &[u8]) -> String {
+        let text = self.store.look(|change| change.open_backup_raw(own, is_index, sealed));
+        String::from_utf8(text.unwrap()).unwrap()
+    }
+
+    pub fn sha256(&self, bytes: &[u8]) -> Vec<u8> {
+        backup_code::sha256(bytes).unwrap()
+    }
+
+    /// Whether the next thing to send is about the backup, and sealed already.
+    pub fn backup_is_on_its_way(&self, own: Uuid) -> bool {
+        let question = "SELECT 1 FROM outbox WHERE conversation = ?1 AND data IS NOT NULL
+            AND plan LIKE '%\"backup\"%'";
+        self.store.look(|change| Ok(change.db.prepare(question)?.exists([own])?)).unwrap()
     }
 
     /// Takes a key for one of the person's own, without asking them.

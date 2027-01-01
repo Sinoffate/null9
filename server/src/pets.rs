@@ -382,8 +382,13 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
-            machine: crate::health::Machine::real(None, None, None),
+            guests: true,
+            own_login: None,
+            machine: crate::health::Machine::real(None, None, None, None),
+            spare: None,
+            time_zone: "UTC".into(),
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
         };
         let app = App::new(db.clone(), config);
         let who: Vec<_> =

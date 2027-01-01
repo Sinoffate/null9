@@ -86,6 +86,11 @@ The server keeps no separate list of these removals. Being kicked or banned, or 
 each message, and of everyone in a call once a second. So someone counts as let back in
 as soon as they have `connect` again.
 
+Someone without `connect` can be in a call for [one visit](server-api.md#knocking), after
+someone inside let them in. The server decides that, never an app, and asks the same question
+at the same places: before each message, and once a second. A visit ends in the server's memory,
+and from then on the visitor is like anyone else who may not be there, so the keys change.
+
 New keys are not enough on their own. Someone whose app has lost the Null9 server keeps
 talking with the old key, because the call carries on without that server. So as soon as
 the removal is recorded, without waiting for the commit, the server also:
@@ -127,6 +132,9 @@ Strikes last until the call ends, also across new groups. If a moderator removes
 the strikes that came only from their reports are cancelled. Moderators are told who sent the commit
 and who rejected it. Either could be lying, so a strike only takes away the job of
 committing. It does not remove anyone.
+
+[Guests](guests.md) come after everyone else who can commit, and make a new group only when no member is
+there to do it. What a guest reports about a member counts for nothing.
 
 ### Starting a new group during a call
 

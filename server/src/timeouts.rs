@@ -17,6 +17,7 @@ use crate::{
     log::Entry,
     overrides,
     permissions::Permissions,
+    protection::{self, Act},
     role_limits::Limit,
     text,
 };
@@ -157,5 +158,6 @@ async fn require_control(
     let access = overrides::lock(db, server_id, caller).await?;
     access.require(Permissions::TIME_OUT_MEMBERS)?;
     access.require_above_member(db, user_id).await?;
+    protection::require(db, &access, user_id, Act::TimeOut, None).await?;
     Ok(access)
 }

@@ -75,6 +75,13 @@ class BackgroundChannel(private val context: Context, messenger: BinaryMessenger
                 wakeIn(call.arguments<Int>())
                 result.success(null)
             }
+            "call" -> {
+                BackgroundService.setCall(
+                    context,
+                    BackgroundService.Call.valueOf(call.arguments as String),
+                )
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }

@@ -142,14 +142,87 @@ void main() {
     });
   });
 
+  test('sends only the limits to change, and what they were', () async {
+    await api.updateRole(
+      's1',
+      'r1',
+      limits: {'ban_minutes': 60, 'share_fps': null},
+      expectedLimits: {'ban_minutes': null, 'share_fps': 30},
+    );
+    await api.createRole('s1', name: 'new', limits: {'invite_uses': 5});
+    await api.ban('s1', 'u1', minutes: 60);
+    await api.ban('s1', 'u1');
+    expect(requests.map((request) => request.$3), [
+      {
+        'limits': {'ban_minutes': 60, 'share_fps': null},
+        'expected_limits': {'ban_minutes': null, 'share_fps': 30},
+      },
+      {
+        'name': 'new',
+        'permissions': <String>[],
+        'limits': {'invite_uses': 5},
+        'knows_parts': true,
+      },
+      {'reason': '', 'minutes': 60},
+      {'reason': ''},
+    ]);
+  });
+
+  test(
+    'sends always and never with what they were, and tries them first',
+    () async {
+      await api.updateRole(
+        's1',
+        'r1',
+        always: {'speak'},
+        never: {},
+        expectedAlways: {},
+        expectedNever: {'speak'},
+      );
+      expect(requests.single.$3, {
+        'always': ['speak'],
+        'never': <String>[],
+        'expected_always': <String>[],
+        'expected_never': ['speak'],
+      });
+      answer = {
+        'opened_channels': ['c1'],
+        'people': [
+          {
+            'user_id': 'u1',
+            'gained': ['view_channel'],
+            'lost': <String>[],
+          },
+        ],
+        'more_people': true,
+      };
+      final effect = await api.tryRole('s1', 'r1', (
+        permissions: {'speak'},
+        always: {'speak'},
+        never: {'poke'},
+      ));
+      expect(requests.last.$3, {
+        'permissions': ['speak'],
+        'always': ['speak'],
+        'never': ['poke'],
+        'knows_parts': true,
+      });
+      expect(effect.openedChannels, ['c1']);
+      expect(effect.people.single.gained, {'view_channel'});
+      expect(effect.hasMorePeople, isTrue);
+    },
+  );
+
   test('tells taking the color of a role away from keeping it', () async {
     await api.updateRole('s1', 'r1', name: 'new');
     await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));
     await api.updateRole('s1', 'r1', color: (to: null));
+    await api.updateRole('s1', 'r1', isHiddenInList: false);
     expect(requests.map((request) => request.$3), [
       {'name': 'new'},
       {'color': '#00ff7f'},
       {'color': null},
+      {'hidden_in_list': false},
     ]);
   });
 
@@ -178,7 +251,7 @@ void main() {
       'c1',
       const ChannelChange.move('g1', after: (id: null)),
     );
-    await api.moveGroup('s1', 'g1', after: null);
+    await api.saveGroup('s1', 'g1', const GroupChange(after: (id: null)));
     expect(requests[0].$3, {'after': 'c2'});
     expect(requests[1].$3, {'group_id': 'g1', 'after': null});
     expect(requests[2].$2, '/servers/s1/groups/g1');
@@ -249,6 +322,49 @@ void main() {
       'c1': {'view_channel'},
     });
     expect(requests.last.$4, {'role_id': 'r1'});
+    await api.preview(
+      's1',
+      const Subject.role('r1'),
+      heldIn: const Place.group('g1'),
+    );
+    expect(requests.last.$4, {'role_id': 'r1', 'group_id': 'g1'});
+  });
+
+  test('gives and takes roles in one place, after trying it', () async {
+    answer = [
+      {'channel_id': 'c1', 'user_id': 'u1', 'role_id': 'r1'},
+      {'group_id': 'g1', 'user_id': 'u1', 'role_id': 'r1'},
+    ];
+    final held = await api.placeRoles('s1');
+    const inChannel = PlaceRole(
+      Place.channel('c1'),
+      userId: 'u1',
+      roleId: 'r1',
+    );
+    const inGroup = PlaceRole(Place.group('g1'), userId: 'u1', roleId: 'r1');
+    expect(held, const [inChannel, inGroup]);
+    answer = {
+      'opened_channels': <String>[],
+      'people': [
+        {
+          'user_id': 'u1',
+          'gained': ['speak'],
+          'lost': <String>[],
+        },
+      ],
+      'more_people': false,
+    };
+    final effect = await api.tryPlaceRole('s1', inChannel, isGiven: true);
+    expect(effect.people.single.gained, {'speak'});
+    answer = null;
+    await api.setPlaceRole('s1', inChannel, isGiven: true);
+    await api.setPlaceRole('s1', inGroup, isGiven: false);
+    expect(requests, const [
+      ('GET', '/servers/s1/place-roles', null, null),
+      ('PUT', '/channels/c1/members/u1/roles/r1', null, {'dry_run': 'true'}),
+      ('PUT', '/channels/c1/members/u1/roles/r1', null, null),
+      ('DELETE', '/servers/s1/groups/g1/members/u1/roles/r1', null, null),
+    ]);
   });
 
   test('moderates a call', () async {
@@ -262,6 +378,11 @@ void main() {
     await api.setMutedInCall('c1', 'u1', isMuted: true);
     expect(requests.last.$1, 'PUT');
     expect(requests.last.$2, '/channels/c1/call/members/u1/mute');
+    for (final (isStopped, method) in [(true, 'PUT'), (false, 'DELETE')]) {
+      await api.setCameraStopped('c1', 'u1', isStopped: isStopped);
+      expect(requests.last.$1, method);
+      expect(requests.last.$2, '/channels/c1/call/members/u1/camera-stop');
+    }
     await api.setTakenOut('c1', 'u1', isTakenOut: false);
     expect(requests.last.$1, 'DELETE');
     expect(requests.last.$2, '/channels/c1/call/members/u1/removal');

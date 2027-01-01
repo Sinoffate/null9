@@ -24,8 +24,10 @@ CREATE TABLE conversation (
     group_id BLOB NOT NULL,
     -- The last entry of the line that is in this file.
     number INTEGER NOT NULL,
-    -- When the server got that entry.
+    -- When the server got that entry, or the last one of a copy.
     seen_at INTEGER,
+    -- How far a copy from another device goes, if this one was not in the group then.
+    copied_to INTEGER NOT NULL DEFAULT 0,
     -- What the person has read, and what they emptied on this device.
     read INTEGER NOT NULL DEFAULT 0,
     emptied INTEGER NOT NULL DEFAULT 0,
@@ -53,6 +55,14 @@ CREATE TABLE device (
     state TEXT NOT NULL CHECK (state IN ('start', 'unvouched', 'allowed')),
     here INTEGER NOT NULL,
     PRIMARY KEY (conversation, user, key)
+) STRICT;
+
+-- People who had left a conversation or were taken out, and were in it again when this device
+-- came into a new group. The person decides whether they may stay.
+CREATE TABLE returned (
+    conversation BLOB NOT NULL REFERENCES conversation (id) ON DELETE CASCADE,
+    user BLOB NOT NULL,
+    PRIMARY KEY (conversation, user)
 ) STRICT;
 
 -- What the person confirmed by comparing codes. For their own devices this is approval.
@@ -95,7 +105,8 @@ CREATE TABLE message (
     session BLOB,
     key BLOB,
     id BLOB,
-    -- 'text', 'edit', 'delete', 'react' and 'name' are in the interface. 'broken' and 'newer'
+    -- 'text', 'edit', 'delete', 'react', 'name', 'history' and 'backup' are in the interface.
+    -- 'history' keeps its content only on the device that it is for. 'broken' and 'newer'
     -- can't be read, 'erased' was taken away by the server, and 'other' shows nowhere.
     kind TEXT NOT NULL,
     -- The id of the message that this one corrects, deletes or reacts to. That one may still
@@ -129,7 +140,9 @@ CREATE TABLE news (
     by_user BLOB,
     -- User ids, as JSON.
     about TEXT NOT NULL DEFAULT '[]',
-    until INTEGER
+    until INTEGER,
+    -- The first entry that this device doesn't have. `number` is the one behind the last.
+    first INTEGER
 ) STRICT;
 CREATE INDEX news_number ON news (conversation, number);
 

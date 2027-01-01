@@ -86,6 +86,15 @@ WANTED = [
         None,
         "",
     ),
+    (
+        "chakra-petch",
+        "6.0.2",
+        "ee090e2083604af31b25438c6098d318c91a84d5a5cda8978b0b268f0a7f8496",
+        600,
+        "ChakraPetch.ttf",
+        None,
+        "",
+    ),
 ]
 
 # Fonts with every weight in one file, which the packages above only have in pieces. Address

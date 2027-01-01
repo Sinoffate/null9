@@ -35,6 +35,10 @@ class FakeStore implements NotificationSettingsStore {
       _save(settings.value.copyWith(acceptsPokes: on));
 
   @override
+  Future<void> setEventReminders(bool on) =>
+      _save(settings.value.copyWith(eventReminders: on));
+
+  @override
   Future<void> setHideText(bool on) =>
       _save(settings.value.copyWith(hideText: on));
 
@@ -53,6 +57,10 @@ class FakeStore implements NotificationSettingsStore {
   @override
   Future<void> muteChannel(String channelId, bool on) =>
       _save(settings.value.withChannelMuted(channelId, on));
+
+  @override
+  Future<void> followStreams(String userId, bool on) =>
+      _save(settings.value.withStreamFollow(userId, on));
 }
 
 void main() {
@@ -229,8 +237,9 @@ void main() {
     final choices = PhoneNotifications(
       phone: phone,
       device: Settings(FakeSettingsStore()),
-      connect: (_, _) => throw UnimplementedError(),
+      connect: (_, _, {required withStreams}) => throw UnimplementedError(),
       onNotices: (_, _) {},
+      onEvents: (_) {},
       onTurnedOff: () {},
     );
     addTearDown(choices.dispose);

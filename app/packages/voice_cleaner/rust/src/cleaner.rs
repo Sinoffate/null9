@@ -165,6 +165,7 @@ impl Cleaner {
         let result = catch_unwind(AssertUnwindSafe(|| {
             if rests { model.listen(&scaled) } else { model.clean(&scaled, &mut cleaned) }
         }));
+        tidy_processor();
         if !matches!(result, Ok(Ok(()))) || cleaned.iter().any(|sample| !sample.is_finite()) {
             self.set(Status::Failed);
             return;
@@ -193,6 +194,20 @@ impl Cleaner {
 
     fn lock(&self) -> MutexGuard<'_, Work> {
         self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The model can leave something in the upper halves of the processor's wide registers. Until
+/// they are empty, some sums of WebRTC after us on this thread take many times as long.
+fn tidy_processor() {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx") {
+        #[target_feature(enable = "avx")]
+        fn empty() {
+            std::arch::x86_64::_mm256_zeroupper();
+        }
+        // SAFETY: the processor knows AVX, as checked right before.
+        unsafe { empty() };
     }
 }
 
@@ -418,6 +433,57 @@ mod tests {
         assert_eq!(cleaner.status(), Status::TooSlow);
         assert_eq!(after(cleaner, 8000.0, PIECE), [8000.0; PIECE]);
         assert!(cleaner.slowest() >= Duration::from_millis(12));
+    }
+
+    /// Whether the upper halves of the processor's wide registers are empty.
+    #[cfg(target_arch = "x86_64")]
+    fn tidy() -> bool {
+        #[target_feature(enable = "avx")]
+        fn all_registers() -> [[u128; 2]; 16] {
+            let mut all = [[0; 2]; 16];
+            // SAFETY: it writes 16 registers of 32 bytes each, which is the size of `all`.
+            unsafe {
+                std::arch::asm!(
+                    "vmovups [{all}], ymm0",
+                    "vmovups [{all} + 32], ymm1",
+                    "vmovups [{all} + 64], ymm2",
+                    "vmovups [{all} + 96], ymm3",
+                    "vmovups [{all} + 128], ymm4",
+                    "vmovups [{all} + 160], ymm5",
+                    "vmovups [{all} + 192], ymm6",
+                    "vmovups [{all} + 224], ymm7",
+                    "vmovups [{all} + 256], ymm8",
+                    "vmovups [{all} + 288], ymm9",
+                    "vmovups [{all} + 320], ymm10",
+                    "vmovups [{all} + 352], ymm11",
+                    "vmovups [{all} + 384], ymm12",
+                    "vmovups [{all} + 416], ymm13",
+                    "vmovups [{all} + 448], ymm14",
+                    "vmovups [{all} + 480], ymm15",
+                    all = in(reg) &mut all,
+                    options(nostack, preserves_flags),
+                );
+            }
+            all
+        }
+        // SAFETY: the processor knows AVX, as checked right before.
+        !is_x86_feature_detected!("avx")
+            || unsafe { all_registers() }.iter().all(|register| register[1] == 0)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn leaves_the_processor_tidy_for_webrtc() {
+        let cleaner: &'static Cleaner = Box::leak(Box::new(Cleaner::new()));
+        cleaner.start(|| Model::load().map_err(|e| e.to_string()));
+        wait(cleaner);
+        for rests in [false, true] {
+            cleaner.rest(rests);
+            let mut sound = [1000.0; PIECE];
+            cleaner.process(&mut sound);
+            assert!(tidy(), "with rests = {rests}");
+        }
+        assert_eq!(cleaner.status(), Status::Cleaning);
     }
 
     #[test]

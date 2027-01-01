@@ -11,4 +11,7 @@
 // where the desktop does not let apps place their windows, such as under Wayland.
 FlMethodResponse* edge_window_answer(GtkWindow* window, FlMethodCall* call);
 
+// Whether it is such a bar now.
+gboolean edge_window_is_on(GtkWindow* window);
+
 #endif  // RUNNER_EDGE_WINDOW_H_
