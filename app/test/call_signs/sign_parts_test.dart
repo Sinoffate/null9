@@ -9,6 +9,8 @@ import 'package:null9/call_signs/sign_parts.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/profiles/person_picture.dart';
 import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/one_hand.dart';
+import 'package:null9/state/settings.dart';
 
 import '../fake_null9_api.dart';
 import '../interfaces/command_line_test.dart' show run;
@@ -292,6 +294,22 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('The panel for one thumb has both under "More"', (tester) async {
+    it.settings.callThumb = CallThumb.right;
+    await join(tester, size: phone);
+    await tapOn(tester, find.byTooltip('Back'));
+    Finder inPanel(Finder what) =>
+        find.descendant(of: find.byType(OneHandPanel), matching: what);
+    await tapOn(tester, inPanel(find.text('More')));
+    Finder entry(String text) =>
+        find.descendant(of: find.byType(MoreSheet), matching: find.text(text));
+    expect(entry('Be right back'), findsOne);
+    await tapOn(tester, entry('Raise hand'));
+    expect(it.api.log, contains('hand room true'));
+    expect(inPanel(find.text('Your hand is up')), findsOne);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('A phone has both on the page of the call', (tester) async {
     await join(tester, size: phone);

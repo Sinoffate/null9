@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +8,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/voice_sound.dart';
 import '../invites/invite_code.dart';
+import '../move_in/move_in_page.dart';
 import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
 import '../permissions/limits.dart';
@@ -14,6 +17,7 @@ import '../state/session.dart';
 import '../streamer_mode/covered.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import 'call_places.dart';
 import 'parts.dart';
 import 'temporary_channel.dart';
 
@@ -199,24 +203,26 @@ class _InviteMakerState extends State<InviteMaker> {
 }
 
 Future<void> showAddServerDialog(BuildContext context, Session session) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add a server'),
-        scrollable: true,
-        content: SizedBox(
-          width: 420,
-          child: ServerAdder(
-            session: session,
-            onDone: () => Navigator.pop(context),
+    showCallWindow<void>(
+      context,
+      Builder(
+        builder: (context) => AlertDialog(
+          title: const Text('Add a server'),
+          scrollable: true,
+          content: SizedBox(
+            width: 420,
+            child: ServerAdder(
+              session: session,
+              onDone: () => Navigator.pop(context),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
 
@@ -273,6 +279,17 @@ class _ServerAdderState extends State<ServerAdder> {
     await widget.session.acceptInvite(invite.code);
   });
 
+  void _moveIn() {
+    unawaited(
+      showMoveIn(
+        context,
+        widget.session,
+        toNewServer: true,
+        replaces: widget.onDone != null,
+      ),
+    );
+  }
+
   Future<void> _make() => _do(() async {
     final name = _name.text.trim();
     if (name.isEmpty) throw const FormatException('Give the server a name.');
@@ -308,6 +325,12 @@ class _ServerAdderState extends State<ServerAdder> {
           onPressed: _isBusy ? null : _make,
           child: const Text('Make server'),
         ),
+        if (widget.session.triesLater && widget.session.account.knowsMovingIn)
+          TextButton.icon(
+            onPressed: _isBusy ? null : _moveIn,
+            icon: const Icon(Icons.sync),
+            label: const Text('Move in from Discord or TeamSpeak'),
+          ),
       ],
       if (_problem case final problem?) Problem(problem),
     ],

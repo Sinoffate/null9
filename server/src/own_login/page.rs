@@ -119,6 +119,9 @@ pub fn ask(asked: &Asked, value: &str, own_host: &str) -> Response {
         Purpose::StartOver(_) => {
             confirm(format!("Start over with the private messages of the Null9 account {name}?"))
         }
+        Purpose::GiveServer { .. } => {
+            confirm(format!("Give a server of the Null9 account {name} to someone else?"))
+        }
     };
     let words = if words.is_empty() { String::new() } else { format!("<p>{words}</p>\n") };
     let device = match &*asked.device_name {

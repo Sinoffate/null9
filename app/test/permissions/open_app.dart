@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/activity/game_sharing.dart';
+import 'package:null9/control/programs.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
@@ -15,6 +16,7 @@ import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -96,6 +98,8 @@ ServerDetails serverWith({
   bool hasParts = false,
   bool hasTournaments = false,
   bool hasEvents = false,
+  bool hasStreamPlans = false,
+  bool hasFreeTimes = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -107,6 +111,8 @@ ServerDetails serverWith({
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasEvents: hasEvents,
+  hasStreamPlans: hasStreamPlans,
+  hasFreeTimes: hasFreeTimes,
   knowsPlaceRoles: knowsPlaceRoles,
   temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
@@ -213,6 +219,10 @@ class OpenApp {
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
 
+  /// The same.
+  Programs? programs;
+  SoundFiles soundFiles = const SystemSoundFiles();
+
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
@@ -279,6 +289,8 @@ class OpenApp {
       now: now ?? DateTime.now,
       sayHandUp: () => handSounds++,
       games: games,
+      programs: programs,
+      soundFiles: soundFiles,
       plex: plex,
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,

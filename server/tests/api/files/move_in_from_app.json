@@ -1,0 +1,220 @@
+{
+  "from": "teamspeak",
+  "everyone": [
+    "add_reactions",
+    "connect",
+    "make_temporary_channels",
+    "record_calls",
+    "send_messages",
+    "share_screen",
+    "share_sound",
+    "share_themes",
+    "speak",
+    "start_streams",
+    "use_camera",
+    "use_join_sound",
+    "view_channel",
+    "whisper"
+  ],
+  "roles": [
+    {
+      "name": "Server Admin",
+      "permissions": [
+        "arrange_channels",
+        "attach_files",
+        "ban_members",
+        "change_channel_sound",
+        "connect",
+        "create_invites",
+        "delete_channels",
+        "kick_members",
+        "make_channels",
+        "make_temporary_channels",
+        "manage_channels",
+        "manage_messages",
+        "manage_server",
+        "move_members",
+        "poke",
+        "send_messages",
+        "take_out_members",
+        "undo_bans",
+        "view_bans",
+        "view_log"
+      ]
+    },
+    {
+      "name": "Officers",
+      "permissions": [
+        "kick_members",
+        "make_channels"
+      ]
+    },
+    {
+      "name": "Normal",
+      "permissions": [
+        "attach_files",
+        "connect",
+        "make_temporary_channels",
+        "poke",
+        "send_messages"
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "channel": {
+        "name": "Default Channel",
+        "kind": "voice",
+        "topic": "Default Channel has no topic"
+      }
+    },
+    {
+      "spacer": {
+        "style": "heading",
+        "kind": "voice",
+        "text": "Welcome",
+        "align": "center"
+      }
+    },
+    {
+      "spacer": {
+        "style": "line",
+        "kind": "voice"
+      }
+    },
+    {
+      "spacer": {
+        "style": "gap",
+        "kind": "voice"
+      }
+    },
+    {
+      "channel": {
+        "name": "Lobby",
+        "kind": "voice",
+        "topic": "Say hi"
+      }
+    },
+    {
+      "channel": {
+        "name": "Music",
+        "kind": "voice",
+        "sound": {
+          "mode": "music",
+          "kbps": 96
+        }
+      }
+    },
+    {
+      "channel": {
+        "name": "Staff",
+        "kind": "voice",
+        "overrides": [
+          {
+            "to": "everyone",
+            "deny": [
+              "connect",
+              "view_channel"
+            ]
+          },
+          {
+            "to": {
+              "role": 0
+            },
+            "allow": [
+              "connect",
+              "view_channel"
+            ]
+          },
+          {
+            "to": {
+              "role": 1
+            },
+            "allow": [
+              "connect"
+            ]
+          },
+          {
+            "to": {
+              "role": 2
+            },
+            "allow": [
+              "connect",
+              "view_channel"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Games",
+      "overrides": [],
+      "rows": [
+        {
+          "channel": {
+            "name": "Games",
+            "kind": "voice"
+          }
+        },
+        {
+          "channel": {
+            "name": "Raid",
+            "kind": "voice"
+          }
+        },
+        {
+          "channel": {
+            "name": "Raid: Raid 1",
+            "kind": "voice",
+            "overrides": [
+              {
+                "to": "everyone",
+                "deny": [
+                  "connect"
+                ]
+              },
+              {
+                "to": {
+                  "role": 0
+                },
+                "allow": [
+                  "connect"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "channel": {
+            "name": "Raid: Raid 2",
+            "kind": "voice"
+          }
+        },
+        {
+          "channel": {
+            "name": "Chess",
+            "kind": "voice",
+            "overrides": [
+              {
+                "to": "everyone",
+                "deny": [
+                  "speak"
+                ]
+              },
+              {
+                "to": {
+                  "role": 0
+                },
+                "allow": [
+                  "speak"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

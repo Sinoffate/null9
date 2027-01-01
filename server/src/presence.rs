@@ -140,6 +140,10 @@ impl Present {
         self.calls.keys()
     }
 
+    pub fn people_in_call(&self, channel: Uuid) -> impl Iterator<Item = Uuid> {
+        self.calls.get(&channel).into_iter().flat_map(|people| people.keys().copied())
+    }
+
     /// How many are in calls, and how many screens and streams they send.
     pub fn count_in_calls(&self) -> (usize, usize) {
         let mut sending = HashSet::new();
@@ -237,8 +241,8 @@ pub async fn watch(app: App) {
         let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
         tell_private_calls(&app, &calls);
         let online = app.connections.people();
-        if online.is_empty() && app.guests.connections.people().is_empty() {
-            // Nobody to tell, so leave the database alone.
+        if online.is_empty() && app.guests.connections.people().is_empty() && calls.is_empty() {
+            // Nothing to tell, so leave the database alone.
             app.presence.send_replace(Arc::default());
             continue;
         }

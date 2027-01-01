@@ -220,8 +220,7 @@ async fn a_report_about_a_moderator_goes_only_to_those_above(db: PgPool) {
     s.mia.delete(&format!("/servers/{}/members/{}", s.id, s.mia.id)).await.ok(204);
     assert_eq!(s.codes(&s.mo).await, [on_dan]);
     // Someone who becomes the owner can't read the one about them, and it isn't lost.
-    let owner = json!({ "user_id": s.mo.id });
-    s.ann.put(&format!("/servers/{}/owner", s.id), owner).await.ok(204);
+    s.ann.give_server(&s.id, &s.mo.id).await.ok(204);
     assert!(!s.codes(&s.mo).await.contains(&on_mo));
     assert!(host::list(&db).await.unwrap().contains(&on_mo));
 }

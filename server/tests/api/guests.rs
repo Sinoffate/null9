@@ -492,6 +492,33 @@ async fn everyone_sees_who_brought_a_guest_and_older_apps_still_see_someone(db: 
 
 /// Number 2.
 #[sqlx::test]
+async fn a_phone_that_asks_who_is_in_a_call_hears_who_is_a_guest(db: PgPool) {
+    let s = Scene::start(db).await;
+    let gus = s.guest(&s.code().await, "Gus").await;
+    let asks = async || {
+        let mut phone = s.ann.quiet().await;
+        phone.next().await;
+        phone.say(json!({ "calls": { "channels": [s.lounge], "names": true } })).await;
+        phone.next().await["calls"][&s.lounge].take()
+    };
+    let hears = async |wanted: Value| {
+        let wait = async {
+            while asks().await != wanted {
+                sleep(Duration::from_millis(200)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), wait).await.unwrap();
+    };
+    let ann = json!({ "user_id": s.ann.id, "name": "ann" });
+    let guest = json!({ "user_id": gus.client.id, "name": "Gus", "is_guest": true });
+    s.media.set(json!({ (s.lounge.as_str()): [s.anns, gus.device(json!([]))] }));
+    hears(json!({ "count": 2, "people": [ann, guest] })).await;
+    // For a minute, a guest may be there alone.
+    s.media.set(json!({ (s.lounge.as_str()): [gus.device(json!([]))] }));
+    hears(json!({ "count": 1, "people": [guest] })).await;
+}
+
+#[sqlx::test]
 async fn a_guest_hears_nothing_from_outside_the_call(db: PgPool) {
     let s = Scene::start(db).await;
     let bob = s.server.join(&s.ann, &s.id, "bob").await;

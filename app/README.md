@@ -214,8 +214,13 @@ first.
   settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
   that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
   `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
+- `lib/stream_log/` has how one's own streams went. `StreamLog` listens to the stream that runs,
+  `StreamCount` holds who watches until it ends, and only a `StreamSummary` is kept. Nothing in
+  there may be sent or logged.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
+- `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
+  [Moving in](../docs/moving-in.md). It must never log or keep a key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
@@ -266,6 +271,11 @@ first.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
   open. Everything that comes out of the microphone is silence meanwhile. A `GatedMicrophone`
   wakes it by itself. Anything else that opens a microphone has to do so first.
+- `lib/call/even_voices.dart` brings loud and quiet voices closer together, and
+  `lib/call/microphone_trouble.dart` notices a microphone that is too quiet or distorted. Both
+  only count, as [voice settings](../docs/voice-settings.md#even-voices) describes. The second
+  gets its numbers from `packages/voice_cleaner/`, which listens only while `MicrophoneUse`
+  knows of an open microphone.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
@@ -292,6 +302,8 @@ first.
   never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/voice_widgets/` keeps the widget with voice channels on an Android home screen up to date.
+  `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
@@ -454,7 +466,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Seven tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+These tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -472,6 +484,9 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `stream_went_test.dart` streams for a while and looks at what the app says about it afterwards.
+  It needs the same. With `NULL9_TEST_SLOW`, the connection gets slow meanwhile. That names a
+  command that makes the way to the media server slow when it gets `on`, and fast again with `off`.
 - `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
   recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
   nothing else may play meanwhile.
@@ -489,6 +504,23 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
+- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
+  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+  so build it first:
+
+  ```sh
+  flutter build linux --debug -t integration_test/even_voices_test.dart
+  cp -r build/linux/x64/debug/bundle /tmp/talker
+  export NULL9_TEST_PROGRAM=/tmp/talker/null9
+  ```
+
+  The voices start 12 dB apart only if PulseAudio runs without its usual extra modules:
+
+  ```sh
+  pulseaudio --start --exit-idle-time=-1 -n -L module-native-protocol-unix \
+    -L "module-null-sink sink_name=auto_null rate=48000"
+  ```
+
 - `phone_share_test.dart` shares the screen of an Android phone or emulator. Start it with
   `python3 integration_test/phone_share.py <folder for screenshots>`, which also presses what
   a person would. It needs `adb`, the two tokens of `call_test.dart`, a phone set to
