@@ -76,7 +76,9 @@ class DeviceApi extends FakeNull9Api {
   ) async {
     onFile?.call();
     if (!_device.isOnline) throw ApiException.offline;
+    _server.log.add('${_device.sessionId} PUT /files/$fileId/content');
     await super.uploadFile(fileId, size, content);
+    _server.takeFile(fileId, contents[fileId]!);
   }
 
   @override
