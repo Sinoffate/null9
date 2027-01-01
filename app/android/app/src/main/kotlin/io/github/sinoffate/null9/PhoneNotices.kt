@@ -27,6 +27,7 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         val text: String,
         val isPrivate: Boolean,
         val lockedTitle: String?,
+        val lockedText: String,
         val isSilent: Boolean,
         /** The id and the words of each button. */
         val actions: List<Pair<String, String>>,
@@ -69,11 +70,13 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         when (call.method) {
             "show" -> {
                 val id = call.argument<Int>("id")!!
+                val text = call.argument<String>("body")!!
                 shown[id] = Shown(
                     call.argument("title")!!,
-                    call.argument("body")!!,
+                    text,
                     call.argument("isPrivate")!!,
                     call.argument("lockedTitle"),
+                    call.argument("lockedBody") ?: text,
                     call.argument("isSilent")!!,
                     call.argument<List<String>>("actionIds")!!
                         .zip(call.argument<List<String>>("actionLabels")!!),
@@ -119,10 +122,11 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         val locked = isLocked || keyguard.isKeyguardLocked
         val hides = hidesWhenLocked && notice.isPrivate
         if (locked && hides) return manager.notify(id, finish(hidden, id))
+        val text = if (locked) notice.lockedText else notice.text
         val builder = builder(alerts, notice.isSilent)
             .setContentTitle(notice.title)
-            .setContentText(notice.text)
-            .setStyle(Notification.BigTextStyle().bigText(notice.text))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
         if (hides) {
             builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden.build())
         } else {

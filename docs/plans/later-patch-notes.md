@@ -34,6 +34,8 @@ without the switch "Try what comes after 0.5.0", which
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
   time or is called off. You can turn the reminder off for one event, or for all of them in the
   settings under "Notifications".
+- "Tell people in" shows an event in a text channel too, between the messages. Only people who can
+  see its voice channel see it there.
 - While an event runs, "Join voice" takes you to where people meet.
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
@@ -53,6 +55,16 @@ without the switch "Try what comes after 0.5.0", which
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
 
+## Streams
+
+- **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
+  menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
+  disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
+- **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
+  when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
+- This needs an update of the server.
+
 ## Make it yours
 
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
@@ -64,5 +76,7 @@ without the switch "Try what comes after 0.5.0", which
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
   warning comes once, on your computer or your phone.
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
+- The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
+  when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.

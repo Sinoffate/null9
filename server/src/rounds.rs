@@ -20,6 +20,7 @@ use crate::{
     extract::{Json, Path},
     four::{self, Four},
     permissions::Permissions,
+    pick_ban::{self, PickBan},
     quiz::{self, Quiz},
     wheel::{self, NewEntry, ShownWheel, Wheel},
 };
@@ -29,7 +30,8 @@ pub mod games;
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] = &["ready_check", "wheel", "four_in_a_row", "quiz", "bingo"];
+pub const KINDS: &[&str] =
+    &["ready_check", "wheel", "four_in_a_row", "quiz", "bingo", "pick_and_ban"];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
 /// Everything else goes away after this long without a move.
@@ -66,13 +68,14 @@ enum Kind {
     FourInARow(Four),
     Quiz(Quiz),
     Bingo(Bingo),
+    PickAndBan(PickBan),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Ended {
     EveryoneReady,
-    /// All questions of a quiz were asked.
+    /// All questions of a quiz were asked, or all of pick and ban is settled.
     Finished,
     TimeUp,
     /// By someone, or because too few people were left.
@@ -103,6 +106,7 @@ enum ShownKind {
     FourInARow(four::Shown),
     Quiz(quiz::Shown),
     Bingo(bingo::Shown),
+    PickAndBan(pick_ban::Shown),
 }
 
 #[derive(Debug, Serialize)]
@@ -177,19 +181,25 @@ impl Round {
             Kind::FourInARow(four) => ShownKind::FourInARow(four.seen(now)),
             Kind::Quiz(quiz) => ShownKind::Quiz(quiz.seen_by(user_id, now)),
             Kind::Bingo(bingo) => ShownKind::Bingo(bingo.seen_by(user_id, now)),
+            Kind::PickAndBan(game) => ShownKind::PickAndBan(game.seen_by(user_id, now)),
+        };
+        let seconds_left = match &self.kind {
+            // Each step has a time of its own, which the game keeps.
+            Kind::PickAndBan(game) => game.seconds_left(now),
+            _ => self.ends_at.saturating_duration_since(now).as_secs(),
         };
         Shown {
             id: self.id,
             started_by: self.started_by,
             text: self.text.clone(),
-            seconds_left: self.ends_at.saturating_duration_since(now).as_secs(),
+            seconds_left,
             ended: self.ended,
             ended_by: self.ended_by,
             kind,
         }
     }
 
-    /// Notices who came and who left. Answers whether that changed anything.
+    /// Notices who came, who left and what time it is. Answers whether that changed anything.
     fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
         let people = match &mut self.kind {
             Kind::ReadyCheck { people } => people,
@@ -197,6 +207,7 @@ impl Round {
             Kind::FourInARow(four) => return four.follow(here, now),
             Kind::Quiz(quiz) => return quiz.follow(here, now),
             Kind::Bingo(bingo) => return bingo.follow(here, now),
+            Kind::PickAndBan(game) => return game.follow(here, now),
         };
         let before = people.len();
         people.retain(|person, _| here.contains(person));
@@ -242,6 +253,7 @@ impl Round {
             Kind::Quiz(quiz) if quiz.is_finished() => Some(Ended::Finished),
             // Whoever asks was gone for too long.
             Kind::Quiz(quiz) if quiz.is_over() => Some(Ended::Stopped),
+            Kind::PickAndBan(game) => game.is_done().then_some(Ended::Finished),
             _ => (now >= self.ends_at).then_some(Ended::TimeUp),
         }
     }
@@ -829,6 +841,50 @@ mod tests {
         round.kind = Kind::Bingo(bingo);
         assert_eq!(s.people.map(|person| round.may_be_ended_by(person)), [true, true, false]);
         assert_eq!(round.started_by, ann);
+    }
+
+    #[test]
+    fn pick_and_ban_goes_on_by_itself_and_ends_after_the_last_step() {
+        let rounds = Rounds::default();
+        let (channel, start) = (Uuid::new_v4(), Instant::now());
+        let [ann, bob] = [(); 2].map(|()| Uuid::new_v4());
+        let here = HashSet::from([ann, bob]);
+        let at = |second| start + Duration::from_secs(second);
+        let begin = || {
+            let new = serde_json::from_value(serde_json::json!({
+                "names": ["one", "two", "three"],
+                "teams": [
+                    { "people": [ann], "decides": ann },
+                    { "people": [bob], "decides": bob },
+                ],
+                "order": [{ "what": "ban", "team": "begins" }, { "what": "pick", "team": "follows" }],
+                "has_last": true,
+                "step_seconds": 300,
+            }));
+            let people = here.iter().map(|person| (*person, true)).collect();
+            let game = PickBan::start(new.unwrap(), &people, 0, start).unwrap();
+            rounds
+                .start(channel, Round::game(ann, "Ann".into(), Kind::PickAndBan(game), start))
+                .unwrap();
+        };
+        let mut news = rounds.subscribe();
+        begin();
+        rounds.follow(channel, &here, at(304));
+        rounds.follow(channel, &here, at(305));
+        assert_eq!(rounds.lock()[&channel].seen_by(ann, at(315)).seconds_left, 290);
+        // More than ten minutes in all.
+        rounds.follow(channel, &here, at(604));
+        assert_eq!(rounds.lock().len(), 1);
+        rounds.follow(channel, &here, at(605));
+        assert!(rounds.lock().is_empty());
+        let ends: Vec<_> =
+            std::iter::from_fn(|| news.try_recv().ok()).map(|news| news.round.ended).collect();
+        assert_eq!(ends, [None, None, Some(Ended::Finished)]);
+
+        // It ends with the call.
+        begin();
+        rounds.follow(channel, &HashSet::new(), at(1));
+        assert!(rounds.lock().is_empty());
     }
 
     #[test]
