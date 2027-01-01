@@ -6,6 +6,7 @@ import '../../theme/reading.dart';
 import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../screens/call_bar.dart';
+import '../../screens/closed_sign.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../interface_host.dart';
@@ -432,7 +433,9 @@ class _Key extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 2,
         children: [
-          Icon(icon, size: 20, color: ink),
+          isTaken
+              ? TakenIcon(icon, size: 20, colour: ink)
+              : Icon(icon, size: 20, color: ink),
           Text(
             text,
             semanticsLabel: label,
