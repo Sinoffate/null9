@@ -68,6 +68,7 @@ permissions! {
     PIN_MESSAGES = 46, "pin_messages";
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
+    HANDLE_REPORTS = 49, "handle_reports";
     MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
@@ -153,6 +154,7 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
+            | Self::HANDLE_REPORTS.0
             | Self::VIEW_LOG.0
             | Self::MAKE_EVENTS.0,
     );
@@ -246,6 +248,7 @@ impl Rules {
         // These came later and are no part of anything. An app that doesn't know them sends them
         // back as they were, so for these the names do say what the person meant.
         let later = Permissions::POKE
+            | Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS;
@@ -324,7 +327,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 53);
+        assert_eq!(Permissions::ALL.each().count(), 54);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -333,7 +336,8 @@ mod tests {
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
         // Nobody but the owner and administrators has these until someone gives them.
-        let nobody = Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        let nobody =
+            Permissions::HANDLE_REPORTS | Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

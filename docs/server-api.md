@@ -722,7 +722,7 @@ or name of a person.
 | `guest_joined` | `pass_id`, `uses`. `user_id` is who made the pass, and `by_server` is true. Never the name that the guest typed |
 | `guest_pass_ended` | `pass_id`, `uses`, `max_uses`, and the [`reason`](#guests). `user_id` is who made the pass |
 | `guest_muted`, `guest_unmuted` | `pass_id` |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `form_created`, `form_deleted` | `name` |
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
@@ -730,6 +730,8 @@ or name of a person.
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
+| `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
 | `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
@@ -761,6 +763,9 @@ or name of a person.
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
 names of files, themes, sound packs or events, invite codes, internet addresses or devices.
+
+Entries about a report are only shown to someone who can read that report now. The log never
+holds what a report says or who sent it.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
@@ -862,12 +867,14 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
+  someone who doesn't rank below, or from a channel that the person can't see.
 - `make_events` lets someone plan [events](#events), and also change and call off those of others.
   Planning a [stream](#planned-streams) of one's own needs what streaming needs instead.
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
@@ -941,8 +948,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke`, `give_badges`, `make_events` and
-  `invite_guests` belong to none either, but any app can change them.
+  screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
+  `make_events` and `invite_guests` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1350,7 +1357,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+  If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1683,6 +1691,98 @@ In a channel with slow mode, each person can write once every so many seconds.
 - Sending the same `nonce` again after a lost answer still answers `200`.
 - Deleting the message, or leaving and coming back, does not end the wait.
 
+## Reports
+
+Every member can report a message, a file or a person. Moderators work through the reports in
+one list. The most serious ones go past them, to whoever runs the machine.
+
+| Request | Body or query | Needs |
+| --- | --- | --- |
+| `POST /servers/{server}/reports` | See below | Membership |
+| `GET /servers/{server}/reports/sent` | | Membership |
+| `GET /servers/{server}/reports/readers?user_id=` | | Membership |
+| `GET /servers/{server}/reports?closed=&before=` | | `handle_reports`, as everything below |
+| `PUT` or `DELETE /servers/{server}/reports/{code}/taken` | | |
+| `PUT` or `DELETE /servers/{server}/reports/{code}/hidden` | | Also `manage_messages` in the channel |
+| `POST /servers/{server}/reports/{code}/pass-on` | `reason` | |
+| `POST /servers/{server}/reports/{code}/close` | `outcome`, `note`?, `hidden`? | `manage_messages` too if the message is hidden |
+| `POST /servers/{server}/reports/{code}/reopen` | | |
+
+### Sending a report
+
+| Field | What it is |
+| --- | --- |
+| `message_id`, `file_id` or `user_id` | Exactly one of them |
+| `reason` | `spam`, `harassment`, `threats`, `private_information`, `intimate_image`, `harm_to_child` or `other` |
+| `words`? | What the person adds, up to 1,000 characters in 20 lines. Required for `other`, for something said in a call, and for private messages without an `excerpt` |
+| `channel_id`? | With `user_id`: the voice channel where they said something |
+| `from_private_messages`? | With `user_id`: whether it is about their private messages |
+| `excerpt`? | The texts of the private messages by them that the person chose to show, up to 20 with 16,000 characters together |
+
+- The answer has `code`, `kind`, `channel_id`, `reason`, `created_at`, `state`, and `is_new`, which is
+  false if the person already reported this. A code is four letters and digits, drawn at random, so it says nothing about how many reports there are.
+- `state` is `sent`, `taken` once a moderator works on it, or `done`. It never says what came of
+  it. The list under `sent` has the last 100.
+- **The server copies** the text and files of a message at that moment. Editing or deleting it
+  afterwards changes nothing in the report. All reports together can keep half of the space for
+  files, and those for moderators half of that. There is also a limit for the files of one person.
+  Beyond it, a report keeps the name and size of a file, and the file goes with its message.
+- **Repeats.** Reporting the same thing again answers `200` with the first report. When several
+  people report the same thing, it is one report. After an edit, a message is something new. Each
+  file of a message is something of its own.
+- **Private messages** are encrypted, so the server can't check an `excerpt`. Apps must say so to
+  whoever reads it, and must tell the person beforehand that the reader will know who sent it,
+  because only two people have those messages.
+- **For `intimate_image` and `harm_to_child`** the server refuses an `excerpt`, so that nothing is
+  passed around again. Ask for a description instead.
+
+### Who reads it
+
+- `intimate_image`, `harm_to_child` and every report about the server's owner go only to
+  [whoever runs the machine](self-hosting.md#reports-that-only-you-can-read). Nobody in the app
+  ever learns that such a report exists. Only the person who sent it sees it, in their own list.
+- For the others, see `handle_reports` under
+  [Roles and permissions](#roles-and-permissions). The rank that the reported person had then
+  counts as well as today's, so leaving opens nothing. If the person becomes the owner, their
+  open reports go to whoever runs the machine.
+- When a channel is deleted, reports from it stay with the same people if everyone could see the
+  channel. Otherwise only the owner and administrators still see them, as in the log.
+- `readers` says beforehand who reads a report about someone, for the other reasons:
+  `moderators`, only those `above` that person, or the `host`.
+- Moderators never see who reported something, or how many did. A report in the list has the
+  `reasons` and `words` of everyone who sent it, without repeats and without names.
+- A report that someone may not read answers `404`, as one that doesn't exist.
+
+### Handling a report
+
+The list has the newest first, 50 at a time, as `reports` and `has_more`. For the next ones, pass
+the last `code` as `before`. `closed=true` lists the closed ones. `new` counts the open ones that
+nobody has taken, and `people` has the names of everyone mentioned, as in [the log](#the-log).
+
+Apart from what was reported, each has `is_there` (whether the message can still be read in its
+channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `outcome` and
+`note`. Files can be opened only while the message is there.
+
+- **Taking** one tells the others that someone works on it. Only whoever took it can let it go,
+  and for others both requests answer `409`. Nothing else depends on it. Once that person leaves or
+  can no longer read the report, it is free again.
+- **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
+  deleted one. Showing it again brings back the text, files, a
+  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. The author can delete
+  it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
+  `409`.
+- **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
+  hides the message at once, and the report leaves every moderator's list for good. It takes only
+  `handle_reports`, so that such a message goes quickly. Whoever runs the machine sees who did it.
+- **Closing** takes an `outcome`: `acted`, `no_rule_broken` or `not_enough`. If the message is
+  hidden, `hidden` says whether to `delete` or `show` it, and leaving that out answers `409`.
+  The `note` is only for others who can read the report.
+- Everyone who reported it hears once that it was looked at, never with an outcome.
+
+A closed report is erased after 90 days, and one that nobody closed after a year. If someone
+deletes their account, reports about them lose the name, text, files, words and note. Those for
+whoever runs the machine stay whole until their end date.
+
 ## Files
 
 | Request | Body | Needs |
@@ -1705,7 +1805,8 @@ To share a file:
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
-  downloads that are still running.
+  downloads that are still running. A [report](#reports) keeps its copy on the disk, but
+  nobody can download that.
 - A download can ask for part of a file with `Range`, for example to resume.
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
@@ -2686,6 +2787,8 @@ start from now. The server then sends:
 | `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `reports_changed` | A report in `server_id` changed that the person may read. `is_new` is true for one that just came in | Load the list again if it is open. Say that there is a new report |
+| `report_handled` | Something that the person reported in `server_id` was closed | Say so once, without an outcome |
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
@@ -2963,6 +3066,8 @@ nobody else, not even the person themselves:
 | Changes to the game master and the turns by one person | 30, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
+| Reports by one person | 10, then 1 every 5 minutes |
+| Reports by one person with one of the two most serious reasons, counted apart | 10, then 1 every 5 minutes |
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |

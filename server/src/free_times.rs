@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, types::JsonValue};
 use time::{Duration, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
@@ -98,6 +98,11 @@ impl FreeTimes {
     /// Sets `mine` for one person, without the database. See `reactions::seen_by`.
     pub fn seen_by(&mut self, viewer: Uuid) {
         self.mine = self.user_ids.contains(&viewer);
+    }
+
+    /// Everything that whoever asked wrote.
+    pub fn written(&self) -> String {
+        self.title.clone()
     }
 
     /// What an app without this feature shows, because it only knows the text of a message.
@@ -445,6 +450,32 @@ pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
         .bind(message_id)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// What it takes to bring a question back after `remove`, without the answers: those say when
+/// people are free. None for a message without a question.
+pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {
+    let question = sqlx::query_scalar("SELECT to_jsonb(f) FROM free_times f WHERE message_id = $1");
+    Ok(question.bind(message_id).fetch_optional(db).await?)
+}
+
+/// Takes what `put_away` returned. The event may be gone since.
+pub async fn bring_back(
+    db: &mut PgConnection,
+    message_id: Uuid,
+    question: JsonValue,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO free_times (message_id, starts_at, half_hours, ends_at, event_id)
+         SELECT $1, f.starts_at, f.half_hours, f.ends_at,
+             (SELECT id FROM planned_events WHERE id = f.event_id)
+         FROM jsonb_populate_record(NULL::free_times, $2) f",
+    )
+    .bind(message_id)
+    .bind(question)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

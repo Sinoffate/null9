@@ -78,6 +78,9 @@ pub struct Limits {
     table_changes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
+    reports: Bucket<Uuid>,
+    /// Apart from the others, so that nothing stands in the way of a serious one.
+    host_reports: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
     idle: Bucket<Uuid>,
@@ -144,6 +147,8 @@ impl Default for Limits {
             dice: Bucket::new(30.0, 1.0),
             table_changes: Bucket::new(30.0, 1.0),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
+            reports: Bucket::new(10.0, 1.0 / 300.0),
+            host_reports: Bucket::new(10.0, 1.0 / 300.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
             idle: Bucket::new(5.0, 0.1),
@@ -304,6 +309,10 @@ impl Limits {
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
         self.pokes_of_one.take((user, target))?;
         self.pokes.take(user)
+    }
+
+    pub fn report(&self, user: Uuid, is_for_host: bool) -> Result<()> {
+        if is_for_host { self.host_reports.take(user) } else { self.reports.take(user) }
     }
 
     /// Planning or changing an event, which tells the people who come.

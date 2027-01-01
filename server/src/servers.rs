@@ -17,6 +17,7 @@ use crate::{
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
+    reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -423,6 +424,7 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
     tx.commit().await?;
@@ -459,6 +461,7 @@ pub async fn set_owner(
         .bind(new_owner)
         .execute(&mut *db)
         .await?;
+    reports::owner_changed(db, id, new_owner).await?;
     Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
     events::emit(db, id, Event::ServerUpdated).await?;
     events::emit(db, id, Event::AccessChanged).await?;
