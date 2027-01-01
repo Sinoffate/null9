@@ -4,18 +4,6 @@ const mostNames = 200;
 /// In one name.
 const mostLetters = 60;
 
-/// The names in [text], one on each line. One that is there already, whatever its capitals,
-/// is left out.
-List<String> namesIn(String text) {
-  final seen = <String>{};
-  return [
-    for (final line in text.split(RegExp(r'[\r\n]+')))
-      if (line.trim() case final name
-          when name.isNotEmpty && seen.add(name.toLowerCase()))
-        name,
-  ];
-}
-
 /// Why the server would not take [names]. Null if it would.
 String? problemWithNames(List<String> names) {
   for (final name in names) {
