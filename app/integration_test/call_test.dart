@@ -790,6 +790,165 @@ void main() {
     expect(sent.fold(0, (sum, now) => sum + now.packets), lessThan(40));
   });
 
+  group('when the phone rings,', () {
+    /// How many packets of a's voice leave in a second.
+    Future<int> sentInOneSecond() async => (await _voiceSent(
+      a,
+      const Duration(seconds: 1),
+    )).fold<int>(0, (sum, now) => sum + now.packets);
+
+    /// Whether b's sound is played to a.
+    bool hears() => a
+        .room!
+        .remoteParticipants
+        .values
+        .single
+        .audioTrackPublications
+        .single
+        .track!
+        .mediaStreamTrack
+        .enabled;
+
+    Future<void> ring() async {
+      a.makeWay();
+      expect(a.state.value.phone.isBusy, isTrue);
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      expect(a.microphone!.mediaStreamTrack.enabled, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(await sentInOneSecond(), lessThan(12));
+      await _until('b sees a muted', () => b.other!.isMuted);
+    }
+
+    testWidgets('the microphone closes and stays closed', (tester) async {
+      await bothJoin();
+      await _until('a hears b', hears);
+      await ring();
+      expect(a.state.value.isDeafened, isTrue);
+      // Nothing opens anything before the phone is free.
+      await a.setMuted(false);
+      await a.setDeafened(false);
+      await a.setMicrophoneOpen(true);
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      expect(a.state.value.isDeafened, isTrue);
+      expect(hears(), isFalse);
+
+      final clock = Stopwatch()..start();
+      await a.endWay();
+      expect(a.state.value.isDeafened, isFalse);
+      await _until('a hears b again', hears);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 2)));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(a.state.value.isMuted, isTrue);
+      expect(await sentInOneSecond(), lessThan(12));
+    });
+
+    testWidgets('"Unmute" opens it, and ends the sentence', (tester) async {
+      await bothJoin();
+      await ring();
+      await a.endWay();
+      expect(a.state.value.phone.microphone, PhoneMicrophone.closed);
+      // That says nothing about the microphone.
+      await a.setDeafened(true);
+      await a.setDeafened(false);
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.state.value.phone.microphone, PhoneMicrophone.closed);
+      await a.setMuted(false);
+      expect(a.state.value.phone.microphone, PhoneMicrophone.asItWas);
+      await _until('b hears a again', () => b.other!.isTalking);
+    });
+
+    testWidgets('it opens by itself only after its sound', (tester) async {
+      await bothJoin();
+      await ring();
+      final sign = Completer<void>();
+      final ending = a.endWay(opensAfter: () => sign.future);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(a.state.value.isMuted, isTrue);
+      sign.complete();
+      await ending;
+      expect(a.state.value.isMuted, isFalse);
+      expect(a.state.value.phone.microphone, PhoneMicrophone.openAgain);
+      await _until('b hears a again', () => b.other!.isTalking);
+    });
+
+    testWidgets('it never opens one that was closed before', (tester) async {
+      await bothJoin();
+      await a.setMuted(true);
+      await ring();
+      await a.endWay(opensAfter: () async => fail('It has to stay closed.'));
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.state.value.phone.microphone, PhoneMicrophone.asItWas);
+    });
+
+    testWidgets('nor for someone who was deafened', (tester) async {
+      await bothJoin();
+      await a.setDeafened(true);
+      await ring();
+      await a.endWay(opensAfter: () async => fail('It has to stay closed.'));
+      expect(a.state.value.isDeafened, isTrue);
+      expect(a.state.value.isMuted, isTrue);
+    });
+
+    testWidgets('nor when the app is not sure', (tester) async {
+      await bothJoin();
+      for (final change in <Future<void> Function()>[
+        // A moderator muted them, or ended that.
+        () => a.setMuted(true),
+        // Another microphone.
+        () async => a.useMicrophone((await a.microphones()).first),
+      ]) {
+        await ring();
+        await change();
+        await a.endWay(opensAfter: () async => fail('It has to stay closed.'));
+        expect(a.state.value.isMuted, isTrue);
+        await a.setMuted(false);
+        await _until('b hears a again', () => b.other!.isTalking);
+      }
+    });
+
+    testWidgets('nor when they mute themselves during its sound', (
+      tester,
+    ) async {
+      await bothJoin();
+      await ring();
+      await a.endWay(opensAfter: () => a.setMuted(true));
+      expect(a.state.value.isMuted, isTrue);
+      await a.setMuted(false);
+      await ring();
+      // The phone rings once more.
+      await a.endWay(opensAfter: () async => a.makeWay());
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.state.value.phone.isBusy, isTrue);
+    });
+
+    testWidgets('nor after a moderator took it away', (tester) async {
+      await bothJoin();
+      await ring();
+      await _allow(a, const []);
+      await _until('a may not speak', () => !a.state.value.maySpeak);
+      await _allow(a, const ['MICROPHONE']);
+      await _until('a may speak', () => a.state.value.maySpeak);
+      await a.endWay(opensAfter: () async => fail('It has to stay closed.'));
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.state.value.phone.microphone, PhoneMicrophone.asItWas);
+    }, skip: _admin.isEmpty);
+
+    testWidgets('a call that is being joined begins closed', (tester) async {
+      await b.join(_access(1));
+      final joining = a.join(_access(0));
+      a.makeWay();
+      expect(a.state.value.isMuted, isTrue);
+      await joining;
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      expect(a.state.value.isDeafened, isTrue);
+      await a.endWay();
+      expect(a.state.value.isDeafened, isFalse);
+      expect(a.state.value.phone.microphone, PhoneMicrophone.closed);
+      await a.leave();
+      expect(a.state.value.phone, const PhoneBreak());
+    });
+  });
+
   testWidgets('lost voice is sent again, both ways', (tester) async {
     await bothJoin();
     final nack = RegExp(r'^a=rtcp-fb:111 nack\r?$', multiLine: true);

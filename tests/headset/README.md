@@ -118,6 +118,8 @@ running emulator that has Bluetooth, and the built app:
 ```sh
 tests/headset/android/build.sh out
 python3 -I tests/headset/android/on_emulator.py out/headset-trial.apk
+# How soon Android says that the phone rings, and that it is free again.
+python3 tests/headset/android/phone_on_emulator.py out/headset-trial.apk
 # Made-up Bluetooth headphones. Needs the packages in requirements.txt.
 python3 tests/headset/android/bluetooth_on_emulator.py
 ```

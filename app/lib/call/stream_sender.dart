@@ -101,6 +101,7 @@ class StreamSender implements Streaming {
       height: height,
       maxKbps: maxKbps,
     ))..wantsSound = withSound;
+    _isHeld = false;
     _refresh();
     try {
       await _watching.prepare();
@@ -617,12 +618,21 @@ class StreamSender implements Streaming {
     }
   }
 
+  /// Whether nothing of the screen may go out now. See [CallService.makeWay].
+  bool get isHeld => _isHeld;
+  var _isHeld = false;
+  set isHeld(bool isHeld) {
+    if (isHeld == _isHeld) return;
+    _isHeld = isHeld;
+    _refresh();
+  }
+
   /// Opens or closes the picture as its keys and its encryption say, then updates [state].
   void _refresh() {
     final stream = _now;
     if (stream == null) return;
     final isOut = stream.part?.isEncrypted ?? stream.mayShow;
-    stream.track?.mediaStreamTrack.enabled = isOut;
+    stream.track?.mediaStreamTrack.enabled = isOut && !_isHeld;
     stream.sound?.check();
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
@@ -644,6 +654,7 @@ class StreamSender implements Streaming {
           ? stream.sound != null
           : stream.wantsSound && isLive,
       soundNotice: stream.soundNotice,
+      isHeld: _isHeld,
     );
   }
 }

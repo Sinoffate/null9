@@ -15,6 +15,11 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **A phone call comes first.** When your Android phone rings during a call, Null9 mutes you, goes
+  quiet, turns your camera off and covers your shared screen. Afterwards you hear the call again and
+  stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this
+  off, or let Null9 unmute you afterwards. If your phone rings silently, this may start only once you
+  answer.
 
 ## Chat
 

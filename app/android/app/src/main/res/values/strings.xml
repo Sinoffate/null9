@@ -5,6 +5,9 @@
     <string name="call_title">You are in a call</string>
     <string name="call_open">Your microphone is open</string>
     <string name="call_muted">You are muted</string>
+    <string name="call_phone_busy">Your phone is in use. Nobody here hears you.</string>
+    <string name="call_muted_by_phone">You are muted since your phone rang</string>
+    <string name="call_show">Open</string>
     <string name="viewers_title">Viewers hear you</string>
     <string name="messages">Messages</string>
     <string name="new_message">New message</string>

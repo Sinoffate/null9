@@ -16,6 +16,7 @@ import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
 import '../headset/headset_buttons.dart';
+import '../phone_call/making_way.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
@@ -47,6 +48,7 @@ class AppModel extends ChangeNotifier {
     required this.settings,
     this.hotkeys,
     this.headset,
+    this.makingWay,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.voiceOutput,
@@ -89,6 +91,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't ask for the buttons of headsets.
   final HeadsetButtons? headset;
+
+  /// Null on a computer.
+  final MakingWay? makingWay;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;
