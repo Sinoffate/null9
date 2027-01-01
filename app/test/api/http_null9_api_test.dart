@@ -1889,6 +1889,50 @@ void main() {
     expect(requests.last.$2, '/api/v1/health/history');
   });
 
+  test('says how long slow mode still lasts', () async {
+    answer = (request, _) => reply(request, 429, {
+      'error': {
+        'code': 'slow_mode',
+        'message': 'You can write again in 12 seconds.',
+        'wait_seconds': 12,
+      },
+    });
+    await expectLater(
+      api.about(),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.problem, 'problem', ApiProblem.slowMode)
+            .having((e) => e.waitSeconds, 'waitSeconds', 12)
+            .having((e) => e.isPassing, 'isPassing', isFalse),
+      ),
+    );
+  });
+
+  test('reads the slow mode of a channel, unless the server is older', () {
+    const channel = {
+      'id': 'c1',
+      'name': 'netcode',
+      'kind': 'text',
+      'topic': '',
+      'group_id': null,
+      'follows_group': false,
+      'read_seq': 0,
+      'unread': 0,
+      'mentions': 0,
+      'permissions': <String>[],
+    };
+    expect(Channel.fromJson(channel).slowModeSeconds, isNull);
+    final slow = Channel.fromJson({
+      ...channel,
+      'slow_mode_seconds': 30,
+      'slow_mode_wait': 12,
+    }).withRead();
+    expect((slow.slowModeSeconds, slow.slowModeWait), (30, 12));
+    expect(const ChannelChange(slowModeSeconds: 0).toJson(), {
+      'slow_mode_seconds': 0,
+    });
+  });
+
   test('reads the version of a server, unless it is too old to tell', () async {
     api.token = 'secret';
     answer = (request, _) =>
