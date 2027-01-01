@@ -459,11 +459,12 @@ impl Client {
             format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
         let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
         request.headers_mut().insert("authorization", header);
-        Live(connect_async(request).await.unwrap().0)
+        Live(connect_async(request).await.unwrap().0, Instant::now())
     }
 }
 
-pub struct Live(WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>);
+/// With when it began.
+pub struct Live(WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>, Instant);
 
 impl Live {
     pub async fn say(&mut self, message: Value) {
@@ -544,6 +545,9 @@ impl Live {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {
+            // Other messages and pings can go on forever while a test waits for one that never
+            // comes. No test takes nearly as long as this.
+            assert!(self.1.elapsed().as_secs() < 300, "waited in vain");
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
             match frame {
                 Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),
