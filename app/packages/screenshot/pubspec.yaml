@@ -1,0 +1,17 @@
+name: screenshot
+description: Takes a picture of the screen, cuts a part out, and covers parts so that nothing of them is left.
+publish_to: 'none'
+
+version: 0.6.0
+
+environment:
+  sdk: ^3.14.4
+
+resolution: workspace
+
+dependencies:
+  dbus: 0.8.1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.30.0

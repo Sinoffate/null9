@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../call/call_service.dart';
 import 'settings.dart';
 
@@ -13,11 +15,20 @@ extension SoundboardVolume on Settings {
   set soundboardVolume(double volume) => setChoice(_name, volume);
 }
 
+/// How loud everyone is during a game, as a part of what each person has.
+extension EveryoneVolume on Settings {
+  static const _name = 'games.everyone';
+
+  /// 1 unless [CallVolumes.forNow] says otherwise.
+  double get everyoneVolume =>
+      (choice<num>(_name)?.toDouble() ?? 1).clamp(0, 1);
+}
+
 /// How loud each person and all soundboards are on this device, in every call.
 class CallVolumes {
   CallVolumes(this._calls, this._settings) {
     _calls.state.addListener(_apply);
-    _settings.addListener(_applySoundboards);
+    _settings.addListener(_onSettings);
     _apply();
     _applySoundboards();
   }
@@ -28,7 +39,7 @@ class CallVolumes {
   final CallService _calls;
   final Settings _settings;
 
-  /// What was chosen since the app started, by user id.
+  /// What was chosen and not kept yet, by user id.
   final Map<String, double> _chosen = {};
 
   static const _prefix = 'volume.';
@@ -37,9 +48,26 @@ class CallVolumes {
   /// Removes what was kept about everyone.
   static void forget(Settings settings) => settings.dropChoices(_prefix);
 
+  /// These volumes as [Settings.choicesForNow]. [people] are by user id, and [everyone]
+  /// comes on top of what each person has. Null leaves a volume as it is.
+  static Map<String, Object> forNow({
+    Map<String, double> people = const {},
+    double? everyone,
+    double? soundboards,
+  }) => {
+    for (final MapEntry(:key, :value) in people.entries) _name(key): value,
+    EveryoneVolume._name: ?everyone,
+    SoundboardVolume._name: ?soundboards,
+  };
+
+  /// What the person chose for someone. [EveryoneVolume] comes on top.
   double of(String userId) =>
       _chosen[userId] ??
       (_settings.choice<num>(_name(userId))?.toDouble() ?? 1).clamp(0, loudest);
+
+  /// What a game makes of every volume now. It can change with [changes].
+  double get everyone => _settings.everyoneVolume;
+  Listenable get changes => _settings;
 
   /// Changes it for now, such as while a slider moves.
   void change(String userId, double volume) {
@@ -50,16 +78,23 @@ class CallVolumes {
   /// Keeps it for later calls too.
   void keep(String userId) {
     final volume = of(userId);
+    _chosen.remove(userId);
     _settings.setChoice(_name(userId), volume == 1 ? null : volume);
   }
 
   /// Someone can be in the call with two devices, and can come back later.
   void _apply() {
+    final everyone = _settings.everyoneVolume;
     for (final person in _calls.state.value.people) {
-      final volume = of(person.userId);
+      final volume = of(person.userId) * everyone;
       if (person.isMe || person.volume == volume) continue;
       unawaited(_calls.setVolume(person, volume));
     }
+  }
+
+  void _onSettings() {
+    _apply();
+    _applySoundboards();
   }
 
   double? _soundboards;
@@ -73,6 +108,6 @@ class CallVolumes {
 
   void dispose() {
     _calls.state.removeListener(_apply);
-    _settings.removeListener(_applySoundboards);
+    _settings.removeListener(_onSettings);
   }
 }

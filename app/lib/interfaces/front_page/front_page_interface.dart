@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../app_interface.dart';
 import 'front_page_view.dart';
 import 'paper.dart';
@@ -20,6 +21,7 @@ final frontPageInterface = AppInterface(
   ),
   pages: Paper.pages.of,
   dayAndNight: 'a morning and an evening paper',
+  trim: paperTrim,
   fonts: const [headlineFont, labelFont],
 );
 

@@ -68,7 +68,9 @@ class _CallerMenuState extends State<CallerMenu> {
       call: widget.channel,
       controller: _controller,
       before: [
-        if (widget.session.seesConnections)
+        // It is about the server on screen.
+        if (widget.session.seesConnections &&
+            widget.session.channelHere(widget.channel.id) != null)
           PersonConnection(
             session: widget.session,
             channelId: widget.channel.id,
@@ -78,7 +80,7 @@ class _CallerMenuState extends State<CallerMenu> {
         PersonVolume(
           volumes: widget.volumes,
           userId: widget.userId,
-          name: widget.session.nameOf(widget.userId),
+          name: widget.session.nameIn(widget.channel.id, widget.userId),
         ),
       ],
       child: widget.child,
@@ -197,6 +199,22 @@ class _PersonVolumeState extends State<PersonVolume> {
                   icon: const Icon(Icons.restart_alt),
                 ),
               ],
+            ),
+            ListenableBuilder(
+              listenable: widget.volumes.changes,
+              builder: (context, _) => switch (widget.volumes.everyone) {
+                1 => const SizedBox.shrink(),
+                final everyone => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    everyone == 0
+                        ? 'The game that runs turns everyone off.'
+                        : 'The game that runs turns everyone down to '
+                              '${_inWords(everyone)}.',
+                    style: style,
+                  ),
+                ),
+              },
             ),
           ],
         ),

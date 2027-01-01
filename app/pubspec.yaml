@@ -11,8 +11,11 @@ workspace:
   - packages/global_keys
   - packages/call_recorder
   - packages/soundboard
+  - packages/speech
   - packages/voice_cleaner
+  - packages/voice_effects
   - packages/voice_messages
+  - packages/screenshot
 
 dependencies:
   flutter:
@@ -35,8 +38,12 @@ dependencies:
     path: packages/call_recorder
   soundboard:
     path: packages/soundboard
+  speech:
+    path: packages/speech
   voice_cleaner:
     path: packages/voice_cleaner
+  screenshot:
+    path: packages/screenshot
   voice_messages:
     path: packages/voice_messages
   connectivity_plus_platform_interface: 2.1.0
@@ -64,10 +71,15 @@ flutter:
     - licenses/rust.txt
     # WebRTC and the parts inside it. A test checks its version.
     - licenses/webrtc.txt
-    # Only says how to get the notice. scripts/opus_notice.sh replaces it before a build.
+    # These only say how to get the notices. scripts/opus_notice.sh replaces them before a build.
     - licenses/opus.txt
+    - licenses/seccompiler.txt
     # The description of NVIDIA's encoder, which the Windows share part is built with.
     - licenses/nvenc.txt
+    # The voice in the Linux app.
+    - licenses/flite.txt
+    # What reads the words in pictures, in the apps for Windows and Linux.
+    - licenses/tesseract.txt
 
   assets:
     # The patch notes shown in the app.
@@ -76,6 +88,10 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
+    # The font for people who choose it, read only then. Its licence asks for unchanged files.
+    - fonts/OpenDyslexic-Regular.otf
+    - fonts/OpenDyslexic-Bold.otf
+    - fonts/OFL-OpenDyslexic.txt
     # Fonts of single interfaces, which the app reads only when one is shown.
     - fonts/Limelight.ttf
     - fonts/OFL-Limelight.txt
@@ -101,6 +117,8 @@ flutter:
     - fonts/OFL-DotGothic16.txt
     - fonts/ZenOldMincho-Medium.ttf
     - fonts/OFL-ZenOldMincho.txt
+    - fonts/ChakraPetch.ttf
+    - fonts/OFL-ChakraPetch.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

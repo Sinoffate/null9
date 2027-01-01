@@ -307,6 +307,12 @@ pub async fn is_usable(db: &mut PgConnection, server_id: Uuid, id: Uuid) -> Resu
     Ok(sqlx::query_scalar(query).bind(id).bind(server_id).fetch_one(db).await?)
 }
 
+/// The name of an emoji that people can use on this server now.
+pub async fn name_of(db: &mut PgConnection, server_id: Uuid, id: Uuid) -> Result<Option<String>> {
+    let query = "SELECT name FROM emoji WHERE id = $1 AND server_id = $2 AND image IS NOT NULL";
+    Ok(sqlx::query_scalar(query).bind(id).bind(server_id).fetch_optional(db).await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

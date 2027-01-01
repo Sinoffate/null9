@@ -1,37 +1,37 @@
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../game_settings/game_settings_section.dart';
+import '../game_settings/game_switcher.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'activity_text.dart';
-import 'game_activity.dart';
 import 'game_sharing.dart';
 import 'installed_games.dart';
+import 'pick_program.dart';
 
-/// Whether others see which game the person plays, and for which games.
+/// Whether others see which game the person plays, and for which games. Below that, the
+/// settings for each game.
 class ActivityPage extends StatelessWidget {
   const ActivityPage({
     super.key,
     required this.games,
-    this.pickProgram = _pick,
+    this.switcher,
+    this.pickProgram,
   });
 
   final GameSharing games;
 
-  /// Answers with the path of a program, or null if the person closed the window.
-  final Future<String?> Function() pickProgram;
-
-  static Future<String?> _pick() async =>
-      (await openFile(confirmButtonText: 'Choose this game'))?.path;
+  /// Null until the person sees what comes after 0.5.0.
+  final GameSwitcher? switcher;
+  final PickProgram? pickProgram;
 
   Future<void> _add(BuildContext context) async {
-    final path = await pickProgram();
-    if (path == null || !context.mounted) return;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _NameDialog(path: path),
+    final game = await pickProgramAsGame(
+      context,
+      label: 'Name that others see',
+      pickProgram: pickProgram,
     );
-    if (name != null) games.add(name, path);
+    if (game != null) games.add(game.name, game.program!);
   }
 
   @override
@@ -60,6 +60,7 @@ class ActivityPage extends StatelessWidget {
             slivers: [
               SliverList.list(
                 children: [
+                  if (switcher != null) const PageHeading('What others see'),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show others which game you play'),
@@ -115,6 +116,10 @@ class ActivityPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
+                    if (found != null && found.length > 1) ...[
+                      _AllGamesRow(games: games, count: found.length),
+                      const Divider(),
+                    ],
                   ],
                 ],
               ),
@@ -124,10 +129,42 @@ class ActivityPage extends StatelessWidget {
                   itemBuilder: (_, index) =>
                       _GameRow(games: games, game: found[index]),
                 ),
+              if (switcher case final switcher?)
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 40),
+                      GameSettingsSection(games: switcher),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Turns every game in the list on or off at once.
+class _AllGamesRow extends StatelessWidget {
+  const _AllGamesRow({required this.games, required this.count});
+
+  final GameSharing games;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final picked = games.pickedCount;
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('All games'),
+      subtitle: Text(
+        '$picked of $count are on. Games you install later start off.',
+      ),
+      value: picked == count,
+      onChanged: (areOn) => games.setAllPicked(arePicked: areOn),
     );
   }
 }
@@ -155,59 +192,6 @@ class _GameRow extends StatelessWidget {
           onPressed: () => games.remove(game),
           icon: const Icon(Icons.close),
         ),
-    ],
-  );
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.path});
-
-  final String path;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final _name = TextEditingController(
-    text: widget.path
-        .split(RegExp(r'[/\\]'))
-        .last
-        .replaceFirst(RegExp(r'\.exe$', caseSensitive: false), ''),
-  );
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _done() {
-    if (tidyLine(_name.text) case final name?) Navigator.pop(context, name);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('What is this game called?'),
-    content: SizedBox(
-      width: 360,
-      child: TextField(
-        controller: _name,
-        autofocus: true,
-        maxLength: 128,
-        decoration: const InputDecoration(
-          labelText: 'Name that others see',
-          counterText: '',
-        ),
-        onSubmitted: (_) => _done(),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _done, child: const Text('Add')),
     ],
   );
 }

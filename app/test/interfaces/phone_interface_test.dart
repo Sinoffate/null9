@@ -5,6 +5,7 @@ import 'package:null9/call/watching.dart';
 import 'package:null9/interfaces/edge_strip.dart';
 import 'package:null9/interfaces/front_page/paper.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/arcade/arcade_interface.dart';
 import 'package:null9/interfaces/grim/choir.dart';
 import 'package:null9/interfaces/grim/grim_state.dart';
 import 'package:null9/interfaces/grim/hatch.dart';
@@ -27,6 +28,7 @@ import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/screens/watching_view.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 
 import '../permissions/open_app.dart';
 import 'scene_app.dart';
@@ -44,7 +46,10 @@ const _sizes = [
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(
-    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+    () => Future.wait([
+      Reading.loadFont(),
+      for (final font in SceneFont.values) font.load(),
+    ]),
   );
 
   final normalView = button('Normal view');
@@ -357,6 +362,100 @@ void main() {
         findsOne,
       );
       expect(it.session.callChannel, isNull);
+    });
+  });
+
+  group('The arcade hall on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('arcade'));
+
+    testWidgets('joins only from "Join"', (tester) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {'mako': {}},
+      });
+      await tester.tap(find.byType(CallerFigure).first);
+      await tester.pumpAndSettle();
+      expect(it.session.callChannel, isNull);
+      // Closes the menu of this person.
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Join').first);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    testWidgets('says who records at a machine before joining it', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {
+          'mako': {'recording': true},
+        },
+      });
+      expect(
+        find
+            .textContaining(
+              'Mako is recording this call. You join muted.',
+              findRichText: true,
+            )
+            .hitTestable(),
+        findsOne,
+      );
+      expect(it.session.callChannel, isNull);
+    });
+
+    for (final size in [phone, const Size(360, 600)]) {
+      testWidgets('gives a shared screen the usual buttons at $size', (
+        tester,
+      ) async {
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {
+          'mako': {
+            'sharing_screen': true,
+            'watch_groups': ['group'],
+          },
+        });
+        it.calls.watching.state.value = const WatchState(
+          watched: [
+            WatchedShare(
+              id: 1,
+              channelId: 'Workshop',
+              userId: 'mako',
+              name: 'Mako',
+              phase: WatchPhase.watching,
+              hasPicture: true,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Full screen').hitTestable(), findsOne);
+        expect(find.byTooltip('Stop watching Mako').hitTestable(), findsOne);
+      });
+    }
+
+    testWidgets('shows names and signs when it is held sideways', (
+      tester,
+    ) async {
+      await it.open(tester, size: const Size(844, 390));
+      await it.joinWorkshop(tester, {
+        'mako': {'recording': true},
+        'tess': {},
+      });
+      final floor = tester.getRect(find.byType(ArcadeInterface)).bottom;
+      for (final sign in [
+        find.descendant(
+          of: find.byType(ArcadeInterface),
+          matching: find.text('Mako'),
+        ),
+        find.descendant(
+          of: find.byType(CallerFigure),
+          matching: find.byIcon(recordingIcon),
+        ),
+      ]) {
+        expect(sign.hitTestable(), findsOne);
+        expect(tester.getRect(sign).bottom, lessThanOrEqualTo(floor));
+      }
     });
   });
 

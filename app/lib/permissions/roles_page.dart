@@ -4,13 +4,18 @@ import '../api/null9_api.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'limit_fields.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
 import 'permission_search.dart';
 import 'ranks.dart';
+import 'role_change.dart';
 import 'role_colour.dart';
+import 'role_in_list.dart';
+import 'role_says.dart';
 
 /// The roles of a server, and what one of them allows everywhere.
 class RolesPage extends StatelessWidget {
@@ -151,8 +156,10 @@ class _RoleEditorState extends State<_RoleEditor> {
 
   /// Only what the person changed, so that a change by someone else in the
   /// meantime is not undone.
-  final Map<String, bool> _changes = {};
+  final Map<String, RoleSays> _changes = {};
+  final Map<RoleLimit, int?> _limits = {};
   ({Color? to})? _newColour;
+  bool? _newHidden;
   bool _isBusy = false;
 
   /// The rows whose parts are shown.
@@ -175,46 +182,104 @@ class _RoleEditorState extends State<_RoleEditor> {
     super.dispose();
   }
 
-  bool _has(String permission) =>
-      _changes[permission] ?? _role.permissions.contains(permission);
+  RoleSays _says(String permission) =>
+      _changes[permission] ?? _role.says(permission);
+
+  bool _has(String permission) => _says(permission).isAllowed;
+
+  /// Whether roles can say always and never on this server.
+  bool get _knowsFirm => _role.never != null;
+
+  bool get _isAdministrator =>
+      _session.server!.permissions.contains('administrator');
+
+  int? _limit(RoleLimit limit) =>
+      _limits.containsKey(limit) ? _limits[limit] : _role.limits[limit.id];
 
   Color? get _colour => switch (_newColour) {
     (:final to) => to,
     null => _role.color,
   };
 
+  bool? get _isHidden => _newHidden ?? _role.isHiddenInList;
+
   bool get _isChanged =>
       _name.text.trim() != _role.name ||
       _colour != _role.color ||
+      _isHidden != _role.isHiddenInList ||
       _changes.entries.any(
-        (change) => change.value != _role.permissions.contains(change.key),
-      );
+        (change) => change.value != _role.says(change.key),
+      ) ||
+      _limits.entries.any((entry) => entry.value != _role.limits[entry.key.id]);
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isBusy = true);
     final name = _name.text.trim();
     // The page follows changes by others, so this may be newer than when it opened.
-    final loaded = _role.permissions;
+    final loaded = _role;
+    final changes = {
+      for (final MapEntry(:key, :value) in _changes.entries)
+        if (value != loaded.says(key)) key: value,
+    };
+    // Also what this app has no words for, as it was.
+    Set<String> among(Set<String> old, bool Function(RoleSays says) test) => {
+      for (final permission in old)
+        if (!changes.containsKey(permission)) permission,
+      for (final MapEntry(:key, :value) in changes.entries)
+        if (test(value)) key,
+    };
+    final RoleRules rules = (
+      permissions: among(loaded.permissions, (says) => says.isAllowed),
+      always: among(loaded.always, (says) => says == RoleSays.always),
+      never: among(loaded.never ?? const {}, (says) => says == RoleSays.never),
+    );
+    final isConfirmed = await confirmRoleChange(
+      context,
+      _session,
+      opensAll: changes['view_channel'] == RoleSays.always,
+      forbids: changes.values.contains(RoleSays.never),
+      attempt: () => _session.api.permissions.tryRole(
+        _session.serverId!,
+        loaded.id,
+        rules,
+      ),
+    );
+    if (!isConfirmed) {
+      if (mounted) setState(() => _isBusy = false);
+      return;
+    }
+    // They count only together, or someone else's change in the meantime would mix with this.
+    final sendsFirm =
+        _knowsFirm &&
+        changes.keys.any(
+          (name) => changes[name]!.isFirm || loaded.says(name).isFirm,
+        );
+    final limits = {
+      for (final MapEntry(:key, :value) in _limits.entries)
+        if (value != _role.limits[key.id]) key.id: value,
+    };
     try {
       await _session.api.permissions.updateRole(
         _session.serverId!,
         _role.id,
         name: name == _role.name ? null : name,
-        permissions: _changes.isEmpty
-            ? null
-            : {
-                for (final permission in loaded)
-                  if (_changes[permission] ?? true) permission,
-                for (final MapEntry(:key, :value) in _changes.entries)
-                  if (value) key,
-              },
-        expected: _changes.isEmpty ? null : loaded,
+        permissions: changes.isEmpty ? null : rules.permissions,
+        expected: changes.isEmpty ? null : loaded.permissions,
+        always: sendsFirm ? rules.always : null,
+        never: sendsFirm ? rules.never : null,
+        expectedAlways: sendsFirm ? loaded.always : null,
+        expectedNever: sendsFirm ? loaded.never : null,
         color: _colour == _role.color ? null : _newColour,
+        isHiddenInList: _isHidden == _role.isHiddenInList ? null : _newHidden,
+        limits: limits,
+        expectedLimits: {for (final id in limits.keys) id: _role.limits[id]},
       );
       await _session.reload();
       _changes.clear();
+      _limits.clear();
       _newColour = null;
+      _newHidden = null;
       messenger.showSnackBar(const SnackBar(content: Text('Role saved.')));
     } on ApiException catch (error) {
       if (error.problem == ApiProblem.conflict) {
@@ -233,7 +298,9 @@ class _RoleEditorState extends State<_RoleEditor> {
     await _session.reload();
     if (mounted) {
       _changes.clear();
+      _limits.clear();
       _newColour = null;
+      _newHidden = null;
       _name.text = _session.roleOf(_role.id)?.name ?? _role.name;
     }
     messenger.showSnackBar(
@@ -268,12 +335,48 @@ class _RoleEditorState extends State<_RoleEditor> {
   bool _mayGive(PermissionInfo permission) =>
       _session.server!.permissions.contains(permission.name);
 
-  void _set(Iterable<PermissionInfo> permissions, bool isAllowed) =>
+  /// Whether the person may choose something else for it. Only administrators take away what
+  /// is always allowed.
+  bool _maySet(PermissionInfo permission) =>
+      _mayGive(permission) &&
+      (_isAdministrator || _says(permission.name) != RoleSays.always);
+
+  void _set(Iterable<PermissionInfo> permissions, RoleSays says) =>
       setState(() {
         for (final permission in permissions) {
-          _changes[permission.name] = isAllowed;
+          _changes[permission.name] = says.fits(permission)
+              ? says
+              : RoleSays.allow;
+          if (says.isAllowed) _keepToMine(permission);
         }
       });
+
+  /// The server lets nobody allow something with a higher limit than their own.
+  void _keepToMine(PermissionInfo permission) {
+    for (final limit in RoleLimit.of(permission.name)) {
+      final own = _session.server!.limits?[limit.id];
+      final now = _limit(limit);
+      if (own != null && (now == null || now > own)) _limits[limit] = own;
+    }
+  }
+
+  /// The limits in the row of a permission. None on a server that is too old for them.
+  List<RoleLimit> _limitsOf(PermissionInfo permission) => [
+    if (_session.server!.limits != null) ...RoleLimit.of(permission.name),
+  ];
+
+  /// What the row says of its limits while it is closed.
+  String? _limitsInShort(Iterable<PermissionInfo> permissions) {
+    final set = [
+      for (final permission in permissions)
+        for (final limit in _limitsOf(permission))
+          if (_limit(limit) case final most?) limit.atMost(most),
+    ];
+    return set.isEmpty ? null : set.join(', ');
+  }
+
+  void _toggle(String row) =>
+      setState(() => _open.contains(row) ? _open.remove(row) : _open.add(row));
 
   /// Null stands for some of them.
   Widget _box(
@@ -292,20 +395,62 @@ class _RoleEditorState extends State<_RoleEditor> {
 
   Widget _permission(PermissionInfo permission, bool mayChange) {
     final mayGive = _mayGive(permission);
-    final has = _has(permission.name);
-    return PermissionRow(
-      title: permission.onServer,
-      detail: mayChange && !mayGive
+    final says = _says(permission.name);
+    final has = says.isAllowed;
+    final hasChoices = _knowsFirm && RoleSays.never.fits(permission);
+    final limits = _limitsOf(permission);
+    final isOpen = _open.contains(permission.name);
+    final detail = [
+      ?mayChange && !mayGive
           ? 'You cannot give this, because you do not have it'
+          : mayChange && !_maySet(permission)
+          ? 'Only administrators can change this'
           : permission.detail,
+      ?_limitsInShort([permission]),
+    ].join('. ');
+    final row = PermissionRow(
+      title: permission.onServer,
+      detail: detail.isEmpty ? null : detail,
       keepsBeside: true,
-      control: _box(
-        permission.onServer,
-        has,
-        onPressed: mayChange && !_isBusy && mayGive
-            ? () => _set([permission], !has)
-            : null,
-      ),
+      isOpen: limits.isEmpty && !hasChoices ? null : isOpen,
+      onOpen: () => _toggle(permission.name),
+      control: says.isFirm
+          ? FirmSign(says)
+          : _box(
+              permission.onServer,
+              has,
+              onPressed: mayChange && !_isBusy && mayGive
+                  ? () => _set([
+                      permission,
+                    ], has ? RoleSays.notSet : RoleSays.allow)
+                  : null,
+            ),
+    );
+    if (limits.isEmpty && !hasChoices || !isOpen) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        if (hasChoices)
+          RoleChoices(
+            permission: permission,
+            value: says,
+            isAdministrator: _isAdministrator,
+            onChanged: mayChange && !_isBusy && _maySet(permission)
+                ? (says) => _set([permission], says)
+                : null,
+          ),
+        if (limits.isNotEmpty)
+          LimitFields(
+            session: _session,
+            limits: limits,
+            valueOf: _limit,
+            isAllowed: has,
+            onChanged: mayChange && !_isBusy
+                ? (limit, most) => setState(() => _limits[limit] = most)
+                : null,
+          ),
+      ],
     );
   }
 
@@ -313,7 +458,13 @@ class _RoleEditorState extends State<_RoleEditor> {
     if (!row.hasParts) return _permission(row.parts.single, mayChange);
     final count = row.parts.length;
     final allowed = row.parts.where((part) => _has(part.name)).length;
+    final never = row.parts
+        .where((part) => _says(part.name) == RoleSays.never)
+        .length;
     final mine = [...row.parts.where(_mayGive)];
+    // The box leaves never and always as they are.
+    final free = [...mine.where((part) => !_says(part.name).isFirm)];
+    final settable = [...row.parts.where(_maySet)];
     final isOpen = _open.contains(row.title);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,21 +472,23 @@ class _RoleEditorState extends State<_RoleEditor> {
         PermissionRow(
           title: row.title,
           detail: [
-            row.isHeading || allowed > 0 && allowed < count
-                ? '$allowed of $count allowed'
-                : '$count parts',
+            [
+              row.isHeading || never > 0 || allowed > 0 && allowed < count
+                  ? '$allowed of $count allowed'
+                  : '$count parts',
+              if (never > 0) '$never never',
+            ].join(', '),
             if (mayChange && mine.isEmpty)
               'You cannot give this, because you do not have it'
             else if (mayChange && mine.length < count)
               'You can give ${mine.length} of them'
             else
               ?row.detail,
+            if (!isOpen) ?_limitsInShort(row.parts),
           ].join('. '),
           keepsBeside: true,
           isOpen: isOpen,
-          onOpen: () => setState(
-            () => isOpen ? _open.remove(row.title) : _open.add(row.title),
-          ),
+          onOpen: () => _toggle(row.title),
           control: row.isHeading
               ? null
               : _box(
@@ -345,9 +498,14 @@ class _RoleEditorState extends State<_RoleEditor> {
                       : allowed == 0
                       ? false
                       : null,
-                  onPressed: mayChange && !_isBusy && mine.isNotEmpty
+                  onPressed: mayChange && !_isBusy && free.isNotEmpty
                       // From some of them, the first press allows the rest.
-                      ? () => _set(mine, !mine.every((part) => _has(part.name)))
+                      ? () => _set(
+                          free,
+                          free.every((part) => _has(part.name))
+                              ? RoleSays.notSet
+                              : RoleSays.allow,
+                        )
                       : null,
                 ),
         ),
@@ -357,6 +515,15 @@ class _RoleEditorState extends State<_RoleEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Nobody should set recording by setting something else.
+                if (_knowsFirm &&
+                    mayChange &&
+                    !row.isHeading &&
+                    settable.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _setAll(row, settable),
+                  ),
                 for (final part in row.parts) _permission(part, mayChange),
               ],
             ),
@@ -364,6 +531,36 @@ class _RoleEditorState extends State<_RoleEditor> {
       ],
     );
   }
+
+  Widget _setAll(PermissionGroup row, List<PermissionInfo> parts) =>
+      PopupMenuButton<RoleSays>(
+        tooltip: 'Set all parts of: ${row.title}',
+        enabled: !_isBusy,
+        onSelected: (says) => _set(parts, says),
+        itemBuilder: (_) => [
+          for (final says in RoleSays.values)
+            if (parts.any(says.fits) &&
+                (says != RoleSays.always || _isAdministrator))
+              PopupMenuItem(
+                value: says,
+                child: Row(
+                  spacing: 10,
+                  children: [Icon(says.icon, size: 18), Text(says.word)],
+                ),
+              ),
+        ],
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              Text('Set all to…', style: TextStyle(fontSize: 15)),
+              Icon(Icons.arrow_drop_down, size: 20),
+            ],
+          ),
+        ),
+      );
 
   Widget _section(PermissionSection section, bool mayChange) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -375,12 +572,20 @@ class _RoleEditorState extends State<_RoleEditor> {
   );
 
   Future<void> _copy() async {
-    final changes = await showDialog<Map<String, bool>>(
+    final copied = await showDialog<_Copied>(
       context: context,
-      builder: (_) =>
-          _CopyRoleDialog(session: _session, role: _role, has: _has),
+      builder: (_) => _CopyRoleDialog(
+        session: _session,
+        role: _role,
+        says: _says,
+        limitNow: _limit,
+      ),
     );
-    if (changes != null && mounted) setState(() => _changes.addAll(changes));
+    if (copied == null || !mounted) return;
+    setState(() {
+      _changes.addAll(copied.permissions);
+      _limits.addAll(copied.limits);
+    });
   }
 
   @override
@@ -415,6 +620,14 @@ class _RoleEditorState extends State<_RoleEditor> {
                 ? (colour) => setState(() => _newColour = (to: colour))
                 : null,
           ),
+        if (!_role.isEveryone)
+          if (_isHidden case final isHidden?)
+            RoleInListSwitch(
+              isHidden: isHidden,
+              onChanged: mayChange && !_isBusy
+                  ? (isHidden) => setState(() => _newHidden = isHidden)
+                  : null,
+            ),
         Row(
           spacing: 12,
           children: [
@@ -491,20 +704,28 @@ class _RoleEditorState extends State<_RoleEditor> {
   }
 }
 
+/// What to take over from another role.
+typedef _Copied = ({
+  Map<String, RoleSays> permissions,
+  Map<RoleLimit, int?> limits,
+});
+
 /// Asks which role to take over, and says what that changes. Answers with the changes, which
 /// are not saved yet.
 class _CopyRoleDialog extends StatefulWidget {
   const _CopyRoleDialog({
     required this.session,
     required this.role,
-    required this.has,
+    required this.says,
+    required this.limitNow,
   });
 
   final Session session;
   final Role role;
 
-  /// What [role] allows now, with what was changed on the page.
-  final bool Function(String permission) has;
+  /// What [role] says now, with what was changed on the page.
+  final RoleSays Function(String permission) says;
+  final int? Function(RoleLimit limit) limitNow;
 
   @override
   State<_CopyRoleDialog> createState() => _CopyRoleDialogState();
@@ -541,23 +762,47 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
     final held = session.server!.permissions;
     final name = session.roleName(widget.role.id);
     final from = _from;
-    final more = <String>{}, fewer = <String>{}, leftOut = <String>{};
+    final changes = <String, RoleSays>{};
+    final leftOut = <String>{};
     if (from != null) {
       for (final PermissionInfo(name: permission)
           in session.permissionRows.each) {
-        final isAllowed = from.permissions.contains(permission);
-        if (isAllowed == widget.has(permission)) continue;
-        (!held.contains(permission)
-                ? leftOut
-                : isAllowed
-                ? more
-                : fewer)
-            .add(permission);
+        final now = widget.says(permission), says = from.says(permission);
+        if (says == now) continue;
+        final needsAdministrator =
+            now == RoleSays.always || says == RoleSays.always;
+        if (held.contains(permission) &&
+            (!needsAdministrator || held.contains('administrator'))) {
+          changes[permission] = says;
+        } else {
+          leftOut.add(permission);
+        }
+      }
+    }
+    Set<String> becoming(bool Function(RoleSays now, RoleSays says) test) => {
+      for (final MapEntry(:key, :value) in changes.entries)
+        if (test(widget.says(key), value)) key,
+    };
+    final limits = <RoleLimit, int?>{};
+    final heldBack = <String>[];
+    if (from != null && session.server!.limits != null) {
+      for (final limit in RoleLimit.values) {
+        var most = from.limits[limit.id];
+        final own = session.server!.limits![limit.id];
+        final isTooMuch = own != null && (most == null || most > own);
+        // Something that it now allows needs a limit that is not above their own.
+        if (isTooMuch && (changes[limit.permission]?.isAllowed ?? false)) {
+          most = own;
+        } else if (isTooMuch) {
+          if (most != widget.limitNow(limit)) heldBack.add(limit.title);
+          continue;
+        }
+        if (most != widget.limitNow(limit)) limits[limit] = most;
       }
     }
     List<String> words(Set<String> names) =>
         session.wordsFor(names, isHere: false);
-    final isSame = more.isEmpty && fewer.isEmpty;
+    final isSame = changes.isEmpty && limits.isEmpty;
     return AlertDialog(
       title: const Text('Copy from another role'),
       scrollable: true,
@@ -595,15 +840,57 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              if (more.isNotEmpty)
-                _line(Icons.check, 'Also allows', words(more)),
-              if (fewer.isNotEmpty)
-                _line(Icons.close, 'No longer allows', words(fewer)),
+              for (final (icon, what, names) in [
+                (
+                  Icons.check,
+                  'Also allows',
+                  becoming((now, to) => to == RoleSays.allow && !now.isAllowed),
+                ),
+                (
+                  Icons.check,
+                  'Still allows, unless a channel denies it',
+                  becoming((now, to) => to == RoleSays.allow && now.isAllowed),
+                ),
+                (
+                  Icons.close,
+                  'No longer allows',
+                  becoming((now, to) => to == RoleSays.notSet && now.isAllowed),
+                ),
+                (
+                  Icons.remove,
+                  'No longer says never',
+                  becoming(
+                    (now, to) => to == RoleSays.notSet && !now.isAllowed,
+                  ),
+                ),
+                (
+                  RoleSays.always.icon,
+                  'Always allows',
+                  becoming((_, to) => to == RoleSays.always),
+                ),
+                (
+                  RoleSays.never.icon,
+                  'Never allows',
+                  becoming((_, to) => to == RoleSays.never),
+                ),
+              ])
+                if (names.isNotEmpty) _line(icon, what, words(names)),
               if (leftOut.isNotEmpty)
                 _line(
                   Icons.lock_outline,
                   'Left out, because you may not give it',
                   words(leftOut),
+                ),
+              if (limits.isNotEmpty)
+                _line(Icons.speed, 'Limits', [
+                  for (final MapEntry(:key, :value) in limits.entries)
+                    '${key.title}: ${value == null ? 'not set' : key.inWords(value)}',
+                ]),
+              if (heldBack.isNotEmpty)
+                _line(
+                  Icons.lock_outline,
+                  'Limits left as they are, because yours are lower',
+                  heldBack,
                 ),
             ],
             const Muted(
@@ -621,10 +908,10 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
         FilledButton(
           onPressed: isSame
               ? null
-              : () => Navigator.pop(context, {
-                  for (final permission in more) permission: true,
-                  for (final permission in fewer) permission: false,
-                }),
+              : () => Navigator.pop(context, (
+                  permissions: changes,
+                  limits: limits,
+                )),
           child: Text('Copy into $name'),
         ),
       ],
@@ -678,11 +965,19 @@ class _MakeRoleDialogState extends State<_MakeRoleDialog> {
     final session = widget.session;
     final name = _name.text.trim();
     if (name.isEmpty) throw const FormatException('Give the role a name.');
+    final server = session.server!;
+    final permissions = {...?_start?.permissions}
+        .intersection(server.permissions);
     await session.api.permissions.createRole(
-      session.serverId!,
+      server.id,
       name: name,
-      permissions: {...?_start?.permissions}
-          .intersection(session.server!.permissions),
+      permissions: permissions,
+      // The server lets nobody allow something with a higher limit than their own.
+      limits: {
+        for (final limit in RoleLimit.values)
+          if (permissions.contains(limit.permission))
+            limit.id: ?server.limits?[limit.id],
+      },
     );
     await session.reload();
   }

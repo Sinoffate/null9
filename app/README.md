@@ -16,8 +16,12 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
-Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+`libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
+OpenSSL is built along with the call key library, which needs Perl. On Windows, install
+[Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
+repository in a folder with a short path there, because OpenSSL's own paths are long.
 
 ```sh
 flutter run
@@ -44,10 +48,28 @@ It asks for a LiveKit address, a call token and a test key.
 | | Windows | Linux, X11 | Linux, Wayland | Android |
 | --- | --- | --- | --- | --- |
 | Voice | Not tested | Works | Not tested | Not tested |
-| Share a screen | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | No |
-| Share a window | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | No |
+| Share a screen | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | Behind a switch. Android asks what to share |
+| Share a window | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | One app, from Android 15 and on some phones with Android 14, behind the same switch |
 
 [#5](https://github.com/Sinoffate/null9/issues/5) has the details of the Linux tests.
+The switch is "Try what is coming in 0.5.0" on the Updates page of test versions.
+
+### Sharing the screen of a phone
+
+Null9 records the screen itself, in `ScreenShare.kt`, and gives the pictures to the media
+library as a track. The library's own way never tells the app that Android ended a recording.
+It also can't wait for the service that Android has demanded since version 14, which must
+start after the person agrees and before the recording. `lib/call/phone_screen.dart` is the
+side of the app, and `GatedScreen` holds the pictures back until they are encrypted, as on a
+computer.
+
+- `BackgroundService.kt` keeps running during a share, with the notification that Android
+  wants. It holds the microphone too, or the person would go silent as soon as they opened
+  the app that they want to show.
+- The share ends when the screen turns off. Newer versions of Android do that by themselves,
+  and on older ones the app does, so that nobody shares from a pocket.
+- The sound of other apps is not shared. Android needs a second recorder for that, and lets
+  each app refuse.
 
 ## Push to talk
 
@@ -62,6 +84,10 @@ lifts, the call reconnects, or anything else takes its place.
 | Keyboard key | Works | Works | GNOME and KDE, with the limits below |
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
+
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game). Its page is "Games", which takes the
+place of "Activity" with the switch "Try what comes after 0.5.0".
 
 What does not work, and what to do instead:
 
@@ -90,6 +116,8 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
 
 - Mute, deafen, leave and share work during a call, also while another app is in front. They
   have no key in a new app. Changing the channel and search work only in Null9.
+- The key for a [screenshot](#screenshots) also works without a call. Null9 watches it only once
+  someone chose one, and then does nothing for the other keys outside a call.
 - Starting to share brings Null9 to the front, where the person picks what to share. A system
   can refuse that, and then only marks Null9 in its list of windows.
 - A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
@@ -108,6 +136,40 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
 The package never listens to typing. On Windows and X11 it asks about the chosen keys 100
 times a second, and about Ctrl, Shift and Alt when one of them goes down. X11 answers for the whole keyboard at once, so the package reads one bit and
 clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
+
+### Screenshots
+
+A key, or "Take a screenshot" in the plus beside a message, freezes all screens, and the person
+drags over a part. A window opens where they draw on
+it, cover what nobody should see, and send it to a channel or save it. This is only there with
+the switch "Try what comes after 0.5.0" on. `lib/screenshots/` has all of it, and any picture
+that waits in a message can be marked up with the same tools, on Android too.
+
+- Nothing is sent or saved before the person presses a button for it. Until then the picture is
+  in memory only.
+- The window sends to channels only. Private conversations don't offer it, and after the key in
+  one of them no channel is chosen beforehand.
+- What someone covers is painted over in the pixels before the file is made. The file holds
+  nothing of what was there, and no blur or mosaic, which can be undone.
+- `screen_camera.dart` takes the picture:
+
+| System | How | Null9's own windows |
+| --- | --- | --- |
+| Windows | `native/screenshot/`, also with the right colors on HDR screens | Can be left out |
+| Linux, X11 | `linux/runner/screenshots.cc` | Can be left out, except on a desktop without window effects |
+| Linux, Wayland | The desktop's own window, where the person also picks the part | The person picks |
+| Android | Not there. Phones have a key of their own for it | |
+
+- The key also closes the frozen picture, as Escape does. If another program keeps the mouse or
+  the keyboard for about 2 seconds, it closes by itself, and the app says why. On Windows, Null9
+  shares the input of the program in front for a moment (`AttachThreadInput`), because Windows
+  lets no other program take the keyboard. It reads nothing of what is typed there.
+- On Windows, the windows of a screenshot stay out of shared screens and recordings, so that
+  nobody sees what is not covered yet. On Linux they are seen, because it has no way for that.
+- Marking up a picture during a call keeps the call's buttons and signs at the bottom.
+- On Wayland the desktop leaves its picture in a folder. Null9 reads it and removes it.
+- Some games in exclusive full screen give a black picture. The app says so and offers to try
+  again.
 
 ### Being away
 
@@ -147,6 +209,13 @@ first.
   to go from one to the other, and never does it while they type or have a menu open. Draw with
   `Settings.shownLook`, which is the theme of now. `Settings.look` is the one they had before.
   `screens/day_themes.dart` is where they choose them.
+- `lib/theme/reading.dart` has the space and the font that make text easier to read for one person.
+  They come from `Settings.reading` and never from a theme. `ReadingScope` gives them to
+  messages, or to all text with "the whole app". Anything that measures text itself has to
+  use `ReadingScope.spaced`, and a font is asked from `palette.font` or `SceneFont`, not written
+  down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
+  buttons that do not take the letters of the command line. A part whose size depends on its
+  text asks `ReadingScope.room`, not the text scale alone.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
@@ -156,8 +225,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
-- `lib/screens/` has the screens. To add a page to the settings, add it to
-  `settingsPages` in `settings_view.dart`.
+- `lib/screens/` has the screens. To add a page to the settings, add it to its
+  heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
+  stand above the channels, is in [where things go](../docs/design/where-things-go.md).
   `temporary_channel.dart` has all of what a temporary channel shows.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
   not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
@@ -178,17 +248,40 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
+  on this device and tells a start by the person from one by a link, a notification or an update.
+  `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
+- `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
+  settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
+  that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
+  `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
+- `lib/stream_log/` has how one's own streams went. `StreamLog` listens to the stream that runs,
+  `StreamCount` holds who watches until it ends, and only a `StreamSummary` is kept. Nothing in
+  there may be sent or logged.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
+- `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
+  [Moving in](../docs/moving-in.md). It must never log or keep a key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
+  person did at once, and ends up with the order that the server gives. No screen opens it yet:
+  the server has no boards so far.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
-  time and camera out of photos before they are sent, or has the person decide.
+  time and camera out of photos before they are sent, or has the person decide. Show the
+  content of a text file only through `shown_text.dart`, which marks signs that hide or turn text.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
+- `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
+  screens. `AppSounds` is the section in the settings.
+- `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
+  uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`.
+  Nothing uses it yet. Mods are strangers' files, so read the rules in the
+  [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
@@ -202,15 +295,32 @@ first.
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
   check who someone is, use the plain `Avatar`, because anyone can copy a picture.
+- `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
+  sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
+  stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
+  switch for 0.5.0 off, nothing about private messages shows. The real one is
+  `synced_direct.dart`: it talks to the server through `direct_api.dart`, and leaves keys,
+  sealing and storing to `call-keys/messages/`. `direct_storage.dart` says where each account
+  has its sealed file, whose key is in the system's key store. Signing out deletes both, also
+  with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/direct_connection/` connects to a device of someone else without the server in between, as in
+  [direct connections](../docs/direct-connections.md). Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it. For private messages,
+  `lib/direct/direct_links.dart` does that, and knows which device has which message.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
   open. Everything that comes out of the microphone is silence meanwhile. A `GatedMicrophone`
   wakes it by itself. Anything else that opens a microphone has to do so first.
+- `lib/call/even_voices.dart` brings loud and quiet voices closer together, and
+  `lib/call/microphone_trouble.dart` notices a microphone that is too quiet or distorted. Both
+  only count, as [voice settings](../docs/voice-settings.md#even-voices) describes. The second
+  gets its numbers from `packages/voice_cleaner/`, which listens only while `MicrophoneUse`
+  knows of an open microphone.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
@@ -223,12 +333,31 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
+  not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
+  of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
+  turns numbers and signs into words before Flite sees them.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
-- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+- `lib/screenshots/` takes and marks up [screenshots](#screenshots). `packages/screenshot/` cuts
+  and covers pixels, and asks a Wayland desktop for a picture.
+- `lib/notifications/` decides what to notify about. `notifier.dart` alone
+  decides whether one may show. A notification about a private message
+  never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/voice_widgets/` keeps the widget with voice channels on an Android home screen up to date.
+  `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
+- `lib/events/` has what people plan to do together: the page, the window to plan something, and
+  its notifications. Live updates have events too, which are something else.
+- `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
+  a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
+- `lib/picture_words/` reads the words in a picture, with the locked program in
+  [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
+  [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -280,6 +409,32 @@ app can read it.
 The chat shows a file with that ending as a small preview. The ending proves nothing, so a
 file that `theme_file.dart` refuses shows as any other file.
 
+## Sound packs
+
+A sound pack is a JSON file of at most 1 MB that ends in `.null9sounds`:
+
+```json
+{
+  "null9_sounds": 1,
+  "name": "Frogs",
+  "sounds": { "mute": "AAABAAIA...", "still_there": "AAABAAIA..." }
+}
+```
+
+- The sounds are `mute`, `unmute`, `deafen`, `undeafen`, `join`, `arrive`, `depart` and
+  `still_there`. A pack needs at least one. The built-in sound plays for each that is left out.
+- Each is one channel of 16-bit samples in Base64, the low byte first, with 48,000 samples a
+  second. One can have 3 seconds, and all of them together have room for about 7.
+- Packs come from strangers, so `lib/sound_packs/sound_pack.dart` refuses a file with anything
+  unknown or out of place. It is also the only way to get a pack, so every sound in one was
+  made quiet enough, and those for the microphone can be heard within half a second.
+- `lib/sound_packs/pack_window.dart` is the only place where someone can start to use a pack. The
+  chat, the list of a server and "Open a file" all lead there, and nothing plays before the
+  person asks for it.
+- The screens show only with the switch "Try what comes after 0.5.0". Once that goes, say in
+  `lib/permissions/names.dart` that "Share themes" and "Remove themes" also cover sound packs,
+  and in `lib/files/file_settings.dart` that packs load like pictures.
+
 ## Patch notes
 
 [CHANGELOG.md](CHANGELOG.md) ships inside the app, so its Updates page shows the notes
@@ -318,6 +473,14 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
+
+Screenshots have a test that takes real ones, on Windows and on Linux with X11. It lays a window
+over all screens for a moment. On Windows it also opens Notepad, and checks that the window gets
+the keyboard from it:
+
+```sh
+flutter test integration_test/screenshots_test.dart -d linux
+```
 
 These sounds have a test that plays them, where PulseAudio runs:
 
@@ -358,7 +521,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Seven tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+These tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -374,8 +537,17 @@ with `null9-server create-admin ann` first.
   It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
   that moves. All of it signs up more people than a Null9 server allows at once, so parts of
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `stream_speaker_test.dart` plays a soundboard on another speaker than the voices, and records both
+  speakers. It needs the same as `private_call_test.dart` and `parec`, and nothing else may play
+  meanwhile.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `stream_went_test.dart` streams for a while and looks at what the app says about it afterwards.
+  It needs the same. With `NULL9_TEST_SLOW`, the connection gets slow meanwhile. That names a
+  command that makes the way to the media server slow when it gets `on`, and fast again with `off`.
+- `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
+  recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
+  nothing else may play meanwhile.
 - `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
   needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
@@ -390,6 +562,27 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
+- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
+  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+  so build it first:
+
+  ```sh
+  flutter build linux --debug -t integration_test/even_voices_test.dart
+  cp -r build/linux/x64/debug/bundle /tmp/talker
+  export NULL9_TEST_PROGRAM=/tmp/talker/null9
+  ```
+
+  The voices start 12 dB apart only if PulseAudio runs without its usual extra modules:
+
+  ```sh
+  pulseaudio --start --exit-idle-time=-1 -n -L module-native-protocol-unix \
+    -L "module-null-sink sink_name=auto_null rate=48000"
+  ```
+
+- `phone_share_test.dart` shares the screen of an Android phone or emulator. Start it with
+  `python3 integration_test/phone_share.py <folder for screenshots>`, which also presses what
+  a person would. It needs `adb`, the two tokens of `call_test.dart`, a phone set to
+  English and `adb reverse tcp:7880 tcp:7880`.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 
@@ -397,6 +590,9 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
+tests of its own that cut the network, as below.
 
 `cameras_load.dart` is no test. It measures what 5 and 10 cameras of others cost the app, and
 prints a line for each. Two copies of it run at once, on screens of their own.
@@ -443,7 +639,50 @@ The runners also hide the window in the tray (`tray` in `linux/runner` and `wind
 On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
 extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
 what they always did. Starting the app while it is hidden brings that window back, instead of a
-second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
+camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+
+`integration_test/sound_check_test.dart` lets someone hear themselves back, with real sound. It
+needs a Null9 server with its own media server, PulseAudio, and an account named `ann` that may make
+servers:
+
+```sh
+export NULL9_SERVER=127.0.0.1:8080
+export NULL9_PASSWORD="the password of ann"
+flutter test integration_test/sound_check_test.dart -d linux
+```
+
+One of its tests needs a connection that loses packets. This throws away 5 of 100 on the way to the
+media server on this machine, as root, and goes on until the last line:
+
+```sh
+rule="INPUT -i lo -p udp --dport 7882 -m statistic --mode random --probability 0.05 -j DROP"
+iptables -I $rule
+NULL9_TEST_LOSS=1 flutter test integration_test/sound_check_test.dart -d linux
+iptables -D $rule
+```
+
+`stream_echo.dart` is no test. It measures on Linux how much of a stream comes back to the one
+who plays it, when the speaker for streams is next to the microphone. It runs twice at the same
+time, because two people in one program would share one echo removal. PulseAudio has to run at
+48 kHz. At 44.1 kHz these made-up speakers are 0.2% too fast, which no real one is.
+
+```sh
+flutter build linux --debug -t integration_test/stream_echo.dart
+for name in voices streams player; do
+  pactl load-module module-null-sink sink_name=$name sink_properties=device.description=$name
+done
+pactl load-module module-remap-source master=streams.monitor source_name=microphone
+export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
+export NULL9_ECHO_FOLDER=$(mktemp -d)
+app=build/linux/x64/debug/bundle/null9
+NULL9_ECHO_PLAYS=1 PULSE_SINK=player PULSE_SOURCE=player.monitor $app &
+NULL9_ECHO_STREAMS=streams PULSE_SINK=voices PULSE_SOURCE=microphone $app &
+parec -d player.monitor --file-format=wav came_back.wav
+```
+
+`came_back.wav` is what came back. Without `NULL9_ECHO_STREAMS`, and with the microphone at
+`voices.monitor`, it is the same with one speaker for everything.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

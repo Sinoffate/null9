@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/reading.dart';
+
 /// One line that gets a little smaller where it does not fit, and is cut at its end only
 /// after that. Large text would otherwise leave little of a name.
 class ShrinkingText extends StatelessWidget {
@@ -22,7 +24,10 @@ class ShrinkingText extends StatelessWidget {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
-          style: DefaultTextStyle.of(context).style.merge(style),
+          style: ReadingScope.spaced(
+            context,
+            DefaultTextStyle.of(context).style.merge(style),
+          ),
         ),
         textDirection: Directionality.of(context),
         textScaler: scaler,

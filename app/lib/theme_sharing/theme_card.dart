@@ -8,6 +8,7 @@ import '../state/settings.dart';
 import '../theme/half_of_day.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 
 /// Makes [theme] the person's own look, and lets them take that back. [half] says which of
 /// their two themes it becomes, if they have one for the day and one for the night.
@@ -181,11 +182,15 @@ class _SmallPreview extends StatelessWidget {
           child: MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(own.textScale)),
-            child: Theme(
-              data: own.theme,
-              child: DefaultTextStyle.merge(
-                style: TextStyle(color: own.text),
-                child: const LookPreview(isSmall: true),
+            // Nor what this person needs to read more easily, which is no part of a theme.
+            child: ReadingScope(
+              reading: Reading.normal,
+              child: Theme(
+                data: own.theme,
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: own.text),
+                  child: const LookPreview(isSmall: true),
+                ),
               ),
             ),
           ),

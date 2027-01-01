@@ -7,11 +7,14 @@ import 'package:null9/files/attach_files.dart';
 import 'package:null9/files/file_picker.dart';
 import 'package:null9/files/file_settings.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/screenshots/drawing.dart';
+import 'package:null9/screenshots/mark_up.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
 import '../fake_settings_store.dart';
+import '../screenshots/pictures.dart';
 
 class _FakePicker implements FilePicker {
   List<PickedFile> files = const [];
@@ -90,6 +93,75 @@ void main() {
     // Which of several photos it is can still be told.
     expect(find.textContaining('a.jpg, '), findsOneWidget);
     expect(find.byTooltip('Remove a.jpg'), findsOneWidget);
+  });
+
+  group('marking up', () {
+    setUp(() {
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+    });
+
+    testWidgets('puts a new picture in place of the old one', (tester) async {
+      await add(tester, [
+        _file('a.jpg', photo),
+        _file('b.txt', [1]),
+      ]);
+      expect(find.text('Mark up'), findsOneWidget);
+      await tester.tap(find.text('Mark up'));
+      await settle(tester);
+      final page = tester.widget<MarkUp>(find.byType(MarkUp));
+      final size = page.drawing.size;
+      page.drawing.add(
+        Mark(MarkKind.cover, [
+          Offset.zero,
+          size.bottomRight(Offset.zero),
+        ], color: const Color(0xFF000000)),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await settle(tester);
+      expect(names(), ['photo.png', 'b.txt']);
+      expect(files.value.first.pickedName, 'a.png');
+      expect(files.value.first.isCleaned, isTrue);
+      final pixels = await tester.runAsync(() async {
+        final bytes = await files.value.first.open().expand((b) => b).toList();
+        expect(bytes, hasLength(files.value.first.size));
+        return readPng(bytes);
+      });
+      expect(pixels!.isBlack, isTrue);
+      expect(pixels.width, size.width);
+    });
+
+    testWidgets('changes nothing if nothing was drawn', (tester) async {
+      await add(tester, [_file('a.jpg', photo)]);
+      final before = files.value.single;
+      for (final way in ['Done', 'Cancel']) {
+        await tester.tap(find.text('Mark up'));
+        await settle(tester);
+        await tester.tap(find.text(way));
+        await settle(tester);
+        expect(find.byType(MarkUp), findsNothing);
+        expect(files.value.single, before);
+      }
+    });
+
+    testWidgets('says so if it is no picture', (tester) async {
+      await add(tester, [
+        _file('a.jpg', [0xFF, 0xD8, 1]),
+      ]);
+      await tester.tap(find.text('Add it anyway'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark up'));
+      await settle(tester);
+      expect(find.text("a.jpg can't be marked up."), findsOneWidget);
+    });
+
+    testWidgets('is not there while the switch is off', (tester) async {
+      settings.triesLater = false;
+      await add(tester, [_file('a.jpg', photo)]);
+      expect(find.text('Mark up'), findsNothing);
+    });
   });
 
   testWidgets('leaves photos alone when the person chose that', (tester) async {

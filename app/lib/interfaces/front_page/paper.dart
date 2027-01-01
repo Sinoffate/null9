@@ -7,6 +7,7 @@ import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../../theme/people_look.dart';
 import '../page_look.dart';
+import '../scene_theme.dart';
 import '../scene_fonts.dart';
 
 /// Every colour of the front page, which has two editions. It has its own instead of those
@@ -67,7 +68,10 @@ class Paper {
 
   /// What the app's own parts on the page are drawn with. Made once, because the app's
   /// buttons fade from one theme to the next, even if both are the same.
-  ThemeData get theme => _themes[this] ??= _makeTheme();
+  ThemeData themeIn(BuildContext context) {
+    final theme = SceneTheme.themeIn(context, palette);
+    return _themes[theme] ??= _withPeople(theme);
+  }
 
   Palette get palette => _palettes[this] ??= Palette.of(
     Look(
@@ -81,17 +85,14 @@ class Paper {
     listAccent: _onList,
   );
 
-  ThemeData _makeTheme() {
-    final theme = palette.theme;
-    return theme.copyWith(
-      extensions: [
-        ...theme.extensions.values,
-        PeopleLook(name: labelText(17, ink)),
-      ],
-    );
-  }
+  ThemeData _withPeople(ThemeData theme) => theme.copyWith(
+    extensions: [
+      ...theme.extensions.values,
+      PeopleLook(name: labelText(17, ink)),
+    ],
+  );
 
-  static final _themes = <Paper, ThemeData>{};
+  static final _themes = Expando<ThemeData>();
   static final _palettes = <Paper, Palette>{};
 
   /// The app's own pages, in the edition that the person chose. The buttons are ink, so that
@@ -109,7 +110,7 @@ class Paper {
         corners: Corners.square,
       );
     },
-    lettering: Lettering(
+    lettering: () => Lettering(
       title: headlineText(24, day.ink),
       label: labelText(16, day.ink),
       // Without a colour, because that is another one in each edition.

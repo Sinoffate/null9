@@ -42,6 +42,7 @@ few lower-case words joined by hyphens, such as `0.2.0-call-server`.
 | `0.3.0` | Step 3: the version nullHybrid uses daily |
 | `0.4.0` | Step 4: gaming voice |
 | `0.5.0` | Step 5: messages and cameras between friends |
+| `0.5.1` to `0.5.5` | [Game nights and hanging out](plans/game-nights.md). These are features, not fixes |
 | `0.6.0` | Step 6: tools for development work |
 | `1.0.0` | Step 7: the public release |
 
@@ -49,7 +50,8 @@ Version 0.3.0 only had test versions. [What it held comes out with
 0.4.0](plans/step-4-gaming-voice.md#from-030-to-040), so new work for step 3 uses `0.4.0` too.
 
 Use the current step's release for docs and repo upkeep. A fix to a finished
-release raises the last number, such as `0.2.1-mute-button`. Branches opened before
+release raises the last number, such as `0.2.1-mute-button`. After 0.5.0 it takes the next
+free number, and the planned releases move up. Branches opened before
 this rule keep their names, and Dependabot names its own.
 
 ## Merging
@@ -74,6 +76,11 @@ place of the lead.
 
 Merge the exact commit both reviewers named, by passing its hash to GitHub, so that
 a late push is refused. A new commit needs a fresh look from both reviewers.
+
+A push to a pull request ends most checks of the commit before it, which then show there as
+cancelled or failed. Only the checks of the latest commit count. Give a new workflow the same
+`concurrency` group as the others, so that replaced commits don't hold up finished ones. Only
+"WebRTC build" has none, because a later run can count on the build of an earlier one.
 
 If something can only be checked after the merge, the pull request says "Refs"
 instead of "Closes", and the assigned engineer records the result on the issue and

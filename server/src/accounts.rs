@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -11,7 +11,10 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events,
     extract::{Json, Path},
-    invites,
+    invites, lockdown,
+    looks::{Frame, NameEffect},
+    own_login::ties,
+    stand_ins,
     statuses::Status,
     text,
     two_factor::{self, Proof, Step},
@@ -29,8 +32,15 @@ pub struct Account {
     /// What the person says about themselves.
     pub about: String,
     pub picture: Option<Uuid>,
+    pub name_effect: Option<NameEffect>,
+    pub frame: Option<Frame>,
+    pub banner: Option<Uuid>,
     pub join_sound: Option<Uuid>,
     pub status: Option<sqlx::types::Json<Status>>,
+    /// Always true. An older server says nothing, and would take no notice of `move_in`.
+    pub moves_in: bool,
+    /// The same for groups in groups.
+    pub moves_in_inner_groups: bool,
 }
 
 #[derive(Serialize)]
@@ -74,6 +84,8 @@ pub struct Session {
     #[serde(with = "time::serde::rfc3339")]
     last_used_at: OffsetDateTime,
     current: bool,
+    /// Whether its app ever said that someone uses it. An older one can't.
+    says_here: bool,
 }
 
 pub async fn insert(
@@ -90,8 +102,13 @@ pub async fn insert(
         is_admin,
         about: String::new(),
         picture: None,
+        name_effect: None,
+        frame: None,
+        banner: None,
         join_sound: None,
         status: None,
+        moves_in: true,
+        moves_in_inner_groups: true,
     };
     let inserted = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin)
@@ -123,8 +140,12 @@ pub async fn register(
         text::name("The display name", body.display_name.as_deref().unwrap_or(&username), 40)?;
     let device_name = text::line("The device name", &body.device_name, 60)?;
     text::password(&body.password)?;
-    // Refuse a bad invite before doing the slow password hash.
-    invites::check(&mut *app.db.acquire().await?, &body.invite).await?;
+    // Refuse a bad invite before doing the slow password hash. `redeem` checks it all again.
+    {
+        let mut db = app.db.acquire().await?;
+        let server_id = invites::check(&mut db, &body.invite).await?;
+        lockdown::require_open(&mut db, server_id).await?;
+    }
     let password_hash = auth::hash_password(&app, body.password).await?;
 
     let mut tx = app.db.begin().await?;
@@ -177,6 +198,7 @@ pub async fn sign_in(
     let account = load(&mut tx, id).await?;
     let token = auth::start_session(&mut tx, id, &device_name).await?;
     tx.commit().await?;
+    stand_ins::owner_is_here(&app.db, id).await?;
     Ok(Json(SignedIn { account, token }))
 }
 
@@ -191,15 +213,29 @@ pub async fn me(app: State, caller: Caller) -> Result<Json<Account>> {
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
-             s.id AS join_sound, st.status
+             u.name_effect, u.frame, b.id AS banner, s.id AS join_sound, st.status,
+             TRUE AS moves_in, TRUE AS moves_in_inner_groups
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
          LEFT JOIN shown_statuses st ON st.user_id = u.id
+         LEFT JOIN banners b ON b.user_id = u.id
          LEFT JOIN join_sounds s ON s.user_id = u.id WHERE u.id = $1",
     )
     .bind(user_id)
     .fetch_one(db)
     .await?;
     Ok(account)
+}
+
+pub const NOT_ADMIN: Error = Error::Forbidden("Only the people who run this server can do this.");
+
+/// Whether this person runs the installation.
+pub async fn is_admin(db: &PgPool, user_id: Uuid) -> Result<bool> {
+    let query = "SELECT is_admin FROM users WHERE id = $1";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
+}
+
+pub async fn require_admin(db: &PgPool, user_id: Uuid) -> Result<()> {
+    if is_admin(db, user_id).await? { Ok(()) } else { Err(NOT_ADMIN) }
 }
 
 /// Signs out every other device, in case the old password was stolen.
@@ -214,9 +250,15 @@ pub async fn change_password(
         .bind(caller.user_id)
         .fetch_one(&app.db)
         .await?;
+    if stored.is_empty() {
+        return Err(Error::Conflict(
+            "This account has no password. It is tied to a login service.",
+        ));
+    }
     if !auth::verify_password(&app, body.current, Some(stored.clone())).await? {
         return Err(Error::Forbidden("The current password is wrong."));
     }
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     let new = auth::hash_password(&app, body.new).await?;
     let mut tx = app.db.begin().await?;
     let changed =
@@ -239,12 +281,13 @@ pub async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sets a new password from the command line and signs out every device. Returns whose it is.
+/// Sets a new password from the command line and signs out every device. Returns whose it is,
+/// and whether the account was tied to a login service until now.
 pub async fn reset_password(
     db: &sqlx::PgPool,
     username: &str,
     password_hash: &str,
-) -> Result<Uuid> {
+) -> Result<(Uuid, bool)> {
     let mut tx = db.begin().await?;
     let id: Uuid =
         sqlx::query_scalar("UPDATE users SET password_hash = $2 WHERE username = $1 RETURNING id")
@@ -252,16 +295,19 @@ pub async fn reset_password(
             .bind(password_hash)
             .fetch_one(&mut *tx)
             .await?;
+    let was_tied = ties::untie(&mut tx, id).await?;
+    // A code for tying the account must not get anyone in past the new password.
+    ties::forget_code(&mut tx, id).await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_user(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(id)
+    Ok((id, was_tied))
 }
 
 pub async fn sessions(app: State, caller: Caller) -> Result<Json<Vec<Session>>> {
     let sessions = sqlx::query_as(
-        "SELECT id, device_name, created_at, last_used_at, id = $2 AS current
-         FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_used_at DESC",
+        "SELECT id, device_name, created_at, last_used_at, id = $2 AS current, says_here
+         FROM sessions WHERE user_id = $1 AND lasts_until > now() ORDER BY last_used_at DESC",
     )
     .bind(caller.user_id)
     .bind(caller.session_id)

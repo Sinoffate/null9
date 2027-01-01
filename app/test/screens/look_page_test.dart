@@ -12,6 +12,7 @@ import 'package:null9/state/settings.dart';
 import 'package:null9/theme/half_of_day.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_settings_store.dart';
@@ -50,6 +51,9 @@ class _FakePicker implements FilePicker {
 }
 
 void main() {
+  // The page "Look" shows it, and it must not arrive in the middle of a test.
+  setUpAll(Reading.loadFont);
+
   late Settings settings;
   late FakeSettingsStore store;
   late _FakeFiles files;
@@ -65,7 +69,7 @@ void main() {
 
   Future<void> open(WidgetTester tester) async {
     tester.view
-      ..physicalSize = const Size(1200, 2600)
+      ..physicalSize = const Size(1200, 4000)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -437,6 +441,7 @@ void main() {
 
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);
+    await findOnLook(tester, find.textContaining('easy to read'));
     expect(find.textContaining('easy to read'), findsOneWidget);
     settings.look = Look.standard.copyWith(text: Look.standard.background);
     await tester.pumpAndSettle();

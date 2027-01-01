@@ -6,6 +6,9 @@ enum HotkeyReach {
   /// During a call, also while another app is in front, where the system allows it.
   call,
 
+  /// The same, but without a call too.
+  always,
+
   /// Only while Null9 is in front.
   app,
 }
@@ -25,7 +28,8 @@ abstract interface class HotkeyUse {
   static HotkeyUse? fromId(String id) =>
       HotkeyAction.values.asNameMap()[id] ??
       SoundHotkey.fromId(id) ??
-      WhisperHotkey.fromId(id);
+      WhisperHotkey.fromId(id) ??
+      RunHotkey.fromId(id);
 }
 
 /// What a person can set a key for, besides their sounds and whispers.
@@ -36,8 +40,14 @@ enum HotkeyAction implements HotkeyUse {
   deafen('Deafen or undeafen', HotkeyReach.call),
   leave('Leave the call', HotkeyReach.call),
   share('Share a screen or stop sharing', HotkeyReach.call),
+  camera('Turn your camera on or off', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
+  hand('Raise or lower your hand', HotkeyReach.call),
+  rest('Be right back, or back again', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
+  skipMessage('Skip the message that is read to me', HotkeyReach.call),
+  readAloud('Read messages to me, or stop', HotkeyReach.call),
+  screenshot('Take a screenshot', HotkeyReach.always),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
   previousChannel('Previous channel', HotkeyReach.app),
@@ -51,6 +61,9 @@ enum HotkeyAction implements HotkeyUse {
   final HotkeyReach reach;
   @override
   String get id => name;
+
+  /// Whether it is only for who tries what comes after 0.5.0.
+  bool get isLater => this == skipMessage || this == readAloud;
   @override
   bool get isHeld => this == talk;
 }
@@ -116,6 +129,32 @@ class WhisperHotkey implements HotkeyUse {
   int get hashCode => whisperId.hashCode;
 }
 
+/// Runs the person's own run timer. The window that sets up a run asks for these keys, not
+/// the page with the others.
+enum RunHotkey implements HotkeyUse {
+  split('Start the run timer, then split'),
+  undo('Undo a split of the run timer'),
+  stop('Stop the run timer');
+
+  const RunHotkey(this.title);
+
+  /// Null for any other [HotkeyUse.id].
+  static RunHotkey? fromId(String id) => id.startsWith(_prefix)
+      ? values.asNameMap()[id.substring(_prefix.length)]
+      : null;
+
+  static const _prefix = 'run.';
+
+  @override
+  final String title;
+  @override
+  HotkeyReach get reach => HotkeyReach.call;
+  @override
+  String get id => '$_prefix$name';
+  @override
+  bool get isHeld => false;
+}
+
 /// The hotkeys that a person chose. They stay on this device.
 @immutable
 class HotkeyChoices {
@@ -165,7 +204,7 @@ class HotkeyChoices {
 
   /// The window hears about keys, not about buttons.
   static bool _canReach(HotkeyUse action, Hotkey hotkey) =>
-      action.reach == HotkeyReach.call || hotkey.trigger is HoldKey;
+      action.reach != HotkeyReach.app || hotkey.trigger is HoldKey;
 
   /// A key to hold needs the whole key, whatever else is held with it.
   static bool _clash(HotkeyUse a, Hotkey keyOfA, HotkeyUse b, Hotkey keyOfB) =>
@@ -204,7 +243,7 @@ class HotkeyChoices {
   /// [held].
   Map<String, Hotkey> get duringCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
-      if (action.reach == HotkeyReach.call && !action.isHeld) action.id: hotkey,
+      if (action.reach != HotkeyReach.app && !action.isHeld) action.id: hotkey,
   };
 
   /// The keys that the person holds during a call, other than to talk.

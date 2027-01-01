@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/health/machine_health.dart';
+import 'package:null9/notifications/direct_notice.dart';
 import 'package:null9/notifications/notifier.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/state/session.dart';
@@ -43,6 +45,29 @@ ArrivedMessage _message({
   isFollowedThread: followed,
 );
 
+ArrivedMessage _stream({int seq = 10}) => ArrivedMessage(
+  serverId: 'home',
+  serverName: 'Home',
+  channel: const Channel(
+    id: 'general',
+    name: 'general',
+    kind: ChannelKind.voice,
+  ),
+  message: Message(
+    id: 'message-$seq',
+    channelId: 'general',
+    seq: seq,
+    createdAt: _now,
+    authorId: 'ana',
+    authorName: 'Ana',
+    body: 'The last boss',
+    nonce: '$seq',
+    isStream: true,
+  ),
+  isMention: false,
+  isFollowedThread: false,
+);
+
 void main() {
   late FakeNotices system;
   late ValueNotifier<NotificationSettings> settings;
@@ -50,6 +75,8 @@ void main() {
   String? onScreen;
   late Notifier notifier;
   late bool isHeldBack;
+  late bool holdsStreams;
+  late bool namesNobody;
 
   setUp(() async {
     system = FakeNotices();
@@ -57,6 +84,8 @@ void main() {
     opened = [];
     onScreen = null;
     isHeldBack = false;
+    holdsStreams = false;
+    namesNobody = false;
     notifier = Notifier(
       system: system,
       settings: settings,
@@ -66,8 +95,24 @@ void main() {
       open: opened.add,
       now: () => _now,
       isHeldBack: () => isHeldBack,
+      isLiveHeldBack: () => holdsStreams,
+      namesNobody: () => namesNobody,
     );
     await notifier.start();
+  });
+
+  test('no kind of notification takes the place of another', () async {
+    await notifier.tookOutOfCall();
+    await notifier.askedToWatch();
+    await notifier.askStillThere(isHeard: true);
+    await notifier.poked('Ana', '');
+    await notifier.leavingToSleep(isWholeMinute: true);
+    for (final about in HealthPart.values) {
+      await notifier.warned(
+        HealthWarning(about: about, id: about.name, level: HealthState.act),
+      );
+    }
+    expect(system.visible, hasLength(5 + HealthPart.values.length));
   });
 
   Future<bool> shows(ArrivedMessage arrival) async {
@@ -104,6 +149,64 @@ void main() {
     });
   });
 
+  group('someone who went live', () {
+    test('goes once the channel is read up to there', () async {
+      await notifier.arrived(_stream(seq: 10));
+      await notifier.arrived(_stream(seq: 12));
+      expect(system.visible, hasLength(2));
+      await notifier.read('general', 10);
+      expect(system.visible, hasLength(1));
+      await notifier.read('general', 12);
+      expect(system.visible, isEmpty);
+    });
+
+    test('has no title of the stream if text is hidden', () async {
+      settings.value = settings.value.copyWith(hideText: true);
+      await notifier.arrived(_stream());
+      expect(system.visible.values.single.body, 'In general');
+    });
+
+    test('is told unless the channel is muted or set to nothing', () async {
+      expect(await shows(_stream(seq: 10)), isTrue);
+      settings.value = settings.value.withChannel(
+        'general',
+        NotifyLevel.nothing,
+      );
+      expect(await shows(_stream(seq: 11)), isFalse);
+    });
+
+    test('has no name while others can see the screen', () async {
+      await notifier.arrived(_stream(seq: 10));
+      namesNobody = true;
+      await notifier.hold();
+      expect(system.visible, isEmpty);
+      isHeldBack = true;
+      await notifier.replace([
+        _stream(seq: 11),
+        _message(seq: 9, mention: true),
+      ], const {});
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Someone you follow is live');
+      expect(notice.body, 'Open Null9 to see who.');
+      const private = DirectNotice(
+        chatId: 'chat',
+        number: 1,
+        author: 'Ana',
+        isGroup: false,
+        isRequest: false,
+      );
+      await notifier.directArrived(private, _now);
+      await notifier.replace([_stream(seq: 11)], const {}, direct: [private]);
+      expect(system.visible.values.single.title, 'Someone you follow is live');
+      isHeldBack = false;
+      await notifier.replace([_stream(seq: 11)], const {}, direct: [private]);
+      expect(system.visible, hasLength(1), reason: 'it does not come later');
+      holdsStreams = true;
+      await notifier.replace([_stream(seq: 12)], const {});
+      expect(system.visible, isEmpty);
+    });
+  });
+
   group('which messages', () {
     test('mentions and followed threads only, unless asked', () async {
       expect(await shows(_message()), isFalse);
@@ -133,6 +236,20 @@ void main() {
       expect(await shows(_message(channel: 'other')), isFalse);
       settings.value = settings.value.withChannel('general', null);
       expect(await shows(_message()), isFalse);
+    });
+
+    test('a mute counts more than any level', () async {
+      final levels = settings.value.withChannel('general', NotifyLevel.all);
+      for (final muted in [
+        levels.withChannelMuted('general', true),
+        levels.withServerMuted('home', true),
+      ]) {
+        settings.value = muted;
+        expect(await shows(_message(mention: true)), isFalse);
+        expect(await shows(_message(thread: 't', followed: true)), isFalse);
+      }
+      settings.value = levels.withChannelMuted('other', true);
+      expect(await shows(_message()), isTrue);
     });
 
     test('do not disturb silences everything', () async {
