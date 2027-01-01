@@ -218,7 +218,7 @@ abstract interface class Null9Api implements FileSource {
     String password, {
     Proof? proof,
   });
-  Future<void> deleteServer(String serverId);
+  Future<void> deleteServer(String serverId, String password, {Proof? proof});
 
   /// Answers with the invite's code. Whoever joins with it gets the role.
   Future<String> createInvite(

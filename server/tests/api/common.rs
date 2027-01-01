@@ -363,6 +363,11 @@ impl Client {
         self.put(&format!("/servers/{server}/owner"), body).await
     }
 
+    /// For an account without a second step.
+    pub async fn delete_server(&self, server: &str) -> Reply {
+        self.post(&format!("/servers/{server}/delete"), json!({ "password": PASSWORD })).await
+    }
+
     /// The id of the voice channel that a new server starts with.
     pub async fn voice_channel(&self, server: &str) -> String {
         let details = self.get(&format!("/servers/{server}")).await.ok(200);

@@ -971,8 +971,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> deleteServer(String serverId) async {
-    _check('delete server $serverId');
+  Future<void> deleteServer(
+    String serverId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('delete server $serverId with $password');
+    _checkProof(proof);
     serverList = [
       for (final server in serverList)
         if (server.id != serverId) server,
