@@ -212,10 +212,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
-      - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
+      - name: Test the sounds, games, security keys, smart cards, copied secrets and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart test/direct/windows_clipboard_test.dart
       # Windows gives names, links and open files other meanings.
       - name: Test unpacking a shared save on Windows
         if: matrix.name == 'Windows'
