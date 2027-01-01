@@ -8,6 +8,7 @@
 
 #include <cstring>
 #include <initializer_list>
+#include <vector>
 
 #include "window_memory.h"
 
@@ -17,6 +18,7 @@ constexpr char kName[] = "tray";
 constexpr char kItemPath[] = "/StatusNotifierItem";
 constexpr char kItemInterface[] = "org.kde.StatusNotifierItem";
 constexpr char kMenuPath[] = "/MenuBar";
+constexpr char kMenuInterface[] = "com.canonical.dbusmenu";
 constexpr char kWatcher[] = "org.kde.StatusNotifierWatcher";
 constexpr char kWatcherPath[] = "/StatusNotifierWatcher";
 // Only a copy that is hidden has this name, so that starting the app again
@@ -25,6 +27,9 @@ constexpr char kHiddenName[] = APPLICATION_ID ".Tray";
 
 constexpr int kOpenEntry = 1;
 constexpr int kQuitEntry = 2;
+// Only while others see the person.
+constexpr int kSeenEntry = 3;
+constexpr int kStopCameraEntry = 4;
 
 constexpr char kInterfaces[] = R"xml(
 <node>
@@ -88,12 +93,17 @@ constexpr char kInterfaces[] = R"xml(
       <arg type="ai" direction="out"/>
       <arg type="ai" direction="out"/>
     </method>
+    <signal name="LayoutUpdated">
+      <arg type="u"/>
+      <arg type="i"/>
+    </signal>
   </interface>
 </node>
 )xml";
 
 struct Tray {
   GtkWindow* window;
+  FlMethodChannel* channel;
   // Null if there is no session bus, and so no tray.
   GDBusConnection* bus;
   GDBusNodeInfo* interfaces;
@@ -101,6 +111,9 @@ struct Tray {
   // What the person chose.
   gboolean minimizes;
   gboolean closes;
+  gboolean is_camera_on;
+  // Counts the changes of the menu.
+  guint32 menu_revision;
   // Whether something shows the icons.
   gboolean has_host;
   gboolean is_hidden;
@@ -154,6 +167,10 @@ void hide_window(Tray* self) {
 void choose_entry(Tray* self, int entry) {
   if (entry == kOpenEntry) {
     open_window(self);
+  } else if (entry == kStopCameraEntry) {
+    // The app ignores it if the camera is off by now.
+    fl_method_channel_invoke_method(self->channel, "stopCamera", nullptr,
+                                    nullptr, nullptr, nullptr);
   } else if (entry == kQuitEntry) {
     // The same way as without a tray.
     self->is_quitting = TRUE;
@@ -232,6 +249,10 @@ const char* label_of(int entry) {
       return "Open Null9";
     case kQuitEntry:
       return "Quit Null9";
+    case kSeenEntry:
+      return "Others see you";
+    case kStopCameraEntry:
+      return "Stop camera";
     default:
       return nullptr;
   }
@@ -243,6 +264,10 @@ GVariant* properties_of(int entry) {
   if (const char* label = label_of(entry)) {
     g_variant_builder_add(&builder, "{sv}", "label",
                           g_variant_new_string(label));
+    if (entry == kSeenEntry) {
+      g_variant_builder_add(&builder, "{sv}", "enabled",
+                            g_variant_new_boolean(FALSE));
+    }
   } else {
     g_variant_builder_add(&builder, "{sv}", "children-display",
                           g_variant_new_string("submenu"));
@@ -250,12 +275,18 @@ GVariant* properties_of(int entry) {
   return g_variant_builder_end(&builder);
 }
 
-GVariant* layout_of(int entry, gboolean with_children) {
+// The entries from top to bottom.
+std::vector<int> entries_of(Tray* self) {
+  if (!self->is_camera_on) return {kOpenEntry, kQuitEntry};
+  return {kSeenEntry, kStopCameraEntry, kOpenEntry, kQuitEntry};
+}
+
+GVariant* layout_of(Tray* self, int entry, gboolean with_children) {
   GVariantBuilder children;
   g_variant_builder_init(&children, G_VARIANT_TYPE("av"));
   if (entry == 0 && with_children) {
-    for (const int child : {kOpenEntry, kQuitEntry}) {
-      g_variant_builder_add(&children, "v", layout_of(child, FALSE));
+    for (const int child : entries_of(self)) {
+      g_variant_builder_add(&children, "v", layout_of(self, child, FALSE));
     }
   }
   return g_variant_new("(i@a{sv}av)", entry, properties_of(entry), &children);
@@ -280,14 +311,16 @@ void menu_call_cb(GDBusConnection*, const gchar*, const gchar*, const gchar*,
     gint32 parent, depth;
     g_variant_get_child(about, 0, "i", &parent);
     g_variant_get_child(about, 1, "i", &depth);
-    answer = g_variant_new("(u@(ia{sv}av))", 1, layout_of(parent, depth != 0));
+    answer = g_variant_new("(u@(ia{sv}av))", self->menu_revision,
+                           layout_of(self, parent, depth != 0));
   } else if (strcmp(method, "GetGroupProperties") == 0) {
     GVariantBuilder all;
     g_variant_builder_init(&all, G_VARIANT_TYPE("a(ia{sv})"));
     g_autoptr(GVariant) entries = g_variant_get_child_value(about, 0);
     // None means all of them.
     if (g_variant_n_children(entries) == 0) {
-      for (const int entry : {0, kOpenEntry, kQuitEntry}) {
+      g_variant_builder_add(&all, "(i@a{sv})", 0, properties_of(0));
+      for (const int entry : entries_of(self)) {
         g_variant_builder_add(&all, "(i@a{sv})", entry, properties_of(entry));
       }
     }
@@ -390,6 +423,16 @@ void update_icon(Tray* self) {
       nullptr, nullptr);
 }
 
+void set_camera(Tray* self, gboolean is_on) {
+  if (self->is_camera_on == is_on) return;
+  self->is_camera_on = is_on;
+  self->menu_revision++;
+  if (self->menu == 0) return;
+  g_dbus_connection_emit_signal(
+      self->bus, nullptr, kMenuPath, kMenuInterface, "LayoutUpdated",
+      g_variant_new("(ui)", self->menu_revision, 0), nullptr);
+}
+
 gboolean lost_cb(gpointer data) {
   auto* self = static_cast<Tray*>(data);
   self->lost_timer = 0;
@@ -486,6 +529,7 @@ void free_tray(gpointer data) {
   }
   g_clear_pointer(&self->interfaces, g_dbus_node_info_unref);
   g_clear_object(&self->cancellable);
+  g_clear_object(&self->channel);
   g_clear_object(&self->bus);
   delete self;
 }
@@ -495,6 +539,7 @@ void free_tray(gpointer data) {
 void tray_start(GtkWindow* window) {
   auto* self = new Tray();
   self->window = window;
+  self->menu_revision = 1;
   self->cancellable = g_cancellable_new();
   g_object_set_data_full(G_OBJECT(window), kName, self, free_tray);
   g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
@@ -511,6 +556,10 @@ void tray_start(GtkWindow* window) {
       watcher_vanished_cb, self, nullptr);
 }
 
+void tray_use_channel(GtkWindow* window, FlMethodChannel* channel) {
+  g_set_object(&tray_of(window)->channel, channel);
+}
+
 FlMethodResponse* tray_answer(GtkWindow* window, FlMethodCall* call) {
   Tray* self = tray_of(window);
   const gchar* method = fl_method_call_get_name(call);
@@ -520,6 +569,10 @@ FlMethodResponse* tray_answer(GtkWindow* window, FlMethodCall* call) {
         fl_value_get_bool(fl_value_lookup_string(about, "minimizes"));
     self->closes = fl_value_get_bool(fl_value_lookup_string(about, "closes"));
     update_icon(self);
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  }
+  if (strcmp(method, "setTrayCamera") == 0) {
+    set_camera(self, fl_value_get_bool(fl_method_call_get_args(call)));
     return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   }
   if (strcmp(method, "traySupport") == 0) {

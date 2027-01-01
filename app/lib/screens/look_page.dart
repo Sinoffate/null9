@@ -18,13 +18,18 @@ import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/make_theme_picture.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/server_themes.dart';
 import '../theme_sharing/share_theme_dialog.dart';
 import 'colour_dialog.dart';
+import 'easier_reading.dart';
 import 'look_preview.dart';
+import 'segments.dart';
 import 'parts.dart';
 import 'theme_files.dart';
+import 'thumb_choice.dart';
 
 /// Where people make the app their own. Every change shows at once.
 class LookPage extends StatefulWidget {
@@ -420,6 +425,9 @@ class _LookPageState extends State<LookPage> {
         Text(
           MediaQuery.disableAnimationsOf(context)
               ? 'Your system asks apps to move less, so they stay still.'
+              : _settings.triesNext
+              ? 'They also move in an open profile, unless you choose Never. That also '
+                    'holds emoji and GIFs still until you play one.'
               : 'They also move in an open profile, unless you choose Never.',
           style: TextStyle(fontSize: 14, color: context.palette.muted),
         ),
@@ -469,6 +477,10 @@ class _LookPageState extends State<LookPage> {
     ],
   );
 
+  /// First, so that someone who reads the page with effort finds it without scrolling.
+  Widget? _easierReading() =>
+      _settings.triesLater ? EasierReading(settings: _settings) : null;
+
   List<Widget> _editor() => [
     if (offeredInterfaces.isNotEmpty) ...[
       _heading('Interface'),
@@ -500,6 +512,11 @@ class _LookPageState extends State<LookPage> {
         padding: const EdgeInsets.only(top: 16),
         child: Problem('$problem Nothing was changed.'),
       ),
+    if (_settings.triesLater &&
+        Theme.of(context).platform == TargetPlatform.android) ...[
+      _heading('Arrange the app'),
+      ThumbChoice(settings: _settings),
+    ],
     if (_settings.hasFailed)
       const Padding(
         padding: EdgeInsets.only(top: 16),
@@ -525,6 +542,7 @@ class _LookPageState extends State<LookPage> {
           return ListView(
             padding: inset,
             children: [
+              ?_easierReading(),
               SizedBox(height: 260, child: preview),
               const SizedBox(height: 20),
               ..._editor(),
@@ -536,7 +554,10 @@ class _LookPageState extends State<LookPage> {
           children: [
             SizedBox(
               width: 470,
-              child: ListView(padding: inset, children: _editor()),
+              child: ListView(
+                padding: inset,
+                children: [?_easierReading(), ..._editor()],
+              ),
             ),
             Expanded(
               child: Padding(
@@ -577,8 +598,9 @@ class _ThemeCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
       ),
     );
+    final isRoomy = ReadingScope.isRoomy(context);
     return SizedBox(
-      width: 130,
+      width: isRoomy ? 200 : 130,
       child: Stack(
         children: [
           Semantics(
@@ -615,8 +637,8 @@ class _ThemeCard extends StatelessWidget {
                           ),
                           child: Text(
                             theme.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                            maxLines: isRoomy ? null : 2,
+                            overflow: isRoomy ? null : TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 15, color: own.text),
                           ),
                         ),
@@ -625,6 +647,8 @@ class _ThemeCard extends StatelessWidget {
                           children: [
                             swatch(theme.list, 30),
                             swatch(theme.accent, 14),
+                            if (isPicked && SignShapes.hasSecondIn(context))
+                              Icon(Icons.check, size: 18, color: own.text),
                           ],
                         ),
                       ],
@@ -684,6 +708,16 @@ class _ColourRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    // Beside it, a word with more space would be broken in two on a phone.
+    final isRoomy = ReadingScope.isRoomy(context);
+    final code = Text(
+      writeColour(colour),
+      style: TextStyle(
+        fontFamily: Palette.codeFont,
+        fontSize: 15,
+        color: palette.muted,
+      ),
+    );
     return Semantics(
       button: true,
       label: '$label color, ${writeColour(colour)}',
@@ -707,16 +741,16 @@ class _ColourRow extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Text(label, style: const TextStyle(fontSize: 16)),
-              ),
-              Text(
-                writeColour(colour),
-                style: TextStyle(
-                  fontFamily: Palette.codeFont,
-                  fontSize: 15,
-                  color: palette.muted,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 16)),
+                    if (isRoomy) code,
+                  ],
                 ),
               ),
+              if (!isRoomy) code,
             ],
           ),
         ),
@@ -740,7 +774,6 @@ class _Choice<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -753,23 +786,11 @@ class _Choice<T extends Object> extends StatelessWidget {
           ExcludeSemantics(
             child: Text(label, style: const TextStyle(fontSize: 16)),
           ),
-          SegmentedButton<T>(
-            showSelectedIcon: false,
-            style: SegmentedButton.styleFrom(
-              backgroundColor: palette.panel,
-              foregroundColor: palette.text,
-              selectedBackgroundColor: palette.text,
-              selectedForegroundColor: palette.main,
-              side: BorderSide(color: palette.muted),
-              shape: RoundedRectangleBorder(borderRadius: palette.corners),
-              minimumSize: const Size(48, 48),
-            ),
-            segments: [
-              for (final MapEntry(:key, value: text) in choices.entries)
-                ButtonSegment(value: key, label: Text(text)),
-            ],
-            selected: {value},
-            onSelectionChanged: (picked) => onChanged(picked.single),
+          Segments(
+            value: value,
+            choices: choices,
+            onChanged: onChanged,
+            stacks: ReadingScope.isRoomy(context),
           ),
         ],
       ),

@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../voice_input/voice_settings.dart';
 import 'hotkey_choices.dart';
 import 'hotkeys.dart';
+import 'pressed_button.dart';
 
 /// A key that is used for something else already.
 typedef _Clash = ({HotkeyUse action, Hotkey key, List<HotkeyUse> users});
@@ -21,6 +21,9 @@ class HotkeySettings extends StatefulWidget {
     this.whispers = const [],
     this.only,
     this.aboutScreenshots,
+    this.showsLater = false,
+    this.hasCameras = false,
+    this.hasSigns = false,
   });
 
   final Hotkeys hotkeys;
@@ -37,6 +40,21 @@ class HotkeySettings extends StatefulWidget {
 
   /// What else there is to choose about screenshots.
   final Widget? aboutScreenshots;
+
+  /// Whether to list the actions that come after 0.5.0.
+  final bool showsLater;
+
+  /// Whether the person sees anything about cameras.
+  final bool hasCameras;
+
+  /// Whether they see anything about raised hands and breaks.
+  final bool hasSigns;
+
+  bool _shows(HotkeyAction action) => switch (action) {
+    HotkeyAction.camera => hasCameras,
+    HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    _ => true,
+  };
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -146,13 +164,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   void _onPointer(PointerDownEvent event) {
     if (_waiting == null) return;
-    final button = switch (event.buttons) {
-      kMiddleMouseButton => HoldButton.middle,
-      kBackMouseButton => HoldButton.back,
-      kForwardMouseButton => HoldButton.forward,
-      _ => null,
-    };
-    if (button != null) _choose(button);
+    if (holdButtonOf(event) case final button?) _choose(button);
   }
 
   /// The desktop kept the key from this window, because [taken] uses it.
@@ -234,30 +246,34 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     List<HotkeyUse> users = const [],
   }) {
     var choices = _hotkeys.choices;
-    var talkKey = _hotkeys.voice.settings.talkKey;
     for (final (action, hotkey) in [
       for (final user in users) (user, null),
       (action, hotkey),
     ]) {
-      if (action == HotkeyAction.talk) {
-        talkKey = hotkey?.trigger;
-      } else {
+      if (action != HotkeyAction.talk) {
         choices = choices.having(action, hotkey);
       }
     }
+    final voice = _hotkeys.voice;
+    if (users.contains(HotkeyAction.talk)) voice.giveUpKey(hotkey!.trigger);
+    // While a game has a talk key of its own, giving that up brings the normal one back.
+    final talkKey = voice.settings.talkKey;
     setState(() {
       _clash = null;
       _news = users.isEmpty
           ? null
           : (
               action,
-              [for (final user in users) '${_titleOf(user)} has no key now.']
-                  .join(' '),
+              [
+                for (final user in users)
+                  user == HotkeyAction.talk && talkKey != null
+                      ? '${_titleOf(user)} uses ${talkKey.label} now.'
+                      : '${_titleOf(user)} has no key now.',
+              ].join(' '),
             );
     });
-    final voice = _hotkeys.voice;
-    if (talkKey != voice.settings.talkKey) {
-      voice.change(voice.settings.withTalkKey(talkKey));
+    if (action == HotkeyAction.talk) {
+      voice.change(voice.settings.withTalkKey(hotkey?.trigger));
     }
     if (choices != _hotkeys.choices) _hotkeys.change(choices);
     _buttonOf(action).requestFocus();
@@ -292,7 +308,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       _news = null;
     });
     await _hotkeys.change(
-      const HotkeyChoices().without(_hotkeys.voice.settings.talkKey),
+      const HotkeyChoices()
+          .without(_hotkeys.voice.settings.talkKey)
+          .without(_hotkeys.voice.normalKey),
     );
   }
 
@@ -329,7 +347,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call) _row(action),
+                    if (action.reach == HotkeyReach.call &&
+                        (widget.showsLater || !action.isLater) &&
+                        widget._shows(action))
+                      _row(action),
                   if (_hotkeys.takesScreenshots) ...[
                     const SizedBox(height: 16),
                     _heading('At any time'),

@@ -66,6 +66,41 @@ void main() {
     expect(volumes.of('ben'), CallVolumes.loudest);
   });
 
+  test('one volume for everyone scales what each person has', () {
+    volumes
+      ..change('ben', 1.5)
+      ..keep('ben');
+    show([_ben('1')]);
+    settings.choicesForNow = CallVolumes.forNow(everyone: 0.5);
+    expect(calls.volumes, {'ben:1': 0.75});
+    expect(volumes.of('ben'), 1.5);
+    volumes.change('ben', 1);
+    expect(calls.volumes, {'ben:1': 0.5});
+    volumes.keep('ben');
+    settings.choicesForNow = const {};
+    expect(calls.volumes, {'ben:1': 1});
+  });
+
+  test('can be others for now, until the person changes one', () {
+    volumes
+      ..change('ben', 0.5)
+      ..keep('ben');
+    show([_ben('1')]);
+    settings.choicesForNow = CallVolumes.forNow(
+      people: {'ben': 1, 'cat': 0.2},
+      soundboards: 0.1,
+    );
+    expect(calls.volumes, {'ben:1': 1});
+    expect(calls.soundboardVolume, 0.1);
+    volumes
+      ..change('ben', 0.7)
+      ..keep('ben');
+    expect(volumes.of('ben'), 0.7);
+    settings.choicesForNow = const {};
+    expect((volumes.of('ben'), volumes.of('cat')), (0.7, 1));
+    expect(calls.soundboardVolume, 1);
+  });
+
   test('soundboards can be turned down or off, now and in later calls', () {
     expect(settings.soundboardVolume, 1);
     settings.soundboardVolume = 0;

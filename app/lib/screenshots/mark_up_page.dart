@@ -6,10 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../files/image_check.dart';
 import '../files/outgoing_file.dart';
 import '../files/shared_picture.dart';
-import '../screens/call_bar.dart';
 import '../screens/call_places.dart';
 import '../screens/parts.dart' show phoneWidth;
 import '../theme/palette.dart';
+import '../ui/phone_sheet.dart';
 import 'drawing.dart';
 import 'mark_up.dart';
 
@@ -95,6 +95,7 @@ class _MarkUpPageState extends State<MarkUpPage> {
   @override
   void dispose() {
     widget.drawing.dispose();
+    _sheet.dispose();
     super.dispose();
   }
 
@@ -104,30 +105,28 @@ class _MarkUpPageState extends State<MarkUpPage> {
     then?.call();
   }
 
-  /// The call of this device, if there is one.
-  Widget _call(CallPlaces places) => places.above(
+  /// What the call panel opens on a phone. It ends above the panel.
+  final _sheet = PhoneSheet();
+
+  /// Gives [child] the way to the call, with its panel below.
+  Widget _withCall(CallPlaces places, Widget child) => places.above(
+    sheet: _sheet,
     leave: (open) {
       if (!_isBusy) unawaited(_cancel(open));
     },
     child: Builder(
       builder: (context) {
-        final here = CallPlaces.of(context);
         final size = MediaQuery.sizeOf(context);
-        return ListenableBuilder(
-          listenable: here.session,
-          builder: (_, _) => CallBar(
-            session: here.session,
-            priority: here.priority,
-            recordings: here.recordings,
-            settings: here.settings,
-            whispers: here.whispers,
-            onOpen: here.openCall,
-            onWatch: here.openWatched,
-            isPhone: true,
-            // On a computer there is room for all of it in one line.
-            isLow: size.width >= phoneWidth || size.height < 480,
-            isCallOpen: false,
-          ),
+        return Column(
+          children: [
+            Expanded(
+              child: PhoneSheetPlace(sheet: _sheet, child: child),
+            ),
+            CallBarBelow(
+              // On a computer there is room for all of it in one line.
+              isLow: size.width >= phoneWidth || size.height < 480,
+            ),
+          ],
         );
       },
     ),
@@ -159,59 +158,57 @@ class _MarkUpPageState extends State<MarkUpPage> {
       child: Text(_isBusy ? 'One moment…' : 'Done'),
     );
     final isPhone = isNarrow(context);
+    final page = Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Mark up',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ),
+              if (!isPhone) ...[cancel, done],
+            ],
+          ),
+          Expanded(
+            child: AbsorbPointer(
+              absorbing: _isBusy,
+              child: MarkUp(drawing: widget.drawing),
+            ),
+          ),
+          if (isPhone)
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(child: cancel),
+                Expanded(child: done),
+              ],
+            ),
+        ],
+      ),
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_isBusy) unawaited(_cancel());
+        if (didPop || _isBusy) return;
+        _sheet.isOpen ? _sheet.close() : unawaited(_cancel());
       },
       child: Scaffold(
         backgroundColor: context.palette.main,
         body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 12,
-                    children: [
-                      Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            child: Semantics(
-                              header: true,
-                              child: Text(
-                                'Mark up',
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                            ),
-                          ),
-                          if (!isPhone) ...[cancel, done],
-                        ],
-                      ),
-                      Expanded(
-                        child: AbsorbPointer(
-                          absorbing: _isBusy,
-                          child: MarkUp(drawing: widget.drawing),
-                        ),
-                      ),
-                      if (isPhone)
-                        Row(
-                          spacing: 8,
-                          children: [
-                            Expanded(child: cancel),
-                            Expanded(child: done),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (widget.places case final places?) _call(places),
-            ],
-          ),
+          child: switch (widget.places) {
+            final places? => _withCall(places, page),
+            null => page,
+          },
         ),
       ),
     );

@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use crate::common::{Client, Live, TestServer, text};
+use crate::{
+    common::{Client, Live, TestServer, text},
+    presence::{Media, device},
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::time;
@@ -123,6 +126,25 @@ async fn the_settings_count_at_once(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_mute_counts_whatever_the_level_is(db: PgPool) {
+    let Setup { server: _server, ann, bob, id, channel, mention } = setup(db).await;
+    let mut phone = bob.quiet().await;
+    phone.next().await;
+    let own = format!("/channels/{channel}/notifications");
+    bob.put(&own, json!({ "level": "all" })).await.ok(204);
+    ann.say(&channel, &mention).await;
+    assert_eq!(notices(&mut phone).await, [mention.as_str()]);
+    for path in [format!("/servers/{id}/notifications/mute"), format!("{own}/mute")] {
+        bob.put(&path, json!({ "on": true })).await.ok(204);
+        assert!(notices(&mut phone).await.is_empty());
+        ann.say(&channel, &mention).await;
+        hears_nothing(&mut phone).await;
+        bob.put(&path, json!({ "on": false })).await.ok(204);
+        assert_eq!(notices(&mut phone).await, [mention.as_str()]);
+    }
+}
+
+#[sqlx::test]
 async fn a_lost_or_changed_message_is_taken_back(db: PgPool) {
     let Setup { server: _server, ann, bob, id, channel, mention, .. } = setup(db).await;
     let mut phone = bob.quiet().await;
@@ -193,4 +215,130 @@ async fn a_quiet_connection_shows_that_it_is_alive(db: PgPool) {
     assert_eq!(phone.next().await, json!({ "notices": [] }));
     time::sleep(Duration::from_secs(25)).await;
     assert_eq!(phone.next().await, json!({}));
+}
+
+/// Asks who is in the channels, over a new connection, because each answers once a minute.
+async fn calls(phone: &Client, channels: &[&str], names: bool) -> Value {
+    let mut quiet = phone.quiet().await;
+    quiet.next().await;
+    quiet.say(json!({ "calls": { "channels": channels, "names": names } })).await;
+    quiet.next().await["calls"].take()
+}
+
+#[sqlx::test]
+async fn a_phone_that_asks_hears_who_is_in_the_channels_it_chose(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, text_channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let eve = server.admin("eve").await;
+    let lounge = ann.voice_channel(&id).await;
+    let make = async |name: &str| {
+        let body = json!({ "name": name, "kind": "voice" });
+        text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"])
+    };
+    let (office, nobody_there) = (make("Office").await, make("Empty").await);
+    let mut phone = bob.quiet().await;
+    phone.next().await;
+
+    let mut anns = ann.live(json!({})).await;
+    let mut there = vec![device(&ann, json!([])).await];
+    for name in ["dan", "cat", "fay"] {
+        there.push(device(&server.join(&ann, &id, name).await, json!([])).await);
+    }
+    media.set(json!({
+        (lounge.as_str()): there,
+        (office.as_str()): [device(&bob, json!([])).await],
+    }));
+    let in_calls = async |live: &mut Live, wanted: &[&str]| {
+        let mut wanted: Vec<&str> = wanted.to_vec();
+        wanted.sort();
+        let wait = async {
+            loop {
+                let told = live.next_of_any().await;
+                if told["type"] != "presence" {
+                    continue;
+                }
+                if told["calls"].as_object().unwrap().keys().eq(wanted.iter()) {
+                    return;
+                }
+            }
+        };
+        time::timeout(Duration::from_secs(10), wait).await.unwrap();
+    };
+    in_calls(&mut anns, &[&lounge, &office]).await;
+    // Nothing comes to a phone that did not ask.
+    hears_nothing(&mut phone).await;
+
+    let all =
+        [lounge.as_str(), &nobody_there, &text_channel, "00000000-0000-4000-8000-000000000000"];
+    let alone = json!({ (lounge.as_str()): { "count": 4 } });
+    assert_eq!(calls(&bob, &all, false).await, alone);
+    let named = calls(&bob, &all, true).await;
+    assert_eq!(named.as_object().unwrap().len(), 1);
+    assert_eq!(named[&lounge]["count"], 4);
+    let people = named[&lounge]["people"].as_array().unwrap();
+    let names: Vec<_> = people.iter().map(|person| text(&person["name"])).collect();
+    assert_eq!(names, ["ann", "cat", "dan"]);
+    assert_eq!(people[0], json!({ "user_id": ann.id, "name": "ann" }));
+
+    // Someone from elsewhere learns nothing, and neither does someone it is hidden from.
+    assert_eq!(calls(&eve, &all, true).await, json!({}));
+    let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+    let everyone = text(&details["roles"][0]["id"]);
+    let limit = format!("/channels/{lounge}/overrides/{everyone}");
+    ann.put(&limit, json!({ "deny": ["view_channel"] })).await.ok(204);
+    assert_eq!(calls(&bob, &all, true).await, json!({}));
+    ann.put(&limit, json!({})).await.ok(204);
+
+    // Each question gets one answer, which is about that moment, and the next one waits.
+    let ask = json!({ "calls": { "channels": [lounge] } });
+    phone.say(ask.clone()).await;
+    assert_eq!(phone.next().await, json!({ "calls": alone }));
+    media.set(json!({}));
+    in_calls(&mut anns, &[]).await;
+    phone.say(ask).await;
+    hears_nothing(&mut phone).await;
+    assert_eq!(calls(&bob, &all, true).await, json!({}));
+}
+
+#[sqlx::test]
+async fn a_phone_hears_who_is_in_a_call_also_while_nobody_is_online(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    media.set(json!({ (lounge.as_str()): [device(&ann, json!([])).await] }));
+    let wait = async {
+        while calls(&ann, &[&lounge], false).await == json!({}) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    time::timeout(Duration::from_secs(10), wait).await.unwrap();
+}
+
+#[sqlx::test]
+async fn asking_who_is_in_a_channel_makes_nobody_online(db: PgPool) {
+    let Setup { server: _server, ann, bob, id, .. } = setup(db).await;
+    let lounge = ann.voice_channel(&id).await;
+    let mut anns = ann.live(json!({})).await;
+    anns.wait_for_presence(&id, &[&ann], json!({})).await;
+    let mut phone = bob.quiet().await;
+    phone.next().await;
+    phone.say(json!({ "calls": { "channels": [lounge], "names": true } })).await;
+    assert_eq!(phone.next().await, json!({ "calls": {} }));
+    let mut again = ann.live(json!({})).await;
+    again.wait_for_presence(&id, &[&ann], json!({})).await;
+    // What it does not know is no reason to hang up.
+    phone.say(json!({ "something": "else" })).await;
+    hears_nothing(&mut phone).await;
+    let sent = ann
+        .say(
+            &text(&ann.get(&format!("/servers/{id}")).await.ok(200)["channels"][0]["id"]),
+            &format!("<@{}>", bob.id),
+        )
+        .await;
+    assert_eq!(notices(&mut phone).await, [text(&sent["body"])]);
 }

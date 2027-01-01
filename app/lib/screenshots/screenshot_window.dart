@@ -66,6 +66,7 @@ class ScreenshotWindow extends StatefulWidget {
   const ScreenshotWindow({
     super.key,
     required this.session,
+    required this.picksChannel,
     required this.saver,
     required this.first,
     required this.onClosed,
@@ -73,6 +74,9 @@ class ScreenshotWindow extends StatefulWidget {
   });
 
   final Session session;
+
+  /// Whether it starts with the channel that is open.
+  final bool picksChannel;
   final FileSaver saver;
   final ScreenshotState first;
   final VoidCallback onClosed;
@@ -97,6 +101,10 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
   late final String? _serverId;
   late String? _channelId;
   final _words = TextEditingController();
+
+  /// Always the same one. Signing out ends the session a moment before this window closes,
+  /// and nothing can listen to it anew by then.
+  late final _changes = Listenable.merge([_session, _words]);
   bool _isBusy = false;
   bool _isAsking = false;
 
@@ -113,7 +121,9 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
     super.initState();
     _serverId = _session.serverId;
     _channelId = switch (_session.channel) {
-      final channel? when channel.kind == ChannelKind.text => channel.id,
+      final channel?
+          when widget.picksChannel && channel.kind == ChannelKind.text =>
+        channel.id,
       _ => null,
     };
   }
@@ -125,7 +135,10 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
     super.dispose();
   }
 
-  ServerDetails? get _server => _session.serverWith(_serverId);
+  ServerDetails? get _server => switch (_serverId) {
+    final id? => _session.detailsOf(id),
+    null => null,
+  };
 
   Channel? get _channel => _server?.channels
       .where((channel) => channel.id == _channelId)
@@ -269,7 +282,7 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
             ),
           ),
           ListenableBuilder(
-            listenable: Listenable.merge([_session, _words]),
+            listenable: _changes,
             builder: (context, _) => _bottom(),
           ),
         ],

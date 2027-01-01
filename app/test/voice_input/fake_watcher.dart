@@ -7,6 +7,9 @@ class FakeWatcher implements HoldWatcher {
   final _lost = StreamController<void>.broadcast(sync: true);
   HoldTrigger? watching;
   var starts = 0;
+
+  /// Whether the last start left out a key that was down already.
+  bool? afterRelease;
   StartResult result = const Watching();
 
   @override
@@ -29,8 +32,12 @@ class FakeWatcher implements HoldWatcher {
   Stream<void> get lost => _lost.stream;
 
   @override
-  Future<StartResult> start(HoldTrigger trigger) async {
+  Future<StartResult> start(
+    HoldTrigger trigger, {
+    bool afterRelease = false,
+  }) async {
     starts++;
+    this.afterRelease = afterRelease;
     watching = trigger;
     return result;
   }

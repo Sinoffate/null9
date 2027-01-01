@@ -56,6 +56,14 @@ add_subdirectory("runner")
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+# Flutter and the plugins load when the app first uses them, as a command such as
+# `null9 mute` needs none of them and has to be quick.
+target_link_libraries(${BINARY_NAME} PRIVATE "delayimp.lib")
+target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:flutter_windows.dll")
+foreach(plugin ${FLUTTER_PLUGIN_LIST})
+  target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:${plugin}_plugin.dll")
+endforeach()
 include(../native/fix_flutter_webrtc.cmake)
 add_subdirectory(../native/screenshot screenshot)
 
@@ -80,6 +88,11 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 # The program that takes streams from OBS. See share_part/README.md. Without it, the app
 # shares screens and windows only.
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../share_part/target/release/null9-share.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime OPTIONAL)
+
+# The program that reads the words in pictures. See words_part/README.md. Without it, the app
+# reads none.
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../words_part/target/release/null9-words.exe"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime OPTIONAL)
 
 # The program that decodes streams on the graphics card. See native/hw_watch/README.md.

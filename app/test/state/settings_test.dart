@@ -175,6 +175,39 @@ void main() {
     expect(stable.triesNext, isFalse);
   });
 
+  test('a choice for now hides the normal one, and is never kept', () async {
+    final store = FakeSettingsStore();
+    final settings = Settings(store)
+      ..setChoice('a', 1)
+      ..setChoice('b', 2);
+    await pumpEventQueue();
+    final kept = store.saved;
+    var changes = 0;
+    settings.addListener(() => changes++);
+
+    settings.choicesForNow = {'a': 10, 'b': 20};
+    expect((settings.choice<int>('a'), settings.choice<int>('b')), (10, 20));
+    expect(changes, 1);
+    await pumpEventQueue();
+    expect(store.saved, kept);
+
+    // What the person chooses meanwhile counts at once, and stays.
+    settings.setChoice('b', 3);
+    expect(settings.choice<int>('b'), 3);
+    await pumpEventQueue();
+    expect(store.saved, isNot(contains('10')));
+    settings.choicesForNow = const {};
+    expect((settings.choice<int>('a'), settings.choice<int>('b')), (1, 3));
+  });
+
+  test('dropping choices drops those for now too', () {
+    final settings = Settings(FakeSettingsStore())
+      ..choicesForNow = {'volume.ben': 0.5, 'other': 1}
+      ..dropChoices('volume.');
+    expect(settings.choice<num>('volume.ben'), isNull);
+    expect(settings.choice<num>('other'), 1);
+  });
+
   test('show what comes later only in a test version', () async {
     final store = FakeSettingsStore();
     final settings = Settings(store)..isTestVersion = true;

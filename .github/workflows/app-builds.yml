@@ -29,7 +29,7 @@ env:
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
-  WEBRTC_RELEASE: webrtc-m150.7871.10-2
+  WEBRTC_RELEASE: webrtc-m150.7871.10-4
 
 defaults:
   run:
@@ -96,19 +96,20 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: d0a2a41ca3bde26ce00e7f04b2779f6f2da7f0c12bb0e87469d8adffd9b7f7e2
+            webrtc_sha256: be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: d4e5c2eefe96d84870012d9e00470926e52d22d982cfa1a381ab31d2fa1a5ec4
+            webrtc_sha256: 673688156373e1752a979507f53d5abc715d6808ffd97c47acf441d5689f0845
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
             output: app/build/app/outputs/flutter-apk/app-release.apk
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Windows takes about 45 minutes with all its tests.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,6 +150,12 @@ jobs:
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test how the command for scripts reads its arguments
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror app/native/test/control_command_test.cpp \
+            app/native/control_command/control_command.cc -o "$RUNNER_TEMP/control_command_test"
+          "$RUNNER_TEMP/control_command_test"
       # These press real keys on the build machine's own screen.
       - name: Test push to talk on X11
         if: matrix.name == 'Linux'
@@ -183,9 +190,24 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/soundboard
         run: flutter test
+      # The build checks its hash too.
+      - name: Keep the source of the voice
+        if: matrix.name == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/speech/rust/flite
+          key: flite-${{ hashFiles('app/packages/speech/rust/build.rs') }}
+      - name: Test the voices of the computer
+        if: matrix.name != 'Android'
+        working-directory: app/packages/speech
+        run: flutter test
       - name: Test the writing of recordings
         if: matrix.name != 'Android'
         working-directory: app/packages/call_recorder
+        run: flutter test
+      - name: Test voice effects
+        if: matrix.name != 'Android'
+        working-directory: app/packages/voice_effects
         run: flutter test
       - name: Test voice messages
         if: matrix.name != 'Android'
@@ -196,10 +218,24 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
-      - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
+      # Windows also refuses to delete a file that is open.
+      - name: Test stored private messages on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
+        run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
+      - name: Test the sounds, games, security keys, smart cards, copied secrets and the look for a microphone on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart test/direct/windows_clipboard_test.dart
+      - name: Test the connection for other programs on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/control/program_door_test.dart
+      # Windows gives names, links and open files other meanings.
+      - name: Test unpacking a shared save on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/shared_saves
       # It encrypts the calls, and flutter_webrtc would download another one without checking it.
       # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
@@ -233,7 +269,19 @@ jobs:
           fi
           python3 -I prepare_kit.py
           cargo build --release --locked
-      - name: Add the licence notice of Opus
+      # The build puts it next to the app, too.
+      - name: Build the words part
+        if: matrix.name != 'Android'
+        working-directory: app/words_part
+        run: cargo build --release --locked
+      - name: Test reading a picture with it
+        if: matrix.name != 'Android'
+        working-directory: app
+        run: |
+          ending=
+          [ "$RUNNER_OS" != Windows ] || ending=.exe
+          NULL9_WORDS_PART=$PWD/words_part/target/release/null9-words$ending flutter test test/picture_words
+      - name: Add the licence notices of Opus and seccompiler
         run: scripts/opus_notice.sh
       # The checks above ran on the version as it is on main.
       - name: Name the test version
@@ -259,6 +307,14 @@ jobs:
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      # With the app as people get it, because its size decides how long a command takes.
+      - name: Test the command for scripts
+        if: matrix.name != 'Android'
+        working-directory: app
+        run: |
+          command=$PWD/build/linux/x64/release/bundle/null9
+          [ "$RUNNER_OS" != Windows ] || command=$(cygpath -aw build/windows/x64/runner/Release/null9.exe)
+          NULL9_COMMAND=$command flutter test test/control/null9_command_test.dart
       # Windows' own echo removal would cut off the high tones of every voice.
       - name: Check that WebRTC removes echo itself
         if: matrix.name == 'Windows'
@@ -270,7 +326,7 @@ jobs:
           cl /nologo /std:c++17 /EHsc /W4 /WX /MD /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /external:W0 /external:I "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/include" app\native\test\own_echo_removal_test.cpp /Fe:"%RUNNER_TEMP%\echo\test.exe" /Fo:"%RUNNER_TEMP%\echo\\" "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/lib/libwebrtc.dll.lib" ole32.lib || exit /b 1
           "%RUNNER_TEMP%\echo\test.exe" own || exit /b 1
           "%RUNNER_TEMP%\echo\test.exe" windows || exit /b 1
-      - name: Check that the app has the notice
+      - name: Check that the app has the notices
         run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
       - name: Pack the Linux app
@@ -278,6 +334,7 @@ jobs:
         run: |
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
+          test -x app/build/linux/x64/release/bundle/null9-words
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -292,7 +349,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
@@ -306,6 +363,14 @@ jobs:
           timeout 10 xvfb-run -a ~/.local/bin/null9 || status=$?
           # 124 means that it was still running when the time was up.
           [ "$status" -eq 124 ]
+          # The link of an invite goes to the copy that runs, and starts no second one.
+          [ "$(xdg-mime query default x-scheme-handler/null9)" = io.github.sinoffate.null9.desktop ]
+          # shellcheck disable=SC2016
+          dbus-run-session -- xvfb-run -a sh -euc '
+            ~/.local/bin/null9 &
+            sleep 10
+            timeout 10 ~/.local/bin/null9 "null9://voice.example.org/invite#aaaaaaaaaaaaaaaaaaaaaa"
+            kill "$!"'
       - name: Make the Windows installer
         if: matrix.name == 'Windows'
         run: |

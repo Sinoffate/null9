@@ -38,6 +38,7 @@ class Screenshots {
     required this.settings,
     required this.windows,
     required this.camera,
+    required this.isInChat,
     this.saver = const SystemFileSaver(),
   });
 
@@ -45,6 +46,10 @@ class Screenshots {
   final Settings settings;
   final StreamWindows windows;
   final ScreenCamera camera;
+
+  /// Whether a private conversation is open. Then no channel is chosen beforehand, so that a
+  /// picture for one person doesn't go to a channel.
+  final bool Function() isInChat;
   final FileSaver saver;
 
   final _open = <OtherWindow>{};
@@ -171,6 +176,7 @@ class Screenshots {
       builder: (_) => ScreenshotWindow(
         key: content,
         session: session,
+        picksChannel: !isInChat(),
         saver: saver,
         first: state,
         onClosed: () {

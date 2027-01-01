@@ -34,6 +34,7 @@ const _onServer = {
   'move_members',
   'time_out_members',
   'view_log',
+  'handle_reports',
   'add_reactions',
   'whisper',
   'priority_speaker',
@@ -62,7 +63,10 @@ const _onServer = {
   'set_away_channel',
   'manage_invites',
   'poke',
+  'make_events',
+  'pin_messages',
   'manage_emoji',
+  'use_camera',
 };
 
 void main() {
@@ -142,9 +146,11 @@ void main() {
         'add_reactions',
         'manage_messages',
         'remove_reactions',
+        'pin_messages',
         'manage_channels',
         'delete_channels',
         'arrange_channels',
+        'give_roles',
         'change_channel_permissions',
         'explain_access',
       });
@@ -187,7 +193,11 @@ void main() {
           'set_away_channel',
           'manage_invites',
           'poke',
+          'make_events',
+          'pin_messages',
+          'handle_reports',
           'manage_emoji',
+          'use_camera',
         }),
       );
       expect(
@@ -233,7 +243,7 @@ void main() {
       await tapOn(tester, find.text(_deleting));
       await tapOn(tester, box('Remove reactions'));
       expect(isTicked(tester, _deleting), isNull);
-      expect(find.textContaining('1 of 3 allowed'), findsOneWidget);
+      expect(find.textContaining('1 of 4 allowed'), findsOneWidget);
       // From some of them to all, and then to none.
       await tapOn(tester, box(_deleting));
       expect(isTicked(tester, _deleting), isTrue);
@@ -487,7 +497,7 @@ void main() {
       expect(find.text('Ask people not to record calls'), findsOneWidget);
       expect(find.text('Limits for shared screens'), findsNothing);
       expect(field('Server name'), findsNothing);
-      await tapOn(tester, find.text('People').first);
+      await tapOn(tester, settingsPage('People'));
       expect(find.textContaining('zed'), findsWidgets);
       expect(find.text('Undo'), findsNothing);
     });

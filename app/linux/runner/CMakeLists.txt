@@ -8,12 +8,15 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME}
   "edge_window.cc"
+  "links.cc"
   "main.cc"
   "my_application.cc"
   "screenshots.cc"
   "stream_windows.cc"
   "tray.cc"
+  "window_frame.cc"
   "window_memory.cc"
+  "${CMAKE_SOURCE_DIR}/../native/control_command/control_command.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

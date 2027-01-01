@@ -1,12 +1,24 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
+import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
+import '../events/planned_event.dart';
+import '../free_times/free_times.dart';
+import '../files/file_source.dart';
+import '../forms/channel_form.dart';
+import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../predictions/prediction.dart';
+import '../reports/report_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
+import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -14,12 +26,21 @@ import 'models.dart';
 /// Everything the app asks of a Null9 server.
 ///
 /// Each call throws an [ApiException] when it does not work out.
-abstract interface class Null9Api {
+abstract interface class Null9Api implements FileSource {
   /// Sent with every request once it is set.
   abstract String? token;
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
+
+  /// Telling moderators that something is wrong.
+  ReportApi get reports;
+
+  TaskApi get tasks;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -75,6 +96,13 @@ abstract interface class Null9Api {
 
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
+
+  /// How the machine of the server does. Only for an administrator. Null from a server that
+  /// is too old to say.
+  Future<MachineHealth?> machineHealth();
+
+  /// How it did in the last 7 days, oldest first.
+  Future<List<HealthRow>> healthHistory();
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.
@@ -147,6 +175,21 @@ abstract interface class Null9Api {
   });
   Future<void> removeServerTheme(String serverId, String themeId);
 
+  /// The sound packs that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId);
+
+  /// Takes the file of a sound pack.
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  });
+  Future<void> removeServerSoundPack(String serverId, String packId);
+
   /// The emoji of a server. Null from a server that is too old to have any.
   Future<EmojiList?> serverEmoji(String serverId);
 
@@ -158,13 +201,40 @@ abstract interface class Null9Api {
   /// The picture of one. It is untrusted.
   Future<Uint8List> readEmoji(String emojiId);
 
+  /// The GIFs that a server keeps. Null from a server that can't.
+  Future<GifList?> serverGifs(String serverId);
+
+  /// Takes a GIF without anything in it but the picture.
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif);
+  Future<void> renameGif(String serverId, String gifId, String name);
+  Future<void> removeGif(String serverId, String gifId);
+
+  /// The content of one. It is untrusted.
+  Future<Uint8List> readGif(String gifId);
+
+  /// Makes a GIF of the server a file for a message in this channel, and answers with the id
+  /// of the file.
+  Future<String> shareGif(String channelId, String gifId);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
-  Future<ServerSummary> createServer(String name);
+
+  /// Makes a server. With [moveIn] it starts with all of that, or isn't made at all.
+  /// `MovePlan.toJson` writes it.
+  Future<ServerSummary> createServer(String name, {Json? moveIn});
+
+  /// Adds everything in [moveIn] to a server, or nothing. Answers with the ids of the new
+  /// roles, in the same order.
+  Future<List<String>> moveIn(String serverId, Json moveIn);
 
   /// Makes another member the owner.
-  Future<void> handOver(String serverId, String userId);
-  Future<void> deleteServer(String serverId);
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  });
+  Future<void> deleteServer(String serverId, String password, {Proof? proof});
 
   /// Answers with the invite's code. Whoever joins with it gets the role.
   Future<String> createInvite(
@@ -173,6 +243,9 @@ abstract interface class Null9Api {
     required int expiresInHours,
     String? roleId,
   });
+
+  /// Whether the server has the page that the link of an invite opens. Older ones don't.
+  Future<bool> hasInvitePage();
 
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
@@ -226,11 +299,15 @@ abstract interface class Null9Api {
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
 
-  /// Says that this device streams in a voice channel. The [title] may be empty.
+  /// Says that this device streams in a voice channel. The [title] may be empty. An older
+  /// server tells no followers.
+  /// Without [isPlanned], it is none of the streams that this person planned.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
+    bool isPlanned = true,
   });
 
   /// Only for the person who streams.
@@ -241,7 +318,41 @@ abstract interface class Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds,
+    NewPoll? poll,
+    FilledIn? form,
+    List<AskedDay>? freeTimes,
   });
+
+  /// The question of a message with what everyone answered.
+  Future<FreeTimes> freeTimes(String messageId);
+
+  /// Replaces the person's whole answer, or takes it back if [marks] is null. [insteadOf] is
+  /// the version that they changed. If there is another one by now, this gives
+  /// [ApiProblem.answerChanged] and saves nothing.
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
+  });
+
+  /// The forms of a text channel, the oldest first.
+  Future<List<ChannelForm>> forms(String channelId);
+
+  /// Gives a channel a new form.
+  Future<ChannelForm> createForm(String channelId, ChannelForm form);
+
+  /// Changes all of a form, unless someone else changed it since its version.
+  Future<ChannelForm> changeForm(ChannelForm form);
+  Future<void> deleteForm(String formId);
+
+  /// Chooses these answers of a poll, by their places, and nothing else.
+  Future<Message> vote(String messageId, Set<int> answers);
+
+  /// A poll with everyone who voted.
+  Future<Poll> votes(String messageId);
+
+  /// Ends a poll before its time. Only for whoever made it.
+  Future<Message> endPoll(String messageId);
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
@@ -257,6 +368,26 @@ abstract interface class Null9Api {
 
   /// The reactions to a message, with everyone who reacted.
   Future<List<Reaction>> reactions(String messageId);
+
+  /// What is pinned in a channel, the newest pin first.
+  Future<List<Pin>> pins(String channelId);
+
+  /// Pins a message to its channel, or takes that back. With as many pins as a channel can
+  /// have, one more gives [ApiProblem.conflict].
+  Future<Message> pin(String messageId, {required bool pinned});
+
+  /// What was decided in a channel, the newest first, from those before a `seq`.
+  Future<DecisionPage> decisions(String channelId, {int? before});
+
+  /// Marks a message as decided, or changes what this person said about it before. The
+  /// [line] may be empty, and [replaces] is the id of an older decision. If someone else
+  /// marked it already, this gives [ApiProblem.conflict].
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  });
+  Future<void> removeDecision(String decisionId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -271,21 +402,23 @@ abstract interface class Null9Api {
   /// [size] bytes. Errors in [content] come out as they are.
   Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
 
-  /// Takes back a file that no message has yet.
-  Future<void> cancelFile(String fileId);
+  /// The same for an announced part of the locked backup.
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  );
 
-  /// The content of a shared file. Fails when it is larger than [limit] bytes,
-  /// because all of it is held in memory.
-  Future<Uint8List> readFile(String fileId, {required int limit});
-
-  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
-  /// bytes have arrived.
-  Future<void> downloadFile(
-    String fileId,
+  /// Loads a part of the locked backup, of at most [size] bytes, into [target].
+  Future<void> downloadBackupPart(
+    String partId,
     File target, {
     required int size,
     void Function(int received)? onProgress,
   });
+
+  /// Takes back a file that no message has yet.
+  Future<void> cancelFile(String fileId);
 
   Future<CallGrant> joinCall(String channelId);
 
@@ -293,17 +426,74 @@ abstract interface class Null9Api {
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
 
+  /// The events of a server that the person can see and that are not over.
+  Future<List<PlannedEvent>> plannedEvents(String serverId);
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  });
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
+  Future<void> callOffEvent(String eventId);
+
+  /// Takes an event out of the text channel that it was posted in.
+  Future<void> removeEventPost(String eventId);
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// For the reminders of all events.
+  Future<void> setEventReminders(bool on);
+
+  /// The predictions in a channel that this device may see.
+  Future<List<Prediction>> predictions(String channelId);
+  Future<void> askPrediction(String channelId, NewPrediction asked);
+
+  /// Takes the place of what the person guessed before.
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  });
+  Future<void> closePrediction(String channelId, String predictionId);
+
+  /// Says which answer was right. It can't be taken back.
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  );
+  Future<void> callOffPrediction(String channelId, String predictionId);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
   /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
 
+  Future<FriendLists> friends();
+
+  /// Asks someone to be friends, or accepts their request.
+  Future<void> addFriend(String userId);
+
+  /// Ends a friendship, deletes a request or takes one back.
+  Future<void> removeFriend(String userId);
+
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
 
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
+
+  /// Raises or lowers this person's hand in the call that this device is in.
+  Future<void> setHand(String channelId, {required bool isUp});
+
+  /// Lowers the hand of someone else.
+  Future<void> lowerHand(String channelId, String userId);
+
+  /// Shows others that this person is back soon, or ends that. The microphone has to be
+  /// closed first, because the server shows it only for someone who is muted.
+  Future<void> setBreak(String channelId, {required bool isOn});
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
@@ -328,6 +518,14 @@ abstract interface class Null9Api {
     required Future<void> stopped,
   });
 
+  /// Opens a private room in which this device hears itself back, for a minute at most.
+  /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
+  /// old for it, or can't do it now.
+  Future<CheckPlace?> startSoundCheck();
+
+  /// Closes that room.
+  Future<void> endSoundCheck();
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);
@@ -335,6 +533,11 @@ abstract interface class Null9Api {
 
   /// A [level] of null makes the channel follow its server.
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
+  Future<void> muteServer(String serverId, bool on);
+  Future<void> muteChannel(String channelId, bool on);
+
+  /// Whether to be told when [userId] starts to stream. They never hear of it.
+  Future<void> followStreams(String userId, bool on);
 
   void close();
 }
@@ -352,8 +555,17 @@ enum ApiProblem {
   notFound,
   tooFast,
 
+  /// The channel has slow mode, and this person wrote there a moment ago.
+  slowMode,
+
   /// It clashes with how things are now.
   conflict,
+
+  /// The person changed the same answer on another device.
+  answerChanged,
+
+  /// The form was changed or removed since the person saw it.
+  formChanged,
 
   /// The password was right, but the account also asks for a second step.
   codeNeeded,
@@ -364,6 +576,26 @@ enum ApiProblem {
 
   /// The same for a smart card.
   cardWrong,
+
+  /// The server can't answer yet, such as right after it started.
+  notReady,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,
@@ -377,6 +609,8 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.waitSeconds,
+    this.fields = const {},
   });
 
   static const notNull9 = ApiException(
@@ -398,6 +632,12 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// How long to wait, with [ApiProblem.slowMode].
+  final int? waitSeconds;
+
+  /// What is wrong with a filled in form, in the server's codes, by the id of the field.
+  final Map<String, String> fields;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

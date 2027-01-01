@@ -23,6 +23,7 @@ import 'package:null9/screenshots/screenshot_window.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:screenshot/screenshot.dart';
 
+import '../direct/fake_direct.dart';
 import '../hotkeys/fake_held_keys_watcher.dart';
 import '../hotkeys/fake_hotkey_watcher.dart';
 import '../permissions/open_app.dart';
@@ -41,6 +42,7 @@ void main() {
     WidgetTester tester, {
     ServerDetails? server,
     bool tries = true,
+    FakeDirect? direct,
   }) async {
     app = OpenApp()
       ..api.serverList = [server ?? serverWith(maxFileBytes: 25000000)]
@@ -48,6 +50,10 @@ void main() {
       ..streamWindows = StreamWindows(windows = FakeWindows(tester))
       ..settings.isTestVersion = true
       ..settings.triesLater = tries;
+    if (direct != null) {
+      app.direct = direct;
+      app.settings.triesNext = true;
+    }
     watcher = FakeHotkeyWatcher();
     final hotkeys = app.hotkeys = Hotkeys(
       voice: app.voice,
@@ -218,7 +224,7 @@ void main() {
 
   testDesktop('it needs no key', (tester) async {
     await open(tester);
-    await tester.tap(find.byTooltip('Add to the message'));
+    await tester.tap(find.byTooltip('Add something'));
     await settle(tester);
     expect(find.text('Add files'), findsOneWidget);
     await tap(tester, 'Take a screenshot');
@@ -229,8 +235,34 @@ void main() {
 
   testDesktop('the menu has it only while the switch is on', (tester) async {
     await open(tester, tries: false);
-    expect(find.byTooltip('Add to the message'), findsNothing);
+    expect(find.byTooltip('Add something'), findsNothing);
     expect(find.byTooltip('Add files'), findsOneWidget);
+  });
+
+  testDesktop('in a private conversation no channel is chosen beforehand', (
+    tester,
+  ) async {
+    final direct = FakeDirect();
+    direct.chats = [
+      FakeChat(others: [mako], direct: direct),
+    ];
+    await open(tester, direct: direct);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('direct')),
+        matching: find.text('Mako'),
+      ),
+    );
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'Message Mako'), findsOneWidget);
+    expect(find.byTooltip('Add something'), findsNothing);
+    expect(find.byTooltip('Add files'), findsOneWidget);
+
+    await shoot(tester);
+    expect(find.textContaining('No text channel is open'), findsOneWidget);
+    await tester.tap(find.text('Send'), warnIfMissed: false);
+    await settle(tester);
+    expect(sent(), isEmpty);
   });
 
   testDesktop('a black picture goes where the person was', (tester) async {
