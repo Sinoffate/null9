@@ -436,7 +436,9 @@ stranger, and what reads it is C and C++ code. So:
 
 - **On the device.** The server never reads a picture. On Android nothing does yet.
 - **The app opens the picture itself,** with the same checks as for every other one, and makes it
-  smaller if it has more than 16.7 million pixels. Only grey pixels go on, never the file.
+  smaller if it has more than 16.7 million pixels. Only grey pixels go on, never the file. On
+  Windows, Flutter asks the system's own decoder about a picture that its decoder refuses, here and
+  everywhere else in the app. So a damaged picture can open there, and its words are read.
 - **A program of its own reads them,** [null9-words](../app/words_part/README.md). It is new for
   each picture and locked in before it gets a pixel: no files, no network, no other programs, no
   new machine code, and at most 384 MB of memory. On Linux it may only use nine calls to the
