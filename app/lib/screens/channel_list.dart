@@ -27,6 +27,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../tour/tour.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
@@ -1330,6 +1331,7 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
+      mayCut: true,
       sign: temporary != null
           ? TemporarySign(temporary, people: people)
           : isJoining || isInCall
@@ -1963,6 +1965,7 @@ class ListButton extends StatelessWidget {
     this.isSelected = false,
     this.trailing,
     this.sign,
+    this.mayCut = false,
     this.tip,
     this.menu = const [],
     this.deleter,
@@ -1974,6 +1977,10 @@ class ListButton extends StatelessWidget {
   /// In place of [icon].
   final Widget? leading;
   final String text;
+
+  /// Whether [text] keeps to one line also where the whole app has more space in text, as
+  /// the name of a channel does.
+  final bool mayCut;
 
   /// At the end of the row, or below [text] where there is no room.
   final Widget? sign;
@@ -2007,9 +2014,10 @@ class ListButton extends StatelessWidget {
   Widget _row(BuildContext context) {
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    final wraps = !mayCut && ReadingScope.isRoomy(context);
     final name = Text(
       text,
-      overflow: TextOverflow.ellipsis,
+      overflow: wraps ? null : TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: 16,
         color: colour,

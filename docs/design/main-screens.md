@@ -781,8 +781,8 @@ People start from a ready-made theme and change it with a live preview. The
 
 ### Easier reading
 
-More space in text, in three steps, and the font OpenDyslexic. The setting has no drawing yet
-([issue 828](https://github.com/Sinoffate/null9/issues/828)), so nobody can choose it so far.
+More space in text, in three steps, and the font OpenDyslexic. It is the first part of
+the page "Look" ([drawings](easier-reading-screens.md)), and behind the switch for what comes after 0.5.0.
 
 - It is the person's own and not a part of a theme. No theme, theme file, server or time of day
   changes it, and a shared theme does not carry it. The small picture of a shared theme shows
@@ -790,10 +790,12 @@ More space in text, in three steps, and the font OpenDyslexic. The setting has n
 - "Messages only" is chosen at first. That is what people wrote, in every interface, and the field
   for a new message. "The whole app" is everything, also the lettering of other interfaces.
 - The widest step puts 0.12 times the size of the letters between them and 0.16 times between
-  words. Messages always have lines of 1.5 times the size, and the whole app gets those too.
+  words. Messages always have lines of 1.5 times the size. The whole app gets 1.4 to 1.5.
+- With the widest step in the whole app, the list of channels is 320 pixels wide. Words that no
+  longer fit beside each other in a choice go below each other.
 - With "the whole app", letters larger than those of messages, such as headings, get the same
   space as messages and so a smaller share of their size. Flutter takes one number for all sizes.
-- Code keeps its own font.
+- Code keeps its own font and the space between its letters, so that columns line up.
 - Mute, deafen, leave and the call sign stay whole and in view with all of it, on a phone too.
 - What no longer fits in the panel of the call scrolls, and its buttons do not. Another interface
   that would have too little room gives way to the normal view, and a line above says so.

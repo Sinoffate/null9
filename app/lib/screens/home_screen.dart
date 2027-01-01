@@ -2322,7 +2322,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pane = _paneView(isPhone: false);
     final hasSide = _hasSide && pane == null;
     final isSideBeside = _session.hasRoomForThread;
-    final listWidth = palette.listWidth;
+    final listWidth = ReadingScope.listWidth(context);
     const sideWidth = 360.0, leastForMessages = 400.0;
     final hasRoomBeside =
         width >= Beside.leastWindow &&
