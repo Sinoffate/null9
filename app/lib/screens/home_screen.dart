@@ -194,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isChatFromAll = false;
 
   /// Who can read [_chat], beside it or on a phone in its place.
-  bool _areDetailsOpen = false;
+  ChatSide _chatSide = ChatSide.none;
 
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
@@ -946,7 +946,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _openChat(DirectChat chat, {String? target, bool isFromAll = false}) =>
       setState(() {
-        if (chat != _chat) _areDetailsOpen = false;
+        if (chat != _chat) _chatSide = ChatSide.none;
         _pane = _Pane.direct;
         _chat = chat;
         _chatTarget = target;
@@ -1007,9 +1007,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               session: _session,
               chat: chat,
               target: _chatTarget,
-              areDetailsOpen: _areDetailsOpen,
-              onDetails: ({required open}) =>
-                  setState(() => _areDetailsOpen = open),
+              side: _chatSide,
+              onSide: (side) => setState(() => _chatSide = side),
               onBack: isPhone ? _back : null,
               onGone: _openAllChats,
             );
@@ -1121,7 +1120,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _hasWideHeader =>
       MediaQuery.sizeOf(context).width >= ReadingScope.room(context, 1000);
 
-  Widget _startButton() => canShare(_session.calls)
+  Widget _startButton() => canShare(_session.calls, widget.settings)
       ? ValueListenableBuilder(
           valueListenable: _session.calls.streaming.state,
           builder: (context, state, _) => FilledButton(
@@ -1349,8 +1348,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _back() {
-    if (_pane == _Pane.direct && _chat != null && _areDetailsOpen) {
-      setState(() => _areDetailsOpen = false);
+    if (_pane == _Pane.direct && _chat != null && _chatSide != ChatSide.none) {
+      setState(
+        () => _chatSide = _chatSide == ChatSide.files
+            ? ChatSide.details
+            : ChatSide.none,
+      );
     } else if (_pane == _Pane.direct && _chat != null && _isChatFromAll) {
       _openAllChats();
     } else if (_pane == _Pane.settings && _settingsPage != null) {
@@ -1853,7 +1856,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _openStream(stream);
           },
           onWindow: _openStreamWindow,
-          onStart: canShare(_session.calls) ? _startStream : null,
+          onStart: canShare(_session.calls, widget.settings)
+              ? _startStream
+              : null,
         ),
       ),
       _Pane.requests when _canRequest => (
@@ -2422,7 +2427,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pane = _paneView(isPhone: false);
     final hasSide = _hasSide && pane == null;
     final isSideBeside = _session.hasRoomForThread;
-    final listWidth = palette.listWidth;
+    final listWidth = ReadingScope.listWidth(context);
     const sideWidth = 360.0, leastForMessages = 400.0;
     final hasRoomBeside =
         width >= Beside.leastWindow &&
@@ -2614,7 +2619,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         (one) => one.kind == ChannelKind.text && one.may('send_messages'),
       ),
       TourStop.share =>
-        canShare(_session.calls) && channelsToStreamIn(_session).isNotEmpty,
+        canShare(_session.calls, widget.settings) &&
+            channelsToStreamIn(_session).isNotEmpty,
       TourStop.settings => true,
     };
   }

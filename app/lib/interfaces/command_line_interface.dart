@@ -249,7 +249,7 @@ class _CommandLineViewState extends State<CommandLineView> {
       child: SingleChildScrollView(reverse: true, child: _host.callBar()),
     );
     final list = SizedBox(
-      width: palette.listWidth,
+      width: ReadingScope.listWidth(context),
       child: ColoredBox(
         color: palette.list,
         child: Column(

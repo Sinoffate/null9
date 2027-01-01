@@ -405,6 +405,7 @@ pub async fn create(
     }
     let streamer = body.is_stream.then_some(caller.user_id);
     if streamer.is_some() {
+        access.require_open(plan.channel_id)?;
         plan.check_stream()?;
     }
     // Says nothing about whether there are hidden ones, because it counts only what they see.
@@ -484,6 +485,7 @@ pub async fn update(
         plan.check_stream()?;
         if streamer == caller.user_id {
             access.require_in(plan.channel_id, Permissions::STREAM)?;
+            access.require_open(plan.channel_id)?;
         } else if plan.channel_id != old.channel_id {
             let theirs = Access::load(&mut tx, old.server_id, streamer).await?;
             if !theirs.channel(plan.channel_id).contains(Permissions::STREAM) {

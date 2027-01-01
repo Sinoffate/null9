@@ -6,6 +6,7 @@ const _gates = 'lib/call/gated_tracks.dart';
 const _steady = 'lib/call/steady_recording.dart';
 const _test = 'lib/call/microphone_test.dart';
 const _incoming = 'lib/call/incoming_tracks.dart';
+const _phone = 'lib/call/phone_screen.dart';
 const _calls = 'lib/call/livekit_call_service.dart';
 const _check = 'lib/call/livekit_check_room.dart';
 
@@ -16,6 +17,8 @@ const _check = 'lib/call/livekit_check_room.dart';
 /// - [_steady] sends nothing, so it may stay open while the noise remover rests.
 /// - [_test] tells `MicrophoneUse` itself.
 /// - [_incoming] has the tracks of others.
+/// - [_phone] makes an empty stream, and Android puts the picture of the screen into it. No
+///   sound ever goes in there.
 /// - [_calls] opens what the kit calls the `mediaStreamTrack` of a track. That of a
 ///   microphone is always one from [_gates].
 /// - [_check] opens its microphone in the same way, and it is from [_gates] too. What it listens
@@ -26,7 +29,8 @@ final _ways = <RegExp, Set<String>>{
   RegExp(r'LocalAudioTrack(\.create)?\('): {_test},
   RegExp('(extends|implements|with) LocalAudioTrack'): {_gates},
   RegExp(r'\bget(Audio)?Tracks\('): {_gates, _steady},
-  RegExp('createLocalMediaStream|createAudioTrack'): {},
+  RegExp('createLocalMediaStream'): {_phone},
+  RegExp('createAudioTrack'): {},
   RegExp('setMicrophoneEnabled|setSourceEnabled'): {},
   RegExp('FastConnect|PreConnect|preConnect'): {},
   RegExp('mediaStreamTrackSetEnable'): {},

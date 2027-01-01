@@ -11,8 +11,9 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events,
     extract::{Json, Path},
-    invites,
+    invites, lockdown,
     looks::{Frame, NameEffect},
+    own_login::ties,
     statuses::Status,
     text,
     two_factor::{self, Proof, Step},
@@ -133,8 +134,12 @@ pub async fn register(
         text::name("The display name", body.display_name.as_deref().unwrap_or(&username), 40)?;
     let device_name = text::line("The device name", &body.device_name, 60)?;
     text::password(&body.password)?;
-    // Refuse a bad invite before doing the slow password hash.
-    invites::check(&mut *app.db.acquire().await?, &body.invite).await?;
+    // Refuse a bad invite before doing the slow password hash. `redeem` checks it all again.
+    {
+        let mut db = app.db.acquire().await?;
+        let server_id = invites::check(&mut db, &body.invite).await?;
+        lockdown::require_open(&mut db, server_id).await?;
+    }
     let password_hash = auth::hash_password(&app, body.password).await?;
 
     let mut tx = app.db.begin().await?;
@@ -238,6 +243,11 @@ pub async fn change_password(
         .bind(caller.user_id)
         .fetch_one(&app.db)
         .await?;
+    if stored.is_empty() {
+        return Err(Error::Conflict(
+            "This account has no password. It is tied to a login service.",
+        ));
+    }
     if !auth::verify_password(&app, body.current, Some(stored.clone())).await? {
         return Err(Error::Forbidden("The current password is wrong."));
     }
@@ -263,12 +273,13 @@ pub async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sets a new password from the command line and signs out every device. Returns whose it is.
+/// Sets a new password from the command line and signs out every device. Returns whose it is,
+/// and whether the account was tied to a login service until now.
 pub async fn reset_password(
     db: &sqlx::PgPool,
     username: &str,
     password_hash: &str,
-) -> Result<Uuid> {
+) -> Result<(Uuid, bool)> {
     let mut tx = db.begin().await?;
     let id: Uuid =
         sqlx::query_scalar("UPDATE users SET password_hash = $2 WHERE username = $1 RETURNING id")
@@ -276,16 +287,19 @@ pub async fn reset_password(
             .bind(password_hash)
             .fetch_one(&mut *tx)
             .await?;
+    let was_tied = ties::untie(&mut tx, id).await?;
+    // A code for tying the account must not get anyone in past the new password.
+    ties::forget_code(&mut tx, id).await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_user(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(id)
+    Ok((id, was_tied))
 }
 
 pub async fn sessions(app: State, caller: Caller) -> Result<Json<Vec<Session>>> {
     let sessions = sqlx::query_as(
         "SELECT id, device_name, created_at, last_used_at, id = $2 AS current
-         FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_used_at DESC",
+         FROM sessions WHERE user_id = $1 AND lasts_until > now() ORDER BY last_used_at DESC",
     )
     .bind(caller.user_id)
     .bind(caller.session_id)

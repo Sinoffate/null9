@@ -166,7 +166,7 @@ impl Checked {
             Maker { server_id, everyone, roles, entries, apart: vec![], overrides: vec![] };
         maker.rows(db, None, &wanted.rows).await?;
         for group in &wanted.groups {
-            let id = channels::insert_group(db, server_id, &group.name).await?;
+            let id = channels::insert_group(db, server_id, None, &group.name).await?;
             maker.entries.push(channels::group_created(id, &group.name));
             maker.plan(Place::Group(id), &group.overrides);
             maker.rows(db, Some(id), &group.rows).await?;

@@ -12,11 +12,15 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import '../voice_messages/record_voice.dart';
 import 'chat_details.dart';
+import 'chat_files.dart';
 import 'chat_holds.dart';
 import 'chat_messages.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'direct_words.dart';
+
+/// What is beside a conversation, or in its place on a phone.
+enum ChatSide { none, details, files }
 
 /// A private conversation, with who can read it beside it or in its place.
 class ChatView extends StatefulWidget {
@@ -25,8 +29,8 @@ class ChatView extends StatefulWidget {
     required this.session,
     required this.chat,
     this.target,
-    required this.areDetailsOpen,
-    required this.onDetails,
+    required this.side,
+    required this.onSide,
     this.onBack,
     required this.onGone,
   });
@@ -36,8 +40,8 @@ class ChatView extends StatefulWidget {
 
   /// The id of a message to show, in place of the newest one.
   final String? target;
-  final bool areDetailsOpen;
-  final void Function({required bool open}) onDetails;
+  final ChatSide side;
+  final void Function(ChatSide side) onSide;
 
   /// Null on a computer.
   final VoidCallback? onBack;
@@ -132,7 +136,7 @@ class _ChatViewState extends State<ChatView> {
     _writing.requestFocus();
   }
 
-  void _openDetails() => widget.onDetails(open: true);
+  void _openDetails() => widget.onSide(ChatSide.details);
 
   Widget _composer(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -257,9 +261,9 @@ class _ChatViewState extends State<ChatView> {
       builder: (context, box) {
         const detailsWidth = 320.0;
         final isWide = box.maxWidth >= detailsWidth + 400;
-        final areDetailsOpen = widget.areDetailsOpen;
-        if (areDetailsOpen && !isWide) {
-          return _details(context, onBack: () => widget.onDetails(open: false));
+        final isSideOpen = widget.side != ChatSide.none;
+        if (isSideOpen && !isWide) {
+          return _side(context, isWide: false);
         }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -280,9 +284,9 @@ class _ChatViewState extends State<ChatView> {
                     actions: [
                       IconButton(
                         tooltip: 'Details',
-                        isSelected: areDetailsOpen,
+                        isSelected: isSideOpen,
                         onPressed: () =>
-                            widget.onDetails(open: !areDetailsOpen),
+                            isSideOpen ? _closeSide() : _openDetails(),
                         icon: const Icon(Icons.info_outline),
                       ),
                     ],
@@ -291,13 +295,13 @@ class _ChatViewState extends State<ChatView> {
                 ],
               ),
             ),
-            if (areDetailsOpen)
+            if (isSideOpen)
               Container(
                 width: detailsWidth,
                 decoration: BoxDecoration(
                   border: Border(left: BorderSide(color: context.palette.line)),
                 ),
-                child: _details(context),
+                child: _side(context, isWide: true),
               ),
           ],
         );
@@ -305,26 +309,54 @@ class _ChatViewState extends State<ChatView> {
     ),
   );
 
-  Widget _details(BuildContext context, {VoidCallback? onBack}) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      PageHeader(
-        title: 'Details',
-        detail: '',
-        inset: 16,
-        onBack: onBack,
-        onClose: onBack == null ? () => widget.onDetails(open: false) : null,
-        closeTooltip: 'Close details',
-      ),
-      Expanded(
-        child: ChatDetails(
-          session: _session,
-          chat: _chat,
-          onGone: widget.onGone,
+  void _closeSide() => widget.onSide(ChatSide.none);
+
+  void _showMessage(String id, {required bool isWide}) {
+    if (isWide) {
+      unawaited(_messages.currentState?.goTo(id));
+      return;
+    }
+    _closeSide();
+    // The messages are there again with the next frame.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_messages.currentState?.goTo(id)),
+    );
+  }
+
+  Widget _side(BuildContext context, {required bool isWide}) {
+    final areFiles = widget.side == ChatSide.files;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: areFiles ? 'Files' : 'Details',
+          detail: '',
+          inset: 16,
+          onBack: areFiles
+              ? _openDetails
+              : isWide
+              ? null
+              : _closeSide,
+          onClose: isWide ? _closeSide : null,
+          closeTooltip: areFiles ? 'Close files' : 'Close details',
         ),
-      ),
-    ],
-  );
+        Expanded(
+          child: areFiles
+              ? ChatFiles(
+                  session: _session,
+                  chat: _chat,
+                  onMessage: (id) => _showMessage(id, isWide: isWide),
+                )
+              : ChatDetails(
+                  session: _session,
+                  chat: _chat,
+                  onFiles: () => widget.onSide(ChatSide.files),
+                  onGone: widget.onGone,
+                ),
+        ),
+      ],
+    );
+  }
 }
 
 /// What stands at the start of every conversation.
