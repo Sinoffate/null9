@@ -275,7 +275,8 @@ class _CommandLineState extends State<CommandLine> {
       if (_session.server?.timedOutUntil case final until?) {
         return TimeoutNote(until: until);
       }
-      if (_session.lockdown case final lockdown? when lockdown.isReadOnly) {
+      if (_session.server?.lockdown case final lockdown?
+          when lockdown.isReadOnly) {
         return LockdownNote(lockdown);
       }
       return Text(

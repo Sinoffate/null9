@@ -856,8 +856,8 @@ class _TimelineViewState extends State<TimelineView>
                   )
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
-                : _session.lockdown?.isReadOnly ?? false
-                ? LockdownNote(_session.lockdown!)
+                : _session.server?.lockdown?.isReadOnly ?? false
+                ? LockdownNote(_session.server!.lockdown!)
                 : Text(
                     'You can read this channel but not write in it. Ask someone '
                     'who manages the server.',

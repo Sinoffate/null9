@@ -49,6 +49,9 @@ void main() {
   }
 
   final line = find.textContaining('Lockdown until ');
+  final note = find.textContaining(
+    'Only moderators can write during the lockdown. It lasts until ',
+  );
   final box = find.widgetWithText(TextField, 'Message netcode');
 
   group('while it is on', () {
@@ -67,10 +70,7 @@ void main() {
         findsOne,
       );
       expect(box, findsNothing);
-      expect(
-        find.textContaining('Only moderators can write until the lockdown'),
-        findsOne,
-      );
+      expect(note, findsOne);
       expect(find.text('End lockdown'), findsNothing);
       expect(find.text('Who joined lately'), findsNothing);
 
@@ -126,13 +126,21 @@ void main() {
       serve(_member, lockdown: _on());
       await it.open(tester);
       expect(line, findsOne);
-      expect(
-        find.textContaining('Only moderators can write until the lockdown'),
-        findsOne,
-      );
+      expect(note, findsOne);
     });
 
-    testDesktop('nothing shows before the next release', (tester) async {
+    testDesktop('the note shows before the next release too', (tester) async {
+      it.settings.triesNext = false;
+      serve(_member, lockdown: _on());
+      await it.open(tester);
+      expect(line, findsNothing);
+      expect(note, findsOne);
+      it.settings.interface = commandLineInterface.id;
+      await tester.pumpAndSettle();
+      expect(note, findsOne);
+    });
+
+    testDesktop('nothing else shows before the next release', (tester) async {
       it.settings.triesNext = false;
       serve(_guard, lockdown: _on());
       await it.open(tester);

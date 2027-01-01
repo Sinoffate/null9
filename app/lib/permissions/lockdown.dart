@@ -150,6 +150,7 @@ class _EndButton extends StatelessWidget {
 }
 
 /// Takes the place of the message box for whoever can't write during a lockdown.
+/// Shows without the switch for the next release too, because the server stops writing anyway.
 class LockdownNote extends StatelessWidget {
   const LockdownNote(this.lockdown, {super.key});
 
@@ -159,8 +160,8 @@ class LockdownNote extends StatelessWidget {
   Widget build(BuildContext context) => Note(
     icon: Icons.lock_outline,
     text:
-        'Only moderators can write until the lockdown ends, at '
-        '${endText(context, lockdown.until)} or earlier.',
+        'Only moderators can write during the lockdown. It lasts until '
+        '${endText(context, lockdown.until)} at most.',
   );
 }
 
