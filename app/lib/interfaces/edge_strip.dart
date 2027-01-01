@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/call_bar.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'edge_face.dart';
 import 'interface_host.dart';
 import 'scene_people.dart';
@@ -122,10 +123,12 @@ class _EdgeStripState extends State<EdgeStrip> {
         for (final one in sceneCallers(_host, call))
           if (!one.isMe) one,
       ];
-      final each =
-          EdgeFace.least + 12 + 18 * MediaQuery.textScalerOf(context).scale(1);
+      final each = EdgeFace.least + 12 + 18 * ReadingScope.room(context);
       final room = box.maxHeight ~/ each;
-      final shown = _places.pick(all, all.length > room ? room - 1 : room);
+      final shown = _places.pick(
+        all,
+        all.length > room ? max(0, room - 1) : room,
+      );
       final hidden = all.length - shown.length;
       final hidesWarning =
           all.where((one) => one.mustShow).length >

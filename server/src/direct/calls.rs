@@ -95,6 +95,8 @@ fn config(app: &App) -> Result<&CallConfig> {
 pub async fn join(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Json<Call>> {
     let name = require(&app, caller, id).await?;
     let device = (caller.user_id, caller.session_id);
+    // As in `calls::join`.
+    app.sound_checks.end(caller.session_id);
     calls::let_in(config(&app)?, id, device, name, RIGHTS).map(Json)
 }
 

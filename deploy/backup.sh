@@ -5,7 +5,8 @@
 #   nightly/backups/<time>/  one backup: the database, the list of its files, and checksums
 #   nightly/files/           the shared files of all backups. Each has a name of its own that
 #                            is never used again, so one copy is enough
-#   nightly/state            how the last ones went
+#   nightly/status/state     how the last ones went. The Null9 server reads it, to warn the host
+#   nightly/status/on        since when the backups are on. backups.sh deletes it
 #
 # The second folder, /copy, looks the same. Whatever goes wrong is told in one fixed word, and
 # never with a database's own message, which could hold a piece of what people wrote.
@@ -17,6 +18,7 @@ copy=/copy
 live=/files
 test=/var/lib/postgresql/data/test
 socket=/var/run/postgresql
+state=$store/status/state
 
 # The owner's number from settings.env, or ours if it makes no sense.
 # Without zeros in front, which would make it octal.
@@ -41,7 +43,7 @@ file_ids="SELECT right(id::text, 2) || '/' || id FROM files WHERE uploaded"
 
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 now() { date +%s; }
-get() { sed -n "s/^$1=//p" "$store/state" 2> /dev/null | tail -n 1; }
+get() { sed -n "s/^$1=//p" "$state" 2> /dev/null | tail -n 1; }
 name_form='2[0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z'
 # shellcheck disable=SC2010 # Only our own names pass.
 names() { ls "$1/backups" 2> /dev/null | grep -Ex "$name_form"; }
@@ -59,13 +61,13 @@ has_room() {
 
 # Remembers how something went, as pairs of a key and a value.
 note() {
-    [ ! -e "$store/state" ] || cp "$store/state" /tmp/state.$$ || return 1
+    [ ! -e "$state" ] || cp "$state" /tmp/state.$$ || return 1
     while [ $# -gt 0 ]; do
         { grep -v "^$1=" /tmp/state.$$; echo "$1=$2"; } > /tmp/state.$$.new 2> /dev/null
         mv /tmp/state.$$.new /tmp/state.$$
         shift 2
     done
-    cp /tmp/state.$$ "$store/state.new" && mv "$store/state.new" "$store/state"
+    cp /tmp/state.$$ "$state.new" && mv "$state.new" "$state"
 }
 
 # Reads names, and prints those to keep, newest first: the newest of each of the last days,
@@ -386,6 +388,12 @@ status() {
 run() {
     trap 'exit 0' TERM INT
     clear_test
+    [ -s "$store/status/on" ] || now > "$store/status/on"
+    if [ -z "${NULL9_BACKUP_COPY:-}" ]; then
+        note copy_since '' copy_at '' copy_problem ''
+    elif [ -z "$(get copy_since)" ]; then
+        note copy_since "$(now)"
+    fi
     copy_first=true
     while :; do
         # The day whose night it is.

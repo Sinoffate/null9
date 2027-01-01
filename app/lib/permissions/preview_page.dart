@@ -66,6 +66,15 @@ class PreviewPage extends StatelessWidget {
         ];
         final everywhere = session.wordsFor(preview.permissions, isHere: false);
         final limits = limitsText(preview.limits);
+        final role = subject.isPerson ? null : session.roleOf(subject.id);
+        final firm = [
+          for (final (what, names) in [
+            ('Always, in every channel', role?.always),
+            ('Never, whatever else allows it', role?.never),
+          ])
+            if (names != null && names.isNotEmpty)
+              '$what: ${session.wordsFor(names, isHere: false).join(', ')}',
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,
@@ -79,7 +88,8 @@ class PreviewPage extends StatelessWidget {
             ),
             for (final (title, channels) in [
               ('Channels', shown(null)),
-              for (final group in server.groups) (group.name, shown(group.id)),
+              for (final group in server.groups)
+                (session.pathOf(group), shown(group.id)),
             ])
               if (channels.isNotEmpty)
                 Column(
@@ -95,6 +105,10 @@ class PreviewPage extends StatelessWidget {
               everywhere.isEmpty ? 'Nothing' : everywhere.join(', '),
               style: const TextStyle(fontSize: 16),
             ),
+            if (firm.isNotEmpty) ...[
+              const SectionTitle('Always and never'),
+              Text(firm.join('\n'), style: const TextStyle(fontSize: 16)),
+            ],
             if (limits.isNotEmpty) ...[
               const SectionTitle('Limits'),
               Text(limits.join('\n'), style: const TextStyle(fontSize: 16)),

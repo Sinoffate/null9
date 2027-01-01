@@ -32,15 +32,19 @@ const _labels = {
   'topic': 'Topic',
   'messages': 'Messages deleted with it',
   'color': 'Color',
+  'hidden_in_list': 'Hidden in the people list',
   'position': 'Rank',
   'people': 'People who had it',
   'permissions': 'Allows',
+  'always': 'Always allows',
+  'never': 'Never',
   'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
   'moved': 'Moved to another group',
   'reordered': 'Moved in the list',
   'follows_group': 'Follows its group',
+  'follows_parent': 'Follows the group around it',
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',
@@ -58,6 +62,7 @@ const _labels = {
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'starts_at': 'Start, before',
 };
 
 const _times = {
@@ -67,8 +72,10 @@ const _times = {
   'joined_at',
   'sent_at',
   'expires_at',
+  'starts_at',
 };
-const _permissionLists = {'permissions', 'allow', 'deny'};
+const _ofRole = {'permissions', 'always', 'never'};
+const _permissionLists = {..._ofRole, 'allow', 'deny'};
 
 /// Everything that is known about [entry], each with a label. What only a newer server knows
 /// is there too, in the server's own words.
@@ -171,7 +178,7 @@ String _value(
   String name,
   Object? value,
 ) {
-  final isHere = name != 'permissions';
+  final isHere = !_ofRole.contains(name);
   return switch (value) {
     null || '' || [] => 'None',
     _ when name == 'seerr_address' && StreamerScope.hidesDetails(context) =>

@@ -259,6 +259,32 @@ their microphone is closed, and nothing about [whispers](whisper-keys.md).
 - An app from before this says nothing about itself, so its person never shows as talking to
   people outside.
 
+## When a check calls a voice too quiet
+
+The check for bad sound asks for one sentence and looks at how loud it gets, in
+`app/lib/call_check/findings.dart`. The two loudest pieces don't count, because they can be a
+click. No screen uses it yet.
+
+- **Below 0.07 of the loudest possible, -23 dB, the voice is very quiet.**
+- **Below 0.005, -46 dB, only silence arrives.** That is a mute button or a dead microphone, because
+  even a voice at -56 dB came out louder.
+
+Measured on 2026-12-31 with recordings of 30 people from the [noise tests](../tests/noise/README.md),
+through WebRTC's sound processing on its own, 5 seconds each. "Without a call" is the first sentence
+after the microphone opens. In a call WebRTC has had 20 seconds to make a quiet voice louder.
+
+| Voice in the microphone | Called very quiet, without a call | In a call |
+| --- | --- | --- |
+| -26 and -32 dB, normal | 0 of 192 | 0 of 60 |
+| -38 dB | 1 of 96 | 0 of 30 |
+| -44 dB | 8% | 7% |
+| -50 dB | 78% | 50% |
+| -56 dB | 100% | 97% |
+
+**An upload is too slow** below twice what a voice sends, so 216 kbps for a normal channel. Lost voice is sent
+again, and other programs need some too. That is a choice, not a measurement. No real
+microphone and no real slow line was tried.
+
 ## Where the delay goes
 
 | Part | 20 ms packets | 10 ms packets |

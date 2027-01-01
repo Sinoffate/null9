@@ -29,7 +29,7 @@ use crate::{
     events::{self, Personal, Wake},
     extract::Query,
     health::{self, Warning},
-    live::{self, End, RESTARTING, Wire},
+    live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
     planned, tasks,
@@ -124,6 +124,7 @@ pub async fn connect(
 
 async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
     let ping_every = pace.ping_every();
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -153,7 +154,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
-                    Ok(Wake::Counters(..)) => false,
+                    Ok(Wake::Counters(..) | Wake::Picks(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
@@ -186,7 +187,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     false
                 }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(_)) => {
                         heard = time::Instant::now();
                         false
@@ -194,7 +195,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > ping_every * 5 / 2 {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     phone.wire.require_session().await?;
                     // Not every app gets to see a ping, so it could not tell a quiet
@@ -210,6 +211,9 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("phone", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         phone.wire.close(reason).await;
     }
@@ -265,7 +269,9 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.notices.iter().any(|notice| notice.message_id == message.id) {
+        if self.shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || self.shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+        {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -285,11 +291,14 @@ impl Phone {
     /// The same for something that the person did on another device.
     async fn changes(&mut self, change: Personal) -> Result<bool, End> {
         Ok(match change {
-            Personal::ChannelRead { channel_id, .. } => self
-                .shown
-                .notices
-                .iter()
-                .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none()),
+            Personal::ChannelRead { channel_id, .. } => {
+                let shown = &self.shown;
+                shown
+                    .notices
+                    .iter()
+                    .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
+                    || shown.events.iter().any(|n| n.is_of_stream_in(channel_id))
+            }
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }

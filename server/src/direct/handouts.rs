@@ -30,7 +30,7 @@ pub async fn devices_of(
     let devices = sqlx::query_as(
         "SELECT d.user_id, d.session_id FROM direct_devices d
          JOIN sessions s ON s.id = d.session_id
-         WHERE d.user_id = ANY($1) AND d.state = 'approved' AND s.expires_at > now()
+         WHERE d.user_id = ANY($1) AND d.state = 'approved' AND s.lasts_until > now()
              AND d.session_id <> $2 AND EXISTS (
                  SELECT FROM direct_key_packages k WHERE k.session_id = d.session_id
                      AND k.expires_at > now() + interval '25 hours')

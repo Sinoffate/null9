@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../theme/look.dart';
+import '../theme/reading.dart';
 import '../theme/theme_file.dart';
 import '../theme/theme_picture.dart';
 
@@ -180,6 +181,28 @@ class Settings extends ChangeNotifier {
   /// other is on or off. It goes away once 0.5.0 is out.
   bool get triesLater => isTestVersion && (choice<bool>(_later) ?? false);
   set triesLater(bool tries) => setChoice(_later, tries ? true : null);
+
+  static const _space = 'reading.space';
+  static const _font = 'reading.font';
+  static const _wholeApp = 'reading.whole_app';
+
+  /// The space and the font that make text easier to read for this person. Only messages have
+  /// them at first. No theme holds it, because people share those.
+  Reading get reading => triesLater
+      ? Reading(
+          space:
+              TextSpace.values.asNameMap()[choice<String>(_space)] ??
+              TextSpace.normal,
+          hasFont: choice<bool>(_font) ?? false,
+          isWholeApp: choice<bool>(_wholeApp) ?? false,
+        )
+      : Reading.normal;
+  set reading(Reading reading) {
+    final Reading(:space, :hasFont, :isWholeApp) = reading;
+    setChoice(_space, space == TextSpace.normal ? null : space.name);
+    setChoice(_font, hasFont ? true : null);
+    setChoice(_wholeApp, isWholeApp ? true : null);
+  }
 
   static const _typing = 'typing.shared';
 

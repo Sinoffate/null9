@@ -24,7 +24,7 @@ use crate::{
     keys,
     messages::{self, Message, NONCE_USED},
     permissions::Permissions,
-    stream_follows, text,
+    planned, stream_follows, text,
 };
 
 type State = axum::extract::State<App>;
@@ -164,6 +164,7 @@ pub async fn create(
         }
         other => other?,
     };
+    planned::stream_started(&mut tx, caller.user_id, channel_id, id).await?;
     let message = messages::by_id(&mut tx, id, caller.user_id).await?;
     tx.commit().await?;
     app.keys.end_streams(&before);

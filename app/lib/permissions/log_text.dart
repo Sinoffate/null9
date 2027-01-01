@@ -29,6 +29,7 @@ const logActions = {
   'message_unpinned': 'Messages unpinned',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
@@ -49,6 +50,9 @@ const logActions = {
   'spacer_created': 'Spacers made',
   'spacer_updated': 'Spacers changed',
   'spacer_deleted': 'Spacers deleted',
+  'event_changed': 'Events changed',
+  'event_called_off': 'Events called off',
+  'event_post_removed': 'Events taken out of a text channel',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -119,6 +123,7 @@ String logText(Session session, LogEntry entry) {
       null => 'renamed an emoji',
     },
     'theme_removed' => 'took out a theme that $whom shared',
+    'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
@@ -141,12 +146,22 @@ String logText(Session session, LogEntry entry) {
           'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
+    'event_changed' => 'changed an event by $whom in $place',
+    'event_called_off' => 'called off an event by $whom in $place',
+    'event_post_removed' =>
+      'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
       (final from, final to) => 'renamed the group $from to $to',
       null when details['reordered'] != null =>
         'moved the group $place in the channel list',
+      null when details['moved'] != null =>
+        'moved the group $place into another group or out of one',
+      null when details['follows_parent'] != null =>
+        (_change(details, 'follows_parent')?.$2 == true)
+            ? 'made the group $place follow the group around it'
+            : 'gave the group $place its own settings',
       null => 'changed the group $place',
     },
     'spacer_created' => 'made ${_spacer(details)} in the channel list',
@@ -259,15 +274,24 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'position') != null) 'moved it',
     if (_change(details, 'color') case (_, final to))
       to == null ? 'took its color away' : 'gave it the color $to',
+    if (_change(details, 'hidden_in_list') case (_, final to))
+      to == true ? 'hid it in the people list' : 'showed it in the people list',
   ];
-  if (_change(details, 'permissions') case (final from, final to)) {
-    final old = _names(from), now = _names(to);
-    final added = now.difference(old), dropped = old.difference(now);
-    if (added.isNotEmpty) {
-      parts.add('now allows: ${_words(session, added, isHere: false)}');
-    }
-    if (dropped.isNotEmpty) {
-      parts.add('no longer allows: ${_words(session, dropped, isHere: false)}');
+  for (final (list, now, before) in const [
+    ('permissions', 'now allows', 'no longer allows'),
+    ('always', 'now always allows', 'no longer always allows'),
+    ('never', 'now never lets them', 'no longer says never about'),
+  ]) {
+    if (_change(details, list) case (final from, final to)) {
+      final old = _names(from), names = _names(to);
+      for (final (what, changed) in [
+        (now, names.difference(old)),
+        (before, old.difference(names)),
+      ]) {
+        if (changed.isNotEmpty) {
+          parts.add('$what: ${_words(session, changed, isHere: false)}');
+        }
+      }
     }
   }
   if (_change(details, 'limits') case (final Json from, final Json to)) {

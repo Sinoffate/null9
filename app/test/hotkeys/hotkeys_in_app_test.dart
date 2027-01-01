@@ -7,6 +7,8 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/run_timer/run.dart';
+import 'package:null9/run_timer/run_timer.dart';
 import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/ui/share_dialog.dart';
 
@@ -105,6 +107,18 @@ void main() {
     await press(tester, HotkeyAction.deafen);
     expect(state().isDeafened, isFalse);
     expect(raised, 0);
+  });
+
+  testDesktop('the run timer hears its hotkeys during a call', (tester) async {
+    await open(tester);
+    inCall();
+    app.app.openRun.open(Run(id: 'a', name: 'Lantern Road'));
+    watcher.press(RunHotkey.split.id);
+    await tester.pumpAndSettle();
+    expect(app.app.openRun.timer!.phase, RunPhase.running);
+    watcher.press(RunHotkey.stop.id);
+    await tester.pumpAndSettle();
+    expect(app.app.openRun.timer!.phase, RunPhase.finished);
   });
 
   testDesktop('nobody unmutes past a moderator', (tester) async {

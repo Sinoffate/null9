@@ -81,8 +81,13 @@ class FakePermissionApi implements PermissionApi {
     String? name,
     Set<String>? permissions,
     Set<String>? expected,
+    Set<String>? always,
+    Set<String>? never,
+    Set<String>? expectedAlways,
+    Set<String>? expectedNever,
     int? position,
     ({Color? to})? color,
+    bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
   }) async => _save(
@@ -91,15 +96,35 @@ class FakePermissionApi implements PermissionApi {
       if (name != null) 'name $name',
       if (permissions != null) 'may ${_sorted(permissions)}',
       if (expected != null) 'was ${_sorted(expected)}',
+      if (always != null)
+        'always ${_sorted(always)}, was ${_sorted(expectedAlways!)}',
+      if (never != null)
+        'never ${_sorted(never)}, was ${_sorted(expectedNever!)}',
       if (position != null) 'to $position',
       if (color != null)
         'color ${switch (color.to) {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (isHiddenInList != null) 'hidden $isHiddenInList',
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
+
+  RoleEffect roleEffect = const RoleEffect();
+
+  @override
+  Future<RoleEffect> tryRole(
+    String serverId,
+    String roleId,
+    RoleRules rules,
+  ) async {
+    _note(
+      'try role $roleId, may ${_sorted(rules.permissions)}, '
+      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}',
+    );
+    return roleEffect;
+  }
 
   @override
   Future<void> deleteRole(String serverId, String roleId) async =>
@@ -191,8 +216,12 @@ class FakePermissionApi implements PermissionApi {
       _save('delete channel $channelId');
 
   @override
-  Future<String> createGroup(String serverId, String name) async {
-    _save('make group $name');
+  Future<String> createGroup(
+    String serverId,
+    String name, {
+    String? parentId,
+  }) async {
+    _save(['make group $name', if (parentId != null) 'in $parentId'].join(' '));
     return name;
   }
 
@@ -204,11 +233,22 @@ class FakePermissionApi implements PermissionApi {
   ) async => _save('rename group $groupId $name');
 
   @override
-  Future<void> moveGroup(
+  Future<Effect> tryGroup(
     String serverId,
-    String groupId, {
-    required String? after,
-  }) async => _save('put group $groupId after $after');
+    String groupId,
+    GroupChange change,
+  ) async {
+    _note('try group $groupId ${jsonEncode(change)}');
+    return effect;
+  }
+
+  @override
+  Future<void> saveGroup(
+    String serverId,
+    String groupId,
+    GroupChange change, {
+    String? check,
+  }) async => _save('save group $check $groupId ${jsonEncode(change)}');
 
   @override
   Future<void> deleteGroup(String serverId, String groupId) async =>

@@ -88,6 +88,9 @@ fn message(
         Purpose::Add(_) => 3,
         Purpose::Update(_) => 4,
         Purpose::StartOver(_) => 5,
+        Purpose::TakeOver => 6,
+        Purpose::Delete(_) => 7,
+        Purpose::Tie(_) => 8,
     };
     let length = u16::try_from(host.len()).map_err(|_| NOT_SET_UP)?;
     Ok([
@@ -217,10 +220,6 @@ pub async fn check(
     purpose: Purpose,
     answer: Answer,
 ) -> Result<bool> {
-    let host = app.certificates.host()?;
-    let challenges = &app.certificates.challenges;
-    let task = challenges.take(answer.challenge_id, user_id, purpose, Instant::now());
-    let Some(Task { challenge, .. }) = task else { return Ok(false) };
     // The row stays locked, so a key that is being removed no longer counts.
     let public_key: Option<Vec<u8>> = sqlx::query_scalar(
         "UPDATE certificates SET last_used_at = now() WHERE id = $1 AND user_id = $2
@@ -230,7 +229,38 @@ pub async fn check(
     .bind(user_id)
     .fetch_optional(db)
     .await?;
-    let Some(public_key) = public_key else { return Ok(false) };
+    has_signed(app, user_id, purpose, public_key, answer)
+}
+
+/// The same for a spare server, whose database takes no changes.
+pub async fn check_on_copy(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    answer: Answer,
+) -> Result<bool> {
+    let query = "SELECT public_key FROM certificates WHERE id = $1 AND user_id = $2";
+    let public_key: Option<Vec<u8>> = sqlx::query_scalar(query)
+        .bind(answer.certificate_id)
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?;
+    has_signed(app, user_id, Purpose::TakeOver, public_key, answer)
+}
+
+fn has_signed(
+    app: &App,
+    user_id: Uuid,
+    purpose: Purpose,
+    public_key: Option<Vec<u8>>,
+    answer: Answer,
+) -> Result<bool> {
+    let host = app.certificates.host()?;
+    let challenges = &app.certificates.challenges;
+    let task = challenges.take(answer.challenge_id, user_id, purpose, Instant::now());
+    let (Some(Task { challenge, .. }), Some(public_key)) = (task, public_key) else {
+        return Ok(false);
+    };
     let key = PublicKey::read(&public_key)
         .ok_or_else(|| Error::Internal("a stored public key is not valid".into()))?;
     let message = message(purpose, host, user_id, &public_key, &challenge)?;

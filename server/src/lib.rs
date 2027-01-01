@@ -11,12 +11,19 @@ use axum::{
     response::Response,
     routing::{delete, get, patch, post, put},
 };
-use sqlx::{PgPool, migrate::Migrator};
+use sqlx::{
+    PgPool,
+    migrate::Migrator,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use tokio::{
     net::TcpListener,
     sync::{Notify, Semaphore, broadcast, watch},
+    task::JoinSet,
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
+use tracing::Instrument;
+use uuid::Uuid;
 
 use reports::handling;
 
@@ -28,6 +35,7 @@ pub mod auth;
 mod away;
 mod badges;
 mod batches;
+mod bingo;
 mod brackets;
 mod call_signs;
 mod calls;
@@ -38,6 +46,7 @@ mod channels;
 mod color;
 pub mod config;
 mod counters;
+mod decisions;
 pub mod deletion;
 mod dice;
 mod direct;
@@ -46,6 +55,9 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod forms;
+mod four;
+mod free_times;
 mod friends;
 mod guests;
 pub mod health;
@@ -62,13 +74,19 @@ mod looks;
 mod media;
 mod members;
 mod messages;
+mod move_in;
 mod names;
 mod notifications;
 mod order;
 mod overrides;
+pub mod own_login;
 mod permissions;
 mod phones;
+mod pick_ban;
+mod picks;
+mod picture_words;
 mod pins;
+mod place_roles;
 mod planned;
 mod png;
 mod pokes;
@@ -78,18 +96,22 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
+mod quiz;
 mod reactions;
 pub mod reports;
 mod role_limits;
 mod roles;
+mod rounds;
 mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
 mod slow_mode;
 mod sound;
+mod sound_check;
 mod sound_packs;
 mod spacers;
+pub mod spare;
 mod statuses;
 mod stream_follows;
 mod stream_reactions;
@@ -107,10 +129,13 @@ pub mod two_factor;
 mod typing;
 mod updates;
 mod upload_test;
-mod version;
+pub mod version;
 mod voice;
 mod voice_state;
+mod wheel;
 mod whispers;
+
+use rounds::games;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -129,6 +154,7 @@ pub struct Shared {
     phones: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
+    sound_checks: sound_check::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     stream_reactions: stream_reactions::StreamReactions,
@@ -137,6 +163,7 @@ pub struct Shared {
     signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
+    passes: picks::Passes,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -144,6 +171,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    rounds: rounds::Rounds,
     tables: table::Tables,
     signs: call_signs::Signs,
     knocks: knocks::Knocks,
@@ -158,6 +186,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    own_login: own_login::OwnLogin,
     guests: guests::Guests,
     health: health::Health,
     started: Instant,
@@ -178,6 +207,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            rounds: rounds::Rounds::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             knocks: knocks::Knocks::default(),
@@ -195,6 +225,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            own_login: own_login::OwnLogin::new(config.own_login.clone()),
             health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
@@ -203,6 +234,7 @@ impl App {
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
+            sound_checks: sound_check::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             stream_reactions: stream_reactions::StreamReactions::default(),
@@ -211,14 +243,30 @@ impl App {
             signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
+            passes: picks::Passes::default(),
             erase: Notify::new(),
             guests: guests::Guests::default(),
             started: Instant::now(),
         }))
     }
 
-    pub fn has_security_keys(&self) -> bool {
-        self.security_keys.are_available()
+    /// Tells the log what the person who runs this server still has to set up.
+    pub async fn announce(&self) -> error::Result<()> {
+        if !self.security_keys.are_available() {
+            tracing::warn!(
+                "people cannot use security keys or certificates: set NULL9_DOMAIN to a domain name"
+            );
+        }
+        if setup::has_no_accounts(&self.db).await? {
+            if self.config.setup_code.is_some() {
+                tracing::info!("no accounts yet: sign in with the app and give it the setup code");
+            } else {
+                tracing::warn!("no accounts yet: make the first one with create-admin");
+            }
+        }
+        reports::host::announce_if_waiting(&self.db).await?;
+        tracing::info!(listen = %self.config.listen, "ready");
+        Ok(())
     }
 
     /// Call after committing something that may have deleted files.
@@ -235,44 +283,73 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let mut background = vec![
-        tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
-        tokio::spawn(events::clean_up(app.db.clone())),
-        tokio::spawn(presence::watch(app.clone())),
-        tokio::spawn(talking::watch(app.clone())),
-        tokio::spawn(quality::watch(app.clone())),
-        tokio::spawn(keys::watch(app.clone())),
-        tokio::spawn(deletion::watch(app.clone())),
-        tokio::spawn(streams::watch(app.clone())),
-        tokio::spawn(direct::watch(app.clone())),
-        tokio::spawn(statuses::watch(app.clone())),
-        tokio::spawn(planned::watch(app.clone())),
-        tokio::spawn(table::watch(app.clone())),
-        tokio::spawn(counters::watch(app.clone())),
-    ];
+    // They end with this, also when it is dropped.
+    let mut background = JoinSet::new();
+    background.spawn(events::listen(app.db.clone(), app.wakes.clone()));
+    background.spawn(events::clean_up(app.db.clone()));
+    background.spawn(presence::watch(app.clone()));
+    background.spawn(talking::watch(app.clone()));
+    background.spawn(quality::watch(app.clone()));
+    background.spawn(keys::watch(app.clone()));
+    background.spawn(deletion::watch(app.clone()));
+    background.spawn(streams::watch(app.clone()));
+    background.spawn(direct::watch(app.clone()));
+    background.spawn(statuses::watch(app.clone()));
+    background.spawn(rounds::watch(app.clone()));
+    background.spawn(planned::watch(app.clone()));
+    background.spawn(table::watch(app.clone()));
+    background.spawn(counters::watch(app.clone()));
+    background.spawn(own_login::renewals::watch(app.clone()));
+    background.spawn(picks::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
-        background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
+        background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
     }
     // After the folder for files is there.
-    background.push(tokio::spawn(health::watch(app.clone())));
+    background.spawn(health::watch(app.clone()));
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
-    let result = axum::serve(listener, service)
+    axum::serve(listener, service)
         .with_graceful_shutdown(async move {
             stop.await;
             let _ = wakes.send(events::Wake::Stopping);
         })
-        .await;
-    for task in background {
-        task.abort();
-    }
-    result
+        .await
+}
+
+/// Brings the tables up to date. That may take a while, so it gets no time limit.
+pub async fn update_tables(options: PgConnectOptions) -> Result<(), String> {
+    let db = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|error| format!("Cannot connect to the database: {error}"))?;
+    MIGRATOR.run(&db).await.map_err(|e| format!("Cannot update the database: {e}"))?;
+    db.close().await;
+    Ok(())
+}
+
+/// The database, for what requests need.
+pub async fn pool(options: PgConnectOptions) -> Result<PgPool, String> {
+    PgPoolOptions::new()
+        .max_connections(20)
+        .acquire_timeout(Duration::from_secs(10))
+        // Stops a query whose client has given up. Requests time out after 30 seconds.
+        .connect_with(options.options([("statement_timeout", "25s")]))
+        .await
+        .map_err(|error| format!("Cannot connect to the database: {error}"))
 }
 
 fn router(app: App) -> Router {
     let api = Router::new()
         .route("/about", get(about::show))
+        // A machine that isn't in charge answers these three too: see `spare.rs`.
+        .route("/takeover", get(spare::show))
+        .route("/takeover/record", post(spare::show_record))
+        .route("/takeover/hand-over", post(spare::hand_over))
+        .route("/machines", get(spare::machines))
+        .route("/machines/last-takeover", get(spare::last))
+        .route("/machines/has", get(spare::removals::has))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
@@ -281,6 +358,17 @@ fn router(app: App) -> Router {
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
+        // The browser comes to the first two, and the login service to the third.
+        .route("/own-login/back", get(own_login::came_back))
+        .route("/own-login/press", post(own_login::press))
+        .route("/own-login/logout", post(own_login::log_out))
+        .route("/own-login/attempts", post(own_login::start_sign_in))
+        .route("/own-login/sign-in", post(own_login::sign_in))
+        .route("/own-login/accounts", get(own_login::list))
+        .route("/me/own-login", get(own_login::show_own))
+        .route("/me/own-login/attempts", post(own_login::start_signed_in))
+        .route("/me/own-login/confirm", post(own_login::confirm))
+        .route("/me/own-login/tie", post(own_login::tie))
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))
@@ -318,7 +406,14 @@ fn router(app: App) -> Router {
         .route("/me/blocks", get(whispers::blocks))
         .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
-        .route("/servers", get(servers::list).post(servers::create))
+        .route(
+            "/servers",
+            get(servers::list).post(servers::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
+        .route(
+            "/servers/{server}/move-in",
+            post(move_in::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
         .route(
             "/servers/{server}",
             get(servers::get).patch(servers::update).delete(servers::delete),
@@ -396,6 +491,15 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route("/servers/{server}/place-roles", get(place_roles::list))
+        .route(
+            "/channels/{channel}/members/{user}/roles/{role}",
+            put(place_roles::give_in_channel).delete(place_roles::take_in_channel),
+        )
+        .route(
+            "/servers/{server}/groups/{group}/members/{user}/roles/{role}",
+            put(place_roles::give_in_group).delete(place_roles::take_in_group),
+        )
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
@@ -421,6 +525,36 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/round", get(rounds::get))
+        .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
+        .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
+        .route("/channels/{channel}/round/four-in-a-row", post(games::start_four))
+        .route("/channels/{channel}/round/quiz", post(games::start_quiz))
+        .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/place", put(games::sit))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/pieces", post(games::drop_piece))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/give-up", post(games::give_up))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/again", post(games::again))
+        .route("/channels/{channel}/rounds/{round}/quiz/answer", put(games::answer_quiz))
+        .route("/channels/{channel}/rounds/{round}/quiz/next", post(games::next_question))
+        .route("/channels/{channel}/round/bingo", post(games::start_bingo))
+        .route(
+            "/channels/{channel}/rounds/{round}/bingo/card",
+            put(games::take_card).patch(games::mark_card),
+        )
+        .route("/channels/{channel}/rounds/{round}/bingo/call", post(games::call_bingo))
+        .route("/channels/{channel}/rounds/{round}/bingo/verdict", post(games::judge_bingo))
+        .route("/channels/{channel}/rounds/{round}/bingo/judge", put(games::become_judge))
+        .route("/channels/{channel}/rounds/{round}/bingo/deal", post(games::deal_again))
+        .route("/channels/{channel}/round/pick-and-ban", post(games::start_pick_ban))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/look", put(games::look))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/choice", put(games::choose))
+        .route("/channels/{channel}/rounds/{round}/pick-and-ban/decider", put(games::decide))
+        .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
+        .route(
+            "/channels/{channel}/rounds/{round}/ready",
+            put(rounds::say_ready).delete(rounds::take_back),
+        )
         .route("/channels/{channel}/table", get(table::get))
         .route("/channels/{channel}/table/rolls", post(table::roll))
         .route(
@@ -470,11 +604,17 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
+        .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
+        .route("/channels/{channel}/decisions", get(decisions::list))
+        .route("/messages/{message}/decision", put(decisions::set))
+        .route("/decisions/{decision}", delete(decisions::remove))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
@@ -487,6 +627,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))
         .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/post", delete(planned::remove_post))
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
@@ -505,12 +646,29 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/picks", get(picks::list))
+        .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
+        .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))
+        .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
+        .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route(
+            "/files/{file}/words",
+            get(picture_words::show).put(picture_words::set).delete(picture_words::remove),
+        )
         .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
+        .route(
+            "/me/direct/backup",
+            get(direct::show_backup)
+                .put(direct::replace_backup)
+                .delete(direct::delete_backup)
+                .layer(direct::backup_body_limit()),
+        )
+        .route("/me/direct/backup/parts", post(direct::announce_part))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
         .route("/me/direct/devices/{session}/approve", post(direct::approve))
@@ -551,6 +709,10 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route(
+            "/api/v1/me/direct/backup/parts/{part}/content",
+            get(direct::download_part).put(direct::upload_part),
+        )
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route(
             "/api/v1/servers/{server}/sound-packs",
@@ -558,6 +720,7 @@ fn router(app: App) -> Router {
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
+        .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
@@ -565,6 +728,8 @@ fn router(app: App) -> Router {
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
+        .layer(middleware::from_fn_with_state(app.clone(), spare::removals::report))
+        .layer(middleware::from_fn_with_state(app.clone(), spare::guard))
         .layer(middleware::from_fn(log_request))
         .with_state(app)
 }
@@ -579,17 +744,39 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
     Ok("ok")
 }
 
+/// Logs where the server panicked. The message is left out, because it can hold anything.
+pub fn log_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map(ToString::to_string);
+        tracing::error!(place, "a part of the server crashed");
+    }));
+}
+
 /// Logs the route's pattern, never the address itself, a header or a body.
+///
+/// Gives the request a number, which stands on every line about it and goes to the app. One
+/// that the app sends is ignored, so that nobody can write into the log.
 async fn log_request(request: Request, next: Next) -> Response {
+    let id = Uuid::new_v4();
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
+    let route = route.as_ref().map_or("unknown", MatchedPath::as_str);
     let started = Instant::now();
-    let response = next.run(request).await;
-    tracing::info!(
-        %method,
-        route = route.as_ref().map_or("unknown", MatchedPath::as_str),
-        status = response.status().as_u16(),
-        ms = started.elapsed().as_millis() as u64,
-    );
+    // As an error, so that the number is there however little is logged.
+    let span = tracing::error_span!("request", %id);
+    let mut response = next.run(request).instrument(span.clone()).await;
+    if let Ok(id) = HeaderValue::try_from(id.to_string()) {
+        response.headers_mut().insert("x-request-id", id);
+    }
+    // Something asks every few seconds, and only a "no" is news.
+    if route != "/healthz" || !response.status().is_success() {
+        let _in_request = span.enter();
+        tracing::info!(
+            %method,
+            route,
+            status = response.status().as_u16(),
+            ms = started.elapsed().as_millis() as u64,
+        );
+    }
     response
 }

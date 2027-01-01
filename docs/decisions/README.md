@@ -33,3 +33,5 @@ decision, and what follows from it.
 | [0024](0024-own-login-through-the-null9-server.md) | Let the Null9 server speak to the host's login service | Proposed |
 | [0025](0025-own-ai-that-only-answers.md) | Let an AI only answer, where all of its readers already read | Proposed |
 | [0026](0026-evening-server-trusted-by-fingerprint.md) | Trust an evening's server by the fingerprint in its invite | Proposed |
+| [0027](0027-move-as-a-planned-takeover.md) | Move a server as a planned takeover, in a file for one machine | Proposed |
+| [0028](0028-look-at-a-copy-through-the-real-server.md) | Look at a copy only through the real server | Proposed |

@@ -8,13 +8,17 @@ use std::{
 use null9_server::{
     App, MIGRATOR, accounts, auth, config, deletion,
     error::Error,
+    own_login::{
+        test_run::{self, Pace},
+        ties,
+    },
+    pool,
     reports::host::{self, Action},
-    serve, setup, text, two_factor,
+    serve, spare, text, two_factor, update_tables, version,
 };
 use sqlx::{
-    ConnectOptions, Connection, PgConnection, PgPool,
-    migrate::MigrateError,
-    postgres::{PgConnectOptions, PgPoolOptions},
+    ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
+    postgres::PgConnectOptions,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -40,14 +44,20 @@ Usage: null9-server [command]
   report <code> show-again    Bring the message back
   report <code> close         Mark it as dealt with, and tell whoever sent it
   report <code> keep <days>   Keep it for this many days from now, and erase it then
-  reseal-two-factor           Protect the keys of authenticator apps with a new key, while the
+  reseal-two-factor           Protect the keys of authenticator apps, and what sign-ins are
+                              renewed with, with a new key while the server is stopped
+  sign-record-again           Sign the record of who is in charge with a new key, while the
                               server is stopped
+  test-own-login              Test the login service in the settings with you, and turn it on
+  untie-all                   Before another login service: take all accounts off the one until
+                              now, and get a code for each person
+  take-over [--main-is-off]   On a spare, take the place of the machine in charge
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
 delete-account reads the username from it once more, to confirm.
-reseal-two-factor reads the new key from it. deploy/spare.sh uses it.
+reseal-two-factor and sign-record-again read the new key from it. deploy/spare.sh uses them.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -57,6 +67,7 @@ async fn main() -> ExitCode {
         .with_ansi(std::io::stderr().is_terminal())
         .with_writer(std::io::stderr)
         .init();
+    null9_server::log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
@@ -79,6 +90,11 @@ async fn main() -> ExitCode {
             Err(_) => Err(USAGE.into()),
         },
         ["reseal-two-factor"] => reseal_two_factor().await,
+        ["test-own-login"] => test_own_login().await,
+        ["untie-all"] => untie_all().await,
+        ["sign-record-again"] => sign_record_again(),
+        ["take-over"] => take_over(false).await,
+        ["take-over", "--main-is-off"] => take_over(true).await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
         _ => Err(USAGE.into()),
@@ -93,6 +109,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), String> {
+    tracing::info!(version = version::running(), "starting");
     let config = config::Config::from_env()?;
     let listen = config.listen;
     if config.calls.is_none() {
@@ -108,25 +125,19 @@ async fn run() -> Result<(), String> {
     if config.two_factor_key.is_none() {
         tracing::warn!("people cannot turn on two-factor sign-in: set NULL9_TWO_FACTOR_KEY");
     }
-    let db = database().await?;
-    let app = App::new(db.clone(), config);
-    if !app.has_security_keys() {
-        tracing::warn!(
-            "people cannot use security keys or certificates: set NULL9_DOMAIN to a domain name"
-        );
-    }
-    if setup::has_no_accounts(&db).await.map_err(explain)? {
-        if app.config.setup_code.is_some() {
-            tracing::info!("no accounts yet: sign in with the app and give it the setup code");
-        } else {
-            tracing::warn!("no accounts yet: make the first one with create-admin");
-        }
-    }
-    host::announce_if_waiting(&db).await.map_err(explain)?;
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
-    tracing::info!(%listen, "ready");
-    serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())
+    if let Some(spare) = config.spare.clone() {
+        let listener = listener.into_std().map_err(|e| e.to_string())?;
+        spare.run(database_options()?, config, listener, stop_signal()).await?;
+        tracing::info!("stopped");
+        return Ok(());
+    }
+    let app = App::new(database().await?, config);
+    app.announce().await.map_err(explain)?;
+    serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())?;
+    tracing::info!("stopped");
+    Ok(())
 }
 
 async fn stop_signal() {
@@ -153,10 +164,7 @@ async fn stop_signal() {
 
 async fn database() -> Result<PgPool, String> {
     let options = database_options()?;
-    // Updating the tables may take a while, so it gets no time limit.
-    let mut setup = options.connect().await.map_err(unreachable)?;
-    MIGRATOR.run(&mut setup).await.map_err(|e| format!("Cannot update the database: {e}"))?;
-    setup.close().await.map_err(unreachable)?;
+    update_tables(options.clone()).await?;
     pool(options).await
 }
 
@@ -164,20 +172,6 @@ fn database_options() -> Result<PgConnectOptions, String> {
     config::database_url()?
         .parse()
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL address.".into())
-}
-
-fn unreachable(error: sqlx::Error) -> String {
-    format!("Cannot connect to the database: {error}")
-}
-
-async fn pool(options: PgConnectOptions) -> Result<PgPool, String> {
-    PgPoolOptions::new()
-        .max_connections(20)
-        .acquire_timeout(Duration::from_secs(10))
-        // Stops a query whose client has given up. Requests time out after 30 seconds.
-        .connect_with(options.options([("statement_timeout", "25s")]))
-        .await
-        .map_err(unreachable)
 }
 
 /// Waits for `deploy/backup.sh` to restore a backup into a database of its own, and then
@@ -262,8 +256,11 @@ async fn reset_password(username: &str) -> Result<(), String> {
     let username = text::username(username).map_err(explain)?;
     let hash = read_password()?;
     let db = database().await?;
-    let id = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
+    let (id, was_tied) = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
     println!("Changed the password for {username}.");
+    if was_tied {
+        println!("The account is no longer tied to your login service.");
+    }
     let mut connection = db.acquire().await.map_err(|e| e.to_string())?;
     if two_factor::is_on(&mut connection, id).await.map_err(explain)? {
         println!(
@@ -287,14 +284,65 @@ async fn turn_off_two_factor(username: &str) -> Result<(), String> {
 
 async fn reseal_two_factor() -> Result<(), String> {
     let old = config::two_factor_key()?.ok_or("Set NULL9_TWO_FACTOR_KEY to the key until now.")?;
+    let new = new_key()?;
+    let (count, renewals) =
+        two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
+    println!("Sealed {count} keys of authenticator apps again.");
+    if renewals > 0 {
+        println!("Sealed what {renewals} sign-ins are renewed with again.");
+    }
+    Ok(())
+}
+
+fn new_key() -> Result<[u8; 32], String> {
     let mut new = String::new();
     std::io::stdin()
         .take(100)
         .read_to_string(&mut new)
         .map_err(|e| format!("Cannot read the new key: {e}"))?;
-    let new = config::read_key(new.trim()).ok_or("The new key must be 64 hexadecimal digits.")?;
-    let count = two_factor::reseal(&database().await?, old, new).await.map_err(explain)?;
-    println!("Sealed {count} keys of authenticator apps again.");
+    config::read_key(new.trim()).ok_or_else(|| "The new key must be 64 hexadecimal digits.".into())
+}
+
+fn sign_record_again() -> Result<(), String> {
+    let settings = config::spare_settings()?.ok_or("This machine is the only one.")?;
+    if spare::sign_again(settings, &new_key()?)? {
+        println!("Signed the record again.");
+    }
+    Ok(())
+}
+
+async fn test_own_login() -> Result<(), String> {
+    let settings = config::own_login()?.ok_or("Set NULL9_LOGIN_SERVICE first.")?;
+    let input = tokio::io::BufReader::new(tokio::io::stdin());
+    test_run::run(&database().await?, settings, Pace::default(), input, tokio::io::stdout()).await
+}
+
+async fn untie_all() -> Result<(), String> {
+    println!(
+        "This signs out everyone who is tied to your login service. Each of them needs a code \
+         from you to get back in.\nType untie-all again to go on:"
+    );
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .take(100)
+        .read_line(&mut typed)
+        .map_err(|e| format!("Cannot read what you typed: {e}"))?;
+    if typed.trim() != "untie-all" {
+        return Err("That is not it. Nothing was changed.".into());
+    }
+    let codes = ties::untie_all(&database().await?).await.map_err(explain)?;
+    if codes.is_empty() {
+        println!("No account was tied.");
+        return Ok(());
+    }
+    println!(
+        "These codes work once, for 7 days, and are not shown again. Give each person only \
+         their own:"
+    );
+    for (username, code) in codes {
+        println!("  {username}  {code}");
+    }
     Ok(())
 }
 
@@ -415,7 +463,14 @@ fn explain(error: Error) -> String {
         | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests | Error::SlowMode(_) => "Too many requests.".into(),
+        Error::FormWrong(_) => "A form is not filled in right.".into(),
     }
+}
+
+async fn take_over(main_is_off: bool) -> Result<(), String> {
+    spare::take_over(&config::spare_dir()?, main_is_off).await?;
+    println!("This machine is in charge now.");
+    Ok(())
 }
 
 /// Lets a container check itself without needing curl in the image.
