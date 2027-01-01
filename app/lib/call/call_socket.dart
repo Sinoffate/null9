@@ -6,6 +6,8 @@ import 'dart:io' as io;
 import 'package:livekit_client/livekit_client.dart' show NetworkOptions;
 import 'package:livekit_client/src/support/websocket.dart';
 
+import '../api/home_network.dart';
+
 /// The connection to the call server over which a call is set up.
 ///
 /// The kit has its own, but only stops waiting for an attempt that takes too long. When
@@ -47,14 +49,7 @@ class CallSocket extends LiveKitWebSocket {
       client.close(force: true);
     });
     client.connectionFactory = (url, proxyHost, proxyPort) async {
-      final attempt = await switch (proxyHost) {
-        final proxy? => io.Socket.startConnect(proxy, proxyPort!),
-        _ when url.isScheme('https') => io.SecureSocket.startConnect(
-          url.host,
-          url.port,
-        ),
-        _ => io.Socket.startConnect(url.host, url.port),
-      };
+      final attempt = await HomeNetwork.connect(url, proxyHost, proxyPort);
       final socket = attempt.socket.then((socket) {
         if (!isLate) return socket;
         socket.destroy();

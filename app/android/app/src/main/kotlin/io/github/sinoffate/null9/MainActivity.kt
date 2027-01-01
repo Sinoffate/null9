@@ -107,6 +107,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        TrialChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         updates = UpdateInstaller(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "null9/files")
             .setMethodCallHandler { call, result ->

@@ -1988,10 +1988,13 @@ dependencies = [
 name = "null9-share"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "cc",
  "futures-util",
+ "http",
  "libc",
  "livekit",
+ "livekit-net",
  "livekit-protocol",
  "livekit-token",
  "prost",
@@ -2004,6 +2007,7 @@ dependencies = [
  "str0m-rust-crypto",
  "subtle",
  "tokio",
+ "tokio-tungstenite",
  "tungstenite",
  "windows-sys 0.61.2",
  "zeroize",

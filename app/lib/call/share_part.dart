@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../api/home_network.dart';
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
 import 'media_keys.dart';
@@ -323,8 +324,15 @@ class SharePart implements KeyHolder {
       'token': token,
       'track': track,
       'sound': ?sound,
+      'home': ?_homeOf(address),
     },
   });
+
+  static String? _homeOf(String server) =>
+      switch (HomeNetwork.known[Uri.parse(server).host]) {
+        (:final address, :final port) => '${address.address}:$port',
+        null => null,
+      };
 
   @override
   Future<void> setKey(int slot, Uint8List key, [Uint8List? sound]) => _say({
