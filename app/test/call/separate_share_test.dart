@@ -5,6 +5,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/separate_share.dart';
 import 'package:null9/call/share_part.dart';
@@ -77,6 +78,46 @@ void main() {
 
   String nameOf(Object? command) =>
       command is Map ? command.keys.single as String : '$command';
+
+  group('is covered', () {
+    const cover = Cover(color: CoverColor(1, 2, 3));
+
+    test('only once the program says that viewers see it', () {
+      run((time) {
+        connect(time);
+        expect(share.covering, Covering.off);
+        share.cover(cover);
+        time.flushMicrotasks();
+        expect(nameOf(program.commands.last), 'cover');
+        expect(share.covering, Covering.coming);
+        final before = changes;
+        program.say({'is': 'covered'});
+        time.flushMicrotasks();
+        expect(share.covering, Covering.shown);
+        expect(changes, greaterThan(before));
+        // The program keeps it while the connection comes back.
+        program.say({'is': 'lost'});
+        time.elapse(const Duration(seconds: 2));
+        expect(share.covering, Covering.shown);
+        share.cover(null);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'cover': null});
+        expect(share.covering, Covering.off);
+      });
+    });
+
+    test('not if it is a stream from OBS, which the program would end', () {
+      run((time) {
+        share.receive(_limits, port: 47009, password: 'p').ignore();
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        share.cover(cover);
+        time.flushMicrotasks();
+        expect(program.commands.map(nameOf), isNot(contains('cover')));
+        expect(share.covering, Covering.off);
+      });
+    });
+  });
 
   test('says what encodes the picture, also when that changes', () {
     run((time) {

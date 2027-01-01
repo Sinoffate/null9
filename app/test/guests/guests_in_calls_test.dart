@@ -7,11 +7,13 @@ import 'package:null9/control/commands.dart';
 import 'package:null9/guests/models.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
+import 'package:null9/state/settings.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_secret_store.dart';
+import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 
 /// Guests as the members of a server see them.
@@ -141,7 +143,11 @@ void main() {
     expect(api.log, isNot(contains('join call workshop')));
     await session.joinMuted(session.voiceChannels.first);
     expect(api.log, isNot(contains('join call workshop')));
-    final programs = CommandRunner(session, null);
+    final programs = CommandRunner(
+      session,
+      null,
+      Settings(FakeSettingsStore()),
+    );
     for (final command in [Command.mute, Command.deafen, Command.leave]) {
       final result = await programs.run(command, mayUnmute: true);
       expect(result, isA<CommandRefused>(), reason: command.word);

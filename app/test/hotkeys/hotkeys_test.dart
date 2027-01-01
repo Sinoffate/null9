@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/streaming.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/voice_input/voice_input.dart';
@@ -91,6 +92,39 @@ void main() {
       expect(watcher.watching, isNull);
     });
   });
+
+  // A desktop on Wayland has to be asked for all keys at once.
+  for (final asksForAll in [false, true]) {
+    test('during a stream without a call, only the pause card works'
+        '${asksForAll ? ', where all are asked for' : ''}', () {
+      run((time) {
+        final withCover = muteOnly.having(HotkeyAction.cover, f10);
+        const all = {'mute': ctrlM, 'cover': f10};
+        final outside = asksForAll ? all : {'cover': f10};
+        hotkeys.change(withCover);
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+        calls.streaming.state.value = const StreamState(
+          phase: StreamPhase.live,
+          channelId: 'here',
+        );
+        time.flushMicrotasks();
+        expect(watcher.watching, outside);
+        watcher
+          ..press('cover')
+          ..press('mute');
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.cover]);
+        join(time);
+        expect(watcher.watching, all);
+        leave(time);
+        expect(watcher.watching, outside);
+        calls.streaming.state.value = const StreamState();
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+      }, asksForAllAtOnce: asksForAll);
+    });
+  }
 
   test('a changed hotkey counts at once during a call', () {
     run((time) {

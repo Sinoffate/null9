@@ -127,6 +127,8 @@ class _CommandLineViewState extends State<CommandLineView> {
           null => null,
         },
         stopSharing: call.stopSharing,
+        cover: call.cover,
+        uncover: call.uncover,
         check: () => unawaited(showSoundCheck(context, _host.session)),
         leave: call.leave,
         inviteGuest: (channel) => unawaited(

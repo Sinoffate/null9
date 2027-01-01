@@ -352,7 +352,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call &&
+                    if ((action.reach == HotkeyReach.call ||
+                            action.reach == HotkeyReach.streaming) &&
                         (widget.showsLater || !action.isLater) &&
                         widget._shows(action))
                       _row(action),
