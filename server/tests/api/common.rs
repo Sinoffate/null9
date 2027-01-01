@@ -481,6 +481,28 @@ impl Live {
         assert!(news.is_err(), "{news:?}");
     }
 
+    /// Waits for the next news about who directs, without since when.
+    pub async fn next_directors(&mut self) -> Value {
+        loop {
+            let mut message = self.next_of_any().await;
+            if message["type"] == "stream_directors" {
+                for shown in message["channels"].as_object_mut().unwrap().values_mut() {
+                    let shown = shown.as_object_mut().unwrap();
+                    let since = shown.remove("directing_for_seconds");
+                    assert_eq!(since.is_some_and(|s| s.is_u64()), shown.contains_key("director"));
+                }
+                return message;
+            }
+        }
+    }
+
+    /// Like `next_directors`, but there must be none for a while.
+    pub async fn hears_of_no_directors(&mut self) {
+        let wait = std::time::Duration::from_secs(2);
+        let news = tokio::time::timeout(wait, self.next_directors()).await;
+        assert!(news.is_err(), "{news:?}");
+    }
+
     /// Waits for the next news about how the connections of people in calls do.
     pub async fn next_connections(&mut self) -> Value {
         loop {

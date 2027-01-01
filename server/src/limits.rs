@@ -98,6 +98,7 @@ pub struct Limits {
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
+    directing: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
     direct_commits: Bucket<Uuid>,
@@ -171,6 +172,7 @@ impl Default for Limits {
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
+            directing: Bucket::new(20.0, 1.0),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
             conversations: Bucket::new(20.0, 1.0 / 300.0),
@@ -414,6 +416,11 @@ impl Limits {
     /// For raising a hand or taking a break. Others may hear a sound.
     pub fn call_sign(&self, user: Uuid) -> Result<()> {
         self.call_signs.take(user)
+    }
+
+    /// Every app that sees the channel hears of it, and followers open another stream.
+    pub fn directing(&self, user: Uuid) -> Result<()> {
+        self.directing.take(user)
     }
 
     pub fn talking(&self, session: Uuid) -> Result<()> {

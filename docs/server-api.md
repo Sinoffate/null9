@@ -2195,7 +2195,7 @@ Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_na
 ## Calls
 
 `POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
-`url`, `room`, `token`, `screen_limits` and [`rounds`](#rounds). Pass `url` and `token` to LiveKit.
+`url`, `room`, `token`, `screen_limits`, [`rounds`](#rounds), `has_signs` and [`has_directors`](#directing-the-streams). Pass `url` and `token` to LiveKit.
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
@@ -2460,6 +2460,48 @@ While a priority speaker talks, each app plays the others more quietly for its o
   when the person loses the permission, and when this server restarts. Getting the
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
+
+### Directing the streams
+
+When several people stream in a channel, one person in the call picks which [stream](streams.md) is large for everyone who
+chose to follow. The app does not use this yet.
+
+| Request | Needs |
+| --- | --- |
+| `PUT /channels/{channel}/call/director` | This device in the call, and `start_streams` or `take_out_members` |
+| `PUT /channels/{channel}/call/director/streams` | The same, and to be the one who directs |
+| `DELETE /channels/{channel}/call/director` | |
+
+- The first makes the person the director. While someone else directs, it needs `take_out_members`, and answers `403` without
+  it. Taking over keeps what is large and next, and isn't logged.
+- The second takes `large` and `next`, each the id of a stream or `null`, and always replaces both. A stream that is large
+  already is never next too. It answers `409` if one of them can't be watched in this channel now, or if the
+  person doesn't direct.
+- **Everyone who sees the channel** gets `stream_directors` over [live updates](#live-updates) at each change, in the call or not. It
+  always holds everything about its server:
+
+```json
+{
+  "type": "stream_directors",
+  "server_id": "<server id>",
+  "channels": { "<channel id>": { "director": "<user id>", "directing_for_seconds": 90, "large": "<stream id>", "next": "<stream id>" } }
+}
+```
+
+- After `ready`, take it that nobody directs until the first one arrives. What is not there is left out, and so is a channel
+  with nothing to say. Count on from `directing_for_seconds` by yourself.
+- **Following is a choice of each person,** and nothing of the server's. It is never told who follows, and neither is the director.
+- **Each app that follows asks to watch by itself,** with the messages in [watch-keys.md](watch-keys.md). So the
+  permissions, the viewers' limits and the list of viewers hold as for any other viewer, and a stream that is large or next can still be refused.
+- **It ends** with `DELETE` from any of the person's devices, when their last device leaves the call or loses the connection for
+  good, and within about a second when they lose both permissions. Getting one back does not start it again. What was
+  large stays without a `director`, until that stream ends or someone directs again. `next` goes.
+- A stream that has ended is taken out of `large` and `next` within about a second. One that lost its connection stays for as
+  long as it can come back, which is a minute. Until then it may be missing in `presence`.
+- The server keeps this in memory only. It is never stored or logged, and a restart ends it.
+- [Guests](#guests) can't direct, and aren't told who does.
+- The answer to [joining the call](#calls) has `has_directors` set to `true`. Older servers leave it out, and the app then
+  offers none of it.
 
 ### Rounds
 
@@ -2931,6 +2973,7 @@ start from now. The server then sends:
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `stream_directors` | Who directs the streams of the voice channels in `server_id`, and which one is large and next | Replace what it showed before. See [Directing the streams](#directing-the-streams) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `round_changed` | The `round` in the call in `channel_id` started, changed or ended | Replace what it showed before. See [Rounds](#rounds) |
@@ -3241,6 +3284,7 @@ nobody else, not even the person themselves:
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
+| Starting to direct streams and choosing one, by one person, together. Stopping always works | 20, then 1 a second |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |
