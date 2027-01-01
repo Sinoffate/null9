@@ -225,6 +225,7 @@ async fn the_log_says_who_pinned_and_unpinned(db: PgPool) {
 /// Whoever could delete the messages of others before can also pin.
 #[sqlx::test(migrations = false)]
 async fn the_update_gives_it_to_whoever_manages_messages(db: PgPool) {
+    crate::common::empty(&db).await;
     let (before, after): (Vec<_>, Vec<_>) =
         null9_server::MIGRATOR.iter().partition(|m| m.description != "pins");
     for migration in before {

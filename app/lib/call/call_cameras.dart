@@ -418,8 +418,9 @@ class CallCameras extends ChangeNotifier
       );
 
   @override
-  Future<void> turnOff() async {
-    _ended = null;
+  Future<void> turnOff([CameraEnd? why]) async {
+    if (why != null && _own == null) return;
+    _ended = why;
     await _takeBack();
   }
 

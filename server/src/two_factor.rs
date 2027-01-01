@@ -2,7 +2,10 @@
 //! a security key (see `security_keys.rs`), a certificate on a smart card (see
 //! `certificates.rs`), or one of the recovery codes for when those are gone.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use axum::http::StatusCode;
 use chacha20poly1305::{
@@ -21,16 +24,18 @@ use crate::{
     auth::{self, Caller},
     certificates,
     challenges::{Purpose, START_AGAIN},
-    error::{Error, Result},
+    error::{Error, Result, invalid},
     events,
     extract::Json,
-    security_keys, text,
+    own_login::{self, ties},
+    security_keys, stand_ins, text,
 };
 
 type State = axum::extract::State<App>;
 
 const RECOVERY_CODES: usize = 8;
 const NOT_ON: Error = Error::Conflict("Two-factor sign-in is not on.");
+const CHANGED: Error = Error::Conflict("Your account was just changed. Try again.");
 const ALREADY_ON: Error = Error::Conflict("Two-factor sign-in is already on.");
 
 #[derive(Serialize)]
@@ -75,7 +80,9 @@ pub struct Proof {
 /// What a change to the second step takes.
 #[derive(Deserialize)]
 pub struct Change {
-    pub password: String,
+    pub password: Option<String>,
+    /// In place of the password, for an account that is tied to a login service.
+    pub fresh_sign_in: Option<own_login::HandedIn>,
     #[serde(flatten)]
     pub proof: Proof,
 }
@@ -140,12 +147,19 @@ fn authenticator(key: Vec<u8>) -> Result<Totp> {
 
 const NONCE_BYTES: usize = 24;
 
-/// Encrypts the keys of authenticator apps, so that a copy of the database alone is not
-/// enough to make codes.
-struct Seal(XChaCha20Poly1305);
+/// Encrypts the keys of authenticator apps, and what sign-ins are renewed with at a login
+/// service, so that a copy of the database alone is not enough to use them.
+///
+/// Each kind has a purpose of its own that also names whose it is, so that nothing opens in the
+/// place of something else.
+pub struct Seal(XChaCha20Poly1305);
+
+fn authenticator_purpose(user_id: Uuid) -> Vec<u8> {
+    [b"null9 authenticator key v1", user_id.as_bytes().as_slice()].concat()
+}
 
 impl Seal {
-    fn of(app: &App) -> Result<Self> {
+    pub fn of(app: &App) -> Result<Self> {
         let key = app.config.two_factor_key;
         let key = key.ok_or(Error::Unavailable(
             "This server is not set up for authenticator apps. Ask the person who runs it.",
@@ -157,29 +171,22 @@ impl Seal {
         Self(XChaCha20Poly1305::new(&key.into()))
     }
 
-    /// Bound to the account, so that a key can't be moved to someone else's.
-    fn purpose(user_id: Uuid) -> Vec<u8> {
-        [b"null9 authenticator key v1", user_id.as_bytes().as_slice()].concat()
-    }
-
-    fn close(&self, user_id: Uuid, key: &[u8]) -> Result<Vec<u8>> {
+    pub fn close(&self, purpose: &[u8], secret: &[u8]) -> Result<Vec<u8>> {
         let mut nonce = [0u8; NONCE_BYTES];
         rand::fill(&mut nonce);
-        let aad = Self::purpose(user_id);
-        let sealed = self.0.encrypt(&nonce.into(), Payload { msg: key, aad: &aad });
+        let sealed = self.0.encrypt(&nonce.into(), Payload { msg: secret, aad: purpose });
         let sealed = sealed.map_err(|_| Error::Internal("could not encrypt a key".into()))?;
         Ok([&nonce[..], &sealed].concat())
     }
 
-    /// `None` if it was sealed with another key, or for someone else.
-    fn try_open(&self, user_id: Uuid, sealed: &[u8]) -> Option<Vec<u8>> {
-        let aad = Self::purpose(user_id);
+    /// `None` if it was sealed with another key, or for another purpose.
+    pub fn try_open(&self, purpose: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
         let (nonce, sealed) = sealed.split_first_chunk::<NONCE_BYTES>()?;
-        self.0.decrypt(&(*nonce).into(), Payload { msg: sealed, aad: &aad }).ok()
+        self.0.decrypt(&(*nonce).into(), Payload { msg: sealed, aad: purpose }).ok()
     }
 
-    fn open(&self, user_id: Uuid, sealed: &[u8]) -> Result<Vec<u8>> {
-        self.try_open(user_id, sealed).ok_or_else(|| {
+    fn open_authenticator(&self, user_id: Uuid, sealed: &[u8]) -> Result<Vec<u8>> {
+        self.try_open(&authenticator_purpose(user_id), sealed).ok_or_else(|| {
             tracing::error!("cannot read an authenticator key: was NULL9_TWO_FACTOR_KEY changed?");
             Error::Unavailable(
                 "The server can no longer check codes from your app. Use a recovery code, or \
@@ -285,15 +292,128 @@ async fn use_app_code(
     .fetch_optional(&mut *db)
     .await?;
     let Some((sealed, last_step)) = found else { return Ok(false) };
-    let key = Seal::of(app)?.open(user_id, &sealed)?;
-    let step = authenticator(key)?.check(code, now()?).and_then(|step| i64::try_from(step).ok());
-    let Some(step) = step.filter(|step| *step > last_step) else { return Ok(false) };
+    let step = new_step(app, user_id, &sealed, last_step, code)?;
+    let Some(step) = step else { return Ok(false) };
     sqlx::query("UPDATE two_factor SET last_step = $2 WHERE user_id = $1")
         .bind(user_id)
         .bind(step)
         .execute(db)
         .await?;
     Ok(true)
+}
+
+/// A second step that a spare server accepted. Its database takes no changes while it waits,
+/// so this is noted once it does.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Used {
+    AppCode { user_id: Uuid, step: i64 },
+    Recovery { user_id: Uuid, code_hash: Vec<u8> },
+    SecurityKey { user_id: Uuid, credential: Vec<u8>, counter: i64 },
+}
+
+/// Like `check`, for a spare server. `before` is what it accepted already, and nothing of that
+/// counts twice.
+pub async fn check_on_copy(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    step: Step,
+    before: &Mutex<Vec<Used>>,
+) -> Result<()> {
+    let (used, wrong) = match step {
+        Step::Certificate(answer) => {
+            let is_right = certificates::check_on_copy(app, db, user_id, answer).await?;
+            return if is_right { Ok(()) } else { Err(Error::CertificateWrong) };
+        }
+        Step::Key(answer) => {
+            let used = security_keys::check_on_copy(app, db, user_id, *answer).await?;
+            let used = used.map(|(credential, counter)| Used::SecurityKey {
+                user_id,
+                credential,
+                counter,
+            });
+            (used, Error::SecurityKeyWrong)
+        }
+        Step::Typed(Typed::FromApp(code)) => {
+            app.limits.two_factor(user_id)?;
+            let found = find_app_step(app, db, user_id, &code).await?;
+            (found.map(|step| Used::AppCode { user_id, step }), Error::TwoFactorWrong)
+        }
+        Step::Typed(Typed::Recovery(code)) => {
+            let code_hash = hash(&code);
+            let query = "SELECT EXISTS (
+                SELECT FROM recovery_codes WHERE user_id = $1 AND code_hash = $2)";
+            let is_right: bool =
+                sqlx::query_scalar(query).bind(user_id).bind(&code_hash).fetch_one(db).await?;
+            (is_right.then_some(Used::Recovery { user_id, code_hash }), Error::TwoFactorWrong)
+        }
+    };
+    let Some(used) = used else { return Err(wrong) };
+    let mut before = before.lock().unwrap_or_else(|e| e.into_inner());
+    // Keys without a counter say 0 each time. There, that a challenge works once has to do.
+    let is_old = before.iter().any(|old| match (old, &used) {
+        (Used::AppCode { user_id: a, step: old }, Used::AppCode { user_id: b, step }) => {
+            a == b && step <= old
+        }
+        (
+            Used::SecurityKey { credential: a, counter: old, .. },
+            Used::SecurityKey { credential: b, counter, .. },
+        ) => a == b && *counter > 0 && counter <= old,
+        (old, new) => old == new,
+    });
+    if is_old {
+        return Err(wrong);
+    }
+    before.push(used);
+    Ok(())
+}
+
+async fn find_app_step(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    code: &str,
+) -> Result<Option<i64>> {
+    let query = "SELECT sealed_key, last_step FROM two_factor WHERE user_id = $1 AND is_on";
+    let found: Option<(Vec<u8>, i64)> =
+        sqlx::query_as(query).bind(user_id).fetch_optional(db).await?;
+    let Some((sealed, last_step)) = found else { return Ok(None) };
+    new_step(app, user_id, &sealed, last_step, code)
+}
+
+/// The step that a code belongs to, if it is right and none from then or later was used.
+fn new_step(
+    app: &App,
+    user_id: Uuid,
+    sealed: &[u8],
+    last_step: i64,
+    code: &str,
+) -> Result<Option<i64>> {
+    let key = Seal::of(app)?.open_authenticator(user_id, sealed)?;
+    let step = authenticator(key)?.check(code, now()?).and_then(|step| i64::try_from(step).ok());
+    Ok(step.filter(|step| *step > last_step))
+}
+
+/// Notes what a spare server accepted while it could not.
+pub async fn note_used(db: &mut PgConnection, used: &[Used]) -> Result<()> {
+    for used in used {
+        match used {
+            Used::AppCode { user_id, step } => {
+                let query =
+                    "UPDATE two_factor SET last_step = greatest(last_step, $2) WHERE user_id = $1";
+                sqlx::query(query).bind(user_id).bind(step).execute(&mut *db).await?;
+            }
+            Used::Recovery { user_id, code_hash } => {
+                let query = "DELETE FROM recovery_codes WHERE user_id = $1 AND code_hash = $2";
+                sqlx::query(query).bind(user_id).bind(code_hash).execute(&mut *db).await?;
+            }
+            Used::SecurityKey { user_id, credential, counter } => {
+                security_keys::note_use(db, *user_id, credential, *counter).await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Makes other changes to this account, and sign-ins to it, wait until the transaction ends.
@@ -322,25 +442,47 @@ pub fn name_of_kind(name: &str) -> Result<String> {
     if name.is_empty() { Err(Error::Invalid("Give it a name.".into())) } else { Ok(name) }
 }
 
-/// Starts a change that needs the caller's password. The account can't change until it is
-/// done.
-async fn with_password(
+const NOT_YOUR_PASSWORD: Error = Error::Forbidden("That is not your password.");
+
+/// The one answer to "is this really them?", for every serious step. Starts a change that needs
+/// the caller's password or, if their account is tied to a login service, a fresh sign-in there
+/// for just this step. The account can't change until the transaction ends.
+///
+/// Also takes the second step of an account that has one. Returns whether it does.
+pub async fn with_proof(
     app: &App,
     caller: Caller,
-    password: String,
-) -> Result<Transaction<'static, Postgres>> {
+    body: Change,
+    purpose: Purpose,
+) -> Result<(Transaction<'static, Postgres>, bool)> {
     app.limits.password_change(caller.user_id)?;
-    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
-        .bind(caller.user_id)
-        .fetch_one(&app.db)
-        .await?;
-    // A longer password cannot be the right one, and would only take time.
-    let matches = password.len() <= 1_000
-        && auth::verify_password(app, password, Some(stored.clone())).await?;
-    if !matches {
-        return Err(Error::Forbidden("That is not your password."));
-    }
+    let query = "SELECT password_hash FROM users WHERE id = $1";
+    let stored: String = sqlx::query_scalar(query).bind(caller.user_id).fetch_one(&app.db).await?;
+    // Tied accounts have no password.
+    let is_tied = stored.is_empty();
+    let fresh = if is_tied {
+        let mut db = app.db.acquire().await?;
+        let checked =
+            own_login::check_fresh(app, &mut db, caller, body.fresh_sign_in, purpose).await;
+        // Nobody can guess these. What is wrong about them is no reason to wait.
+        checked.inspect_err(|_| app.limits.password_change_unfinished(caller.user_id)).map(Some)?
+    } else {
+        let Some(password) = body.password else { return invalid("Send the password too.") };
+        // A longer password cannot be the right one, and would only take time.
+        let matches = password.len() <= 1_000
+            && auth::verify_password(app, password, Some(stored.clone())).await?;
+        if !matches {
+            return Err(NOT_YOUR_PASSWORD);
+        }
+        None
+    };
+    // It was them. This locks servers, so it can't wait until the account is locked.
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     let mut tx = app.db.begin().await?;
+    // Before the account, as everywhere, or two changes could wait for each other.
+    if let Some(server_id) = purpose.server() {
+        events::lock_server(&mut tx, server_id).await?;
+    }
     let unchanged: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM users WHERE id = $1 AND password_hash = $2 AND NOT being_deleted
          FOR NO KEY UPDATE",
@@ -349,29 +491,33 @@ async fn with_password(
     .bind(stored)
     .fetch_optional(&mut *tx)
     .await?;
-    unchanged.ok_or(Error::Conflict("Your account was just changed. Try again."))?;
-    Ok(tx)
-}
-
-/// The same, and also takes the second step of an account that has one. Returns whether it
-/// does.
-pub async fn with_proof(
-    app: &App,
-    caller: Caller,
-    body: Change,
-    purpose: Purpose,
-) -> Result<(Transaction<'static, Postgres>, bool)> {
-    let mut tx = with_password(app, caller, body.password).await?;
-    if !is_on(&mut tx, caller.user_id).await? {
-        return Ok((tx, false));
-    }
-    let Some(step) = Step::read(body.proof) else {
-        // The password was right, and they will send it again.
-        app.limits.password_change_unfinished(caller.user_id);
-        return Err(needed(app, &mut tx, caller.user_id, purpose).await?);
+    unchanged.ok_or(CHANGED)?;
+    let is_same = match &fresh {
+        Some(held) => {
+            let person = ties::person_of(&mut tx, caller.user_id).await?;
+            person.as_ref() == Some(&held.sign_in().person)
+        }
+        None => true,
     };
-    check(app, &mut tx, caller.user_id, purpose, step).await?;
-    Ok((tx, true))
+    if !is_same {
+        return Err(CHANGED);
+    }
+    let is_on = is_on(&mut tx, caller.user_id).await?;
+    // With the password, deleting an account has never asked for the second step, and apps from
+    // before could not send it.
+    let is_asked = is_on && (is_tied || !matches!(purpose, Purpose::Delete(_)));
+    if is_asked {
+        let Some(step) = Step::read(body.proof) else {
+            // The rest was right, and they will send it again.
+            app.limits.password_change_unfinished(caller.user_id);
+            return Err(needed(app, &mut tx, caller.user_id, purpose).await?);
+        };
+        check(app, &mut tx, caller.user_id, purpose, step).await?;
+    }
+    if let Some(held) = fresh {
+        held.use_up();
+    }
+    Ok((tx, is_on))
 }
 
 /// The same, for a change to the second step itself.
@@ -490,7 +636,7 @@ pub async fn start(app: State, caller: Caller, Json(body): Json<Change>) -> Resu
              WHERE NOT two_factor.is_on",
     )
     .bind(caller.user_id)
-    .bind(seal.close(caller.user_id, &key)?)
+    .bind(seal.close(&authenticator_purpose(caller.user_id), &key)?)
     .execute(&mut *tx)
     .await?;
     if saved.rows_affected() == 0 {
@@ -593,12 +739,12 @@ pub async fn turn_off_for(db: &PgPool, username: &str) -> Result<bool> {
     Ok(was_on)
 }
 
-/// For the command line, when `NULL9_TWO_FACTOR_KEY` is replaced. Seals every key again, all
-/// or none, and returns how many. No server may run meanwhile, because it has the old key.
+/// For the command line, when `NULL9_TWO_FACTOR_KEY` is replaced. Seals every key again and
+/// everything to renew sign-ins with, all or none, and returns how many of each. No server may run meanwhile, because it has the old key.
 /// Doing it twice does no harm: what is sealed with the new key already stays.
 ///
 /// Leaves alone what neither key opens. Those people need a recovery code either way.
-pub async fn reseal(db: &PgPool, old: [u8; 32], new: [u8; 32]) -> Result<usize> {
+pub async fn reseal(db: &PgPool, old: [u8; 32], new: [u8; 32]) -> Result<(usize, usize)> {
     let (old, new) = (Seal::with(old), Seal::with(new));
     let mut tx = db.begin().await?;
     let rows: Vec<(Uuid, Vec<u8>)> =
@@ -607,24 +753,38 @@ pub async fn reseal(db: &PgPool, old: [u8; 32], new: [u8; 32]) -> Result<usize> 
             .await?;
     let mut count = 0;
     for (user_id, sealed) in rows {
-        if new.try_open(user_id, &sealed).is_some() {
+        let purpose = authenticator_purpose(user_id);
+        if new.try_open(&purpose, &sealed).is_some() {
             continue;
         }
-        let Some(key) = old.try_open(user_id, &sealed) else { continue };
+        let Some(key) = old.try_open(&purpose, &sealed) else { continue };
         sqlx::query("UPDATE two_factor SET sealed_key = $2 WHERE user_id = $1")
             .bind(user_id)
-            .bind(new.close(user_id, &key)?)
+            .bind(new.close(&purpose, &key)?)
             .execute(&mut *tx)
             .await?;
         count += 1;
     }
+    let renewals = ties::reseal(&mut tx, &old, &new).await?;
     tx.commit().await?;
-    Ok(count)
+    Ok((count, renewals))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Also when both rows have the same id.
+    #[test]
+    fn a_renewal_token_is_no_authenticator_key() {
+        let (seal, id) = (Seal::with([7; 32]), Uuid::new_v4());
+        let renewal = seal.close(&ties::purpose(id), b"secret").unwrap();
+        assert!(seal.try_open(&ties::purpose(id), &renewal).is_some());
+        assert!(seal.try_open(&ties::purpose(Uuid::new_v4()), &renewal).is_none());
+        assert!(seal.open_authenticator(id, &renewal).is_err());
+        let key = seal.close(&authenticator_purpose(id), b"secret").unwrap();
+        assert!(seal.try_open(&ties::purpose(id), &key).is_none());
+    }
 
     #[test]
     fn codes_are_the_ones_from_the_standard() {
@@ -643,16 +803,17 @@ mod tests {
 
     #[test]
     fn a_sealed_key_opens_only_for_its_own_account_and_with_the_same_secret() {
-        let seal = |secret: u8| Seal(XChaCha20Poly1305::new(&[secret; 32].into()));
+        let seal = |secret: u8| Seal::with([secret; 32]);
         let (ann, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let sealed = seal(1).close(ann, b"the key").unwrap();
-        assert_ne!(sealed, seal(1).close(ann, b"the key").unwrap());
+        let close = || seal(1).close(&authenticator_purpose(ann), b"the key").unwrap();
+        let sealed = close();
+        assert_ne!(sealed, close());
         assert!(!sealed.windows(7).any(|part| part == b"the key"));
-        assert_eq!(seal(1).open(ann, &sealed).unwrap(), b"the key");
-        assert!(seal(1).open(bob, &sealed).is_err());
-        assert!(seal(2).open(ann, &sealed).is_err());
-        assert!(seal(1).open(ann, &sealed[1..]).is_err());
-        assert!(seal(1).open(ann, b"short").is_err());
+        assert_eq!(seal(1).open_authenticator(ann, &sealed).unwrap(), b"the key");
+        assert!(seal(1).open_authenticator(bob, &sealed).is_err());
+        assert!(seal(2).open_authenticator(ann, &sealed).is_err());
+        assert!(seal(1).open_authenticator(ann, &sealed[1..]).is_err());
+        assert!(seal(1).open_authenticator(ann, b"short").is_err());
     }
 
     #[test]

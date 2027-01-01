@@ -70,6 +70,7 @@ String trustText(DirectTrust trust) => switch (trust) {
   DirectTrust.confirmed => 'confirmed by their other device',
   DirectTrust.notCompared => 'code not compared',
   DirectTrust.nobody => 'not confirmed',
+  DirectTrust.returned => 'had left, and is here again',
 };
 
 String messagesText(int count) =>
@@ -77,3 +78,6 @@ String messagesText(int count) =>
 
 /// The most people in a group, the person themselves included.
 const mostInGroup = 10;
+
+/// The most characters in the name of a group. A longer one can't be sent.
+const longestGroupName = 100;

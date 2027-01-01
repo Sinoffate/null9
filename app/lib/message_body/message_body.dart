@@ -7,8 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
+import '../files/line_link.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
@@ -48,6 +50,7 @@ class _MessageBodyState extends State<MessageBody> {
   /// What is on screen, which can be less than the whole text, and the emoji it was read with.
   String? _shown;
   Set<String>? _names;
+  bool _hasLineLinks = false;
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
@@ -73,10 +76,20 @@ class _MessageBodyState extends State<MessageBody> {
   void _parse() {
     final text = StreamerScope.safeText(context, widget.text);
     final names = widget.emoji?.keys.toSet();
-    if (text == _shown && setEquals(names, _names)) return;
+    final hasLineLinks = LineLinks.of(context) != null;
+    if (text == _shown &&
+        setEquals(names, _names) &&
+        hasLineLinks == _hasLineLinks) {
+      return;
+    }
+    _hasLineLinks = hasLineLinks;
     _shown = text;
     _names = names;
-    _blocks = parseMessage(text, emoji: {...?names});
+    _blocks = parseMessage(
+      text,
+      emoji: {...?names},
+      hasLineLinks: hasLineLinks,
+    );
   }
 
   @override
@@ -98,10 +111,12 @@ class _MessageBodyState extends State<MessageBody> {
       style: TextStyle(
         fontSize: isLarge ? 34 : 16,
         height: isLarge ? 1.3 : 1.5,
+      ).merge(isLarge ? null : ReadingScope.messageStyle(context)),
+      child: ReadingScope.styledInside(
+        child: SelectionContainer.maybeOf(context) == null
+            ? body
+            : SelectionContainer(delegate: _copying, child: body),
       ),
-      child: SelectionContainer.maybeOf(context) == null
-          ? body
-          : SelectionContainer(delegate: _copying, child: body),
     );
   }
 }
@@ -289,6 +304,11 @@ class _ParagraphState extends State<_Paragraph> {
   }
 
   Future<void> _open(MessageLink link) async {
+    if (LineLink.parse('${link.uri}') case final line?) {
+      return context.getInheritedWidgetOfExactType<LineLinks>()?.open?.call(
+        line,
+      );
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (!link.showsAddress) {
       final open = await showDialog<bool>(

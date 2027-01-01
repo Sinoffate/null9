@@ -17,7 +17,9 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event, Personal},
     extract::{Json, Path, Query, present},
+    log,
     messages::page_size,
+    overrides::Place,
     permissions::Permissions,
     text,
 };
@@ -291,7 +293,7 @@ pub async fn create(
         .await?;
     if let Some(person) = given {
         let news = Personal::TaskGiven { server_id: access.server_id, channel_id, task_id: id };
-        events::tell_person(&mut tx, person, news).await?;
+        tell_given(&mut tx, person, caller.user_id, news).await?;
     }
     let task = by_id(&mut tx, id, caller.user_id).await?;
     tx.commit().await?;
@@ -418,11 +420,42 @@ pub async fn update(
     }
     if let Some(person) = given {
         let news = Personal::TaskGiven { server_id: access.server_id, channel_id, task_id: id };
-        events::tell_person(&mut tx, person, news).await?;
+        tell_given(&mut tx, person, me, news).await?;
     }
     let task = by_id(&mut tx, id, me).await?;
     tx.commit().await?;
     Ok(Json(task))
+}
+
+/// Takes a task off the list for good. Only moderators can, and the log says so.
+pub async fn remove(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    app.limits.task(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let channel_id: Uuid = sqlx::query_scalar("SELECT channel_id FROM tasks WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+    access.require_in(channel_id, Permissions::MANAGE_MESSAGES)?;
+    let (made_by, new_for): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "DELETE FROM tasks WHERE id = $1
+         RETURNING made_by, CASE WHEN given_at IS NOT NULL THEN assigned_to END",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    events::emit(&mut tx, access.server_id, Event::TaskChanged { channel: channel_id, task: id })
+        .await?;
+    if let Some(person) = new_for {
+        events::tell_person(&mut tx, person, Personal::TaskSeen { task_id: id }).await?;
+    }
+    log::Entry::new("task_deleted")
+        .place(Place::Channel(channel_id))
+        .person(made_by)
+        .add(&mut tx, &access)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The caller has seen that they were given a task. Says nothing about tasks of others.
@@ -505,6 +538,8 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
          WHERE t.assigned_to = $1 AND t.done_at IS NULL AND t.given_at > now() - interval '1 day'
              AND coalesce(n.level, m.notify) <> 'nothing'
              AND NOT m.notify_muted AND n.muted IS NOT TRUE
+             AND NOT EXISTS (SELECT FROM whisper_blocks b
+                 WHERE (b.user_id, b.blocked_id) = (t.assigned_to, t.given_by))
          ORDER BY t.given_at DESC, t.id",
     )
     .bind(user_id)
@@ -538,6 +573,21 @@ async fn which_visible(
 async fn by_id(db: &mut PgConnection, id: Uuid, viewer: Uuid) -> Result<Task> {
     let task = sqlx::query_as(select_tasks!("WHERE t.id = $2"));
     Ok(task.bind(viewer).bind(id).fetch_one(db).await?)
+}
+
+/// Tells someone that they were given a task, unless they blocked whoever gave it.
+async fn tell_given(db: &mut PgConnection, person: Uuid, by: Uuid, news: Personal) -> Result<()> {
+    let is_blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM whisper_blocks WHERE user_id = $1 AND blocked_id = $2)",
+    )
+    .bind(person)
+    .bind(by)
+    .fetch_one(&mut *db)
+    .await?;
+    if is_blocked {
+        return Ok(());
+    }
+    events::tell_person(db, person, news).await
 }
 
 /// Adds to the history of a task.
@@ -598,14 +648,16 @@ async fn require_can_see(
     }
 }
 
-/// The text of a message and the names of its files. `None` if it is deleted or elsewhere.
-async fn words_of(
+/// The text of a message, the names of its files and the answers of its poll. `None` if it is
+/// deleted or elsewhere.
+pub async fn words_of(
     db: &mut PgConnection,
     message_id: Uuid,
     channel_id: Uuid,
 ) -> Result<Option<Vec<String>>> {
     Ok(sqlx::query_scalar(
         "SELECT ARRAY[m.body] || ARRAY(SELECT name FROM files WHERE message_id = m.id)
+             || ARRAY(SELECT text FROM poll_answers WHERE message_id = m.id)
          FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.deleted_at IS NULL",
     )
     .bind(message_id)
@@ -616,7 +668,7 @@ async fn words_of(
 
 /// Whether a title repeats part of a message, no matter how that is spaced or written. The
 /// app only suggests a title, so nobody has to say what they left of it.
-fn shares_text(title: &str, message: &str) -> bool {
+pub fn shares_text(title: &str, message: &str) -> bool {
     let bare = |text: &str| -> Vec<char> {
         let kept = text.chars().filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation());
         kept.flat_map(char::to_lowercase).collect()
@@ -631,7 +683,7 @@ fn shares_text(title: &str, message: &str) -> bool {
 }
 
 /// Reads a day such as 2026-12-31.
-fn day(value: &str) -> Result<Date> {
+pub fn day(value: &str) -> Result<Date> {
     let bytes = value.as_bytes();
     let has_shape = bytes.len() == 10 && bytes[4] == b'-' && bytes[7] == b'-';
     match Date::parse(value, &Iso8601::DATE) {

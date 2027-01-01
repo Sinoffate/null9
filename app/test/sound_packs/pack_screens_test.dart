@@ -77,11 +77,41 @@ void main() {
     }
   }
 
-  Future<void> tapOn(WidgetTester tester, Finder finder) async {
+  /// Taps, and goes on once [until] holds. A slow disk can take longer than
+  /// one [settle].
+  Future<void> tapOn(
+    WidgetTester tester,
+    Finder finder, {
+    bool Function()? until,
+  }) async {
     await tester.ensureVisible(finder);
     await tester.pump();
     await tester.tap(finder);
     await settle(tester);
+    for (var wait = 0; wait < 50 && !(until?.call() ?? true); wait++) {
+      await settle(tester);
+    }
+  }
+
+  bool Function() shows(Finder finder) =>
+      () => finder.evaluate().isNotEmpty;
+
+  /// The window for sharing reads the files first. Until then its button is
+  /// off, and a tap on it does nothing.
+  bool Function() canPress(String label) => shows(
+    find.byWidgetPredicate(
+      (widget) =>
+          widget is FilledButton &&
+          widget.enabled &&
+          widget.child is Text &&
+          (widget.child! as Text).data == label,
+    ),
+  );
+
+  /// Uses the pack in the open window, which closes once its files are kept.
+  Future<void> usePack(WidgetTester tester) {
+    final button = find.text('Use these sounds');
+    return tapOn(tester, button, until: () => button.evaluate().isEmpty);
   }
 
   Future<void> show(
@@ -184,7 +214,7 @@ void main() {
       expect(player.started.last.samples.reduce(max), greaterThan(1000));
 
       expect(tones(), before);
-      await tapOn(tester, find.text('Use these sounds'));
+      await usePack(tester);
       expect(player.started.last.isStopped, isTrue);
       expect(find.text('You use Glass workshop now.'), findsOneWidget);
       expect(find.text('In use'), findsOneWidget);
@@ -205,10 +235,10 @@ void main() {
       await showInChat(tester, writeSoundPack(glass));
       await tapOn(tester, find.text('Listen'));
       await tapOn(tester, find.text('Play all'));
-      for (final tone in Tone.values) {
-        expect(player.started, hasLength(tone.index + 1));
+      for (final (i, tone) in packTones.indexed) {
+        expect(player.started, hasLength(i + 1));
         expect(find.byTooltip('Stop ${tone.title}'), findsOneWidget);
-        if (tone == Tone.values.last) break;
+        if (tone == packTones.last) break;
         player.started.last.end();
         await settle(tester);
       }
@@ -289,7 +319,7 @@ void main() {
       await showSounds(tester);
       expect(find.text('The original sounds'), findsOneWidget);
       await tapOn(tester, find.text('Open a file'));
-      await tapOn(tester, find.text('Use these sounds'));
+      await usePack(tester);
       expect(find.text('3 of 8 sounds'), findsOneWidget);
       // The card and three rows.
       expect(find.text('Glass workshop'), findsNWidgets(4));
@@ -346,14 +376,15 @@ void main() {
       it.api.serverList = [serverWith(held: sharer, maxFileBytes: 2000000)];
       await tester.runAsync(() => useOwn({Tone.mute: beep(500)}));
       await showSounds(tester);
-      await tapOn(tester, find.text('Share'));
+      await tapOn(tester, find.text('Share'), until: canPress('Post'));
       expect(find.textContaining('that you may pass on'), findsOneWidget);
       await tapOn(tester, find.text('Post'));
       expect(find.textContaining('name'), findsWidgets);
       expect(it.api.posted, isEmpty);
       await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Frogs');
-      await tapOn(tester, find.text('Post'));
-      expect(find.text('Frogs is posted in #netcode.'), findsOneWidget);
+      final done = find.text('Frogs is posted in #netcode.');
+      await tapOn(tester, find.text('Post'), until: shows(done));
+      expect(done, findsOneWidget);
       final sent = it.api.posted.last.files.single;
       expect(sent.name, 'frogs.null9sounds');
       final content = it.api.contents[sent.id]!;
@@ -366,16 +397,17 @@ void main() {
     ) async {
       await tester.runAsync(() => useOwn({Tone.mute: beep(500)}));
       await showSounds(tester);
-      await tapOn(tester, find.text('Share'));
+      await tapOn(tester, find.text('Share'), until: canPress('Post'));
       await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Frogs');
       await tapOn(tester, find.text('Save it as a file'));
       files.isCancelled = true;
-      await tapOn(tester, find.text('Save'));
+      await tapOn(tester, find.text('Save'), until: canPress('Save'));
       expect(find.text('Share your sounds'), findsOneWidget);
       files.isCancelled = false;
-      await tapOn(tester, find.text('Save'));
+      final done = find.text('Frogs is saved as a file.');
+      await tapOn(tester, find.text('Save'), until: shows(done));
       expect(files.saved.keys, ['frogs.null9sounds']);
-      expect(find.text('Frogs is saved as a file.'), findsOneWidget);
+      expect(done, findsOneWidget);
     });
 
     testDesktop('a sound that is too quiet has to be changed first', (
@@ -383,8 +415,9 @@ void main() {
     ) async {
       await tester.runAsync(() => useOwn({Tone.mute: Int16List(9000)}));
       await showSounds(tester);
-      await tapOn(tester, find.text('Share'));
-      expect(find.textContaining('"Mute" is too quiet.'), findsOneWidget);
+      final problem = find.textContaining('"Mute" is too quiet.');
+      await tapOn(tester, find.text('Share'), until: shows(problem));
+      expect(problem, findsOneWidget);
       final button = find.widgetWithText(FilledButton, 'Share');
       expect(tester.widget<FilledButton>(button).enabled, isFalse);
     });
@@ -417,7 +450,7 @@ void main() {
 
       // Using it closes the list, because "Undo" is behind it.
       await tapOn(tester, find.text('Listen'));
-      await tapOn(tester, find.text('Use these sounds'));
+      await usePack(tester);
       expect(find.text('Sound packs on nullHybrid'), findsNothing);
       await tapOn(tester, find.text('Packs on nullHybrid'));
       expect(find.text('In use'), findsOneWidget);
@@ -427,11 +460,19 @@ void main() {
       files.opened = writeSoundPack(glass);
       await showSounds(tester);
       await tapOn(tester, find.text('Open a file'));
-      await tapOn(tester, find.text('Use these sounds'));
+      await usePack(tester);
       await tapOn(tester, find.text('Packs on nullHybrid'));
       expect(find.text('Nobody shared a pack here yet.'), findsOneWidget);
-      await tapOn(tester, find.text('Share the sounds you use'));
-      await tapOn(tester, find.widgetWithText(FilledButton, 'Share'));
+      await tapOn(
+        tester,
+        find.text('Share the sounds you use'),
+        until: canPress('Share'),
+      );
+      await tapOn(
+        tester,
+        find.widgetWithText(FilledButton, 'Share'),
+        until: shows(find.text('Shared by you')),
+      );
       expect(find.text('Shared by you'), findsOneWidget);
       final sent = readSoundPackHere(it.api.packFiles.values.single);
       expect(sent.name, glass.name);
@@ -490,6 +531,23 @@ void main() {
     await settle(tester);
     expect(find.text('Sounds of the app'), findsOneWidget);
     expect(find.text('Sounds for joining and leaving'), findsNothing);
+  });
+
+  test('does not load a refused file again, but a failed one', () async {
+    var reads = 0;
+    Future<void> load(String id, Object? failure) => loadPack(it.api, id, () {
+      reads++;
+      return failure == null ? Future.value([1, 2, 3]) : Future.error(failure);
+    });
+    for (var i = 0; i < 2; i++) {
+      await expectLater(load('bad', null), throwsA(isA<SoundPackException>()));
+    }
+    expect(reads, 1);
+    const offline = ApiException(ApiProblem.offline, 'No.');
+    for (var i = 0; i < 2; i++) {
+      await expectLater(load('late', offline), throwsA(offline));
+    }
+    expect(reads, 3);
   });
 
   test('what is in use comes back from what was saved', () {

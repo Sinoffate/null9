@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, types::JsonValue};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -79,12 +79,17 @@ impl Poll {
 
     /// What an app from before 0.5 shows, because it only knows the text of a message.
     fn as_text(&self) -> String {
+        self.written() + "\nUpdate Null9 to vote."
+    }
+
+    /// Everything that whoever made it wrote.
+    pub fn written(&self) -> String {
         let mut text = format!("{}\n\n", self.question);
         for answer in &self.answers {
             // Only the question mentions people.
             let _ = writeln!(text, "- {}", answer.text.replace("<@", "< @"));
         }
-        text + "\nUpdate Null9 to vote."
+        text
     }
 }
 
@@ -166,6 +171,9 @@ pub async fn vote(
     let (message, access, poll) = lock(&mut tx, message_id, caller.user_id).await?;
     if access.timed_out_until.is_some() && !body.answers.is_empty() {
         return Err(Error::Forbidden("You can't vote during a timeout."));
+    }
+    if !body.answers.is_empty() {
+        access.require_not_read_only(message.channel_id)?;
     }
     if poll.ended {
         return Err(Error::Conflict("This poll has ended."));
@@ -249,6 +257,32 @@ pub fn refuse_edit(message: &Message) -> Result<()> {
 /// Takes the poll away from a message, with every vote.
 pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
     sqlx::query("DELETE FROM polls WHERE message_id = $1").bind(message_id).execute(db).await?;
+    Ok(())
+}
+
+/// What it takes to bring a poll back after `remove`, without the votes: those name people, and
+/// whoever deletes their account must be gone everywhere. None for a message without a poll.
+pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {
+    let poll = sqlx::query_scalar(
+        "SELECT jsonb_build_object('several', several, 'ends_at', ends_at, 'answers', (
+             SELECT jsonb_agg(text ORDER BY position) FROM poll_answers a
+             WHERE a.message_id = p.message_id))
+         FROM polls p WHERE message_id = $1",
+    );
+    Ok(poll.bind(message_id).fetch_optional(db).await?)
+}
+
+/// Takes what `put_away` returned.
+pub async fn bring_back(db: &mut PgConnection, message_id: Uuid, poll: JsonValue) -> Result<()> {
+    for query in [
+        "INSERT INTO polls (message_id, several, ends_at)
+         SELECT $1, ($2->>'several')::boolean, ($2->>'ends_at')::timestamptz",
+        "INSERT INTO poll_answers (message_id, position, text)
+         SELECT $1, a.number - 1, a.text
+         FROM jsonb_array_elements_text($2->'answers') WITH ORDINALITY a (text, number)",
+    ] {
+        sqlx::query(query).bind(message_id).bind(&poll).execute(&mut *db).await?;
+    }
     Ok(())
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../live_alerts/live_follows.dart';
 import '../state/stream_password.dart';
 
 /// Waits for OBS, and says how to set it up. Closes once the stream has begun. Closing it
@@ -15,6 +16,9 @@ class StreamDialog extends StatefulWidget {
     required this.password,
     this.kbps,
     this.limitsInWords,
+    this.tellsFollowers,
+    this.aboutFollowers = '',
+    this.onTellsFollowers,
   });
 
   final CallService calls;
@@ -26,6 +30,15 @@ class StreamDialog extends StatefulWidget {
   /// What the server allows. Null if it has no limit.
   final String? limitsInWords;
 
+  /// Whether followers hear of the stream. Null where nobody can be told.
+  final bool? tellsFollowers;
+
+  /// What it means to tell them.
+  final String aboutFollowers;
+
+  /// It can change until the stream has begun.
+  final ValueChanged<bool>? onTellsFollowers;
+
   @override
   State<StreamDialog> createState() => _StreamDialogState();
 }
@@ -34,6 +47,7 @@ class _StreamDialogState extends State<StreamDialog> {
   ({String text, bool isKept})? _password;
   bool _isShown = false;
   bool _isWaiting = false;
+  late bool _tellsFollowers = widget.tellsFollowers ?? false;
   String? _problem;
 
   /// What was copied last.
@@ -202,6 +216,15 @@ class _StreamDialogState extends State<StreamDialog> {
                 ],
               ),
             ),
+            if (widget.tellsFollowers != null)
+              TellFollowers(
+                isOn: _tellsFollowers,
+                about: widget.aboutFollowers,
+                onChanged: (tells) {
+                  setState(() => _tellsFollowers = tells);
+                  widget.onTellsFollowers?.call(tells);
+                },
+              ),
             _step(1, 'In OBS, open Settings, Stream', [
               _choice('Service', 'WHIP'),
               const Text('Choose it first. "Custom..." does not work.'),

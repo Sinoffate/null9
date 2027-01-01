@@ -22,6 +22,7 @@ game someone plays are built already.
 | [#476](https://github.com/Sinoffate/null9/issues/476) Pinned messages | `software-engineer` | | `server/src/messages.rs`, chat |
 | [#477](https://github.com/Sinoffate/null9/issues/477) Polls | `software-engineer` | [#476](https://github.com/Sinoffate/null9/issues/476) | The same |
 | [#478](https://github.com/Sinoffate/null9/issues/478) Your own emoji | `software-engineer` | | `server/`, `app/lib/reactions/`, `app/lib/message_body/` |
+| GIFs that a server keeps for everyone to send | `software-engineer` | [#478](https://github.com/Sinoffate/null9/issues/478) | `server/src/gifs.rs`, `app/lib/gifs/` |
 | [#479](https://github.com/Sinoffate/null9/issues/479) Voice messages in channels | `software-engineer` | | `app/lib/files/`, `app/lib/voice_input/` |
 | [#480](https://github.com/Sinoffate/null9/issues/480) Link previews | `software-engineer` | [#471](https://github.com/Sinoffate/null9/issues/471) | Chat, and `server/` if the choice needs it |
 | [#529](https://github.com/Sinoffate/null9/issues/529) [Watching videos together](../watch-together.md) | `software-engineer` | Its design. In `app/lib/call/`, [#484](https://github.com/Sinoffate/null9/issues/484) goes first | `server/`, `app/lib/` |

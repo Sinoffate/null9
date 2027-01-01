@@ -97,7 +97,12 @@ pub fn seen_by(message: &mut Message, viewer: Uuid) {
     };
     message.emoji = None;
     message.roll = None;
+    message.form = None;
+    message.decision = None;
     message.poll = None;
+    message.players = None;
+    message.free_times = None;
+    message.game_vote = None;
     message.files.0.clear();
     message.reactions.clear();
 }
@@ -570,6 +575,7 @@ pub async fn update(
     let (title, parts) = checked(&body.title, body.parts)?;
     let mut tx = app.db.begin().await?;
     let (club, access) = lock_to_change(&mut tx, id, caller.user_id).await?;
+    access.require_open(club.channel_id)?;
     if club.version != body.version {
         return Err(Error::Conflict("Someone else changed this game club. Look at it again."));
     }
@@ -715,6 +721,9 @@ pub async fn join(
     if is_new && access.timed_out_until.is_some() {
         return Err(Error::Forbidden("You can't join a game club during a timeout."));
     }
+    if is_new {
+        access.require_not_read_only(club.channel_id)?;
+    }
     set_sharing(&mut tx, &access, id, body.shares).await?;
     tell(&mut tx, &club, caller.user_id, &before).await?;
     let shown = shown(&mut tx, &access, club).await?;
@@ -791,6 +800,9 @@ pub async fn finish(
     let before = Standing::load(&mut tx, club_id).await?;
     if !before.people.iter().any(|(person, _)| *person == caller.user_id) {
         return Err(Error::Conflict("Join the game club first."));
+    }
+    if body.finished {
+        access.require_not_read_only(club.channel_id)?;
     }
     let marks: &[&str] = match body.finished {
         true => &[
@@ -938,6 +950,7 @@ pub async fn check_deletion(db: &mut PgConnection, root_id: Uuid) -> Result<()> 
 
 /// Call after deleting messages in talks. Of parts that were taken out and clubs that are over,
 /// this erases the names that no talk shows any more, and removes those with nothing left to read.
+/// A message that is hidden because of a report may come back, and its talk has to be closed then.
 pub async fn tidy(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
     for query in [
         "UPDATE club_parts p SET name = '', name_by = NULL FROM clubs c, messages m
@@ -946,7 +959,8 @@ pub async fn tidy(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
         "DELETE FROM club_parts p USING clubs c, messages m
          WHERE c.id = p.club_id AND c.server_id = $1 AND p.removed AND m.id = p.root_id
              AND m.deleted_at IS NOT NULL AND NOT EXISTS (
-                 SELECT FROM messages r WHERE r.thread_root_id = m.id AND r.deleted_at IS NULL)",
+                 SELECT FROM messages r WHERE r.thread_root_id = m.id AND (r.deleted_at IS NULL
+                     OR EXISTS (SELECT FROM hidden_messages h WHERE h.message_id = r.id)))",
         "DELETE FROM clubs c WHERE server_id = $1 AND ended_at IS NOT NULL
              AND NOT EXISTS (SELECT FROM club_parts p WHERE p.club_id = c.id)",
         "UPDATE clubs c SET title = '', title_by = NULL

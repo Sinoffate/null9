@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../permissions/names.dart';
 import '../permissions/parts.dart';
+import '../permissions/ranks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
@@ -166,7 +167,10 @@ class TemporaryChoicesPicker extends StatelessWidget {
                 for (final group in groups)
                   DropdownMenuItem(
                     value: group.id,
-                    child: Text(group.name, overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      session.pathOf(group),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
               onChanged: (id) => choices.groupId = id!,

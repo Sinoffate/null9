@@ -6,7 +6,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, Live, Reply, TestServer, text};
+use crate::{
+    common::{Client, Live, Reply, TestServer, text},
+    free_times,
+};
 
 struct Scene {
     server: TestServer,
@@ -327,6 +330,16 @@ async fn everything_around_a_message_in_a_closed_talk_is_hidden_too(db: PgPool) 
         assert_eq!((&seen["poll"], &seen["roll"]), (&Value::Null, &Value::Null));
         assert_eq!(s.bob.get(&format!("{path}/reactions")).await.ok(200), json!([]));
     }
+    let mut question = free_times::question(free_times::evenings());
+    question["body"] = json!("Beat the dragon");
+    question["club_part_id"] = json!(part);
+    let question = s.ann.post_message(&s.channel, question).await.ok(201);
+    let seen = s.message(&s.bob, &question["id"]).await;
+    tells_nothing(&seen);
+    assert_eq!(seen["free_times"], Value::Null);
+    let path = format!("/messages/{}/free-times", text(&question["id"]));
+    s.bob.get(&path).await.ok(404);
+
     let path = format!("/messages/{}", text(&poll["id"]));
     s.bob.get(&format!("{path}/votes")).await.ok(404);
     // Someone who votes or reacts blindly is told nothing either.
@@ -341,7 +354,9 @@ async fn everything_around_a_message_in_a_closed_talk_is_hidden_too(db: PgPool) 
     assert_eq!(pins["pins"].as_array().unwrap().len(), 3);
     tells_nothing(&pins);
 
-    // A task would show its words to everyone.
+    // A task and a decision would show its words to everyone.
+    let decided = format!("/messages/{}/decision", text(&with_file["id"]));
+    s.ann.put(&decided, json!({ "line": "beat the dragon" })).await.ok(409);
     let task = json!({ "title": "beat the dragon", "message_id": with_file["id"] });
     s.ann.post(&format!("/channels/{}/tasks", s.channel), task).await.ok(409);
 
@@ -709,4 +724,121 @@ async fn sending_again_does_not_write_twice(db: PgPool) {
         .unwrap()
         .clone();
     assert_eq!((&channel["unread"], &channel["mentions"]), (&json!(0), &json!(0)));
+}
+
+#[sqlx::test]
+async fn a_search_names_no_picture_in_a_closed_talk(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    let file = s.ann.announce(&s.channel, "shot.png", 5).await;
+    assert_eq!(s.ann.upload(&file, b"hello".to_vec()).await, 204);
+    let words = json!({ "words": "You beat the dragon" });
+    s.ann.put(&format!("/files/{file}/words"), words).await.ok(204);
+    let sent = json!({ "club_part_id": club.parts[0], "file_ids": [file] });
+    s.ann.post_message(&s.channel, sent).await.ok(201);
+    let path = format!("/servers/{}/search", s.id);
+    let search = json!({ "query": "dragon" });
+
+    let found = s.bob.post(&path, search.clone()).await.ok(200);
+    assert_eq!(found["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(found["found_in_pictures"], json!([]));
+    tells_nothing(&found);
+    let found = s.ann.post(&path, search).await.ok(200);
+    assert_eq!(found["found_in_pictures"], json!([file]));
+}
+
+#[sqlx::test]
+async fn a_talk_holds_only_what_a_thread_can_hold(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    let fields = json!([{ "kind": "line", "name": "What", "required": true }]);
+    let form = json!({ "name": "Report", "fields": fields });
+    let form = s.ann.post(&format!("/channels/{}/forms", s.channel), form).await.ok(201);
+    let answers = json!([{ "field_id": form["fields"][0]["id"], "value": "x" }]);
+    let form = json!({ "id": form["id"], "version": form["version"], "answers": answers });
+    for mut body in [
+        json!({ "form": form }),
+        json!({ "body": "Chess", "players": { "places": 2 } }),
+        json!({ "game_vote": {
+            "games": ["Chess", "Go"],
+            "times": ["2099-01-02T18:00:00Z"],
+            "channel_id": s.channel,
+            "ends_at": "2099-01-01T18:00:00Z",
+        } }),
+    ] {
+        body["club_part_id"] = json!(club.parts[0]);
+        let error = s.ann.post_message(&s.channel, body).await.ok(400);
+        // The same as in a thread, and not something wrong inside of it.
+        let why = text(&error["error"]["message"]);
+        assert!(why.contains("channel itself") || why.contains("outside of threads"), "{why}");
+    }
+    // Like a thread, it is also open where only forms start one.
+    let only = json!({ "form_only": true });
+    s.ann.patch(&format!("/channels/{}", s.channel), only).await.ok(204);
+    s.talk(&s.bob, &club.parts[0], "the dragon dies").await;
+}
+
+#[sqlx::test]
+async fn only_moderators_go_on_while_a_lockdown_is_read_only(db: PgPool) {
+    let s = Scene::new(db).await;
+    s.allow(&s.bob, json!(["make_events"])).await;
+    let club = s.start().await;
+    club.join(&s.bob, true).await;
+    club.finish(&s.bob, 1, true).await;
+    let own = start(&s.bob, &s.channel, "Moss").await.ok(201);
+    let cara = &s.more(&["cara"]).await[0];
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), lockdown).await.ok(201);
+
+    let own_path = format!("/clubs/{}", text(&own["id"]));
+    let changed = json!({ "version": own["version"], "title": "Hello", "parts": own["parts"] });
+    for refused in [
+        start(&s.bob, &s.channel, "Hello").await,
+        s.bob.put(&own_path, changed).await,
+        cara.put(&format!("/clubs/{}/me", club.id), json!({ "shares": true })).await,
+        finish(&s.bob, &club.parts[0], true).await,
+    ] {
+        assert_eq!(refused.ok(403)["error"]["code"], "read_only");
+    }
+    // What takes something back still works, and so does reading.
+    club.finish(&s.bob, 1, false).await;
+    club.join(&s.bob, false).await;
+    club.leave(&s.bob).await;
+    s.bob.delete(&own_path).await.ok(204);
+    club.finish(&s.ann, 0, true).await;
+}
+
+#[sqlx::test]
+async fn a_report_takes_a_message_out_of_a_talk_and_back(db: PgPool) {
+    let s = Scene::new(db.clone()).await;
+    let club = s.start().await;
+    let more = s.more(&["cara", "dan", "eve"]).await;
+    let (cara, dan, eve) = (&more[0], &more[1], &more[2]);
+    let said = s.talk(cara, &club.parts[0], "the dragon dies").await;
+    let root = &said["thread_root_id"];
+    let body = json!({ "message_id": said["id"], "reason": "harassment" });
+    let reports = format!("/servers/{}/reports", s.id);
+
+    // There is nothing to report in what the server wrote, or while it is closed.
+    s.bob.post(&reports, body.clone()).await.ok(409);
+    open(&s.bob, root, true).await.ok(204);
+    let of_root = json!({ "message_id": root, "reason": "harassment" });
+    s.bob.post(&reports, of_root).await.ok(409);
+    let code = text(&s.bob.post(&reports, body).await.ok(201)["code"]);
+
+    // While it is hidden, everything else in the talk goes, and the club too.
+    let hidden = format!("{reports}/{code}/hidden");
+    let mods = json!(["handle_reports", "manage_messages"]);
+    s.allow(dan, mods).await;
+    dan.put(&hidden, json!({})).await.ok(204);
+    club.end(&s.ann).await.ok(204);
+    s.ann.delete(&format!("/messages/{}", text(root))).await.ok(204);
+    dan.delete(&hidden).await.ok(204);
+
+    let seen = s.message(eve, &said["id"]).await;
+    tells_nothing(&seen);
+    assert_eq!(seen["talk"]["closed"], true);
+    assert_eq!(s.message(cara, &said["id"]).await["body"], "the dragon dies");
+    s.ann.delete(&format!("/messages/{}", text(&said["id"]))).await.ok(204);
+    assert_eq!(stages(&db).await, (0, 0, 0));
 }
