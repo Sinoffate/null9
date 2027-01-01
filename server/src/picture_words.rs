@@ -5,6 +5,7 @@
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -107,6 +108,21 @@ pub async fn show(app: State, caller: Caller, Path(file_id): Path<Uuid>) -> Resu
     }
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
     Ok(Json(Words { words }))
+}
+
+/// Puts back the words of pictures that were hidden with their message. `kept` has an entry for
+/// each, with its `id` and its `words`.
+pub async fn bring_back(db: &mut PgConnection, files: &[Uuid], kept: &JsonValue) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO picture_words (file_id, words)
+         SELECT id, words FROM jsonb_to_recordset($2) AS k (id uuid, words text)
+         WHERE id = ANY($1) AND words IS NOT NULL",
+    )
+    .bind(files)
+    .bind(kept)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Which pictures in these messages have words that match the search.
