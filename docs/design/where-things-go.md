@@ -170,7 +170,7 @@ emoji. In the plus, with a line between the groups:
 permission to plan events it has no tabs, and is called "Find a time".
 
 What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A long paste becomes a file by
-itself, and stands above the box with "Rename" and "Keep it as text". A file that is too large for the
+itself, and stands above the box with its name to type over and "Keep it as text". A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
 
 ## Menu of a message
