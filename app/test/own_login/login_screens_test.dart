@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/host_info.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -550,6 +551,34 @@ void main() {
       await press(tester, 'Delete my account');
       expect(api.log, contains('delete account with a login'));
       expect(app.session, isNull);
+    });
+
+    testWidgets('that is tied hands over a server', (tester) async {
+      api.serverList = [
+        ServerDetails(
+          id: 's1',
+          name: 'nullHybrid',
+          seq: 100,
+          ownerId: 'ann',
+          channels: api.serverList.first.channels,
+        ),
+      ];
+      await open(tester, isTied: true);
+      await openAccount(tester);
+      await openDeletion(tester);
+      await press(tester, 'Hand over');
+      await tester.tap(find.text('Ben'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Continue');
+      expect(field('Password'), findsNothing);
+      await press(tester, 'Confirm in the browser');
+      expect(api.log.last, 'start a login to {give_server: s1}');
+      await comeBack(tester);
+      expect(api.log.last, 'confirm {give_server: s1} with ticket T');
+      await tester.tap(button('Hand over').last);
+      await tester.pumpAndSettle();
+      expect(api.log, contains('hand s1 to $benId with a login'));
+      expect(find.byType(AlertDialog), findsNothing);
     });
 
     testWidgets('a fresh sign-in counts for five minutes', (tester) async {

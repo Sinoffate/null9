@@ -34,7 +34,7 @@ use crate::{
     error::{Error, Result, invalid},
     events,
     extract::Json,
-    invites, setup, text,
+    invites, lockdown, setup, text,
     two_factor::{self, Change, Proof, Step},
 };
 
@@ -174,6 +174,8 @@ enum Aim {
     ChangeSecondStep,
     UpdateServer,
     StartOver,
+    /// With the id of that server.
+    GiveServer(Uuid),
 }
 
 impl Aim {
@@ -184,6 +186,7 @@ impl Aim {
             Aim::ChangeSecondStep => Purpose::Change(session),
             Aim::UpdateServer => Purpose::Update(session),
             Aim::StartOver => Purpose::StartOver(session),
+            Aim::GiveServer(server_id) => Purpose::GiveServer { session_id: session, server_id },
         }
     }
 }
@@ -277,7 +280,8 @@ async fn check_newcomer(app: &App, service: &Service, newcomer: &Newcomer) -> Re
     let mut db = app.db.acquire().await?;
     match &newcomer.invite {
         Some(invite) => {
-            invites::check(&mut db, invite).await?;
+            let server_id = invites::check(&mut db, invite).await?;
+            lockdown::require_open(&mut db, server_id).await?;
         }
         None if service.settings.is_open => {}
         None => return Err(NEEDS_INVITE),

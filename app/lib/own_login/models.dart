@@ -38,17 +38,40 @@ class LoginService {
 }
 
 /// What a trip through the browser is for. It counts for nothing else.
-enum LoginAim {
-  tie('tie'),
-  deleteAccount('delete_account'),
-  changeSecondStep('change_second_step'),
-  updateServer('update_server'),
-  startOver('start_over');
+@immutable
+class LoginAim {
+  const LoginAim._(this._name, this.step) : _server = null;
 
-  const LoginAim(this.id);
+  /// Making someone else the owner of one server.
+  const LoginAim.giveServer(String this._server)
+    : _name = 'give_server',
+      step = 'handing over a server';
 
-  /// As the server calls it.
-  final String id;
+  static const tie = LoginAim._('tie', 'tying your account');
+  static const deleteAccount = LoginAim._(
+    'delete_account',
+    'deleting your account',
+  );
+  static const changeSecondStep = LoginAim._(
+    'change_second_step',
+    'changing your two-factor sign-in',
+  );
+  static const updateServer = LoginAim._(
+    'update_server',
+    'updating the server',
+  );
+  static const startOver = LoginAim._(
+    'start_over',
+    'starting over with private messages',
+  );
+
+  final String _name;
+  final String? _server;
+
+  /// What the person does, in words.
+  final String step;
+
+  Object toJson() => _server == null ? _name : {_name: _server};
 }
 
 /// Where the browser brings the ticket: a port of this computer, or the app's own link.

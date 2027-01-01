@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../emoji/emoji_page.dart';
 import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
+import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -36,7 +37,13 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
       ('Invites', Icons.person_add_alt, InvitesPlace()),
     ],
   ),
-  ('Safety', [('Log', Icons.history, LogPlace())]),
+  (
+    'Safety',
+    [
+      ('Reports', Icons.flag_outlined, ReportsPlace()),
+      ('Log', Icons.history, LogPlace()),
+    ],
+  ),
   (
     'This machine',
     [
@@ -98,10 +105,33 @@ class ServerSettingsList extends StatelessWidget {
                       : palette.listMuted,
                   isBold: _isIn(place, open),
                   isSelected: _isIn(place, open),
+                  trailing: place is ReportsPlace
+                      ? _NewReports(session: session)
+                      : null,
                   onTap: () => ServerNavigation.of(context)(place),
                 ),
           ]),
       ],
+    );
+  }
+}
+
+/// How many reports nobody has taken yet.
+class _NewReports extends StatelessWidget {
+  const _NewReports({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) {
+    final serverId = session.serverId!;
+    session.reports.follow(serverId);
+    return ListenableBuilder(
+      listenable: session.reports,
+      builder: (context, _) => switch (session.reports.newOn(serverId)) {
+        0 => const SizedBox.shrink(),
+        final count => CountBadge(count),
+      },
     );
   }
 }
@@ -163,6 +193,7 @@ class ServerSettingsView extends StatelessWidget {
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
+              ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
               HealthPlace(:final showsWeek) => HealthPage(
                 session: session,

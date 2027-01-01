@@ -405,6 +405,7 @@ pub async fn create(
     }
     let streamer = body.is_stream.then_some(caller.user_id);
     if streamer.is_some() {
+        access.require_open(plan.channel_id)?;
         plan.check_stream()?;
     }
     // Says nothing about whether there are hidden ones, because it counts only what they see.
@@ -484,6 +485,7 @@ pub async fn update(
         plan.check_stream()?;
         if streamer == caller.user_id {
             access.require_in(plan.channel_id, Permissions::STREAM)?;
+            access.require_open(plan.channel_id)?;
         } else if plan.channel_id != old.channel_id {
             let theirs = Access::load(&mut tx, old.server_id, streamer).await?;
             if !theirs.channel(plan.channel_id).contains(Permissions::STREAM) {
@@ -811,7 +813,7 @@ async fn begin_running(db: &PgPool) -> Result<()> {
     const DUE: &str = "SELECT DISTINCT ON (e.id) e.id, e.server_id, s.message_id
          FROM planned_events e JOIN streams s ON s.channel_id = e.channel_id
          JOIN messages m ON m.id = s.message_id AND m.author_id = e.streamer_id
-         WHERE s.ended_at IS NULL AND e.stream_id IS NULL AND e.called_off_at IS NULL
+         WHERE s.ended_at IS NULL AND s.may_be_planned AND e.stream_id IS NULL AND e.called_off_at IS NULL
              AND e.starts_at <= now() AND e.starts_at > now() - interval '1 hour'
              AND ($1::uuid IS NULL OR e.id = $1)
          ORDER BY e.id, m.seq DESC";
@@ -892,6 +894,9 @@ pub struct Notice {
     channel_id: Uuid,
     channel_name: String,
     title: String,
+    /// Who streams. Only for a planned stream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    streamer_name: Option<String>,
     /// `reminder`, `moved` or `called_off`, and `started` for a planned stream.
     kind: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -958,10 +963,12 @@ pub async fn notices(
 ) -> Result<Vec<Notice>> {
     let mut found: Vec<Notice> = sqlx::query_as(concat!(
         "SELECT n.id, e.server_id, s.name AS server_name, e.id AS event_id, e.channel_id,
-             c.name AS channel_name, e.title, n.kind, e.starts_at, n.old_starts_at,
+             c.name AS channel_name, e.title, u.display_name AS streamer_name, n.kind,
+             e.starts_at, n.old_starts_at,
              CASE n.kind WHEN 'started' THEN e.stream_id END AS stream_id
          FROM event_notices n JOIN planned_events e ON e.id = n.event_id
          JOIN servers s ON s.id = e.server_id JOIN channels c ON c.id = e.channel_id
+         LEFT JOIN users u ON u.id = e.streamer_id
          WHERE n.user_id = $1 AND ($2::uuid IS NULL OR n.id = $2) AND ",
         is_news!(),
         " ORDER BY e.starts_at, e.id",

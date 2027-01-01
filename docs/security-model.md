@@ -99,9 +99,11 @@ Then a stolen password is not enough to sign in.
   right one with a chance of about 1 in 1,000 for each day of trying.
 - That person can use up those tries, and then the owner's codes are refused too. Recovery codes
   still work then, because they are too long to guess and are limited only for each address.
-- Turning it off, or making new recovery codes, takes the password and a code.
-- It does not protect a device that is already signed in. Turning it on offers to sign out the
-  others.
+- Turning it off, or making new recovery codes, takes the password and a code. So does
+  [giving a server away](server-api.md#giving-a-server-away), because that can't be undone. An
+  answer from a key or a card counts for that one server only.
+- For everything else, it does not protect a device that is already signed in. Turning it on offers
+  to sign out the others.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
   logged. After setup, nobody can see the key or the recovery codes again.
 - Someone who controls the server can turn it off for anyone.
@@ -691,6 +693,14 @@ who share a server with them see it.
   connected, and never stores or logs it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
+
+## Forms
+
+- Everyone who can see a channel reads the answers, as with any message there. The window says so and asks for no
+  passwords in it.
+- What someone typed and has not sent yet is kept unencrypted in the app's settings file, so that closing the window
+  loses nothing. Whoever can read that person's files can read it. Sending the form or signing out erases it.
+- Files added to a form are not kept there. They stay in memory until the app closes.
 
 ## Notifications
 

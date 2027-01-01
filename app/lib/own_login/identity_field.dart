@@ -216,15 +216,6 @@ class _IdentityFieldState extends State<IdentityField> {
     };
   }
 
-  /// What the page in the browser says too.
-  String get _step => switch (widget.aim) {
-    LoginAim.deleteAccount => 'deleting your account',
-    LoginAim.updateServer => 'updating the server',
-    LoginAim.startOver => 'starting over with private messages',
-    LoginAim.changeSecondStep => 'changing your two-factor sign-in',
-    LoginAim.tie => 'tying your account',
-  };
-
   @override
   Widget build(BuildContext context) {
     if (!_controller.isTied) {
@@ -284,7 +275,7 @@ class _IdentityFieldState extends State<IdentityField> {
               children: [
                 title('It is you', icon: Icons.check_circle_outline),
                 Muted(
-                  'This counts for $_step, on this device, until '
+                  'This counts for ${widget.aim.step}, on this device, until '
                   '${timeOf(context, until)}.',
                 ),
               ],
@@ -297,7 +288,7 @@ class _IdentityFieldState extends State<IdentityField> {
       return [
         title('Go on in your browser'),
         Muted(
-          'The page there says that this is for $_step. If it says something '
+          'The page there says that this is for ${widget.aim.step}. If it says something '
           'else, close it.',
         ),
         ListenableBuilder(

@@ -219,6 +219,8 @@ first.
   `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
+- `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
+  [Moving in](../docs/moving-in.md). It must never log or keep a key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this

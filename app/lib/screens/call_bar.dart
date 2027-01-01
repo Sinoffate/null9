@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
@@ -41,6 +42,7 @@ import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'more_below.dart';
+import 'message_tile.dart' show timeOf;
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'share_viewers.dart';
@@ -117,10 +119,15 @@ Future<void> pickShare(
   final aboutFollowers = aboutTellingOfShare(
     session.callChannel?.name ?? 'the channel',
   );
+  final plan = ownPlanAbout(session, session.callChannel?.id);
+  final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
+      plannedFor: plannedFor,
+      // Often meant for the people there, as with [tellsFollowers].
+      startsPlanned: false,
       tellsFollowers: tellsFollowers ? false : null,
       aboutFollowers: aboutFollowers,
       limits: session.shareLimits,
@@ -135,7 +142,9 @@ Future<void> pickShare(
     ),
   );
   if (choice == null || !context.mounted) return;
-  session.streams.tellsFollowersOfShare = choice.tellsFollowers;
+  session.streams
+    ..tellsFollowersOfShare = choice.tellsFollowers
+    ..isSharePlanned = plan != null && choice.isPlanned;
   if (choice.source == ShareSource.obs) {
     return showDialog(
       context: context,

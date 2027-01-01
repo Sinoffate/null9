@@ -92,7 +92,11 @@ impl Scene {
         let secret = uuid::Uuid::new_v4().to_string();
         let mut body = more;
         body["secret_hash"] = json!(hash(&secret));
-        body["aim"] = json!(aim);
+        // Some are for one server, as in "give_server:<its id>".
+        body["aim"] = match aim.and_then(|aim| aim.split_once(':')) {
+            Some((kind, id)) => json!({ kind: id }),
+            None => json!(aim),
+        };
         let path = if aim.is_some() { "/me/own-login/attempts" } else { "/own-login/attempts" };
         // Other people start from other addresses.
         body["back"] = json!({ "port": 40_000 });
@@ -418,6 +422,10 @@ async fn the_page_says_what_the_press_does(db: PgPool) {
         ("change_second_step", "Change the second step of the Null9 account ann?"),
         ("update_server", "Update this Null9 server as ann?"),
         ("start_over", "Start over with the private messages of the Null9 account ann?"),
+        (
+            &*format!("give_server:{}", s.id),
+            "Give a server of the Null9 account ann to someone else?",
+        ),
     ] {
         assert_eq!(look(&ann, Some(aim)).await, title);
     }
@@ -780,6 +788,40 @@ async fn a_tied_account_can_do_every_serious_step(db: PgPool) {
     }
 }
 
+#[sqlx::test]
+async fn a_tied_owner_gives_away_only_the_server_they_signed_in_for(db: PgPool) {
+    let s = Scene::start(db).await;
+    let ann = s.tied("ann").await;
+    let (one, (two, _)) = (s.id.clone(), s.host.create_server().await);
+    let bob = s.server.join(&s.host, &one, "bob").await;
+    for person in [&ann, &bob] {
+        let invite = json!({ "code": s.host.invite(&two).await });
+        person.post("/invites/accept", invite).await.ok(200);
+    }
+    for id in [&one, &two] {
+        s.host.give_server(id, &ann.id).await.ok(204);
+    }
+    let give = async |id: &str, mut body: Value| {
+        body["user_id"] = json!(bob.id);
+        ann.put(&format!("/servers/{id}/owner"), body).await
+    };
+    // Apps from before send neither.
+    give(&one, json!({})).await.ok(400);
+    assert_eq!(
+        code(give(&one, json!({ "password": PASSWORD })).await, 403),
+        "fresh_sign_in_needed"
+    );
+    let proof = s.fresh(&ann, "update_server", "ann").await;
+    assert_eq!(code(give(&one, proof).await, 403), "sign_in_over");
+    let aim = format!("give_server:{one}");
+    let proof = s.fresh(&ann, &aim, "ann").await;
+    assert_eq!(code(give(&two, proof.clone()).await, 403), "sign_in_over");
+    give(&one, proof.clone()).await.ok(204);
+    assert_eq!(code(give(&two, proof).await, 403), "sign_in_over");
+    assert_eq!(ann.get(&format!("/servers/{one}")).await.ok(200)["owner_id"], json!(bob.id));
+    assert_eq!(ann.get(&format!("/servers/{two}")).await.ok(200)["owner_id"], json!(ann.id));
+}
+
 /// The second step in Null9 is asked after the login service, for everything.
 ///
 /// Number 15.
@@ -1029,6 +1071,11 @@ async fn someone_new_needs_an_invite_and_a_free_name(db: PgPool) {
         |name: &str| json!({ "username": name, "invite": invite, "display_name": "Zoe" });
     assert_eq!(code(begin(newcomer("ann")).await, 409), "username_taken");
     begin(newcomer("z")).await.ok(400);
+    // During a lockdown they hear it before the browser opens.
+    let lockdown = format!("/servers/{}/lockdown", s.id);
+    s.host.post(&lockdown, json!({ "minutes": 60 })).await.ok(201);
+    assert_eq!(code(begin(newcomer("zoe")).await, 403), "joining_paused");
+    s.host.delete(&lockdown).await.ok(204);
 
     let attempt = s.start_attempt(&nobody, None, json!({ "newcomer": newcomer("zoe") })).await;
     let ticket = s.ticket(&attempt, "zoe").await.unwrap();

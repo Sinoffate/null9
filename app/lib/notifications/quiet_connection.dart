@@ -10,11 +10,16 @@ import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
+import '../tasks/task_news.dart';
 import 'direct_notice.dart';
 import 'phone.dart';
 
 /// Everything to show as notifications, in place of what was there before.
-typedef Notices = ({List<ArrivedMessage> messages, List<DirectNotice> direct});
+typedef Notices = ({
+  List<ArrivedMessage> messages,
+  List<DirectNotice> direct,
+  List<GivenTask> tasks,
+});
 
 /// The connection that a phone keeps while the app is in the background. The server
 /// only sends what to show.
@@ -165,6 +170,10 @@ Notices? readNotices(Json json) => switch (json['notices']) {
     direct: [
       for (final notice in (json['direct'] as List<Object?>? ?? const []))
         _directNotice(notice! as Json),
+    ],
+    tasks: [
+      for (final task in (json['tasks'] as List<Object?>? ?? []).cast<Json>())
+        GivenTask.fromJson(task),
     ],
   ),
   _ => null,
