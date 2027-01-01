@@ -619,6 +619,14 @@ fn router(app: App) -> Router {
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
+        .route(
+            "/me/direct/backup",
+            get(direct::show_backup)
+                .put(direct::replace_backup)
+                .delete(direct::delete_backup)
+                .layer(direct::backup_body_limit()),
+        )
+        .route("/me/direct/backup/parts", post(direct::announce_part))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
         .route("/me/direct/devices/{session}/approve", post(direct::approve))
@@ -653,6 +661,10 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route(
+            "/api/v1/me/direct/backup/parts/{part}/content",
+            get(direct::download_part).put(direct::upload_part),
+        )
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route(
             "/api/v1/servers/{server}/sound-packs",

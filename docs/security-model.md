@@ -66,6 +66,8 @@ server does:
   passes on for that holds internet addresses, and is neither stored nor logged. The sender can't tell whether it was passed on. A message that then goes directly leaves only its
   size and SHA-256 on the server.
 - **It deletes a sealed file once every device has it,** and after 30 days at the latest.
+- **A [locked backup](direct-messages.md#the-locked-backup) is only kept, never opened.** The server gets neither the backup code
+  nor anything made from it, so nobody can try codes there. Only the person's approved devices can load, replace or delete it.
 - **What it still knows:** who is in which conversation, on how many devices, who sends when and
   roughly how much, and who has blocked whom.
 - **A member can hold up a conversation** with a changed app: part of a commit can be checked only by

@@ -62,6 +62,7 @@ macro_rules! is_waited_for {
     };
 }
 
+mod backup;
 mod conversations;
 mod devices;
 mod files;
@@ -90,6 +91,11 @@ use crate::{
 };
 
 pub use self::{
+    backup::{
+        announce as announce_part, body_limit as backup_body_limit,
+        check_space as check_backup_space, delete as delete_backup, download as download_part,
+        replace as replace_backup, show as show_backup, upload as upload_part,
+    },
     conversations::{
         accept, create, decline, key_packages, key_packages_for_new, leave, list, mark_read,
         open_for_friends, set_level, show, start_group,
