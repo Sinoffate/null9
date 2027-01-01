@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
@@ -379,6 +380,21 @@ abstract interface class Null9Api implements FileSource {
   /// Gives the server the [content] of an announced file, which has to be exactly
   /// [size] bytes. Errors in [content] come out as they are.
   Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
+
+  /// The same for an announced part of the locked backup.
+  Future<void> uploadBackupPart(
+    String partId,
+    int size,
+    Stream<List<int>> content,
+  );
+
+  /// Loads a part of the locked backup, of at most [size] bytes, into [target].
+  Future<void> downloadBackupPart(
+    String partId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  });
 
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);

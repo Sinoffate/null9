@@ -119,6 +119,8 @@ flutter test
 (cd packages/speech && flutter test)
 # After a change in packages/call_recorder/.
 (cd packages/call_recorder && flutter test)
+# After a change in packages/voice_effects/.
+(cd packages/voice_effects && flutter test)
 # After a change in packages/voice_messages/.
 (cd packages/voice_messages && flutter test)
 ```

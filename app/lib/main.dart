@@ -25,6 +25,8 @@ import 'debug_log/call_log.dart';
 import 'debug_log/debug_log.dart';
 import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
+import 'headset/headset_buttons.dart';
+import 'headset/headset_system.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
@@ -39,6 +41,7 @@ import 'screens/title_bar.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/own_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
@@ -138,6 +141,8 @@ Future<void> main(List<String> arguments) async {
   final sounds = CallSounds(
     voice: voice,
     player: tones,
+    headsetPlayer:
+        tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -191,6 +196,15 @@ Future<void> main(List<String> arguments) async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    headset: switch (HeadsetSystem.forThisSystem()) {
+      null => null,
+      final system => HeadsetButtons(
+        calls: calls,
+        system: system,
+        settings: settings,
+        withSign: sounds.withHeadsetSign,
+      ),
+    },
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
