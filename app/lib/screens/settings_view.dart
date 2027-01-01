@@ -139,11 +139,12 @@ final lookPage = SettingsPage(
 final notificationsPage = SettingsPage(
   'Notifications',
   Icons.notifications_outlined,
-  (_, session, notifications) => NotificationsPage(
+  (settings, session, notifications) => NotificationsPage(
     store: notifications.store,
     working: notifications.working,
     phone: notifications.phone,
     showsEvents: session.triesLater,
+    findFollowed: settings.triesLater ? session.findPerson : null,
     servers: {for (final server in session.servers) server.id: server.name},
     readAloud: switch (notifications.readAloud) {
       final readAloud? => ReadAloudSettings(
