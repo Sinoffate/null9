@@ -128,7 +128,7 @@ In a planned change nothing is lost, so only steps 1 to 3 and 7 are needed.
 
 For messages, losing seconds is a nuisance. For a ban it lets someone back in. So for these the main asks the spare at once:
 
-- kicks, bans, timeouts, and taking someone out of a call
+- kicks, bans, timeouts (but not one by a [rule for messages](server-api.md#rules-for-messages), which comes with a message), and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest

@@ -249,6 +249,18 @@ impl Scene {
                 );
                 started
             }
+            "set_message_rules" => {
+                let path = format!("{server}/message-rules");
+                let listed = who.get(&path).await;
+                let may = listed.status == 200;
+                let now = ann.get(&path).await.ok(200);
+                let mut rule = now["rules"][0].clone();
+                rule["words"] = json!([format!("word{number}")]);
+                assert_eq!(who.put(&format!("{path}/words"), rule).await.status == 200, may);
+                let caught = who.get(&format!("{path}/words/caught")).await;
+                assert_eq!(caught.status == 200, may);
+                listed
+            }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
                 let what = if permission == "mute_members" { "mute" } else { "removal" };
@@ -401,7 +413,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 55);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 56);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

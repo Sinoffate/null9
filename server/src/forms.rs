@@ -471,6 +471,15 @@ impl Filled {
     }
 }
 
+impl Filled {
+    /// Only what the person typed, without the names that whoever made the form chose.
+    pub fn typed(&self) -> String {
+        let typed = |answer: &&Answer| matches!(answer.kind, FieldKind::Line | FieldKind::Lines);
+        let values = self.answers.iter().filter(typed).filter_map(|answer| answer.value.as_str());
+        values.collect::<Vec<_>>().join("\n")
+    }
+}
+
 /// Fails for a message made with a form, whose answers would otherwise go unchecked.
 pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.form.is_some() {

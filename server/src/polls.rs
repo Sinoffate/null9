@@ -104,7 +104,7 @@ pub struct Create {
 /// A poll that keeps to the rules.
 pub struct New {
     pub question: String,
-    answers: Vec<String>,
+    pub answers: Vec<String>,
     several: bool,
     minutes: i32,
 }

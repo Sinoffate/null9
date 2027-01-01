@@ -17,6 +17,7 @@ use crate::{
     extract::{Json, Path, present},
     lockdown::{self, Lockdown},
     log::Entry,
+    message_rules,
     move_in::MoveIn,
     permissions::Permissions,
     reports,
@@ -25,7 +26,7 @@ use crate::{
     seerr,
     spacers::Spacer,
     stand_ins::{self, OwnerChange},
-    text, threads,
+    text, threads, timeouts,
     two_factor::{self, Change},
 };
 
@@ -109,6 +110,8 @@ pub struct Details {
     /// When the caller's timeout ends, if they have one.
     #[serde(with = "time::serde::rfc3339::option")]
     timed_out_until: Option<OffsetDateTime>,
+    /// The rule for messages that gave it, or null if a person did.
+    timed_out_by_rule: Option<message_rules::Kind>,
     roles: Vec<Role>,
     groups: Vec<Group>,
     /// Only the channels the caller can see.
@@ -153,6 +156,8 @@ pub struct Details {
     has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for rules that check messages.
+    has_message_rules: bool,
     /// The same for a stand-in of the owner.
     has_stand_ins: bool,
     /// Who took over from whom, for 30 days, or null.
@@ -294,11 +299,13 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
     let owner_change = stand_ins::last_change(&mut db, id).await?;
+    let timed_out_by_rule = timeouts::rule_of(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
         limits: access.limits,
         timed_out_until: access.timed_out_until,
+        timed_out_by_rule,
         roles,
         groups,
         channels,
@@ -322,6 +329,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_counters: true,
         has_predictions: true,
         has_picks: true,
+        has_message_rules: true,
         has_stand_ins: true,
         owner_change,
         away,

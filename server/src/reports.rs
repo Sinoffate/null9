@@ -8,6 +8,7 @@
 //!   answer as if the report did not exist.
 //! - The words of a report never reach the log, a notification or the server's own output.
 
+pub mod by_rule;
 pub(crate) mod handling;
 pub mod host;
 
@@ -312,7 +313,7 @@ async fn find_same(
          WHERE r.server_id = $2 AND r.user_id = $3 AND r.for_host = $4
              AND r.message_id IS NOT DISTINCT FROM $5 AND r.body = $6
              AND r.channel_id IS NOT DISTINCT FROM $7 AND r.file_id IS NOT DISTINCT FROM $8
-             AND r.kind <> 'private_message'
+             AND r.kind <> 'private_message' AND r.rule IS NULL
          ORDER BY r.created_at DESC",
     )
     .bind(access.user_id)
@@ -378,15 +379,25 @@ async fn insert(
         Err(e) if is_duplicate(&e) => return Err(Error::Unavailable("Try again.")),
         other => other?,
     };
+    copy_files(db, id, target.message_id).await?;
+    Ok(id)
+}
+
+/// Notes which files the message of a report has. `keep_files` keeps what is in them.
+async fn copy_files(
+    db: &mut PgConnection,
+    report_id: Uuid,
+    message_id: Option<Uuid>,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO report_files (report_id, file_id, position, name, size)
          SELECT $1, id, position, name, size FROM files WHERE message_id = $2",
     )
-    .bind(id)
-    .bind(target.message_id)
+    .bind(report_id)
+    .bind(message_id)
     .execute(db)
     .await?;
-    Ok(id)
+    Ok(())
 }
 
 /// The most bytes that reports may hold on the disk. Files that someone deleted no longer count
@@ -708,6 +719,8 @@ async fn tell_readers(
 pub async fn forget(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
     for query in [
         "DELETE FROM report_files WHERE report_id IN (
+             SELECT id FROM reports WHERE user_id = $1 AND NOT for_host)",
+        "UPDATE report_messages SET body = '', files = '{}' WHERE report_id IN (
              SELECT id FROM reports WHERE user_id = $1 AND NOT for_host)",
         "UPDATE report_senders SET words = '' FROM reports r
          WHERE r.id = report_id AND NOT r.for_host AND $1 IN (r.user_id, report_senders.user_id)",

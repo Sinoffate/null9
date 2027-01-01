@@ -79,6 +79,7 @@ mod log;
 mod looks;
 mod media;
 mod members;
+mod message_rules;
 mod messages;
 mod move_in;
 mod names;
@@ -163,6 +164,8 @@ pub struct Shared {
     pub config: config::Config,
     files: Option<Arc<files::Store>>,
     limits: limits::Limits,
+    /// What the rules for messages remember for a short while.
+    recent: message_rules::Recent,
     keys: keys::Calls,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
@@ -250,6 +253,7 @@ impl App {
             health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
+            recent: message_rules::Recent::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
@@ -519,6 +523,16 @@ fn router(app: App) -> Router {
             post(lockdown::start).patch(lockdown::change).delete(lockdown::end),
         )
         .route("/servers/{server}/joined-lately", get(lockdown::joined_lately))
+        .route("/servers/{server}/message-rules", get(message_rules::settings::list))
+        .route(
+            "/servers/{server}/message-rules/{rule}",
+            put(message_rules::settings::save)
+                .layer(DefaultBodyLimit::max(message_rules::settings::BYTES)),
+        )
+        .route(
+            "/servers/{server}/message-rules/{rule}/caught",
+            get(message_rules::settings::caught),
+        )
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))

@@ -74,6 +74,7 @@ permissions! {
     TURN_OFF_BANNERS = 53, "turn_off_banners";
     INVITE_GUESTS = 56, "invite_guests";
     LOCK_DOWN = 57, "lock_down";
+    SET_MESSAGE_RULES = 61, "set_message_rules";
 }
 
 impl Permissions {
@@ -290,7 +291,8 @@ impl Rules {
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::SET_MESSAGE_RULES;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -366,7 +368,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 55);
+        assert_eq!(Permissions::ALL.each().count(), 56);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -378,7 +380,8 @@ mod tests {
         let nobody = Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::SET_MESSAGE_RULES;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

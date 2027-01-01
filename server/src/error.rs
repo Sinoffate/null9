@@ -4,11 +4,11 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::task::JoinError;
 use uuid::Uuid;
 
-use crate::{forms, slow_mode};
+use crate::{forms, message_rules::HeldBack, slow_mode};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -26,7 +26,7 @@ pub enum Error {
     },
     /// The password was right, but the account also asks for a second step. Says which kinds
     /// it has.
-    TwoFactorNeeded(serde_json::Value),
+    TwoFactorNeeded(Value),
     TwoFactorWrong,
     SecurityKeyWrong,
     CertificateWrong,
@@ -39,6 +39,8 @@ pub enum Error {
     TooManyRequests,
     /// How many seconds the person still has to wait in this channel.
     SlowMode(i32),
+    /// A rule of the server kept a message from being sent or changed.
+    HeldBack(Box<HeldBack>),
     /// Which answers in a form were refused.
     FormWrong(Vec<forms::Wrong>),
     Unavailable(&'static str),
@@ -55,6 +57,7 @@ impl IntoResponse for Error {
         let mut second_step = None;
         let mut wait_seconds = None;
         let mut fields = None;
+        let mut by_rule = None;
         let (status, code, message) = match self {
             Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
             Error::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.into()),
@@ -104,6 +107,10 @@ impl IntoResponse for Error {
                 wait_seconds = Some(wait);
                 (StatusCode::TOO_MANY_REQUESTS, "slow_mode", slow_mode::message(wait))
             }
+            Error::HeldBack(held) => {
+                by_rule = Some(held.fields());
+                (StatusCode::FORBIDDEN, "held_back", held.message())
+            }
             Error::FormWrong(wrong) => {
                 fields = Some(wrong);
                 let message = "Some fields of the form are missing or not right.";
@@ -133,6 +140,9 @@ impl IntoResponse for Error {
         }
         if let Some(fields) = fields {
             body["error"]["fields"] = json!(fields);
+        }
+        for (name, value) in by_rule.iter().flat_map(Value::as_object).flatten() {
+            body["error"][name] = value.clone();
         }
         (status, Json(body)).into_response()
     }

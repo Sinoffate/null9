@@ -104,6 +104,8 @@ struct Report {
     closed_at: Option<OffsetDateTime>,
     passed_on_as: Option<String>,
     passed_on_by: Option<String>,
+    rule: Option<String>,
+    times: i32,
     is_there: bool,
     is_hidden: bool,
 }
@@ -113,6 +115,7 @@ async fn find(db: &mut PgConnection, code: &str) -> Result<Report> {
         "SELECT r.id, r.server_id, s.name AS server_name, r.kind, r.username,
              r.user_id IS NOT NULL AS has_account, c.name AS channel_name, r.message_id, r.file_id,
              r.body, r.sent_at, r.excerpt, r.created_at, r.keep_until, r.closed_at, r.passed_on_as,
+             r.rule, r.times,
              (SELECT username FROM users u WHERE u.id = r.passed_on_by AND NOT u.being_deleted)
                  AS passed_on_by,
              EXISTS (SELECT FROM messages m WHERE m.id = r.message_id AND m.deleted_at IS NULL)
@@ -162,6 +165,13 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
     .bind(report.id)
     .fetch_all(&mut *tx)
     .await?;
+    let found: Vec<(OffsetDateTime, String, Vec<String>, bool)> = sqlx::query_as(
+        "SELECT sent_at, body, files, was_held FROM report_messages
+         WHERE report_id = $1 ORDER BY sent_at",
+    )
+    .bind(report.id)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     let gone = "(deleted)";
@@ -184,7 +194,14 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
         let who = plain(report.passed_on_by.as_deref().unwrap_or(gone));
         lines.push(format!("Passed on:   by {who}, as {reason}"));
     }
-    if let Some(sent_at) = report.sent_at {
+    if let Some(rule) = &report.rule {
+        lines.push(format!("Found by:    the rule {rule}, {} times. The newest:", report.times));
+        for (at, body, files, was_held) in found {
+            let held = if was_held { ", held back" } else { "" };
+            lines.push(format!("  {}{held}\n    {}", day(at), plain(&body)));
+            lines.extend(files.iter().map(|name| format!("    File: {}", plain(name))));
+        }
+    } else if let Some(sent_at) = report.sent_at {
         let state = match (report.is_there, report.is_hidden) {
             (true, _) => "everyone in the channel can still see it",
             (false, true) => "hidden",
@@ -206,7 +223,9 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
         lines.push("Said to be from private messages. The server can't check that:".into());
         lines.extend(report.excerpt.iter().map(|message| format!("    {}", plain(message))));
     }
-    lines.push("Reported by:".into());
+    if report.rule.is_none() {
+        lines.push("Reported by:".into());
+    }
     for (username, reason, words, at) in senders {
         let who = username.unwrap_or(gone.into());
         lines.push(format!("  {who}, {}, {reason}", day(at)));

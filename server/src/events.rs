@@ -404,6 +404,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        "DELETE FROM message_rule_catches WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM message_rule_catches WHERE caught_at < now() - interval '7 days'
+             LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(

@@ -67,8 +67,11 @@ before opening a server to the public.
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| That a rule being tried out would have found a message of theirs. Only which message it was | 7 days, or the rule is changed, or the message is deleted |
+| What they sent, as a number that can't be turned back into the text, if a rule looks for repeated messages. In memory only | An hour, or the server restarts |
+| How often a rule stopped them lately. In memory only | An hour, or the server restarts |
 | Reports that they sent, with what they wrote | The report is erased: 90 days after it was closed, or after a year if nobody closed it. If their account is deleted sooner, their name goes at once, and so do their words, except in a report to whoever runs the server |
-| Reports about them, with a copy of what was reported and a moderator's note | The same. If their account is deleted sooner, everything about them goes at once |
+| Reports about them, with a copy of what was reported and a moderator's note. Also what a [rule](server-api.md#rules-for-messages) passed to the moderators, even if it was never sent | The same. If their account is deleted sooner, everything about them goes at once |
 | Reports to whoever runs the server, about harm to a child, intimate images or the server's owner, with copies, the username and who looked at them | One year, or the end date that the host chose. Deleting the account does **not** erase them, because the law may ask the host to keep them |
 | The name that a [guest](guests.md) typed, the pass they used, and a hash of their token | The pass ends, for whatever reason. The server deletes them within a minute. The log keeps for 90 days that a pass was made and used, without the name |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |

@@ -102,9 +102,17 @@ impl Entry {
         add_all(vec![self], db, server_id, actor).await
     }
 
+    /// Nothing when it has no details, so when nothing changed.
+    pub fn if_changed(self) -> Option<Self> {
+        (!self.details.is_empty()).then_some(self)
+    }
+
     /// For edits: adds nothing when nothing changed.
     pub async fn add_if_changed(self, db: &mut PgConnection, access: &Access) -> Result<()> {
-        if self.details.is_empty() { Ok(()) } else { self.add(db, access).await }
+        match self.if_changed() {
+            Some(entry) => entry.add(db, access).await,
+            None => Ok(()),
+        }
     }
 }
 

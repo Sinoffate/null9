@@ -15,7 +15,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path},
     log::Entry,
-    overrides,
+    message_rules, overrides,
     permissions::Permissions,
     protection::{self, Act},
     role_limits::Limit,
@@ -31,6 +31,8 @@ pub const MAX_MINUTES: i64 = 28 * 24 * 60;
 pub struct Timeout {
     user_id: Uuid,
     given_by: Option<Uuid>,
+    /// The rule for messages that gave it. `given_by` is empty then.
+    rule: Option<message_rules::Kind>,
     reason: String,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
@@ -55,7 +57,7 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     access.require(Permissions::TIME_OUT_MEMBERS)?;
     let timeouts = sqlx::query_as(
-        "SELECT user_id, given_by, reason, created_at, until FROM timeouts
+        "SELECT user_id, given_by, rule, reason, created_at, until FROM timeouts
          WHERE server_id = $1 AND until > now() ORDER BY until",
     )
     .bind(server_id)
@@ -94,9 +96,9 @@ pub async fn give(
         "INSERT INTO timeouts (server_id, user_id, given_by, reason, until)
          VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5::int))
          ON CONFLICT (server_id, user_id) DO UPDATE
-             SET given_by = excluded.given_by, reason = excluded.reason,
+             SET given_by = excluded.given_by, rule = NULL, reason = excluded.reason,
                  created_at = excluded.created_at, until = excluded.until
-         RETURNING user_id, given_by, reason, created_at, until",
+         RETURNING user_id, given_by, rule, reason, created_at, until",
     )
     .bind(server_id)
     .bind(user_id)
@@ -117,6 +119,68 @@ pub async fn give(
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(Json(timeout))
+}
+
+/// For a rule for messages that stopped someone several times. `access` is of that person, and
+/// `rank` is the rank of whoever set the rule. Returns when it ends, or nothing if the rule may not
+/// time them out. Lock the server first.
+pub async fn give_by_rule(
+    db: &mut PgConnection,
+    access: &Access,
+    rule: message_rules::Kind,
+    rank: i32,
+    minutes: i32,
+) -> Result<Option<OffsetDateTime>> {
+    let (server_id, user_id) = (access.server_id, access.user_id);
+    if access.is_owner || access.highest_role >= rank {
+        return Ok(None);
+    }
+    // A role that says who may time its people out names roles, and a rule is none of them.
+    let protecting = protection::protecting(db, server_id, &[user_id], None).await?;
+    if protecting.iter().any(|one| one.protection.get(Act::TimeOut).is_some()) {
+        return Ok(None);
+    }
+    // One that is still running would have kept them from writing.
+    let until: OffsetDateTime = sqlx::query_scalar(
+        "INSERT INTO timeouts (server_id, user_id, rule, reason, until)
+         VALUES ($1, $2, $3, '', now() + make_interval(mins => $4))
+         ON CONFLICT (server_id, user_id) DO UPDATE
+             SET given_by = NULL, rule = excluded.rule, reason = excluded.reason,
+                 created_at = excluded.created_at, until = excluded.until
+         RETURNING until",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .bind(rule)
+    .bind(minutes)
+    .fetch_one(&mut *db)
+    .await?;
+    Entry::new("timeout_given")
+        .person(user_id)
+        .detail("minutes", minutes)
+        .detail("rule", rule)
+        .moment("until", until)
+        .add_by(db, server_id, None)
+        .await?;
+    events::emit(db, server_id, Event::AccessChanged).await?;
+    Ok(Some(until))
+}
+
+/// The rule that gave this person the timeout that they have now.
+pub async fn rule_of(
+    db: &mut PgConnection,
+    access: &Access,
+) -> Result<Option<message_rules::Kind>> {
+    if access.timed_out_until.is_none() {
+        return Ok(None);
+    }
+    let rule: Option<Option<message_rules::Kind>> =
+        sqlx::query_scalar("SELECT rule FROM timeouts WHERE server_id = $1 AND user_id = $2")
+            .bind(access.server_id)
+            .bind(access.user_id)
+            .fetch_optional(db)
+            .await?;
+    Ok(rule.flatten())
 }
 
 /// Ends a timeout early.
