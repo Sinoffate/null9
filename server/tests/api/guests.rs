@@ -32,13 +32,13 @@ struct Scene {
 }
 
 /// Someone who used a pass.
-struct Guest {
-    client: Client,
-    identity: String,
+pub struct Guest {
+    pub client: Client,
+    pub identity: String,
 }
 
 impl Guest {
-    fn new(server: &TestServer, joined: &Value) -> Self {
+    pub fn new(server: &TestServer, joined: &Value) -> Self {
         let mut client = server.person(&text(&joined["user_id"]));
         client.token = Some(text(&joined["token"]));
         let identity = format!("{}:{}", client.id, text(&joined["session_id"]));
@@ -50,7 +50,7 @@ impl Guest {
             "permission": may_send(sources) })
     }
 
-    async fn live(&self) -> Live {
+    pub async fn live(&self) -> Live {
         let mut live = self.client.open("/guest/live").await;
         assert_eq!(live.next_of_any().await["type"], "ready");
         live
@@ -141,7 +141,7 @@ impl Scene {
     }
 }
 
-async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
+pub async fn join(server: &TestServer, code: &str, name: &str) -> crate::common::Reply {
     let body = json!({ "code": code, "name": name });
     // Each from an address of its own, because there is a limit for one.
     let address = format!("198.51.{}.{}", rand::random::<u8>(), rand::random::<u8>());

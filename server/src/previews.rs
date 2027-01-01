@@ -209,7 +209,7 @@ async fn snapshot(app: &App) -> Result<Transaction<'static, Postgres>> {
 pub struct Trial {
     /// Answer with what the change would do, and save nothing.
     #[serde(default)]
-    dry_run: bool,
+    pub dry_run: bool,
     /// The `check` from an earlier trial run. Save only if it would still do the same.
     expect: Option<String>,
 }
