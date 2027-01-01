@@ -425,6 +425,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 | Update | See [Update](#update) |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Let in someone who lost their authenticator app, security key or smart card, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
+| Give a server to another member, if its owner is gone and picked no [stand-in](stepping-in.md), or an account was stolen | `docker compose exec server /null9-server give-server "Name of the server" theirname`. It shows what it will do and asks for the name of the server once more. If something changed while you typed, it does nothing and says so |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | See how the nightly backups do | `./backups.sh status`. See [Back up every night](#back-up-every-night) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
@@ -834,7 +835,7 @@ message and shared file, and a hash of every password. To put them back:
 ```
 
 This replaces all accounts and messages with the ones in the backup, and everyone has to
-sign in again. Only restore a backup that you made and kept yourself: whoever can change
+sign in again. If an owner has a [stand-in](stepping-in.md), all counts of days start anew. Only restore a backup that you made and kept yourself: whoever can change
 the file controls the restored server.
 
 Files shared since the backup stay on the disk, but nobody can open or delete them. If you

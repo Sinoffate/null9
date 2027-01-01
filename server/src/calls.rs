@@ -32,6 +32,7 @@ use crate::{
     permissions::Permissions,
     rounds,
     servers::ScreenLimits,
+    stand_ins,
     temporary::{self, EMPTY_FOR, Guest},
 };
 
@@ -109,6 +110,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     temporary::note_joining(&mut db, channel_id).await?;
 
     drop(db);
+    stand_ins::owner_is_here(&app.db, caller.user_id).await?;
     if let Some(media) = &app.media {
         let device = (caller.user_id, caller.session_id);
         let heard = app.keys.is_heard_in(device, channel_id);

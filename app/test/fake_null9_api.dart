@@ -18,6 +18,7 @@ import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
+import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
@@ -142,6 +143,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       seq: 100,
       permissions: {'create_invites'},
       hasStreamReactions: true,
+      hasPredictions: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -2157,6 +2159,47 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   WhisperChoices whispers = const WhisperChoices();
+
+  /// What [predictions] answers, by channel.
+  final predictionsIn = <String, List<Prediction>>{};
+
+  /// Holds back the answers to [predictions] until it completes.
+  Completer<void>? holdPredictions;
+
+  @override
+  Future<List<Prediction>> predictions(String channelId) async {
+    _check('predictions $channelId');
+    final found = [...?predictionsIn[channelId]];
+    await holdPredictions?.future;
+    return found;
+  }
+
+  @override
+  Future<void> askPrediction(String channelId, NewPrediction asked) async =>
+      _check('ask $channelId ${asked.toJson()}');
+
+  @override
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  }) async => _check('guess $channelId $predictionId $answer $points');
+
+  @override
+  Future<void> closePrediction(String channelId, String predictionId) async =>
+      _check('close $channelId $predictionId');
+
+  @override
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  ) async => _check('settle $channelId $predictionId $answer');
+
+  @override
+  Future<void> callOffPrediction(String channelId, String predictionId) async =>
+      _check('call off $channelId $predictionId');
 
   @override
   Future<WhisperChoices> whisperChoices() async {
