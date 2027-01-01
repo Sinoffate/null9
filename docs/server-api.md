@@ -14,7 +14,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
-  [sound pack](#sound-packs) or an [emoji](#emoji),
+  [sound pack](#sound-packs), an [emoji](#emoji) or a [GIF](#gifs),
   [testing the upload](#testing-the-upload), or [moving in](#moving-in) with `POST /servers` or
   `move-in`.
 
@@ -204,8 +204,8 @@ other machines, everything here but `spares` in [`about`](#who-runs-the-server) 
 
 | Request | Who | What it does |
 | --- | --- | --- |
-| `GET /machines` | Everyone signed in | `group`, `key` and `machines`, each with its `number` and `address`. The app keeps them, and goes to no other address |
-| `GET /machines/last-takeover` | Everyone signed in | `takeover`: `machine`, `at`, `planned` and `copied_until`, or `null`. What was written after `copied_until` may be missing. Accounts with `is_admin` also get `user_id` and `name` of who pressed the button, unless it was the command |
+| `GET /machines` | Everyone signed in | `group`, `key` and `machines`, each with its `number` and `address`. One with `moved` is where the server [was before](#a-server-that-moved), or moved to: a record may name it, and it is no spare. The app keeps them, and goes to no other address |
+| `GET /machines/last-takeover` | Everyone signed in | `takeover`: `machine`, `at`, `planned`, `copied_until` and `moved`, or `null`. With `moved`, the whole server [moved to this machine](#a-server-that-moved). What was written after `copied_until` may be missing. Accounts with `is_admin` also get `user_id` and `name` of who pressed the button, unless it was the command |
 | `GET /machines/has?change=…` | Everyone signed in | Where a [removal](#removals-and-copies) is by now |
 | `GET /takeover` | Anyone | How this machine stands, see below |
 | `POST /takeover/record` | Anyone | Shows this machine a `record`. If it is higher than the one it knows, it takes that, and shuts if it was in charge. It answers like `GET /takeover`, and `400` to a record that no machine of the group signed |
@@ -227,7 +227,7 @@ and `follows`.
 | `starting` | It asks the other machines whether one took over, for up to 30 seconds |
 | `in_charge` | It serves everyone |
 | `waiting` | A spare. `copied_until` is the last sign of life of the main in its copy, and `follows` says whether more comes in |
-| `opening` | It took over, and still has something to do before it serves |
+| `opening` | It took over, and still has something to do before it serves. Or the server moved here, and the host has not opened it yet |
 | `closed` | Another machine took over. Or one asked it to stop, and then it goes on after a minute if nobody took over |
 
 - In every state but `in_charge`, a machine answers only `/about` and `/takeover`. Everything else answers `503` with the code
@@ -257,6 +257,15 @@ opens a little later: ask `GET /takeover` until it says `in_charge`.
 
 If the main answers, `main_is_off` changes nothing: it stops first, and nothing is lost. Only the
 [command](#running-it) on the spare can go past a machine that answers, when that one hangs while it takes over.
+
+#### A server that moved
+
+`deploy/move.sh` takes a server [to another machine](self-hosting.md#move-to-another-machine). To apps, that is a planned takeover by
+a machine with the same address. The old one answers `closed` with the record, and everything else with `not_in_charge` and
+"This server moved to another machine."
+
+For a day after the door opened, the new one goes on asking the old one, at its address on the network and at the
+server's name. It asks over HTTPS, and the certificate has to be for that name.
 
 #### Removals and copies
 
@@ -893,6 +902,39 @@ A server can have emoji of its own, for messages and reactions there.
 - `emoji_changed` announces every change. Load the list again.
 - Servers from before this answer `404`.
 
+### GIFs
+
+A server can keep GIFs that everyone there may send. People can also attach a GIF of their own,
+like any other [file](#files).
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/gifs` | | Membership |
+| `POST /servers/{server}/gifs` | `name`, and `file` in base64 | `manage_emoji` |
+| `PATCH /servers/{server}/gifs/{gif}` | `name` | `manage_emoji` |
+| `DELETE /servers/{server}/gifs/{gif}` | | `manage_emoji` |
+| `GET /gifs/{gif}` | | Membership in its server. Answers with the GIF |
+| `POST /channels/{channel}/gifs` | `gif_id` | `send_messages` and `attach_files` |
+
+- `GET` gives `gifs`, the newest first, and `max_bytes`, the space they can take together. Each
+  has `id`, `name`, `size` in bytes, `added_by` and `created_at`. `POST` answers with the new one.
+- **Names** have up to 60 characters and can't hold what a file name can't. Two can be the same.
+- **GIFs** can have up to 8,000,000 bytes, 2,100,000 pixels and 1,000 frames. The server checks
+  their parts and never decodes them. Notes and anything after the end are refused, so an app
+  takes those out first. What an id stands for never changes, so apps can keep it.
+- **To send one**, ask with its `gif_id`. The answer is a file that needs no upload, with its own
+  `id` for `file_ids` of a message. In the message it is a file like any other, so every app can
+  show it. It takes no space of the person or of the server's files,
+  and the largest file that their [roles allow](#limits-for-roles) does not matter.
+- **Removing** one erases it at once, also from messages. Those still list the file, and loading
+  it answers `410`. Deleting the account that added one does the same. Only the
+  [report](#reports) of a message with it keeps a copy.
+- A server can have 1,000 GIFs, and the host sets how much space they take. After that, `POST`
+  answers `409`.
+- No live event announces a change. Load the list when someone opens it.
+- Without file sharing there are no GIFs, and these requests answer as those for
+  [files](#files) do. Servers from before this answer `404`.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
@@ -946,6 +988,7 @@ or name of a person.
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `task_deleted` | None. `user_id` is who made the [task](#tasks) |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
@@ -959,6 +1002,7 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
+| `gif_added`, `gif_renamed`, `gif_removed` | None |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `own_only`, `givers` and `protection` (with the names of the roles), `color`, `hidden_in_list`, `limits` |
@@ -1095,6 +1139,7 @@ Permissions are lists of names:
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
+- `manage_emoji` also covers the [GIFs](#gifs) of the server.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `lock_down` lets someone stop the whole server from taking new people, and from writing, for up
   to 3 days. Of the roles a server starts with, none has it, but the ready-made one for
@@ -1902,6 +1947,7 @@ Each text channel has a short list of tasks. A task often comes from a message.
 | `POST /channels/{channel}/tasks` | `title`, `message_id`?, `assigned_to`?, `due`? | `send_messages` |
 | `GET /tasks/{task}` | | `view_channel` |
 | `PATCH /tasks/{task}` | `version`, `title`?, `assigned_to`?, `due`?, `done`? | `send_messages`. Only `view_channel` to hand your own task back |
+| `DELETE /tasks/{task}` | | `manage_messages` |
 | `GET /me/tasks` | | |
 | `PUT /tasks/{task}/seen` | | Having the task. Does nothing for anyone else |
 
@@ -1926,6 +1972,8 @@ Each text channel has a short list of tasks. A task often comes from a message.
   `seen`, the person changes the task, or it is done or given to someone else. Their devices then
   get `task_seen`. An app that was away finds new ones in `GET /me/tasks`. `/live` sends
   `task_given` whatever the person's [settings](#notifications) are, so the app applies them as for a mention.
+  Nothing tells them of a task from someone they [blocked](#blocked-people). It is in their lists all the same,
+  and whoever gave it isn't told.
 - **Deleting the message** takes the link out of its tasks, and sets `message_deleted`. The title
   is emptied if it has words from the message or the name of one of its files: 10 letters in a
   row, or the whole of a shorter message or title. The answers of a poll count as its words too. The server compares them whenever a title is written. The
@@ -1934,7 +1982,10 @@ Each text channel has a short list of tasks. A task often comes from a message.
 - **History.** `GET /tasks/{task}` also has the last 100 changes in `history`, the oldest first. Each
   has `what`, `changed_by`, `changed_by_name`, `person_id`, `person_name` and `changed_at`. `what` is
   `made`, `title`, `due`, `given` (to `person_id`), `freed`, `left` (`person_id` left the server), `done` or
-  `reopened`. It never says what a title was. Nothing about tasks is in the server's log.
+  `reopened`. It never says what a title was.
+- **Deleting a task** is for moderators, also when they made it or it is done. It takes the history
+  along, and the server's log gets `task_deleted`, without the title. Everyone else ticks a task
+  off. Apps hear of it with `task_changed`, and the task then answers `404`.
 - **Limits.** A channel holds 200 open tasks, and another one answers `409`. Channels for voice
   have none.
 
@@ -2299,7 +2350,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tasks](#tasks), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -2375,8 +2426,9 @@ Someone can ask to be told when another person starts to stream.
 ### The quiet connection for phones
 
 `/live` sends everything, which would keep waking a phone. An app in the background opens
-a WebSocket at `/me/notifications/live` instead, and sends nothing. The server sends one
-kind of message, at the start and whenever it changes:
+a WebSocket at `/me/notifications/live` instead. It has nothing to send, unless it has
+[voice channels on the home screen](#voice-channels-on-the-home-screen). The server sends one
+kind of message by itself, at the start and whenever it changes:
 
 ```json
 {
@@ -2442,6 +2494,40 @@ kind of message, at the start and whenever it changes:
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
   nothing about the notifications.
+
+#### Voice channels on the home screen
+
+A phone can show who is in a few voice channels on its home screen. It asks for that over the
+quiet connection, each time that it wants to know:
+
+```json
+{ "calls": { "channels": ["<channel id>", "<another>"], "names": true } }
+```
+
+The answer has the channels with someone in them:
+
+```json
+{
+  "calls": {
+    "<channel id>": {
+      "count": 5,
+      "people": [{ "user_id": "<user id>", "name": "Ann" }]
+    }
+  }
+}
+```
+
+- **One answer for each question,** and at most one a minute on a connection. One that comes
+  too early is answered once the minute is over. If there are several by then, only the newest
+  counts. Without a question, the server sends nothing about this.
+- **The server checks each time** what the person may see at that moment. A channel that is empty,
+  hidden or deleted is left out, and nothing says which it is.
+- `people` has up to three, by name. A [guest](#guests) has `is_guest`, and is there with the name that
+  they typed. So show them as a guest. Without `names` it is left out, so leave `names` out if the
+  person wants to see only numbers.
+- The server looks at the first 20 channels, and a question has at most 1,024 bytes.
+- Nothing is stored or logged, and asking makes nobody online.
+- An older server never answers. The app then says that it doesn't know who is there.
 - The close codes are those of `/live`. This connection does not make someone online.
 
 ## Events
@@ -3962,9 +4048,9 @@ nobody else, not even the person themselves:
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
-| Emoji added by one person | 50, then 1 every 10 seconds |
+| Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
-| Files announced by one person, and words given for pictures, together | 50, then 1 a second |
+| Files announced and GIFs sent by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
@@ -4001,6 +4087,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `NULL9_MAX_EMOJI_MB` | Space for the [emoji](#emoji) of each server, in MB. 50 unless set |
+| `NULL9_MAX_GIFS_MB` | Space for the [GIFs](#gifs) of each server, in MB. 500 unless set. It comes on top of the space for files |
 | `NULL9_DATABASE_DISK` | A folder on the disk that holds the database, to [warn](#health-of-the-machine) before that is full. The server only asks how full it is |
 | `NULL9_UPLOAD_MBPS` | How much the line can send, in Mbit/s, to warn before it is full. Without it, there is no such warning |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
@@ -4022,7 +4109,8 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
 | `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
 | `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back. If a record lies there and one of the other three settings is missing, the server doesn't start |
-| `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. The server reads it again each time |
+| `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. A machine with `"moved": true` has no `ask`, and only its records count. The server reads the file again each time |
+| `NULL9_MOVE_ROOTS` | A file with certificates in PEM, to trust besides the usual ones when a server that moved asks the old machine. Only for a host with a certificate authority of their own |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach the LiveKit of this machine, such as `wss://voice.example`. It doesn't have to be `NULL9_DOMAIN`, which stays the same on a spare |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |
@@ -4050,6 +4138,14 @@ null9-server delete-account ann --give-servers-to ben
 null9-server give-server Home ben
 null9-server sign-record-again
 null9-server take-over --main-is-off
+null9-server standing
+null9-server newest-migration
+null9-server sign-move 2
+null9-server keep-record
+null9-server arrive 1 https://voice.example 203.0.113.5:443
+null9-server who-answers
+null9-server open-door --word 12ab-34cd
+null9-server take-back --new-was-opened
 null9-server test-own-login
 null9-server untie-all
 null9-server healthcheck
@@ -4076,6 +4172,9 @@ everyone has to sign in again.
 
 `sign-record-again` is for `deploy/spare.sh`. It reads a new `NULL9_SPARE_KEY` from standard input and signs the
 record of who is in charge with it, while the server is stopped.
+
+The ones from `standing` to `take-back` are for `deploy/move.sh`, which asks the host what they need to know. Each of them
+says in `null9-server --help` what it does. None can be reached over the network.
 
 `check-backups` runs until it is stopped, next to the [nightly backups](self-hosting.md#back-up-every-night). When a
 backup was restored into the database that `DATABASE_URL` names and a table `backup_check.answer` is there, it

@@ -747,6 +747,80 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     ]);
   }
 
+  GifList? gifList = GifList(const [], maxBytes: 1000000);
+  final Map<String, Uint8List> gifFiles = {};
+
+  /// Adds one as if someone had done it.
+  ServerGif putGif(String name, Uint8List gif, {String by = 'ann'}) {
+    final added = ServerGif(
+      id: 'g${gifFiles.length + 1}',
+      name: name,
+      size: gif.length,
+      addedBy: by,
+      addedAt: DateTime(2026, 12, 3),
+    );
+    gifFiles[added.id] = gif;
+    _setGifs([added, ...gifList!.all]);
+    return added;
+  }
+
+  void _setGifs(List<ServerGif> all) =>
+      gifList = GifList(all, maxBytes: gifList!.maxBytes);
+
+  @override
+  Future<GifList?> serverGifs(String serverId) async {
+    _check('gifs of $serverId');
+    return gifList;
+  }
+
+  @override
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif) async {
+    _check('add gif $name to $serverId');
+    return putGif(name, gif, by: account.id);
+  }
+
+  @override
+  Future<void> renameGif(String serverId, String gifId, String name) async {
+    _check('rename gif $gifId $name');
+    _setGifs([
+      for (final one in gifList!.all)
+        one.id == gifId
+            ? ServerGif(
+                id: one.id,
+                name: name,
+                size: one.size,
+                addedBy: one.addedBy,
+                addedAt: one.addedAt,
+              )
+            : one,
+    ]);
+  }
+
+  @override
+  Future<void> removeGif(String serverId, String gifId) async {
+    _check('remove gif $gifId');
+    _setGifs([
+      for (final one in gifList!.all)
+        if (one.id != gifId) one,
+    ]);
+  }
+
+  @override
+  Future<Uint8List> readGif(String gifId) async {
+    _check('read gif $gifId');
+    return gifFiles[gifId]!;
+  }
+
+  @override
+  Future<String> shareGif(String channelId, String gifId) async {
+    _check('share gif $gifId in $channelId');
+    final id = 'f${++seq}';
+    final gif = gifList!.all.firstWhere((one) => one.id == gifId);
+    announced[id] = SharedFile(id: id, name: '${gif.name}.gif', size: gif.size);
+    contents[id] = gifFiles[gifId]!;
+    return id;
+  }
+
   @override
   Future<Uint8List> readEmoji(String emojiId) async {
     _check('emoji picture $emojiId');
@@ -1918,6 +1992,18 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
       _check('priority $channelId $on');
+
+  @override
+  Future<void> setHand(String channelId, {required bool isUp}) async =>
+      _check('hand $channelId $isUp');
+
+  @override
+  Future<void> lowerHand(String channelId, String userId) async =>
+      _check('lower $channelId $userId');
+
+  @override
+  Future<void> setBreak(String channelId, {required bool isOn}) async =>
+      _check('break $channelId $isOn');
 
   @override
   Future<void> poke(

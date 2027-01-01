@@ -94,8 +94,8 @@ async fn prepare(
     takeover: &Takeover,
 ) -> Result<()> {
     let noted = sqlx::query(
-        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
-         VALUES ($1, $2, $3, $4, $5, $6::pg_lsn, (SELECT id FROM users WHERE id = $7))
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id, moved)
+         VALUES ($1, $2, $3, $4, $5, $6::pg_lsn, (SELECT id FROM users WHERE id = $7), $8)
          ON CONFLICT DO NOTHING",
     )
     .bind(takeover.term)
@@ -105,6 +105,7 @@ async fn prepare(
     .bind(takeover.copied_until)
     .bind(&takeover.place)
     .bind(takeover.user_id)
+    .bind(takeover.moved)
     .execute(&mut *tx)
     .await?;
     if noted.rows_affected() == 0 {

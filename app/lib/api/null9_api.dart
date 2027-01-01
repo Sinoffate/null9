@@ -200,6 +200,21 @@ abstract interface class Null9Api implements FileSource {
   /// The picture of one. It is untrusted.
   Future<Uint8List> readEmoji(String emojiId);
 
+  /// The GIFs that a server keeps. Null from a server that can't.
+  Future<GifList?> serverGifs(String serverId);
+
+  /// Takes a GIF without anything in it but the picture.
+  Future<ServerGif> addGif(String serverId, String name, Uint8List gif);
+  Future<void> renameGif(String serverId, String gifId, String name);
+  Future<void> removeGif(String serverId, String gifId);
+
+  /// The content of one. It is untrusted.
+  Future<Uint8List> readGif(String gifId);
+
+  /// Makes a GIF of the server a file for a message in this channel, and answers with the id
+  /// of the file.
+  Future<String> shareGif(String channelId, String gifId);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
 
@@ -447,6 +462,16 @@ abstract interface class Null9Api implements FileSource {
 
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
+
+  /// Raises or lowers this person's hand in the call that this device is in.
+  Future<void> setHand(String channelId, {required bool isUp});
+
+  /// Lowers the hand of someone else.
+  Future<void> lowerHand(String channelId, String userId);
+
+  /// Shows others that this person is back soon, or ends that. The microphone has to be
+  /// closed first, because the server shows it only for someone who is muted.
+  Future<void> setBreak(String channelId, {required bool isOn});
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.

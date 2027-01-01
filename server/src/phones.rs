@@ -1,5 +1,6 @@
 //! A quiet connection for phones, open all day. It carries only what to show as
-//! notifications, because everything that arrives wakes the phone.
+//! notifications, because everything that arrives wakes the phone. While its home screen
+//! shows voice channels, the phone also asks who is in them.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -29,6 +30,7 @@ use crate::{
     events::{self, Personal, Wake},
     extract::Query,
     health::{self, Warning},
+    home_screen::{self, Questions},
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
@@ -42,7 +44,7 @@ type State = axum::extract::State<App>;
 const GATHER: Duration = Duration::from_secs(3);
 /// The most conversations to notify about.
 const MOST: usize = 20;
-/// In bytes. The phone has nothing to say.
+/// In bytes. The phone has little to say.
 const LARGEST_MESSAGE: usize = 1024;
 
 #[derive(Deserialize)]
@@ -150,7 +152,10 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
         let mut due: Option<time::Instant> = None;
+        let mut questions = Questions::default();
         loop {
+            let now = time::Instant::now();
+            let answer_at = questions.due(now);
             let changed = tokio::select! {
                 wake = wakes.recv() => match wake {
                     Ok(Wake::Server(id, seq)) => phone.concerns(id, seq).await?,
@@ -189,10 +194,22 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     phone.update().await?;
                     false
                 }
+                () = time::sleep_until(answer_at.unwrap_or(now)), if answer_at.is_some() => {
+                    if let Some(question) = questions.take(time::Instant::now()) {
+                        phone.wire.require_session().await?;
+                        let user_id = caller.user_id;
+                        let answer = home_screen::answer(&phone.app, user_id, question).await?;
+                        phone.wire.send(&answer).await?;
+                    }
+                    false
+                }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
-                    Some(Ok(_)) => {
+                    Some(Ok(frame)) => {
                         heard = time::Instant::now();
+                        if let Frame::Text(text) = frame {
+                            questions.hear(&text);
+                        }
                         false
                     }
                 },

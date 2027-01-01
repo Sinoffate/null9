@@ -37,6 +37,18 @@ Future<void> changeTitle(BuildContext context, Session session, Task task) =>
       closesBeside: false,
     );
 
+/// Asks before it deletes [task]. True once the task is gone.
+Future<bool> deleteTask(
+  BuildContext context,
+  Session session,
+  Task task,
+) async =>
+    await showCallWindow<bool>(
+      context,
+      _DeleteWindow(session: session, task: task),
+    ) ??
+    false;
+
 /// The words of the message that a task comes from.
 class TaskSource extends StatelessWidget {
   const TaskSource({super.key, required this.session, required this.message});
@@ -415,4 +427,70 @@ class _TitleWindowState extends State<_TitleWindow> {
       ],
     );
   }
+}
+
+class _DeleteWindow extends StatefulWidget {
+  const _DeleteWindow({required this.session, required this.task});
+
+  final Session session;
+  final Task task;
+
+  @override
+  State<_DeleteWindow> createState() => _DeleteWindowState();
+}
+
+class _DeleteWindowState extends State<_DeleteWindow> {
+  bool _isBusy = false;
+  String? _problem;
+
+  Future<void> _delete() async {
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    try {
+      await widget.session.tasks.remove(widget.task);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _problem = error.problem == ApiProblem.offline
+            ? 'Not deleted. Check your connection and try again.'
+            : error.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CallWindow(
+    title: 'Delete this task?',
+    actions: [
+      OutlinedButton(
+        onPressed: _isBusy ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _isBusy ? null : () => unawaited(_delete()),
+        child: const Text('Delete'),
+      ),
+    ],
+    children: [
+      Text(
+        titleOf(context, widget.task),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 10),
+      const Text(
+        'It goes for everyone, with what happened to it. The log of the server '
+        'says that you deleted it.',
+        style: TextStyle(fontSize: 15, height: 1.4),
+      ),
+      if (_problem case final problem?)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Problem(problem),
+        ),
+    ],
+  );
 }

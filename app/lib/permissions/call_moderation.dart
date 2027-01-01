@@ -1,10 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_signs/sign_parts.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'parts.dart';
 import 'ranks.dart';
+
+/// Lowers the hand of someone in the call in [channel]. It doesn't matter how they rank,
+/// because it takes nothing from them.
+List<Widget> handActions(
+  BuildContext context,
+  Session session,
+  String userId,
+  Channel channel,
+) => [
+  if (session.signs.handOf(channel.id, userId) != null &&
+      channel.may('mute_members'))
+    MenuItemButton(
+      leadingIcon: const Icon(handIcon),
+      onPressed: () => attempt(
+        context,
+        session,
+        () => session.api.lowerHand(channel.id, userId),
+      ),
+      child: const Text('Lower their hand'),
+    ),
+];
 
 /// What can be done about someone who is in the call in [channel] or streams there, as
 /// menu entries.

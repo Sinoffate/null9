@@ -1125,7 +1125,13 @@ async fn phones_and_open_apps_are_told(db: PgPool) {
     bobs.next().await;
     let mut live = g.dan.live(json!({})).await;
     live.next_of("ready").await;
-    let notice = async |phone: &mut Live| phone.next().await["stand_ins"].take();
+    let notice = async |phone: &mut Live| loop {
+        let mut told = phone.next().await;
+        // On a slow machine, a sign of life comes in between. That one is empty.
+        if told.get("notices").is_some() {
+            return told["stand_ins"].take();
+        }
+    };
 
     g.pick(&g.bob).await.ok(204);
     let asked = notice(&mut bobs).await;
