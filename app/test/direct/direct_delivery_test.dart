@@ -152,6 +152,7 @@ void main() {
     await until(() => pair().last > before, 'it has its place');
     final again = await a.restart();
     await there.shows(['Hello', 'Still coming']);
+    await until(() => again.direct.chats.isNotEmpty, 'the list is there');
     final after = again.chatWith(tess);
     await after.open();
     await after.shows(['Hello', 'Still coming']);

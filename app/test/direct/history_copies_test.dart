@@ -190,7 +190,10 @@ void main() {
         final chat = laptop.chatWith(tess);
         await chat.open();
         expect(chat.texts, isEmpty);
-        expect(chat.news, contains(DirectNewsKind.noOlder));
+        await until(
+          () => chat.news.contains(DirectNewsKind.noOlder),
+          'it says that older ones are missing',
+        );
         await pc.direct.copyTo(pc.own(laptop));
         await chat.shows(['Hello', 'Hi Ann']);
       },
