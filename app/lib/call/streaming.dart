@@ -77,6 +77,7 @@ class StreamState {
     this.soundNotice,
     this.notice,
     this.encoder,
+    this.format,
     this.isHeld = false,
   });
 
@@ -103,6 +104,9 @@ class StreamState {
   /// What encodes the picture, where the person can choose that.
   final ShareEncoder? encoder;
 
+  /// What it goes out as. Null unless this person chose a newer format.
+  final FormatInUse? format;
+
   /// Whether viewers see no picture, because a phone call held it back. See
   /// [CallService.makeWay].
   final bool isHeld;
@@ -118,6 +122,7 @@ class StreamState {
     soundNotice,
     notice,
     encoder,
+    format,
     isHeld,
   ];
   @override

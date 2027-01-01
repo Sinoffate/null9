@@ -73,6 +73,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   asks you first, because the other person can then see your internet address. You can change it
   under "Direct messages" in the settings. If someone is away, the server keeps the message, sealed,
   until they are back.
+- Files in private messages stay on your device. The server deletes them once everyone has them, or after 30 days. Files
+  over 25 MB come only when you save them, and Null9 says until when you can.
 - Report a message, a file or a person: right-click it, or hold it on a phone. You choose what is
   wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
   about harm to a child, about intimate images or about the server's owner go only to whoever runs
@@ -87,3 +89,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Put groups of channels inside other groups, one level deep. Right click or hold a group's heading
   and choose "Make a group in", or drag a group below another heading. The person who runs the
   server has to update it first.
+- Slow a busy text channel down: choose in the channel's settings how long each person waits between
+  two messages, from 5 seconds to 6 hours. This takes the permission to delete messages, and people
+  who have it are not slowed. While you wait, you can go on typing, and the button to send counts
+  down. The person who runs the server has to update it first.

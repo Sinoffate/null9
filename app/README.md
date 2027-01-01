@@ -238,6 +238,9 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`.
+  Nothing uses it yet. Mods are strangers' files, so read the rules in the
+  [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
@@ -267,6 +270,7 @@ first.
   [direct connections](../docs/direct-connections.md). Starting one shows our internet
   address, so whoever does that has to check first that the person allows it. For private messages,
   `lib/direct/direct_links.dart` does that, and knows which device has which message.
+  `direct_files.dart` keeps files on the device and gives them to the others.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -483,6 +487,9 @@ with `null9-server create-admin ann` first.
   It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
   that moves. All of it signs up more people than a Null9 server allows at once, so parts of
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `stream_speaker_test.dart` plays a soundboard on another speaker than the voices, and records both
+  speakers. It needs the same as `private_call_test.dart` and `parec`, and nothing else may play
+  meanwhile.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
 - `stream_went_test.dart` streams for a while and looks at what the app says about it afterwards.
@@ -616,6 +623,28 @@ iptables -D INPUT -i lo -p udp --dport 7882 -j DROP
 
 The others are 7881 (TCP) and 3478 (UDP), and more than one goes with a space between them. The server allows 3 checks, and then
 one every 2 minutes.
+
+`stream_echo.dart` is no test. It measures on Linux how much of a stream comes back to the one
+who plays it, when the speaker for streams is next to the microphone. It runs twice at the same
+time, because two people in one program would share one echo removal. PulseAudio has to run at
+48 kHz. At 44.1 kHz these made-up speakers are 0.2% too fast, which no real one is.
+
+```sh
+flutter build linux --debug -t integration_test/stream_echo.dart
+for name in voices streams player; do
+  pactl load-module module-null-sink sink_name=$name sink_properties=device.description=$name
+done
+pactl load-module module-remap-source master=streams.monitor source_name=microphone
+export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
+export NULL9_ECHO_FOLDER=$(mktemp -d)
+app=build/linux/x64/debug/bundle/null9
+NULL9_ECHO_PLAYS=1 PULSE_SINK=player PULSE_SOURCE=player.monitor $app &
+NULL9_ECHO_STREAMS=streams PULSE_SINK=voices PULSE_SOURCE=microphone $app &
+parec -d player.monitor --file-format=wav came_back.wav
+```
+
+`came_back.wav` is what came back. Without `NULL9_ECHO_STREAMS`, and with the microphone at
+`voices.monitor`, it is the same with one speaker for everything.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

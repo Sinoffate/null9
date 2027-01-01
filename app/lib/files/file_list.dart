@@ -7,7 +7,7 @@ import 'package:voice_messages/voice_messages.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../profiles/person_picture.dart';
-import '../screens/parts.dart' show Problem;
+import '../screens/parts.dart' show Problem, dayInWords;
 import '../sound_packs/pack_card.dart';
 import '../sound_packs/sound_pack.dart';
 import '../sound_packs/sound_packs.dart';
@@ -84,7 +84,9 @@ class FileList extends StatelessWidget {
     spacing: 8,
     children: [
       for (final file in files)
-        if (mayBePicture(file))
+        if (file.isGone)
+          FileRow(file, note: 'No longer on the server')
+        else if (mayBePicture(file))
           _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
@@ -128,23 +130,26 @@ class FileList extends StatelessWidget {
             save: SaveFileButton(api, file, saver: saver),
           )
         else
-          FileRow(file, save: SaveFileButton(api, file, saver: saver)),
+          FileRow(
+            file,
+            note: switch (file.loadBy) {
+              final day? when day.isAfter(DateTime.now()) =>
+                'Save it before ${dayInWords(day)}',
+              _? => 'No longer on the server. Another device may have it',
+              null => null,
+            },
+            save: SaveFileButton(api, file, saver: saver),
+          ),
     ],
   );
 }
 
 /// A file as its name and size.
 class FileRow extends StatelessWidget {
-  const FileRow(
-    this.file, {
-    super.key,
-    required this.save,
-    this.note,
-    this.action,
-  });
+  const FileRow(this.file, {super.key, this.save, this.note, this.action});
 
   final SharedFile file;
-  final Widget save;
+  final Widget? save;
   final String? note;
   final Widget? action;
 
@@ -177,7 +182,7 @@ class FileRow extends StatelessWidget {
             ),
           ),
           ?action,
-          save,
+          ?save,
         ],
       ),
     );

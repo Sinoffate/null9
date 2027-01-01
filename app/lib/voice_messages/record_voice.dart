@@ -7,6 +7,8 @@ import 'package:voice_messages/voice_messages.dart';
 import '../files/file_list.dart';
 import '../files/outgoing_file.dart';
 import '../screens/parts.dart';
+import '../screens/slow_mode.dart';
+import '../state/slow_wait.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -66,7 +68,7 @@ class VoiceBar extends StatelessWidget {
     required this.whoCanListen,
     required this.onSend,
     this.orElse = const SizedBox.shrink(),
-  });
+  }) : wait = null;
 
   /// For a channel or a thread in one.
   VoiceBar.of(
@@ -75,15 +77,19 @@ class VoiceBar extends StatelessWidget {
     VoidCallback? onSent,
     this.orElse = const SizedBox.shrink(),
   }) : place = timeline.voiceDraft,
+       wait = timeline.wait,
        whoCanListen =
            'Whoever runs this server can listen to voice messages in channels. '
            'Calls stay private.',
        onSend = ((file) {
-         unawaited(timeline.send('', files: [file]));
+         unawaited(timeline.send('', files: [file], comesBack: true));
          onSent?.call();
        });
 
   final ValueNotifier<VoiceDraft?> place;
+
+  /// How long slow mode still lasts. Null where there is none.
+  final SlowWait? wait;
 
   /// Stands above the recording all the time.
   final String whoCanListen;
@@ -98,6 +104,7 @@ class VoiceBar extends StatelessWidget {
           (final draft?, final scope?) => _Bar(
             key: ObjectKey(draft),
             place: place,
+            wait: wait,
             whoCanListen: whoCanListen,
             draft: draft,
             scope: scope,
@@ -113,6 +120,7 @@ class _Bar extends StatefulWidget {
   const _Bar({
     super.key,
     required this.place,
+    required this.wait,
     required this.whoCanListen,
     required this.draft,
     required this.scope,
@@ -120,6 +128,7 @@ class _Bar extends StatefulWidget {
   });
 
   final ValueNotifier<VoiceDraft?> place;
+  final SlowWait? wait;
   final String whoCanListen;
   final VoiceDraft draft;
   final VoiceMessageScope scope;
@@ -163,7 +172,7 @@ class _BarState extends State<_Bar> {
   }
 
   Future<void> _send() async {
-    if (_isSending) return;
+    if (_isSending || (widget.wait?.isOn ?? false)) return;
     setState(() => _isSending = true);
     final file = await _draft.finish();
     if (mounted) setState(() => _isSending = false);
@@ -241,6 +250,9 @@ class _BarState extends State<_Bar> {
     // Everything grows with the text.
     final room = width / ReadingScope.room(context);
     Widget send({required bool isFilled}) {
+      if (widget.wait case final wait? when wait.isOn) {
+        return SlowSend(wait: wait);
+      }
       final onPressed = _isSending ? null : () => unawaited(_send());
       const icon = Icon(Icons.send_outlined);
       if (isFilled && room >= 330) {
@@ -337,7 +349,7 @@ class _BarState extends State<_Bar> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _draft,
+    listenable: Listenable.merge([_draft, widget.wait]),
     builder: (context, _) {
       final palette = context.palette;
       final small = TextStyle(fontSize: 14, color: palette.muted);

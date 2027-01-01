@@ -560,6 +560,13 @@ abstract interface class Null9Api implements FileSource {
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
 
+  /// What the person's devices have in common, by name. Null for a setting that is as in a new
+  /// app. It is what the server says, so check it.
+  Future<Map<String, Object?>> sharedSettings();
+
+  /// Changes those in [settings], and leaves the others.
+  Future<void> changeSharedSettings(Map<String, Object?> settings);
+
   /// Whether to be told when [userId] starts to stream. They never hear of it.
   Future<void> followStreams(String userId, bool on);
 
@@ -578,6 +585,9 @@ enum ApiProblem {
   forbidden,
   notFound,
   tooFast,
+
+  /// The channel has slow mode, and this person wrote there a moment ago.
+  slowMode,
 
   /// It clashes with how things are now.
   conflict,

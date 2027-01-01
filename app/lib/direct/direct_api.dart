@@ -499,4 +499,7 @@ class DirectApi {
     _ask('POST', '/conversations/$id/files', body: {'size': size}),
     (json) => json['id'] as String,
   );
+
+  /// This device has a file, or doesn't want it. The server deletes it after the last one.
+  Future<void> haveFile(String id) => _ask('POST', '/files/$id/have');
 }

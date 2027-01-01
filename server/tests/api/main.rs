@@ -67,6 +67,7 @@ mod secret_roles;
 mod security_keys;
 mod seerr;
 mod server_log;
+mod settings;
 mod setup;
 mod setup_check;
 mod shares;

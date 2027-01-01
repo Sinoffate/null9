@@ -237,6 +237,30 @@ void main() {
       });
     });
 
+    test("Null9's own sounds go where the voices go, unless chosen", () {
+      run(const VoiceSettings(speakerId: 's1'), (async) {
+        expect(input.speakerForSounds, 's1');
+        input.change(input.settings.withSoundsSpeaker('s2'));
+        async.flushMicrotasks();
+        expect(input.speakerForSounds, 's2');
+      });
+    });
+
+    test("without their own speaker, Null9's sounds go to the voices", () {
+      run(const VoiceSettings(speakerId: 's1', soundsSpeakerId: 's2'), (async) {
+        join(async);
+        expect(input.speakerForSounds, 's2');
+        final all = calls.speakerList;
+        calls.speakerList = [all.first];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(input.speakerForSounds, 's1');
+        expect(input.settings.soundsSpeakerId, 's2');
+        calls.speakerList = all;
+        async.elapse(VoiceInput.deviceCheck);
+        expect(input.speakerForSounds, 's2');
+      });
+    });
+
     test("the system's choice is left alone", () {
       run(const VoiceSettings(), (async) {
         join(async);

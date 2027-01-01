@@ -12,10 +12,10 @@ import '../call/call_key_link.dart';
 import '../call/keys/api.dart';
 import '../call/keys/messages.dart';
 import '../direct_connection/direct_way.dart' show DirectWays;
-import '../files/outgoing_file.dart';
 import '../state/known_devices.dart';
 import '../two_factor/models.dart';
 import 'direct_api.dart';
+import 'direct_files.dart';
 import 'direct_links.dart';
 import 'direct_messages.dart';
 import 'history_copies.dart';
@@ -55,7 +55,11 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
        api = api.direct,
        _known = knownDevices,
        _onProblem = onProblem ?? ((_) {}),
-       files = SealedFiles(api, temporary: temporary) {
+       sealedFiles = SealedFiles(
+         api,
+         folder: _file.sealedFiles,
+         temporary: temporary,
+       ) {
     _listening = [news.listen(_onNews), reconnections.listen((_) => refresh())];
     _known.addListener(_onKnown);
     _blocks.addListener(_onBlocks);
@@ -75,7 +79,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   final DirectWays _ways;
   final bool Function(String userId) _isBlocked;
   final Listenable _blocks;
-  final SealedFiles files;
+  final SealedFiles sealedFiles;
+  late final files = DirectFiles(this, sealedFiles);
   late final _copies = HistoryCopies(this);
   late final _backup = LockedBackup(this, _null9);
   late final List<StreamSubscription<void>> _listening;
@@ -358,6 +363,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _people.addAll(_readPeople(await store.note(name: _peopleNote)));
     _store = store;
     await _copies.open();
+    await files.open();
     await _backup.open();
     for (final one in await store.conversations()) {
       if (one.kind == ConversationKind.own) continue;
@@ -594,6 +600,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _isTidied = true;
     // After every line, because a welcome that came before the copy may still wait.
     run(_copies.take);
+    files.lookAgain();
     run(_backup.update);
   }
 
@@ -647,6 +654,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
           }
         }
         refresh();
+      case {'type': 'direct_file', 'file_id': final String id}:
+        files.arrived(id);
       case {'type': 'direct_device'}:
         refresh();
     }
@@ -698,6 +707,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         }
       }
     }
+    // The person may have accepted it now.
+    if (before?.state != server.state) run(files.look);
     await _allowLinks(line);
     await _wasRead(line.id, server.read);
     if (_isHere(line)) await _chatOf(line).refresh();
@@ -719,6 +730,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     final chat = _chats.remove(line.id);
     await store.forget(conversation: line.id);
     await store.setNote(name: _conversationNote(line.id));
+    _lookLater();
     chat?.wasDropped();
     _tell();
   }
@@ -733,7 +745,26 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         api.signal(line.id, to: to, connection: connection, data: data),
     look: () => _hold(() => _lookAtLinks(line)),
     onArrived: () => run(line.sync),
+    pieceOf: (id, offset, most) => files.pieceOf(line, id, offset, most),
   );
+
+  @override
+  Future<void> bringFiles(List<String> ids) => files.upload(ids);
+
+  LineSync? lineOf(String? conversation) => _lines[conversation];
+
+  void showAgain(String? conversation) {
+    if (_chats[conversation] case final chat?) run(chat.refresh);
+  }
+
+  /// Whether files from the device [from] may come without the person asking for them.
+  bool takesFilesFrom(String conversation, String from) {
+    final line = _lines[conversation];
+    return line != null &&
+        !line.isGone &&
+        line.server?.state == 'open' &&
+        !_isBlocked(from.split(':').first);
+  }
 
   /// Asks the server again, because it doesn't tell of each change.
   Future<void> _lookAtLinks(LineSync line) async {
@@ -857,12 +888,23 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
             message: id,
           );
           if (message == null) continue;
+          if (message.text.files.isNotEmpty) run(files.look);
           _arrivals.add(DirectArrival(chat, chat.readMessage(message)));
         case LineEventKind.revoked:
           await _forgetVerified(event.userId!, event.deviceKeys);
-        case LineEventKind.notPrivate:
-        case LineEventKind.quiet:
         case LineEventKind.sent:
+          final id = event.messageId;
+          if (chat == null || id == null || !files.hasOwn) continue;
+          final message = await store.message(
+            conversation: line.id,
+            message: id,
+          );
+          if (message == null) continue;
+          run(() => files.handOver(line, message.text.files));
+        case LineEventKind.quiet:
+          // It may have deleted a message with files.
+          _lookLater();
+        case LineEventKind.notPrivate:
         case LineEventKind.changed:
         case LineEventKind.erased:
         case LineEventKind.stopped:
@@ -879,6 +921,17 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     for (final chat in _chats.values) {
       run(chat.refresh);
     }
+  }
+
+  bool _looksLater = false;
+
+  void _lookLater() {
+    if (_looksLater) return;
+    _looksLater = true;
+    after(const Duration(seconds: 5), () {
+      _looksLater = false;
+      run(files.look);
+    });
   }
 
   @override
@@ -1287,6 +1340,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       }
       await _chatOf(_lines[one.id]!).refresh();
     }
+    files.lookAgain();
     _tell();
   }
 
@@ -1533,8 +1587,16 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   // Files.
 
-  /// Keeps what is needed to open [file] when it is asked for by its id.
-  void knowFile(SealedFile file) => _sealed[file.id] = file;
+  /// Keeps what is needed to open [file] when it is asked for by its id. [from] is the
+  /// device that sent it.
+  void knowFile(
+    SealedFile file, {
+    required String conversation,
+    required String from,
+  }) {
+    _sealed[file.id] = file;
+    files.know(file.id, conversation: conversation, from: from);
+  }
 
   SealedFile _keyOf(String fileId) =>
       _sealed[fileId] ??
@@ -1544,8 +1606,18 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       ));
 
   @override
-  Future<Uint8List> readFile(String fileId, {required int limit}) async =>
-      files.read(_keyOf(fileId), limit: limit);
+  Future<Uint8List> readFile(String fileId, {required int limit}) =>
+      act(() async {
+        final file = _keyOf(fileId);
+        if (file.size > limit) {
+          throw const ApiException(
+            ApiProblem.refused,
+            'That file is too large to show.',
+          );
+        }
+        await files.bringNow(file);
+        return sealedFiles.read(file, limit: limit);
+      });
 
   @override
   Future<void> downloadFile(
@@ -1553,18 +1625,17 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     File target, {
     required int size,
     void Function(int received)? onProgress,
-  }) async => files.download(_keyOf(fileId), target, onProgress: onProgress);
-
-  Future<SealedFile> uploadFile(
-    String conversationId,
-    OutgoingFile file,
-    void Function(double part) onProgress,
-  ) => files.upload(conversationId, file, onProgress: onProgress);
+  }) => act(() async {
+    final file = _keyOf(fileId);
+    await files.bringNow(file, onProgress: onProgress);
+    await sealedFiles.save(file, target);
+  });
 
   static const _unwantedNote = 'unwanted_files';
 
-  /// Deletes files on the server whose message is deleted, now or once that works.
+  /// Deletes files whose message is deleted, here and on the server, now or once that works.
   Future<void> deleteFiles(Iterable<String> ids) async {
+    await files.forget(ids);
     final before = await store.note(name: _unwantedNote);
     final all = {...?before?.split(' '), ...ids};
     if (all.isEmpty) return;

@@ -41,6 +41,7 @@ import '../stream_log/stream_log.dart';
 import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
+import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
 import '../tasks/channel_tasks.dart';
 import '../two_factor/models.dart' show Proof;
@@ -52,6 +53,7 @@ import 'connection_news.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
 import 'settings.dart';
+import 'slow_wait.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -284,6 +286,13 @@ class Session extends ChangeNotifier {
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
 
+  /// The texts that the person saved for the message box. Null while they don't see what comes
+  /// after the next release.
+  ShortCommands? get shortCommands => switch (_settings) {
+    final settings? when triesLater => ShortCommands(settings),
+    _ => null,
+  };
+
   final DirectMessages? Function(Session session)? _makeDirect;
   DirectMessages? _direct;
   bool _isDirectClosed = false;
@@ -508,7 +517,38 @@ class Session extends ChangeNotifier {
 
   /// The messages of [channel], for a place beside the channel on screen.
   Timeline timelineOf(Channel channel) =>
-      _timelines[channel.id] ??= Timeline.channel(api, channel.id)..load();
+      _timelines[channel.id] ??= _channelTimeline(channel.id)..load();
+
+  Timeline _channelTimeline(String channelId) =>
+      Timeline.channel(api, channelId, wait: slowWaitIn(channelId));
+
+  Timeline _threadTimeline(Message root) =>
+      Timeline.thread(api, root, wait: slowWaitIn(root.channelId));
+
+  /// By channel.
+  final Map<String, SlowWait> _slowWaits = {};
+
+  /// How long this person still has to wait in a channel. For every thread of it too.
+  SlowWait slowWaitIn(String channelId) =>
+      _slowWaits[channelId] ??= SlowWait(() => _secondsBetween(channelId));
+
+  /// How long slow mode makes this person wait between two messages. 0 for not at all.
+  int _secondsBetween(String channelId) {
+    if (!triesNext) return 0;
+    final channel = loadedChannel(channelId);
+    if (channel == null || channel.may('manage_messages')) return 0;
+    return channel.slowModeSeconds ?? 0;
+  }
+
+  void _tellSlowWaits(ServerDetails server) {
+    for (final channel in server.channels) {
+      if ((channel.slowModeSeconds ?? 0) == 0 &&
+          !_slowWaits.containsKey(channel.id)) {
+        continue;
+      }
+      slowWaitIn(channel.id).tell(channel.slowModeWait, seq: server.seq);
+    }
+  }
 
   static Channel? _channel(ServerDetails? server, String? id) =>
       server?.channels.where((channel) => channel.id == id).firstOrNull;
@@ -595,6 +635,7 @@ class Session extends ChangeNotifier {
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
+  final _settingsChanges = StreamController<void>.broadcast();
   final _profileChanges = StreamController<String>.broadcast();
   final _reconnections = StreamController<void>.broadcast();
   final _ended = Completer<void>();
@@ -684,6 +725,9 @@ class Session extends ChangeNotifier {
   /// When the notification settings on the server may differ from those known
   /// here: after every new connection, and after a change on another device.
   Stream<void> get notificationChanges => _notificationChanges.stream;
+
+  /// The same for what the person's devices have in common.
+  Stream<void> get settingsChanges => _settingsChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -899,6 +943,7 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _countPosts(serverId);
         _watchTimeout(details);
+        _tellSlowWaits(details);
         if (serverId == _callServerId) {
           _limitShare(details.myScreenLimits);
           if (callChannel case final channel?) {
@@ -1176,7 +1221,7 @@ class Session extends ChangeNotifier {
     _inWindows.add(stream.id);
     final open = chatInWindow(stream.id);
     if (open != null) return open;
-    final chat = _closedThreads[stream.id] = Timeline.thread(api, stream);
+    final chat = _closedThreads[stream.id] = _threadTimeline(stream);
     unawaited(chat.load());
     return chat;
   }
@@ -1206,7 +1251,7 @@ class Session extends ChangeNotifier {
     _closeThread();
     final kept = _closedThreads.remove(root.id);
     kept?.root = root;
-    return thread = kept ?? Timeline.thread(api, root);
+    return thread = kept ?? _threadTimeline(root);
   }
 
   /// Brings [message] on screen, in its channel or thread. Throws an
@@ -1233,8 +1278,7 @@ class Session extends ChangeNotifier {
       return openStream(message);
     }
     if (root == null) {
-      final open = _timelines[message.channelId] ??= Timeline.channel(
-        api,
+      final open = _timelines[message.channelId] ??= _channelTimeline(
         message.channelId,
       );
       notifyListeners();
@@ -1311,6 +1355,7 @@ class Session extends ChangeNotifier {
       case LiveReady(:final cursors):
         _missHealth();
         _notificationChanges.add(null);
+        _settingsChanges.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
         _talking.reconnected();
@@ -1333,6 +1378,8 @@ class Session extends ChangeNotifier {
         _directNews.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveSettingsChanged():
+        _settingsChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
       case LiveFriendsChanged():
@@ -1951,6 +1998,10 @@ class Session extends ChangeNotifier {
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
+          // Perhaps from another device. Starting a stream is free.
+          if (message.authorId == account.id && !message.isStream) {
+            slowWaitIn(message.channelId).start(seq: message.seq);
+          }
           // Before it counts as unread, so that nothing is drawn for that.
           _shownFor(message).forEach(markRead);
           _count(serverId, message);
@@ -3284,6 +3335,9 @@ class Session extends ChangeNotifier {
       timeline.dispose();
     }
     unawaited(closeDirect(erases: false));
+    for (final wait in _slowWaits.values) {
+      wait.dispose();
+    }
     for (final stream in [
       _arrivals,
       _chatRequests,
@@ -3305,6 +3359,7 @@ class Session extends ChangeNotifier {
       _watchConnections,
       _presences,
       _notificationChanges,
+      _settingsChanges,
       _whisperChanges,
       _profileChanges,
       _reconnections,

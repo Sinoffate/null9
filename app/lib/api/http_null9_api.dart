@@ -229,6 +229,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'forbidden' => ApiProblem.forbidden,
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
+          'slow_mode' => ApiProblem.slowMode,
           'conflict' => ApiProblem.conflict,
           'answer_changed' => ApiProblem.answerChanged,
           'form_changed' => ApiProblem.formChanged,
@@ -1723,6 +1724,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         '/channels/$channelId/notifications',
         body: {'level': level?.name},
       );
+
+  @override
+  Future<Map<String, Object?>> sharedSettings() => readAnswer(
+    _ask('GET', '/me/settings'),
+    (json) => json['settings'] as Json,
+  );
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) =>
+      _ask('PATCH', '/me/settings', body: {'settings': settings});
 
   @override
   Future<void> muteServer(String serverId, bool on) =>
