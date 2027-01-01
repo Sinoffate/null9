@@ -1924,7 +1924,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 // They scroll rather than push the buttons of the call off the screen.
                                 ConstrainedBox(
                                   constraints: BoxConstraints(
-                                    maxHeight: box.maxHeight,
+                                    // Above the keyboard, the place to write needs some too.
+                                    maxHeight: _isKeyboardOpen
+                                        ? max(
+                                            0,
+                                            box.maxHeight -
+                                                100 -
+                                                MediaQuery.textScalerOf(context)
+                                                    .scale(40),
+                                          )
+                                        : box.maxHeight,
                                   ),
                                   child: _notices(),
                                 ),

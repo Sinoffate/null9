@@ -26,7 +26,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
-    this.sheet,
+    required this.sheet,
     required super.child,
   });
 
@@ -54,8 +54,8 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
-  /// What a phone opens above the call panel. Null in a window of its own.
-  final PhoneSheet? sheet;
+  /// What a phone opens above the call panel. A window that fills the screen has its own.
+  final PhoneSheet sheet;
 
   static CallPlaces? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>();
@@ -86,21 +86,57 @@ Future<T?> showCallWindow<T>(
   return showDialog<T>(
     context: navigator.context,
     barrierDismissible: closesBeside,
-    builder: (_) => CallPlaces(
-      session: places.session,
-      priority: places.priority,
-      recordings: places.recordings,
-      whispers: places.whispers,
-      settings: places.settings,
-      sleepTimer: places.sleepTimer,
-      openCall: () => leave(places.openCall),
-      openVerified: () => leave(places.openVerified),
-      watch: (channelId, userId) =>
-          leave(() => places.watch(channelId, userId)),
-      openWatched: () => leave(places.openWatched),
-      openStream: (id) => leave(() => places.openStream(id)),
-      child: window,
+    builder: (_) => _WindowSheet(
+      builder: (sheet) => CallPlaces(
+        sheet: sheet,
+        session: places.session,
+        priority: places.priority,
+        recordings: places.recordings,
+        whispers: places.whispers,
+        settings: places.settings,
+        sleepTimer: places.sleepTimer,
+        openCall: () => leave(places.openCall),
+        openVerified: () => leave(places.openVerified),
+        watch: (channelId, userId) =>
+            leave(() => places.watch(channelId, userId)),
+        openWatched: () => leave(places.openWatched),
+        openStream: (id) => leave(() => places.openStream(id)),
+        child: window,
+      ),
     ),
+  );
+}
+
+/// Gives a window a [PhoneSheet]. "Back" closes that first.
+class _WindowSheet extends StatefulWidget {
+  const _WindowSheet({required this.builder});
+
+  final Widget Function(PhoneSheet sheet) builder;
+
+  @override
+  State<_WindowSheet> createState() => _WindowSheetState();
+}
+
+class _WindowSheetState extends State<_WindowSheet> {
+  final _sheet = PhoneSheet();
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _sheet,
+    builder: (_, child) => PopScope(
+      canPop: !_sheet.isOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _sheet.close();
+      },
+      child: child!,
+    ),
+    child: widget.builder(_sheet),
   );
 }
 
@@ -157,34 +193,44 @@ class CallWindow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    IconButton(
-                      tooltip: 'Back',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    Expanded(child: heading),
-                  ],
-                ),
-              ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    body,
-                    if (scrolls && buttons.isNotEmpty) ...[
-                      const SizedBox(height: 24),
-                      all,
+                child: PhoneSheetPlace(
+                  sheet: CallPlaces.of(context).sheet,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            IconButton(
+                              tooltip: 'Back',
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(Icons.arrow_back),
+                            ),
+                            Expanded(child: heading),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.all(20),
+                          children: [
+                            body,
+                            if (scrolls && buttons.isNotEmpty) ...[
+                              const SizedBox(height: 24),
+                              all,
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (!scrolls && buttons.isNotEmpty)
+                        Padding(padding: const EdgeInsets.all(20), child: all),
                     ],
-                  ],
+                  ),
                 ),
               ),
-              if (!scrolls && buttons.isNotEmpty)
-                Padding(padding: const EdgeInsets.all(20), child: all),
               CallBarBelow(isTyping: isTyping),
             ],
           ),

@@ -12,6 +12,11 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Use calls with one hand.** On an Android phone, "Look" in the settings has "Arrange the app". Pick
+  "Left thumb" or "Right thumb", and the buttons of a call gather in the lower corner on that side.
+  Mute, deafen and leave stay in view on every page you open from the call, also while you type. It is
+  off at first, and holds for this phone only. Tablets, a phone held sideways and the other interfaces
+  keep the usual buttons.
 
 ## Chat
 

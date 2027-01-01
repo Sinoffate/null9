@@ -15,10 +15,14 @@ class TalkButton extends StatelessWidget {
     required this.voice,
     required this.state,
     required this.refusal,
+    this.height = 88,
   });
 
   final VoiceInput voice;
   final CallState state;
+
+  /// How high it is at least. Under 88 its words are smaller too.
+  final double height;
 
   /// Why this person may not talk, or null if they may.
   final String? refusal;
@@ -39,6 +43,7 @@ class TalkButton extends StatelessWidget {
         // Holding a button is hard with a screen reader.
         pressesOnce:
             settings.pressesOnce || MediaQuery.accessibleNavigationOf(context),
+        height: height,
       );
     },
   );
@@ -81,12 +86,14 @@ class _TalkButton extends StatefulWidget {
     required this.state,
     required this.refusal,
     required this.pressesOnce,
+    required this.height,
   });
 
   final VoiceInput voice;
   final CallState state;
   final String? refusal;
   final bool pressesOnce;
+  final double height;
 
   bool get canTalk => refusal == null && state.phase == CallPhase.inCall;
 
@@ -194,10 +201,16 @@ class _TalkButtonState extends State<_TalkButton> {
     final text = widget.refusal ?? (isOpen ? _open : _closed);
     final front = canTalk ? palette.onAccent : palette.text;
     final radius = BorderRadius.circular(isOpen ? 48 : 20);
+    final height = widget.height;
+    final (inset, size) = height < 60
+        ? (0.0, 15.0)
+        : height < 88
+        ? (8.0, 17.0)
+        : (16.0, 20.0);
     final face = Container(
-      constraints: const BoxConstraints(minHeight: 88),
+      constraints: BoxConstraints(minHeight: height),
       // The border of the usual look takes the other 4.
-      padding: EdgeInsets.all(canTalk ? 16 : 20),
+      padding: EdgeInsets.all(canTalk ? inset : inset + 4),
       decoration: canTalk
           ? BoxDecoration(
               color: palette.accent,
@@ -234,7 +247,7 @@ class _TalkButtonState extends State<_TalkButton> {
                     each,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: size,
                       fontWeight: FontWeight.bold,
                       color: front,
                     ),
