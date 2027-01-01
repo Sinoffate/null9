@@ -220,7 +220,7 @@ struct Map {
 }
 
 /// Red, green and blue from 0 to 1, to the three parts of a picture.
-fn from_rgb([r, g, b]: [f32; 3]) -> [f32; 3] {
+pub(crate) fn from_rgb([r, g, b]: [f32; 3]) -> [f32; 3] {
     [
         16.0 + 65.5 * r + 128.6 * g + 25.0 * b,
         128.0 - 37.8 * r - 74.2 * g + 112.0 * b,

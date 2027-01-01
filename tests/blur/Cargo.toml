@@ -15,10 +15,9 @@ name = "blur-trial"
 path = "src/main.rs"
 
 [dependencies]
+# What the app uses. The trial also looks at the other model.
+null9-background-effect = { path = "../../app/packages/camera_background/rust/effect", features = ["square"] }
 tract-tflite = "0.23.12"
-
-[build-dependencies]
-sha2 = "0.11.0"
 
 [profile.release]
 # Without it, the model takes half as long again.

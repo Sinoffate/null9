@@ -3,10 +3,18 @@ name: Blur trial
 # The trial of blurring the room behind a camera. tests/blur/README.md says what it is for.
 on:
   pull_request:
-    paths: ["tests/blur/**", ".github/workflows/blur-trial.yml"]
+    paths:
+      - "tests/blur/**"
+      - "app/packages/camera_background/native/**"
+      - "app/packages/camera_background/rust/**"
+      - ".github/workflows/blur-trial.yml"
   push:
     branches: [main]
-    paths: ["tests/blur/**", ".github/workflows/blur-trial.yml"]
+    paths:
+      - "tests/blur/**"
+      - "app/packages/camera_background/native/**"
+      - "app/packages/camera_background/rust/**"
+      - ".github/workflows/blur-trial.yml"
   # New vulnerabilities turn up in code that has not changed.
   schedule:
     - cron: "37 7 * * 1"
@@ -114,7 +122,7 @@ jobs:
       - name: Look for clear pictures
         run: |
           wrong=0
-          for one in nothing added-late taken-away never-starts works error panic too-slow; do
+          for one in nothing added-late taken-away as-it-is never-starts works error panic too-slow look; do
             target/through "$one" || wrong=1
           done
           exit "$wrong"
