@@ -35,6 +35,8 @@ import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../stand_ins/here_signal.dart';
+import '../stand_ins/stand_ins.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
@@ -134,6 +136,7 @@ class Session extends ChangeNotifier {
     required this.account,
     required Future<LiveSocket> Function() connectLive,
     required this.voice,
+    Stream<({bool isFirst})> uses = const Stream.empty(),
     required this._onEnded,
     required this.knownDevices,
     this.asksAboutLists = false,
@@ -173,6 +176,7 @@ class Session extends ChangeNotifier {
       }),
     );
     api.onSignedOut = _onSignedOut;
+    here = HereSignal(api.standIns.sayHere, uses: uses);
     _live = LiveUpdates(
       connect: connectLive,
       cursors: () => Map.of(_cursors),
@@ -211,6 +215,12 @@ class Session extends ChangeNotifier {
 
   final ServerAddress address;
   final Null9Api api;
+
+  /// Who stands in on this person's servers.
+  late final standIns = StandIns(api.standIns);
+
+  /// Tells the server that someone uses this device.
+  late final HereSignal here;
   final void Function(SessionEnd end) _onEnded;
   final VoiceInput voice;
   CallService get calls => voice.calls;
@@ -1349,6 +1359,8 @@ class Session extends ChangeNotifier {
         _closedNews.reconnected();
         _connections.reconnected();
         reports.reconnected();
+        here.reconnected();
+        unawaited(standIns.load());
         _activity?.reconnected();
         _idleNews?.reconnected();
         _callConnections.add(null);
@@ -1468,6 +1480,8 @@ class Session extends ChangeNotifier {
         if (triesLater && _cursors.containsKey(update.serverId)) {
           _taskNews.add(update);
         }
+      case LiveStandInsChanged():
+        unawaited(standIns.load());
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
@@ -3296,6 +3310,8 @@ class Session extends ChangeNotifier {
     _talking.dispose();
     _connections.dispose();
     reports.dispose();
+    here.dispose();
+    standIns.dispose();
     pictures.dispose();
     events.dispose();
     emojiPictures.dispose();

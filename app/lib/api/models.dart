@@ -10,6 +10,7 @@ import '../forms/channel_form.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
+import '../stand_ins/models.dart';
 import '../status/person_status.dart';
 import '../theme/theme_file.dart';
 
@@ -210,6 +211,8 @@ class ServerDetails extends ServerSummary {
     this.knowsSeerr = false,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
+    this.hasStandIns = false,
+    this.ownerChange,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -257,6 +260,11 @@ class ServerDetails extends ServerSummary {
       knowsSeerr = json.containsKey('seerr_address'),
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
+      hasStandIns = json['has_stand_ins'] as bool? ?? false,
+      ownerChange = switch (json['owner_change']) {
+        final Json change => OwnerChange.fromJson(change),
+        _ => null,
+      },
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -391,6 +399,12 @@ class ServerDetails extends ServerSummary {
   /// Whether people can guess who wins, in calls and on streams.
   final bool hasPredictions;
 
+  /// Whether the server is new enough for someone who steps in for an absent owner.
+  final bool hasStandIns;
+
+  /// Who owned it before, for 30 days after someone stepped in or the host gave it away.
+  final OwnerChange? ownerChange;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -455,6 +469,8 @@ class ServerDetails extends ServerSummary {
     knowsSeerr: knowsSeerr,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
+    hasStandIns: hasStandIns,
+    ownerChange: ownerChange,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,

@@ -248,6 +248,7 @@ sealed class LiveUpdate {
       channelId: json['channel_id'] as String,
       taskId: json['task_id'] as String,
     ),
+    'stand_ins_changed' => const LiveStandInsChanged(),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
     // The rest of these are about its keys.
     final String type
@@ -585,6 +586,11 @@ class LiveTaskGiven extends LiveUpdate {
 class LiveTaskSeen extends LiveUpdate {
   const LiveTaskSeen(this.taskId);
   final String taskId;
+}
+
+/// Something about a stand-in concerns this person.
+class LiveStandInsChanged extends LiveUpdate {
+  const LiveStandInsChanged();
 }
 
 /// Another device of this person changed whose whispers they accept.

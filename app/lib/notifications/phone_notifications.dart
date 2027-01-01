@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/server_address.dart';
 import '../call/call_service.dart';
 import '../events/planned_event.dart';
+import '../stand_ins/stand_in_news.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import 'phone.dart';
@@ -31,6 +32,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._connect,
     required this._onNotices,
     required this._onEvents,
+    required this._onStandIns,
     required this._onTurnedOff,
   }) {
     _phone.listen(onWake: _onWake, onStopped: _onStopped);
@@ -50,6 +52,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   /// [known] is what [Session.pause] answered.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
   final void Function(List<EventNotice> notices) _onEvents;
+  final void Function(List<StandInNews> news) _onStandIns;
   final void Function() _onTurnedOff;
 
   Session? _session;
@@ -165,6 +168,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         onNotices: (notices) => _onNotices(notices, known),
         onEvents: _onEvents,
         onWarnings: (warnings) => session.healthWarnings.value = warnings,
+        onStandIns: _onStandIns,
         onSignedOut: () => session.api.onSignedOut?.call(),
         onAccountDeleted: session.onAccountDeleted,
         onConnected: () => onQuietConnected?.call(),

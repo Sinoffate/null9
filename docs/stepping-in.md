@@ -1,7 +1,7 @@
 # Stepping in for an owner who is away
 
 How a server goes to a member whom its owner picked, if the owner is away for months. This is the security design for "Someone who can step in" in the
-[plan for newcomers and stepping in](plans/newcomers-and-stepping-in.md#someone-who-can-step-in), which has the rules that the project owner approved. **The server part is built, and the app part is not.** [The interface](server-api.md#a-stand-in-for-the-owner) has the requests.
+[plan for newcomers and stepping in](plans/newcomers-and-stepping-in.md#someone-who-can-step-in), which has the rules that the project owner approved. **The server part is built. The app says "I'm here" and shows the notices, and the screens are missing.** [The interface](server-api.md#a-stand-in-for-the-owner) has the requests.
 [Decision 0030](decisions/0030-step-in-with-a-way-back.md) has the choice behind it.
 
 | Word | Meaning |
@@ -52,6 +52,9 @@ How a server goes to a member whom its owner picked, if the owner is away for mo
 | Using the app: its window is in front, and they press a key, click or touch in it | The app, which then says "I'm here" |
 
 - **"I'm here" is a request of its own,** `POST /me/here`, with the sign-in token and nothing in it. The app sends it when it is used for the first time after it started or came to the front, and then once an hour at most. If it doesn't arrive, the app tries again until it does.
+- **It goes out for everyone,** also for people who never heard of a stand-in and on a server without one. The app can't know who will pick one, and a
+  device that stays silent could cost an owner their server. It hears that something was pressed, and not what. What someone does with a screen reader counts
+  as well, and keys that only the system hands on, such as those for push to talk over a game, don't.
 - **These are no sign:** the [quiet connection](server-api.md#the-quiet-connection-for-phones) of a phone, an open `/live` connection, an app that started with the computer, a widget, a notice that was shown, and any request that the app makes by itself. So `sessions.last_used_at` can't be used. All of these move it.
 - **It counts for every server that they own here,** whichever one they look at. An app that is signed in at several addresses says it to each of them.
 - **An older app never says it.** So the owner can pick only from an app that does, and the page lists their other devices that never said it: "Null9 on your phone can't tell yet that you are there. Update it, or open it once." Messages, calls and signing in count from there all the same. An older app doesn't show the notices either.

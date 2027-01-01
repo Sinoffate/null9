@@ -16,6 +16,7 @@ import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
+import '../stand_ins/stand_in_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
@@ -38,6 +39,9 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+
+  /// Who gets a server if its owner is away for a long time.
+  StandInApi get standIns;
 
   /// Private messages.
   DirectApi get direct;
@@ -579,6 +583,20 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+
+  // These are only about the stand-in for an owner.
+
+  /// The owner was not away for long enough.
+  notYet,
+
+  /// It needs a second step at sign-in, and the account has none.
+  secondStepFirst,
+
+  /// This device never said that someone uses it.
+  appTooOld,
+
+  /// The old owner can still take the server back.
+  wayBack,
 
   // These are only about private messages.
 
