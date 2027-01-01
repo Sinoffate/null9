@@ -129,10 +129,10 @@ It needs nothing from the server.
 - **The streams before that** are below, ten in all. Each can be deleted, and "Delete all" takes all ten.
 - **Someone who comes back** is counted once in "in all". For that the app keeps who watched only while the stream runs, and only the numbers afterwards.
 
-![Smooth, a slow computer, several times, no reason, Wayland, OBS, nobody, deleted, and during a call](desktop-stream-went-states.png)
+![Smooth, a slow computer, several times, a graphics card on Windows, Wayland, OBS, nobody, deleted, and during a call](desktop-stream-went-states.png)
 
 - **At most three moments are named,** the longest ones, in the order in which they happened. The rest are one sentence.
-- **Without a reason** the page says that Null9 doesn't know why. It doesn't guess.
+- **Without numbers** about the picture, the page says why there are none: Wayland, OBS, or a graphics card that encodes it on Windows. It doesn't guess.
 - **Deleting** works at once, with "Undo" for 10 seconds.
 - **In streamer mode** the line stays away until streamer mode is off.
 
