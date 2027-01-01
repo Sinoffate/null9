@@ -439,11 +439,12 @@ pub fn name_of_kind(name: &str) -> Result<String> {
 }
 
 /// Starts a change that needs the caller's password. The account can't change until it is
-/// done.
+/// done, nor can the server that `purpose` names.
 async fn with_password(
     app: &App,
     caller: Caller,
     password: String,
+    purpose: Purpose,
 ) -> Result<Transaction<'static, Postgres>> {
     app.limits.password_change(caller.user_id)?;
     let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
@@ -457,6 +458,10 @@ async fn with_password(
         return Err(Error::Forbidden("That is not your password."));
     }
     let mut tx = app.db.begin().await?;
+    // Before the account, as everywhere, or two changes could wait for each other.
+    if let Some(server_id) = purpose.server() {
+        events::lock_server(&mut tx, server_id).await?;
+    }
     let unchanged: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM users WHERE id = $1 AND password_hash = $2 AND NOT being_deleted
          FOR NO KEY UPDATE",
@@ -477,7 +482,7 @@ pub async fn with_proof(
     body: Change,
     purpose: Purpose,
 ) -> Result<(Transaction<'static, Postgres>, bool)> {
-    let mut tx = with_password(app, caller, body.password).await?;
+    let mut tx = with_password(app, caller, body.password, purpose).await?;
     if !is_on(&mut tx, caller.user_id).await? {
         return Ok((tx, false));
     }

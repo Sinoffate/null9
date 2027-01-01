@@ -1553,13 +1553,17 @@ void main() {
   test('deletes an account, and hands over or deletes a server', () async {
     answer = (request, _) => reply(request, 204);
     await api.deleteAccount('long enough');
-    await api.handOver('s1', 'u2');
+    await api.handOver('s1', 'u2', 'long enough', proof: const CodeProof('1'));
     await api.deleteServer('s1');
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
         ('POST', '/api/v1/me/delete', '{password: long enough}'),
-        ('PUT', '/api/v1/servers/s1/owner', '{user_id: u2}'),
+        (
+          'PUT',
+          '/api/v1/servers/s1/owner',
+          '{user_id: u2, password: long enough, code: 1}',
+        ),
         ('DELETE', '/api/v1/servers/s1', 'null'),
       ],
     );

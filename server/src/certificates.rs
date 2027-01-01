@@ -89,6 +89,8 @@ fn message(
         Purpose::Update(_) => 4,
         Purpose::StartOver(_) => 5,
         Purpose::TakeOver => 6,
+        // 7 and 8 are taken by the host's own login service.
+        Purpose::GiveServer { .. } => 9,
     };
     let length = u16::try_from(host.len()).map_err(|_| NOT_SET_UP)?;
     Ok([

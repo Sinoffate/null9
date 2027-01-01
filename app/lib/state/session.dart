@@ -34,6 +34,7 @@ import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_words.dart';
 import '../tournaments/tournaments.dart';
+import '../two_factor/models.dart' show Proof;
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -2081,8 +2082,13 @@ class Session extends ChangeNotifier {
     return others..sort((a, b) => name(a).compareTo(name(b)));
   }
 
-  Future<void> handOver(String serverId, String userId) async {
-    await api.handOver(serverId, userId);
+  Future<void> handOver(
+    String serverId,
+    String userId,
+    String password, {
+    Proof? proof,
+  }) async {
+    await api.handOver(serverId, userId, password, proof: proof);
     if (!_isDisposed) await _load(serverId);
   }
 

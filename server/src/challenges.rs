@@ -32,6 +32,21 @@ pub enum Purpose {
     StartOver(Uuid),
     /// Letting a spare server take over. It has no sessions of its own.
     TakeOver,
+    /// Giving a server to someone else, from this session.
+    GiveServer {
+        session_id: Uuid,
+        server_id: Uuid,
+    },
+}
+
+impl Purpose {
+    /// The server that this changes.
+    pub fn server(self) -> Option<Uuid> {
+        match self {
+            Self::GiveServer { server_id, .. } => Some(server_id),
+            _ => None,
+        }
+    }
 }
 
 struct Waiting<T> {

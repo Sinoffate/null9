@@ -786,7 +786,7 @@ async fn an_owner_and_the_last_administrator_cannot_go(db: PgPool) {
     assert!(text(&refused["error"]["message"]).contains("you own"), "{refused}");
     ann.get(&format!("/servers/{id}")).await.ok(200);
 
-    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(204);
+    ann.give_server(&id, &bob.id).await.ok(204);
     delete(&ann).await;
     assert_eq!(bob.get(&format!("/servers/{id}")).await.ok(200)["owner_id"], json!(bob.id));
 }

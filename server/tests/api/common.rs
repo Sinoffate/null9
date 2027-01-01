@@ -335,6 +335,12 @@ impl Client {
         (text(&server["id"]), text(&server["channels"][0]["id"]))
     }
 
+    /// For an account without a second step.
+    pub async fn give_server(&self, server: &str, to: &str) -> Reply {
+        let body = json!({ "user_id": to, "password": PASSWORD });
+        self.put(&format!("/servers/{server}/owner"), body).await
+    }
+
     /// The id of the voice channel that a new server starts with.
     pub async fn voice_channel(&self, server: &str) -> String {
         let details = self.get(&format!("/servers/{server}")).await.ok(200);
