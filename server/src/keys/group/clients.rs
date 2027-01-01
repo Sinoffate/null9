@@ -176,6 +176,25 @@ impl App {
         self.group = Some(staged.into_group(&self.provider).unwrap());
     }
 
+    /// A message to everyone in the group.
+    pub fn seal(&mut self, text: &[u8]) -> Vec<u8> {
+        let group = self.group.as_mut().unwrap();
+        bytes(&group.create_message(&self.provider, &self.signer, text).unwrap())
+    }
+
+    /// `None` if this device can't read it.
+    pub fn open(&mut self, message: &[u8]) -> Option<Vec<u8>> {
+        let MlsMessageBodyIn::PrivateMessage(message) = read(message) else {
+            panic!("not a sealed message");
+        };
+        let message = ProtocolMessage::PrivateMessage(message);
+        let opened = self.group.as_mut().unwrap().process_message(&self.provider, message).ok()?;
+        match opened.into_content() {
+            ProcessedMessageContent::ApplicationMessage(text) => Some(text.into_bytes()),
+            _ => panic!("not a message"),
+        }
+    }
+
     pub fn tag(&self) -> Vec<u8> {
         self.group.as_ref().unwrap().confirmation_tag().tls_serialize_detached().unwrap()
     }

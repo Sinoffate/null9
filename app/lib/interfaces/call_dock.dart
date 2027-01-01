@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../quick_switcher/call_spots.dart';
 import '../screens/call_bar.dart';
+import '../screens/closed_sign.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import 'interface_host.dart';
@@ -173,7 +174,9 @@ class CallDock extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20),
       ),
       onPressed: onTap,
-      icon: Icon(icon, size: 20),
+      icon: isTaken
+          ? TakenIcon(icon, size: 20, colour: palette.listDanger)
+          : Icon(icon, size: 20),
       label: Text(
         isLeave && text == 'Leave' ? leaveWord : text,
         semanticsLabel: label,

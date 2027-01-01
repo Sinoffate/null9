@@ -16,7 +16,7 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::File,
-    free_times,
+    free_times, incidents,
     log::{self, Entry},
     messages::{self, Message},
     overrides::{self, Place},
@@ -602,6 +602,7 @@ pub(super) async fn bring_back(
         let own: Vec<Uuid> = files.into_iter().filter(|(_, own)| *own).map(|(id, _)| id).collect();
         store.bring_back(db, &own).await?;
     }
+    incidents::message_changed(db, server_id, message_id).await?;
     let event = Event::MessageUpdated { channel: channel_id, message: message_id };
     events::emit(db, server_id, event).await?;
     Ok(())

@@ -74,6 +74,7 @@ permissions! {
     TURN_OFF_BANNERS = 53, "turn_off_banners";
     INVITE_GUESTS = 56, "invite_guests";
     LOCK_DOWN = 57, "lock_down";
+    OPEN_INCIDENTS = 58, "open_incidents";
 }
 
 impl Permissions {
@@ -202,6 +203,12 @@ impl Permissions {
             | Self::CHANGE_CHANNEL_SOUND.0,
     );
 
+    /// What nobody has in a channel that is closed for writing, not even the owner. Taking
+    /// something away takes none of these.
+    pub const CHANGING: Self = Self(
+        Self::SEND_MESSAGES.0 | Self::ATTACH_FILES.0 | Self::ADD_REACTIONS.0 | Self::PIN_MESSAGES.0,
+    );
+
     /// What a lockdown can leave to moderators.
     pub const WRITING: Self = Self(Self::SEND_MESSAGES.0 | Self::ATTACH_FILES.0);
 
@@ -290,7 +297,8 @@ impl Rules {
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::OPEN_INCIDENTS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -366,7 +374,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 55);
+        assert_eq!(Permissions::ALL.each().count(), 56);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -378,7 +386,8 @@ mod tests {
         let nobody = Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::OPEN_INCIDENTS;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

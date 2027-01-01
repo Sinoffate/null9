@@ -33,6 +33,9 @@ class LineWriter {
     _follow();
   }
 
+  /// What was begun in the channel on screen before a command stood in place of it.
+  String get begun => isCommand(text.text) ? _timeline?.draft ?? '' : '';
+
   void _follow() {
     final next = _isChannelShown ? _session.timeline : null;
     if (identical(next, _timeline)) return;

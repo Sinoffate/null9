@@ -20,6 +20,7 @@ import '../files/line_link.dart' show countText;
 import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
+import '../short_commands/short_command_window.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../state/slow_wait.dart';
@@ -157,6 +158,7 @@ class _TimelineViewState extends State<TimelineView>
       _session.showsForms,
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
+      _session.shortCommands == null,
     );
   }
 
@@ -497,6 +499,22 @@ class _TimelineViewState extends State<TimelineView>
           ?.of(message.id)) {
         final task? when _session.hasTasks(widget.channel) =>
           () => TasksScope.of(context)?.call(widget.channel, taskId: task.id),
+        _ => null,
+      },
+      onSaveCommand: switch (_session.shortCommands) {
+        final commands?
+            when isMine &&
+                message.body.trim().isNotEmpty &&
+                message.poll == null &&
+                message.freeTimes == null &&
+                message.form == null =>
+          () => unawaited(
+            editShortCommand(
+              context,
+              commands,
+              text: readMentions(message.body, _session.usernameOf),
+            ),
+          ),
         _ => null,
       },
       onDelete: isMine || widget.channel.may('manage_messages')
@@ -1051,18 +1069,21 @@ bool sendWritten(
 /// How many characters [text] is over the server's limit.
 int tooLong(String text) => text.runes.length - _longest;
 
-/// Offers names in [child] where there are people to mention.
+/// Offers names in [child] where there are people to mention, and short commands in a message
+/// box.
 Widget _mentioning({
   required Session session,
   required String? channelId,
   required TextEditingController controller,
+  bool isMessageBox = false,
   required Widget child,
-}) => channelId == null
+}) => channelId == null && !isMessageBox
     ? child
     : MentionPicker(
         session: session,
         channelId: channelId,
         controller: controller,
+        hasShortCommands: isMessageBox,
         child: child,
       );
 
@@ -1198,6 +1219,7 @@ class Composer extends StatelessWidget {
                 session: session,
                 channelId: channelId,
                 controller: controller,
+                isMessageBox: true,
                 child: RestingCursor(
                   controller: controller,
                   focusNode: focusNode,
