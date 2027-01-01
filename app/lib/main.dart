@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:speech/speech.dart';
 
 import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
@@ -19,17 +20,24 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'direct/direct_storage.dart';
+import 'headset/headset_buttons.dart';
+import 'headset/headset_system.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
+import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'plex/plex_account.dart';
+import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
+import 'screens/title_bar.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/own_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
@@ -42,9 +50,11 @@ import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
+import 'theme/reading.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
+import 'ui/window_frame.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
@@ -55,6 +65,7 @@ Future<void> main(List<String> arguments) async {
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
     for (final (name, file) in [
+      (Reading.font, 'OFL-OpenDyslexic'),
       ('Atkinson Hyperlegible Next', 'OFL-AtkinsonHyperlegibleNext'),
       ('Atkinson Hyperlegible Mono', 'OFL-AtkinsonHyperlegibleMono'),
     ]) {
@@ -70,6 +81,11 @@ Future<void> main(List<String> arguments) async {
   settings.isTestVersion = (await loadPatchNotes()).first.version.isTest;
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
+  final frame = WindowFrame.forThisSystem();
+  await frame?.follow(
+    settings,
+    borderOf: () => frameColour(appPalette(settings)),
+  );
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
     nameOf: (id) => switch (HotkeyUse.fromId(id)) {
@@ -106,6 +122,8 @@ Future<void> main(List<String> arguments) async {
   final sounds = CallSounds(
     voice: voice,
     player: tones,
+    headsetPlayer:
+        tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -128,6 +146,7 @@ Future<void> main(List<String> arguments) async {
           save: (choices) => saveHotkeys(settings, choices),
           choices: loadHotkeys(settings),
         );
+  final messages = DirectStorage(SystemSecret.messageKeys(settings));
   final plex = PlexAccount(
     settings: settings,
     store: SystemSecret.plex(settings),
@@ -141,6 +160,8 @@ Future<void> main(List<String> arguments) async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    makeDirect: messages.open,
+    eraseDirect: messages.erase,
     soundPlayer: soundPlayer,
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
@@ -156,6 +177,15 @@ Future<void> main(List<String> arguments) async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    headset: switch (HeadsetSystem.forThisSystem()) {
+      null => null,
+      final system => HeadsetButtons(
+        calls: calls,
+        system: system,
+        settings: settings,
+        withSign: sounds.withHeadsetSign,
+      ),
+    },
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
@@ -177,6 +207,11 @@ Future<void> main(List<String> arguments) async {
     device: settings,
     system: phone ?? desktopNotices(),
     phone: phone,
+    readAloud: ReadAloud(
+      app: app,
+      maker: SpeechMaker.forThisSystem(),
+      player: SoundPlayer.forJoinSounds(),
+    ),
   );
   runApp(
     Null9(
@@ -186,6 +221,7 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      frame: frame,
     ),
   );
   unawaited(updates.start());

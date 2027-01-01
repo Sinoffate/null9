@@ -15,7 +15,9 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, present},
     log::Entry,
+    move_in::MoveIn,
     permissions::Permissions,
+    reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -43,6 +45,9 @@ pub struct Server {
     camera_limits: CameraLimits,
     /// Where members ask for films and series, or null.
     seerr_address: Option<String>,
+    /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
+    /// no roles that are held in one place.
+    temporary_role_id: Option<Uuid>,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -112,15 +117,39 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Older servers know no tournaments.
+    has_tournaments: bool,
+    /// The same, for events that people plan.
+    has_events: bool,
+    /// The same, for streams that people plan.
+    has_stream_plans: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// The same for polls.
+    has_polls: bool,
+    /// The same for forms of a channel.
+    has_forms: bool,
+    /// The same for messages that ask when people are free.
+    has_free_times: bool,
+    /// The same, for tasks.
+    has_tasks: bool,
+    /// The same, for messages that are marked as decisions.
+    has_decisions: bool,
+    /// Whether this server rolls dice, in calls and in messages.
+    has_dice: bool,
+    /// The same for counters.
+    has_counters: bool,
+    /// The same for who picks next.
+    has_picks: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
 
 #[derive(Deserialize)]
-pub struct Name {
+pub struct Create {
     name: String,
+    /// What it starts with instead of the first two channels.
+    move_in: Option<MoveIn>,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +167,9 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     seerr_address: Option<Option<String>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    temporary_role_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -149,7 +181,8 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
+             s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -162,9 +195,13 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
 pub async fn create(
     app: State,
     caller: Caller,
-    Json(body): Json<Name>,
+    Json(body): Json<Create>,
 ) -> Result<(StatusCode, Json<Details>)> {
     let name = text::name("The server name", &body.name, 60)?;
+    if body.move_in.is_some() {
+        app.limits.move_in(caller.user_id)?;
+    }
+    let move_in = body.move_in.map(MoveIn::check).transpose()?;
     let mut tx = app.db.begin().await?;
     // Waits if the account is being deleted at this moment.
     let is_admin: bool =
@@ -191,8 +228,14 @@ pub async fn create(
         .execute(&mut *tx)
         .await?;
     events::wake_user(&mut tx, caller.user_id).await?;
-    channels::insert_first(&mut tx, id).await?;
     Entry::new("server_created").add_by(&mut tx, id, Some(caller.user_id)).await?;
+    match move_in {
+        Some(wanted) => {
+            let access = Access::load(&mut tx, id, caller.user_id).await?;
+            wanted.make(&mut tx, access).await?;
+        }
+        None => channels::insert_first(&mut tx, id).await?,
+    }
     tx.commit().await?;
     let details = details(&app, caller.user_id, id).await?;
     Ok((StatusCode::CREATED, Json(details)))
@@ -209,7 +252,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
+             s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -239,7 +283,18 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_tournaments: true,
+        has_events: true,
+        has_stream_plans: true,
         has_pins: true,
+        has_polls: true,
+        has_forms: true,
+        has_free_times: true,
+        has_tasks: true,
+        has_decisions: true,
+        has_dice: true,
+        has_counters: true,
+        has_picks: true,
         away,
     })
 }
@@ -288,11 +343,18 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_temporary_role: Option<Uuid> =
+        sqlx::query_scalar("SELECT temporary_role_id FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let new_temporary_role = body.temporary_role_id.filter(|role| *role != old_temporary_role);
     let recording = body.recording_allowed.unwrap_or(old_recording);
 
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        || new_temporary_role.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
     }
@@ -314,6 +376,10 @@ pub async fn update(
         | Permissions::SWITCH_RECORDING
         | Permissions::SET_AWAY_CHANNEL;
     require_changes(access.server, needed, any)?;
+    // From then on it is given to people, so choosing it takes the same as giving it.
+    if let Some(Some(role_id)) = new_temporary_role {
+        roles::require_giving(&mut tx, &access, role_id).await?;
+    }
 
     let mut entry = Entry::new("server_updated")
         .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
@@ -364,6 +430,14 @@ pub async fn update(
             .execute(&mut *tx)
             .await?;
     }
+    if let Some(role_id) = new_temporary_role {
+        entry = entry.change("temporary_role_id", old_temporary_role, role_id);
+        sqlx::query("UPDATE servers SET temporary_role_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(role_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     entry.add_if_changed(&mut tx, &access).await?;
     if let Some(away) = body.away {
         away::change(&mut tx, &access, away).await?;
@@ -377,6 +451,7 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
     tx.commit().await?;
@@ -413,6 +488,7 @@ pub async fn set_owner(
         .bind(new_owner)
         .execute(&mut *db)
         .await?;
+    reports::owner_changed(db, id, new_owner).await?;
     Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
     events::emit(db, id, Event::ServerUpdated).await?;
     events::emit(db, id, Event::AccessChanged).await?;

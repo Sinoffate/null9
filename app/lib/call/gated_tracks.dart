@@ -2,6 +2,7 @@
 // the kit that it keeps for itself.
 // ignore_for_file: invalid_use_of_internal_member
 
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -12,6 +13,7 @@ import 'package:soundboard/soundboard.dart';
 import 'loudness.dart';
 import 'microphone_use.dart';
 import 'own_loop.dart';
+import 'phone_screen.dart';
 import 'share_sound.dart';
 import 'steady_recording.dart';
 
@@ -441,16 +443,19 @@ class GatedScreen extends LocalVideoTrack with _Gated {
     rtc.MediaStream stream,
     rtc.MediaStreamTrack track,
     ScreenShareCaptureOptions options,
-    this.isAllowed,
-  ) : super(TrackSource.screenShareVideo, stream, track, options) {
+    this.isAllowed, [
+    this._phone,
+  ]) : super(TrackSource.screenShareVideo, stream, track, options) {
     track.enabled = false;
   }
 
-  /// Starts capturing. It carries a blank picture until [isAllowed] is true.
-  static Future<GatedScreen> open(
+  /// Starts capturing. It carries a blank picture until [isAllowed] is true. Null if a
+  /// phone asked the person, and they don't want to.
+  static Future<GatedScreen?> open(
     ScreenShareCaptureOptions options,
     bool Function() isAllowed,
   ) async {
+    if (Platform.isAndroid) return openOnPhone(options, isAllowed);
     final stream = await LocalTrack.createStream(options);
     return GatedScreen(
       stream,
@@ -458,6 +463,28 @@ class GatedScreen extends LocalVideoTrack with _Gated {
       options,
       isAllowed,
     );
+  }
+
+  /// The same on a phone.
+  static Future<GatedScreen?> openOnPhone(
+    ScreenShareCaptureOptions options,
+    bool Function() isAllowed,
+  ) async {
+    final phone = await PhoneScreen.open();
+    if (phone == null) return null;
+    return GatedScreen(phone.stream, phone.track, options, isAllowed, phone);
+  }
+
+  final PhoneScreen? _phone;
+
+  /// Completes if a phone ends it by itself. Then this still has to be stopped.
+  Future<ScreenEnd>? get endedByPhone => _phone?.ended;
+
+  @override
+  Future<bool> stop() async {
+    final stopping = super.stop();
+    await _phone?.stop();
+    return stopping;
   }
 
   /// Runs [unpublish], and keeps capturing. The kit lets go of a track together with its

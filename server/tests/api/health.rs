@@ -1,4 +1,5 @@
 use std::{
+    env, fs,
     process::Command,
     sync::{
         Arc,
@@ -11,6 +12,7 @@ use null9_server::health::Machine;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::time;
+use uuid::Uuid;
 
 use crate::common::{Client, TestServer, machine_with};
 
@@ -42,8 +44,8 @@ async fn warned_before(db: &PgPool) -> Value {
 
 #[sqlx::test]
 async fn only_people_who_run_the_machine_see_how_it_does(db: PgPool) {
-    let disk = std::env::temp_dir();
-    let machine = Machine::real(Some(disk.clone()), Some(disk.clone()), None);
+    let disk = env::temp_dir();
+    let machine = Machine::real(Some(disk.clone()), Some(disk.clone()), None, None);
     let server = TestServer::start_on(db, machine).await;
     let ann = server.admin("ann").await;
     let (id, _) = ann.create_server().await;
@@ -88,7 +90,10 @@ async fn the_numbers_are_kept_for_seven_days(db: PgPool) {
 #[sqlx::test]
 async fn a_warning_reaches_every_device_of_the_host_and_nobody_else(db: PgPool) {
     let warnings = warned_before(&db).await;
-    let server = TestServer::start(db).await;
+    // This machine can't tell its memory. Looked at as often as usual in tests, that would end
+    // the warning after half a second.
+    let machine = Machine { every: Duration::from_secs(60), ..machine_with(|| 50) };
+    let server = TestServer::start_on(db, machine).await;
     let ann = server.admin("ann").await;
     let (id, _) = ann.create_server().await;
     let ben = server.join(&ann, &id, "ben").await;
@@ -153,4 +158,47 @@ async fn a_disk_that_fills_up_is_told_at_once_and_only_once(db: PgPool) {
     free.store(10, Relaxed);
     let again = live.next_of("health").await["warnings"].take();
     assert_ne!(again[0]["id"], told[0]["id"]);
+}
+
+#[sqlx::test]
+async fn the_host_hears_of_a_backup_that_failed(db: PgPool) {
+    let dir = env::temp_dir().join(format!("null9-backups-{}", Uuid::now_v7()));
+    fs::create_dir(&dir).unwrap();
+    let every = Duration::from_millis(50);
+    let machine = Machine { every, ..Machine::real(None, None, Some(dir.clone()), None) };
+    let server = TestServer::start_on(db, machine).await;
+    let ann = server.admin("ann").await;
+    // Until someone turns them on.
+    assert!(health(&ann).await["backups"].is_null());
+    let mut live = ann.live(json!({})).await;
+    live.next_of("ready").await;
+
+    let now = time_now();
+    let write = |state: &str| {
+        // As backup.sh does, so that nobody reads half of it.
+        fs::write(dir.join("state.new"), state).unwrap();
+        fs::rename(dir.join("state.new"), dir.join("state")).unwrap();
+    };
+    write(&format!("backup_at={now}\nbackup_problem=space\ntest_problem=restore\n"));
+    fs::write(dir.join("on"), now.to_string()).unwrap();
+    let told = live.next_of("health").await["warnings"].take();
+    let told: Vec<_> =
+        told.as_array().unwrap().iter().map(|it| (&it["about"], &it["level"])).collect();
+    assert_eq!(told, [(&json!("backup"), &json!("watch")), (&json!("backup_test"), &json!("act"))]);
+    let shown = health(&ann).await["backups"].take();
+    assert_eq!((&shown["problem"], &shown["test_problem"]), (&json!("space"), &json!("restore")));
+    assert!(shown["last"].is_string());
+
+    write(&format!("backup_at={now}\nbackup_problem=\ntest_problem=\n"));
+    assert_eq!(live.next_of("health").await["warnings"], json!([]));
+    // Turned off.
+    fs::remove_file(dir.join("on")).unwrap();
+    time::sleep(Duration::from_millis(300)).await;
+    assert!(health(&ann).await["backups"].is_null());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn time_now() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.unwrap().as_secs()
 }

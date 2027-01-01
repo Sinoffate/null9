@@ -3,7 +3,7 @@
 //!
 //! Nothing here may name or count a channel that the person asking cannot see.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::{
     http::StatusCode,
@@ -20,9 +20,10 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     extract::{Json, Path, Query},
-    layers::{Layer, Layers},
-    overrides::{self, Override, Place},
+    layers::Layer,
+    overrides::{self, Place},
     permissions::Permissions,
+    place_roles::Settings,
     role_limits::{Limit, Limits},
     roles,
 };
@@ -92,7 +93,10 @@ pub async fn explain(
                 Reason::Muted => ("mute", vec![]),
                 Reason::CameraStopped => ("camera_stop", vec![]),
                 Reason::Removed => ("removal", vec![]),
+                Reason::Never(roles) => ("never", roles),
+                Reason::Always(roles) => ("always", roles),
                 Reason::Roles(roles) => ("roles", roles),
+                Reason::HeldHere(roles) => ("role_held_here", roles),
                 Reason::Override(layer) => {
                     let involved = overrides
                         .iter()
@@ -104,7 +108,8 @@ pub async fn explain(
                         .filter_map(|o| o.role_id);
                     let decided_by = match layer {
                         Layer::Everyone => "override_for_everyone",
-                        Layer::Roles => "override_for_roles",
+                        // Those say nothing in an override.
+                        Layer::Roles | Layer::HeldHere => "override_for_roles",
                         Layer::Person => "override_for_person",
                     };
                     (decided_by, involved.collect())
@@ -125,6 +130,9 @@ pub async fn explain(
 pub struct Whom {
     role_id: Option<Uuid>,
     user_id: Option<Uuid>,
+    /// With a role: as if someone held it only in this channel or group.
+    channel_id: Option<Uuid>,
+    group_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -150,10 +158,30 @@ pub async fn see_as(
     let mut tx = snapshot(&app).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     access.require(Permissions::EXPLAIN_ACCESS)?;
+    let place = match (whom.channel_id, whom.group_id) {
+        (None, None) => None,
+        (Some(id), None) => Some(Place::Channel(id)),
+        (None, Some(id)) => Some(Place::Group(id)),
+        _ => return invalid("Choose either a channel_id or a group_id."),
+    };
     let other = match (whom.role_id, whom.user_id) {
         (Some(id), None) => {
-            access.require_above(roles::find(&mut tx, server_id, id).await?.position)?;
-            Access::of_role(&mut tx, server_id, id).await?
+            let role = roles::find(&mut tx, server_id, id).await?;
+            access.require_above(role.position)?;
+            match place {
+                None => Access::of_role(&mut tx, server_id, id).await?,
+                Some(place) => {
+                    place.require_in(&mut tx, server_id).await?;
+                    access.require_in(place.id(), Permissions::VIEW_CHANNEL)?;
+                    if role.position == 0 {
+                        return invalid("Everyone already has that role.");
+                    }
+                    Access::of_role_in(&mut tx, server_id, place, id).await?
+                }
+            }
+        }
+        (None, Some(_)) if place.is_some() => {
+            return invalid("A channel_id or group_id goes with a role_id.");
         }
         (None, Some(id)) => {
             let person = Access::load(&mut tx, server_id, id).await?;
@@ -210,13 +238,13 @@ struct Person {
 }
 
 /// Saves a change that was made in `tx`, or for a trial run undoes it and says what it
-/// would have done. `before` and `after` are the overrides in force in that place.
+/// would have done. `before` and `after` are the settings in force in that place.
 pub async fn finish(
     mut tx: Transaction<'static, Postgres>,
     access: &Access,
     trial: Trial,
-    before: &[Override],
-    after: &[Override],
+    before: &Settings,
+    after: &Settings,
     place: Place,
 ) -> Result<Response> {
     if trial.dry_run || trial.expect.is_some() {
@@ -241,9 +269,12 @@ pub struct RoleTrial {
     pub dry_run: bool,
 }
 
-/// What a change to a role does for the people who have it, in the server as a whole.
+/// What a change to a role does for the people who have it, in the server as a whole and in
+/// the channels that the person asking can see.
 #[derive(Serialize)]
 pub struct RoleEffect {
+    /// Those that someone here could not see before.
+    opened_channels: Vec<Uuid>,
     people: Vec<RolePerson>,
     more_people: bool,
 }
@@ -251,6 +282,7 @@ pub struct RoleEffect {
 #[derive(Serialize)]
 struct RolePerson {
     user_id: Uuid,
+    /// In the server or in one of the channels.
     gained: Permissions,
     lost: Permissions,
     /// The limits that change, of those that count for this person.
@@ -261,23 +293,38 @@ struct RolePerson {
 /// Limits by their name, also those that are not set.
 type Changed = BTreeMap<&'static str, Option<i64>>;
 
-/// `before` and `after` are the same people. Leaves out those for whom nothing changes, and
+/// `before` and `after` are the same people, and `channels` are those to look at. Leaves out those for whom nothing changes, and
 /// timeouts, because the change will still be there when they end.
-pub fn role_effect(before: &HashMap<Uuid, Access>, after: &HashMap<Uuid, Access>) -> RoleEffect {
+pub fn role_effect(
+    before: &HashMap<Uuid, Access>,
+    after: &HashMap<Uuid, Access>,
+    channels: &[Uuid],
+) -> RoleEffect {
+    let mut opened = BTreeSet::new();
     let mut people: Vec<RolePerson> = before
         .iter()
         .filter_map(|(id, old)| {
             let new = after.get(id)?;
             let (had, has) = (old.lasting(), new.lasting());
+            let (mut gained, mut lost) = (has & !had, had & !has);
+            for &channel in channels {
+                let (had, has) = (old.lasting_in(channel), new.lasting_in(channel));
+                gained = gained | (has & !had);
+                lost = lost | (had & !has);
+                if (has & !had).contains(Permissions::VIEW_CHANNEL) {
+                    opened.insert(channel);
+                }
+            }
             let changed = |of: &Access| -> Changed {
                 let differ = |l: &&Limit| old.limits.get(**l) != new.limits.get(**l);
                 let changed = Limit::ALL.iter().filter(differ);
                 changed.map(|l| (l.name(), of.limits.get(*l))).collect()
             };
-            (had != has || old.limits != new.limits).then(|| RolePerson {
+            let differs = !(gained | lost).is_empty() || old.limits != new.limits;
+            differs.then(|| RolePerson {
                 user_id: *id,
-                gained: has & !had,
-                lost: had & !has,
+                gained,
+                lost,
                 old_limits: changed(old),
                 new_limits: changed(new),
             })
@@ -286,14 +333,14 @@ pub fn role_effect(before: &HashMap<Uuid, Access>, after: &HashMap<Uuid, Access>
     people.sort_by_key(|person| person.user_id);
     let more_people = people.len() > PEOPLE;
     people.truncate(PEOPLE);
-    RoleEffect { people, more_people }
+    RoleEffect { opened_channels: opened.into_iter().collect(), people, more_people }
 }
 
 async fn effect(
     db: &mut PgConnection,
     access: &Access,
-    before: &[Override],
-    after: &[Override],
+    before: &Settings,
+    after: &Settings,
     place: Place,
 ) -> Result<Effect> {
     let (channels, unchanged_channels) = match place {
@@ -323,13 +370,13 @@ async fn effect(
     Ok(Effect { channels, unchanged_channels, people, more_people, check })
 }
 
-/// Compares what each member may do under the two sets of overrides. Timeouts,
+/// Compares what each member may do under the two sets of settings. Timeouts,
 /// mutes and removals are left out, because the change will still be there when they end.
 async fn affected(
     db: &mut PgConnection,
     server_id: Uuid,
-    before: &[Override],
-    after: &[Override],
+    before: &Settings,
+    after: &Settings,
 ) -> Result<Vec<Person>> {
     let everyone = roles::everyone(db, server_id).await?;
     let people = members(db, server_id, everyone).await?.into_iter().filter_map(|member| {
@@ -347,10 +394,10 @@ pub async fn viewers(
 ) -> Result<Json<Vec<Uuid>>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    let overrides = overrides::in_force(&mut db, channel_id).await?;
+    let settings = Settings::of_channel(&mut db, channel_id).await?;
     let everyone = roles::everyone(&mut db, access.server_id).await?;
     let mut members = members(&mut db, access.server_id, everyone).await?;
-    members.retain(|m| m.under(&overrides, everyone).contains(Permissions::VIEW_CHANNEL));
+    members.retain(|m| m.under(&settings, everyone).contains(Permissions::VIEW_CHANNEL));
     Ok(Json(members.into_iter().map(|m| m.id).collect()))
 }
 
@@ -360,22 +407,26 @@ struct Member {
     id: Uuid,
     is_owner: bool,
     held: Permissions,
+    always: Permissions,
+    never: Permissions,
     role_ids: Vec<Uuid>,
 }
 
 impl Member {
-    /// What they may do where these overrides are in force. Leaves out timeouts, mutes and
+    /// What they may do where these settings are in force. Leaves out timeouts, mutes and
     /// removals, none of which hides a channel.
-    fn under(&self, overrides: &[Override], everyone: Uuid) -> Permissions {
-        let held = everywhere(self.is_owner, self.held);
+    fn under(&self, settings: &Settings, everyone: Uuid) -> Permissions {
+        let (held, mut layers) = everywhere(self.is_owner, self.held, self.always, self.never);
         if held == Permissions::ALL {
             return held;
         }
-        let mut layers = Layers::default();
-        for o in overrides {
+        for o in &settings.overrides {
             if let Some(layer) = o.layer(self.id, everyone, |id| self.role_ids.contains(&id)) {
                 layers.add(layer, o.allow, o.deny);
             }
+        }
+        for role in settings.roles.iter().filter(|role| role.user_id == self.id) {
+            layers.add_role(role.permissions, role.always, role.never);
         }
         layers.apply(held)
     }
@@ -384,7 +435,8 @@ impl Member {
 async fn members(db: &mut PgConnection, server_id: Uuid, everyone: Uuid) -> Result<Vec<Member>> {
     let members = sqlx::query_as(
         "SELECT m.user_id AS id, m.user_id = s.owner_id AS is_owner,
-             bit_or(r.permissions) AS held, array_agg(r.id) AS role_ids
+             bit_or(r.permissions) AS held, bit_or(r.always) AS always,
+             bit_or(r.never) AS never, array_agg(r.id) AS role_ids
          FROM servers s
          JOIN members m ON m.server_id = s.id
          CROSS JOIN LATERAL (

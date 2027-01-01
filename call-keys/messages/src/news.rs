@@ -7,6 +7,7 @@ use null9_call_keys::{
     direct::{Changes, Kind, WhyRemoved},
 };
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
@@ -97,6 +98,30 @@ pub struct News {
     pub until: Option<i64>,
 }
 
+/// Entries of a line that a device doesn't have, and says so.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct Hole {
+    pub first: u64,
+    pub last: u64,
+    /// `None` if the device was never there before.
+    pub since: Option<i64>,
+    pub until: i64,
+}
+
+impl Hole {
+    /// What is missing in both.
+    pub fn shared(&self, other: &Self) -> Option<Self> {
+        let begins = if self.first >= other.first { self } else { other };
+        let ends = if self.last <= other.last { self } else { other };
+        (begins.first <= ends.last).then_some(Self {
+            first: begins.first,
+            last: ends.last,
+            since: begins.since,
+            until: ends.until,
+        })
+    }
+}
+
 type Devices = Vec<(Uuid, Vec<u8>)>;
 
 fn users<'a>(devices: impl IntoIterator<Item = &'a (Uuid, Vec<u8>)>) -> BTreeSet<Uuid> {
@@ -147,6 +172,36 @@ impl Change<'_> {
         Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether this person left or was taken out, and nobody has added them since. Someone
+    /// whose devices only the server took out has not left. Someone who is back has, until the
+    /// person decides.
+    pub fn has_left(&self, id: Uuid, user: Uuid) -> Result<bool> {
+        if self.is_back(id, user)? {
+            return Ok(true);
+        }
+        if self.was_here(id, user)? {
+            return Ok(false);
+        }
+        let mut found = self.db.prepare_cached(
+            "SELECT kind, by_user, about FROM news
+             WHERE conversation = ?1 AND kind IN ('added', 'taken_out', 'left')
+             ORDER BY number DESC, seq DESC",
+        )?;
+        let mut all = found.query([id])?;
+        while let Some(row) = all.next()? {
+            let kind: String = row.get(0)?;
+            let by: Option<Uuid> = row.get(1)?;
+            let about: Vec<Uuid> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+            match NewsKind::read(&kind) {
+                Some(NewsKind::Left) if by == Some(user) => return Ok(true),
+                Some(NewsKind::TakenOut) if about.contains(&user) => return Ok(true),
+                Some(NewsKind::Added) if about.contains(&user) => return Ok(false),
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+
     /// Says what this device has not seen when it comes into a group.
     pub fn tell_entering(
         &self,
@@ -159,17 +214,53 @@ impl Change<'_> {
         if matches!(kind, Kind::Own(_)) {
             return Ok(());
         }
-        let Some(before) = before else {
-            if missed > 0 {
-                self.add_news(id, missed + 1, now, NewsKind::NoOlder, None, &[], None)?;
-            }
-            return Ok(());
+        let hole = match before {
+            Some(before) => Hole {
+                first: before.number.max(before.copied_to) + 1,
+                last: missed,
+                since: Some(before.seen_at.unwrap_or(now)),
+                until: now,
+            },
+            None => Hole { first: 1, last: missed, since: None, until: now },
         };
-        if missed > before.number {
-            let since = before.seen_at.unwrap_or(now);
-            self.add_news(id, missed + 1, since, NewsKind::Gap, None, &[], Some(now))?;
+        self.add_hole(id, &hole)
+    }
+
+    /// Says that this device doesn't have some entries, unless there are none.
+    pub fn add_hole(&self, id: Uuid, hole: &Hole) -> Result<()> {
+        let Hole { first, last, since, until } = *hole;
+        if first > last {
+            return Ok(());
         }
+        let (kind, at, until) = match since {
+            Some(since) => (NewsKind::Gap, since, Some(until)),
+            None => (NewsKind::NoOlder, until, None),
+        };
+        self.db.execute(
+            "INSERT INTO news (conversation, number, at, kind, until, first)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, last + 1, at, kind.text(), until, first],
+        )?;
         Ok(())
+    }
+
+    /// Everything that this device says it doesn't have.
+    pub fn holes(&self, id: Uuid) -> Result<Vec<Hole>> {
+        let mut found = self.db.prepare_cached(
+            "SELECT first, number, at, until FROM news
+             WHERE conversation = ?1 AND first IS NOT NULL ORDER BY number",
+        )?;
+        let all = found.query_map([id], |row| {
+            let (behind, at, until): (u64, i64, Option<i64>) =
+                (row.get(1)?, row.get(2)?, row.get(3)?);
+            Ok(Hole {
+                first: row.get(0)?,
+                last: behind.saturating_sub(1),
+                since: until.map(|_| at),
+                until: until.unwrap_or(at),
+            })
+        })?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Says what a commit changed for the people here. `before` is who was here until then.

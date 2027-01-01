@@ -26,12 +26,13 @@ use crate::{
     auth::Caller,
     direct::{self, News},
     error::Result,
-    events::{Personal, Wake},
+    events::{self, Personal, Wake},
     extract::Query,
     health::{self, Warning},
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
+    planned, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -48,6 +49,9 @@ const LARGEST_MESSAGE: usize = 1024;
 pub struct Pace {
     /// How often to check that the phone is still there.
     ping_seconds: Option<u64>,
+    /// Whether the app knows what to do with a stream.
+    #[serde(default)]
+    streams: bool,
 }
 
 impl Pace {
@@ -57,15 +61,25 @@ impl Pace {
 }
 
 /// What the phone is told: everything to show now, in place of what it had before.
-#[derive(Serialize)]
-struct Notices<'a> {
-    notices: &'a [Notice],
+#[derive(Default, PartialEq, Serialize)]
+struct Notices {
+    notices: Vec<Notice>,
     /// Private messages, by the name of their author alone. This server has no text.
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    direct: &'a [direct::Notice],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    direct: Vec<direct::Notice>,
+    /// About events that the person comes to. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    events: Vec<planned::Notice>,
+    /// Tasks that others gave the person. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tasks: Vec<tasks::Notice>,
     /// Only for people who run this machine.
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    warnings: &'a [Warning],
+    #[serde(skip_serializing_if = "none")]
+    warnings: Arc<Vec<Warning>>,
+}
+
+fn none(warnings: &Arc<Vec<Warning>>) -> bool {
+    warnings.is_empty()
 }
 
 /// Goes out with every ping.
@@ -88,6 +102,9 @@ struct Notice {
     /// Display names of the people it mentions.
     #[sqlx(json)]
     names: HashMap<Uuid, String>,
+    /// A stream that the person was told of, and that still runs. Its title is the text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_stream: bool,
 }
 
 pub async fn connect(
@@ -99,12 +116,11 @@ pub async fn connect(
     let app = app.0;
     // Counted apart: a phone in a pocket does not make its owner online.
     let slot = app.phones.open(caller.user_id)?;
-    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
-        run(app, caller, pace.ping_every(), socket)
-    })
+    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| run(app, caller, pace, socket))
 }
 
-async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
+async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
+    let ping_every = pace.ping_every();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -112,18 +128,16 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
         app,
+        streams: pace.streams,
         settings: Settings::default(),
         cursors: HashMap::new(),
-        shown: Vec::new(),
-        shown_direct: Vec::new(),
-        warnings: Arc::default(),
+        shown: Notices::default(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
-        (phone.shown, phone.shown_direct) = phone.notices().await?;
-        phone.warnings = phone.wanted_warnings().await?;
-        phone.show().await?;
+        phone.shown = phone.find().await?;
+        phone.wire.send(&phone.shown).await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
@@ -135,6 +149,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
+                    Ok(Wake::Counters(..) | Wake::Picks(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
@@ -192,12 +207,11 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
 struct Phone {
     app: App,
     wire: Wire,
+    streams: bool,
     settings: Settings,
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
-    shown: Vec<Notice>,
-    shown_direct: Vec<direct::Notice>,
-    warnings: Arc<Vec<Warning>>,
+    shown: Notices,
 }
 
 impl Phone {
@@ -228,11 +242,21 @@ impl Phone {
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
             || !batch.only_messages_up_to(newest)
+            || batch.rows.iter().any(|row| {
+                row.kind == events::TASK_CHANGED
+                    && row.subject_id.is_some_and(|id| self.shows_task(id))
+            })
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 
+    fn shows_task(&self, id: Uuid) -> bool {
+        self.shown.tasks.iter().any(|notice| notice.task_id == id)
+    }
+
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.iter().any(|notice| notice.message_id == message.id) {
+        if self.shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || self.shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+        {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -253,23 +277,38 @@ impl Phone {
     async fn changes(&mut self, change: Personal) -> Result<bool, End> {
         Ok(match change {
             Personal::ChannelRead { channel_id, .. } => {
-                self.shown.iter().any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
+                let shown = &self.shown;
+                shown
+                    .notices
+                    .iter()
+                    .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
+                    || shown.events.iter().any(|n| n.is_of_stream_in(channel_id))
             }
             Personal::ThreadRead { root_id, .. } => {
-                self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
+                self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } => true,
+            Personal::ThreadFollowed { .. } | Personal::EventNews | Personal::TaskGiven { .. } => {
+                true
+            }
+            Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
             | Personal::CallCameraStopped { .. }
             | Personal::CallCameraAllowed { .. }
             | Personal::CallRemoved { .. }
+            | Personal::HandLowered { .. }
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::ReportsChanged { .. }
+            | Personal::ReportHandled { .. }
+            | Personal::MatchReady { .. }
+            | Personal::EventReminderChanged { .. }
+            | Personal::EventNotice { .. }
             | Personal::BadgesChanged { .. } => false,
+            Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true
@@ -279,13 +318,12 @@ impl Phone {
 
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
-        let (notices, direct) = self.notices().await?;
-        let warnings = self.wanted_warnings().await?;
-        if notices == self.shown && direct == self.shown_direct && warnings == self.warnings {
-            return Ok(());
+        let found = self.find().await?;
+        if found != self.shown {
+            self.shown = found;
+            self.wire.send(&self.shown).await?;
         }
-        (self.shown, self.shown_direct, self.warnings) = (notices, direct, warnings);
-        self.show().await
+        Ok(())
     }
 
     async fn wanted_warnings(&self) -> Result<Arc<Vec<Warning>>, End> {
@@ -295,22 +333,26 @@ impl Phone {
         Ok(health::warnings_for(&self.app, self.wire.caller.user_id).await?)
     }
 
-    async fn show(&mut self) -> Result<(), End> {
-        let all =
-            Notices { notices: &self.shown, direct: &self.shown_direct, warnings: &self.warnings };
-        self.wire.send(&all).await
-    }
-
-    async fn notices(&self) -> Result<(Vec<Notice>, Vec<direct::Notice>), End> {
+    async fn find(&self) -> Result<Notices, End> {
+        let user_id = self.wire.caller.user_id;
+        let warnings = self.wanted_warnings().await?;
         let mut db = self.app.db.acquire().await?;
-        let notices = find(&mut db, self.wire.caller.user_id).await?;
-        Ok((notices, direct::notices(&mut db, self.wire.caller).await?))
+        Ok(Notices {
+            warnings,
+            notices: find(&mut db, user_id, self.streams).await?,
+            direct: direct::notices(&mut db, self.wire.caller).await?,
+            tasks: tasks::notices(&mut db, user_id).await?,
+            events: match self.settings.silences() {
+                true => vec![],
+                false => planned::notices(&mut db, user_id, None).await?,
+            },
+        })
     }
 }
 
 /// What a person should be notified about now: unread, from the last day, wanted, and
 /// in channels that they can see at this moment. The newest is first.
-async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
+async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec<Notice>> {
     let mut notices: Vec<Notice> = sqlx::query_as(
         "WITH wanted AS (
              SELECT s.id AS server_id, s.name AS server_name, c.id AS channel_id,
@@ -331,7 +373,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
                      AND msg.author_id <> $1
                  ORDER BY msg.seq DESC LIMIT 1) found
-             -- What a voice channel holds outside of threads are streams, which tell nobody.
+             -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
              UNION ALL
              SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
@@ -349,19 +391,30 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
                      AND msg.deleted_at IS NULL AND msg.author_id <> $1
                  ORDER BY msg.seq DESC LIMIT 1) found
-             WHERE f.user_id = $1)
+             WHERE f.user_id = $1
+             UNION ALL
+             SELECT w.*, msg.id FROM stream_follows f
+             JOIN streams st ON st.message_id = f.told_of AND st.ended_at IS NULL
+             JOIN messages msg ON msg.id = st.message_id
+             JOIN wanted w ON w.channel_id = st.channel_id AND msg.seq > w.read_seq
+             WHERE $2 AND f.follower_id = $1 AND NOT EXISTS (
+                 SELECT FROM whisper_blocks b
+                 WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
+                     OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
              w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
              left(msg.body, 500) AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
-              WHERE x.message_id = msg.id) AS names
+              WHERE x.message_id = msg.id) AS names,
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
          FROM newest w JOIN messages msg ON msg.id = w.id
          JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )
     .bind(user_id)
+    .bind(streams)
     .fetch_all(&mut *db)
     .await?;
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Where the window stands. Without [takesKeys], a press on it leaves the keyboard with the
@@ -17,20 +18,31 @@ typedef EdgePlace = ({
 abstract final class EdgeWindow {
   static const _channel = MethodChannel('null9/window');
 
+  /// Whether the window is such a bar now.
+  static ValueListenable<bool> get isOn => _isOn;
+  static final _isOn = ValueNotifier(false);
+
   /// Answers false, and changes nothing, where the desktop does not let apps place their
   /// windows.
-  static Future<bool> place(EdgePlace place) async =>
-      await _ask('setEdge', {
-        'isLeft': place.isLeft,
-        'width': place.width.round(),
-        'takesKeys': place.takesKeys,
-        'barWidth': place.barWidth.round(),
-        'panelHeight': place.panelHeight?.ceil() ?? 0,
-      }) ==
-      true;
+  static Future<bool> place(EdgePlace place) async {
+    final isPlaced =
+        await _ask('setEdge', {
+          'isLeft': place.isLeft,
+          'width': place.width.round(),
+          'takesKeys': place.takesKeys,
+          'barWidth': place.barWidth.round(),
+          'panelHeight': place.panelHeight?.ceil() ?? 0,
+        }) ==
+        true;
+    if (isPlaced) _isOn.value = true;
+    return isPlaced;
+  }
 
   /// Puts the window back where it was.
-  static Future<void> end() => _ask('endEdge');
+  static Future<void> end() async {
+    await _ask('endEdge');
+    _isOn.value = false;
+  }
 
   static Future<Object?> _ask(String method, [Object? about]) async {
     try {

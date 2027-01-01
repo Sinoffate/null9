@@ -38,6 +38,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
@@ -1319,12 +1320,18 @@ void main() {
       expect(find.text('Your voice is distorted'), findsOneWidget);
     });
 
-    for (final scale in [1.0, 2.0]) {
-      testWidgets('say on a phone what is wrong, text times $scale', (
+    for (final (scale, space) in [
+      (1.0, TextSpace.normal),
+      (2.0, TextSpace.normal),
+      (1.0, TextSpace.widest),
+      (2.0, TextSpace.widest),
+    ]) {
+      testWidgets('say on a phone what is wrong, $scale, ${space.name}', (
         tester,
       ) async {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        settings.reading = Reading(space: space, isWholeApp: true);
         await open(tester, size: _phone);
         await join(tester);
         calls.findTrouble(MicrophoneTrouble.tooQuiet);
@@ -4399,7 +4406,7 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
       final last = find.text('Paste a theme');
-      for (var n = 0; n < 20 && last.evaluate().isEmpty; n++) {
+      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
