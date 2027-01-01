@@ -66,7 +66,8 @@ It is built only if its trial works. The [rules for cameras](social-screens.md#t
 - **The choice is called "Behind you",** because "background" already means the picture behind the messages and
   behind a channel.
 - **The preview is the picture that others get,** only mirrored. It passes through the same step, so a hand that comes out wrong shows here too.
-- **Each choice says what it can't do,** always and not behind a link. The blur doesn't claim to hide anything.
+- **Each choice says what it can't do,** always and not behind a link. What someone holds and people behind them can still show, with the plain color
+  too. Neither choice claims to hide anything.
 - **"As it is" is chosen** until the person picks something else. The last choice is remembered on this device, the color too.
 - **Each color has a name,** in its tooltip and for screen readers.
 
@@ -75,7 +76,8 @@ It is built only if its trial works. The [rules for cameras](social-screens.md#t
 - **"Turn on camera" waits** until the effect runs. The window says "Nobody sees you yet".
 - **If it falls behind during the call,** nothing is sent. The panel says "Nobody sees you right now" in the place of "Others see you", and a screen
   reader says it too. The picture comes back once the effect keeps up.
-- **For the others** it looks as if the camera was off, without a reason. Theirs never keep the last picture.
+- **For the others** it looks as if the camera was off, without a reason. Theirs never keep the last picture. If the camera is on Android,
+  they get a dark gray picture instead, because nothing else can be sent there.
 - **Null9 never goes back to the clear picture by itself.** "Change it" opens the window with the preview, and only a press there shows the room.
 - **Changing it during the call** is in the same window. The old picture goes on until the person presses "Use it".
 
