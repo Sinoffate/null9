@@ -78,7 +78,8 @@ It needs nothing from the server.
 - **On a locked phone** the notification of the call says the same, without a name. It has only "Open", so that nobody opens the microphone without
   unlocking the phone.
 - **The settings** are two switches under "When your phone rings". The second starts off, and isn't there while the first is off. It is the one exception to the
-  rule that the microphone never opens by itself, and waits for a yes from `security-engineer`.
+  rule that the microphone never opens by itself. It opens only a microphone that the phone call closed, and never one that the person or a moderator closed. If Null9 isn't
+  sure, the person stays muted.
 
 ![Muted before, muted by a moderator, unmuted by itself, the camera, a shared screen, and the start of a share](android-phone-call-states.png)
 
@@ -102,6 +103,7 @@ It needs nothing from the server.
 - **"Changing networks" takes the place of the ping** for as long as it lasts. It is a sign and no question, makes no sound, and covers nothing.
 - **It shows after half a second.** A move that is faster than that shows nothing.
 - **The buttons work meanwhile.** Who is muted stays muted.
+- **The call keeps its keys.** If they changed meanwhile, the device sends no sound and no picture until it has the new ones.
 
 ![The ping, changing networks, no answer, and only reachable at home, in the call panel](desktop-networks-states.png)
 
@@ -150,7 +152,7 @@ come through the shared notices. "Changing networks" stands where an interface s
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to all of them, and `security-engineer` has not answered yet.
+These points came up while drawing. `planner` and `security-engineer` agreed to all of them.
 
 1. **The setting is on the page "Look",** under "Arrange the app". The plan calls that page "Appearance".
 2. **Camera, Share, Raise hand and Back soon stay where they are,** because the plan names only mute, deafen, the talk button, "More" and leave.

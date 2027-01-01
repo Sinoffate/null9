@@ -184,7 +184,7 @@ It needs nothing from the server.
 
 ![Choosing where Null9 starts](desktop-start.png)
 
-- **"The server you used last"** is chosen at first. It is what happens today.
+- **"Your first server"** is chosen at first. It is what happens today.
 - **"People see you in the channel as soon as Null9 starts"** stands below the choice as soon as it is chosen, and stays there.
 - **Only channels that stay** can be chosen. Temporary ones aren't listed, and neither are those where the person has to knock.
 
@@ -200,11 +200,12 @@ It needs nothing from the server.
 | The channel, or the whole server, is gone from this device | Workshop is gone. Choose another channel to start in. |
 | It is full | Workshop is full. You can join once someone leaves. |
 | The person may not join it any more | You may not join Workshop any more. Choose another channel to start in. |
+| A moderator took them out, or they have a timeout | You can't join Workshop now. |
 | They are in a call on another device | You are in a call on another device. So Null9 only opened Workshop here. |
 | The server doesn't answer | nullHybrid doesn't answer. You are not in Workshop. Join it when the server is back. |
 | The device has no connection | This device is offline. You are not in Workshop. Join it when you are online again. |
 
-- **Each stands above the channels, once,** until it is closed. It is no window, and takes no focus.
+- **Each stands above the channels, once,** until it is closed. It is no window, and takes no focus. Those with "Choose" can be closed too.
 - **Null9 doesn't try again later.** The person may have left the room by then, and would be seen in a call that they don't know of.
 - **If someone may not know that a hidden channel still exists,** the server already treats it as gone, and Null9 says that.
 - **After an update,** Null9 joins nothing. It can restart only while the person is in no call, so there is none to go back to.
@@ -250,7 +251,7 @@ it. Night voice, the frame, the camera window and the settings open in the norma
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to all of them, and `security-engineer` has not answered yet.
+These points came up while drawing. `planner` and `security-engineer` agreed to all of them.
 
 1. **Night voice survives a move to another channel,** and ends only when the person leaves voice.
 2. **Someone who turned noise removal off keeps it off** with night voice.
@@ -263,4 +264,5 @@ These points came up while drawing. `planner` agreed to all of them, and `securi
 9. **After an update nothing is joined.** Null9 restarts for an update only outside a call.
 10. **A program has to be added by hand,** and playing sounds starts off for it.
 
-Open for whoever builds it: how a key reaches the command without standing in the list of running programs, which other users of a Linux computer can read.
+For whoever builds it: a key never goes to the command as an argument, because other users of a Linux computer can read those. `security-engineer` prefers the
+standard input or a file that only its owner can read. A variable of the environment is possible too. The pull request says which one it is.
