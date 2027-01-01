@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/permissions/moderation_part.dart';
 
 import 'open_app.dart';
 
@@ -145,7 +146,8 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       serve(_guard, lockdown: _on());
       await it.open(tester, size: phone);
-      expect(line, findsOne);
+      // At the top, and beside "Moderation" in the list.
+      expect(line, findsNWidgets(2));
       await tapOn(tester, find.byTooltip('Manage the lockdown'));
       expect(find.text('End lockdown'), findsOne);
     });
@@ -292,6 +294,40 @@ void main() {
       serve(_guard, seq: 200);
       await change(tester);
       expect(find.text('Nobody joined in this time.'), findsOne);
+    });
+  });
+
+  group('in the list of channels', () {
+    final part = find.byType(ModerationPart);
+    Finder inPart(Finder what) => find.descendant(of: part, matching: what);
+
+    testDesktop('"Moderation" leads to it, and says until when', (
+      tester,
+    ) async {
+      serve({'view_channel', 'lock_down'});
+      await it.open(tester);
+      await tapOn(tester, find.text('Moderation'));
+      expect(inPart(line), findsNothing);
+      await tapOn(tester, inPart(find.text('Lockdown')));
+      expect(
+        find.text('Stops new people, and writing, for a while.'),
+        findsOne,
+      );
+
+      serve({'view_channel', 'lock_down'}, lockdown: _on());
+      await change(tester);
+      expect(inPart(find.textContaining('Until ')), findsOne);
+      // Closed, the heading says it.
+      await tapOn(tester, find.text('Moderation'));
+      expect(inPart(find.text('Lockdown')), findsNothing);
+      expect(inPart(line), findsOne);
+    });
+
+    testDesktop('not without the permission', (tester) async {
+      serve({'view_channel', 'kick_members'}, lockdown: _on());
+      await it.open(tester);
+      await tapOn(tester, find.text('Moderation'));
+      expect(inPart(find.textContaining('Lockdown')), findsNothing);
     });
   });
 

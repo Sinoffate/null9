@@ -4,11 +4,14 @@ import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import 'lockdown.dart';
 import 'navigation.dart';
+import 'timeouts.dart';
 
 /// The tools in the list of channels, in this order. Each shows only to those who may open it.
 const _tools = <(IconData, ServerPlace)>[
   (Icons.flag_outlined, ReportsPlace()),
+  (Icons.lock_outline, LockdownPlace()),
   (Icons.people_outline, PeoplePlace()),
   (Icons.link, InvitesPlace()),
   (Icons.history, LogPlace()),
@@ -61,6 +64,13 @@ class ModerationPart extends StatelessWidget {
         final count = session.mayOpen(const ReportsPlace())
             ? session.reports.newOn(serverId)
             : 0;
+        final until = switch (session.lockdown) {
+          final lockdown? when session.mayLockDown => endText(
+            context,
+            lockdown.until,
+          ),
+          _ => null,
+        };
         final isTouch = Theme.of(context).platform == TargetPlatform.android;
         void toggle() =>
             settings.setChoice(session._moderationChoice, isOpen ? null : true);
@@ -72,7 +82,11 @@ class ModerationPart extends StatelessWidget {
               header: true,
               button: true,
               expanded: isOpen,
-              label: ['Moderation', if (count > 0) counted].join(', '),
+              label: [
+                'Moderation',
+                if (until != null) 'Lockdown until $until',
+                if (count > 0) counted,
+              ].join(', '),
               excludeSemantics: true,
               onTap: toggle,
               child: Padding(
@@ -92,12 +106,25 @@ class ModerationPart extends StatelessWidget {
                           spacing: 8,
                           children: [
                             Expanded(
-                              child: Text(
-                                'Moderation',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: palette.listMuted,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Moderation',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: palette.listMuted,
+                                    ),
+                                  ),
+                                  if (!isOpen && until != null)
+                                    Text(
+                                      'Lockdown until $until',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: palette.listText,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                             if (!isOpen && count > 0) CountBadge(count),
@@ -125,6 +152,9 @@ class ModerationPart extends StatelessWidget {
                       : session.titleOf(place),
                   count: place is ReportsPlace ? count : 0,
                   counted: counted,
+                  note: place is LockdownPlace && until != null
+                      ? 'Until $until'
+                      : null,
                   isSelected: open.runtimeType == place.runtimeType,
                   onTap: () => onOpen(place),
                 ),
@@ -141,18 +171,22 @@ class ModerationPart extends StatelessWidget {
     String title, {
     int count = 0,
     String counted = '',
+    String? note,
     bool isSelected = false,
     required VoidCallback onTap,
   }) {
     final palette = context.palette;
-    final stands = isSelected || count > 0;
+    final stands = isSelected || count > 0 || note != null;
     return ListButton(
       icon: icon,
       text: title,
-      label: [title, if (count > 0) counted].join(', '),
+      label: [title, ?note, if (count > 0) counted].join(', '),
       isBold: stands,
       isSelected: isSelected,
       colour: stands ? palette.listText : palette.listMuted,
+      sign: note == null
+          ? null
+          : Text(note, style: TextStyle(fontSize: 13, color: palette.listText)),
       trailing: count > 0 ? CountBadge(count) : null,
       onTap: onTap,
     );

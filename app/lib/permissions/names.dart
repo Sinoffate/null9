@@ -484,8 +484,8 @@ const _groups = [
       'Handle reports',
       detail: 'Read what people report, and close it',
       alsoFor: 'moderate complaints abuse',
-      ),
-    ]),
+    ),
+  ]),
   PermissionGroup._(_server, 'Start and end a lockdown', [
     PermissionInfo._(
       _lockDown,
