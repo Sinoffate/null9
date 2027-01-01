@@ -33,6 +33,7 @@ pub mod auth;
 mod away;
 mod badges;
 mod batches;
+mod bingo;
 mod brackets;
 mod call_signs;
 mod calls;
@@ -491,6 +492,15 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/rounds/{round}/four-in-a-row/again", post(games::again))
         .route("/channels/{channel}/rounds/{round}/quiz/answer", put(games::answer_quiz))
         .route("/channels/{channel}/rounds/{round}/quiz/next", post(games::next_question))
+        .route("/channels/{channel}/round/bingo", post(games::start_bingo))
+        .route(
+            "/channels/{channel}/rounds/{round}/bingo/card",
+            put(games::take_card).patch(games::mark_card),
+        )
+        .route("/channels/{channel}/rounds/{round}/bingo/call", post(games::call_bingo))
+        .route("/channels/{channel}/rounds/{round}/bingo/verdict", post(games::judge_bingo))
+        .route("/channels/{channel}/rounds/{round}/bingo/judge", put(games::become_judge))
+        .route("/channels/{channel}/rounds/{round}/bingo/deal", post(games::deal_again))
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",

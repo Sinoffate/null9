@@ -1,9 +1,10 @@
-//! The small games in a call, as kinds of rounds. Their rules are in `four.rs` and `quiz.rs`.
+//! The small games in a call, as kinds of rounds. Their rules are in `four.rs`, `quiz.rs` and
+//! `bingo.rs`.
 
 use sqlx::PgConnection;
 
 use super::*;
-use crate::{access::Access, quiz::Written};
+use crate::{access::Access, bingo::Marks, quiz::Written};
 
 /// Whoever may not write in the channel can only watch.
 const NEEDED: Permissions = Permissions::SEND_MESSAGES;
@@ -170,6 +171,76 @@ pub async fn next_question(app: State, caller: Caller, Path(place): Place) -> Re
     let now = Instant::now();
     app.rounds.play(place, now, |kind| match kind {
         Kind::Quiz(quiz) => quiz.next(caller.user_id, people, now).map(|()| true),
+        _ => Err(OVER),
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Verdict {
+    /// Whose line it is about.
+    user_id: Uuid,
+    counts: bool,
+}
+
+pub async fn start_bingo(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(written): Json<bingo::Written>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    start(&app, &caller, channel_id, "bingo", |people, _| {
+        let people = people.into_keys().collect();
+        Ok(Kind::Bingo(Bingo::deal(caller.user_id, written, people)?))
+    })
+    .await
+}
+
+pub async fn take_card(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| Ok(bingo.give_card(caller.user_id))).await
+}
+
+pub async fn mark_card(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(marks): Json<Marks>,
+) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.mark(caller.user_id, &marks)).await
+}
+
+pub async fn call_bingo(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.call(caller.user_id)).await
+}
+
+pub async fn judge_bingo(
+    app: State,
+    caller: Caller,
+    place: Place,
+    Json(Verdict { user_id, counts }): Json<Verdict>,
+) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.judge(caller.user_id, user_id, counts)).await
+}
+
+pub async fn become_judge(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, now| bingo.take_over(caller.user_id, now)).await
+}
+
+pub async fn deal_again(app: State, caller: Caller, place: Place) -> Result<StatusCode> {
+    bingo(&app, &caller, place, |bingo, _| bingo.deal_again(caller.user_id)).await
+}
+
+async fn bingo(
+    app: &App,
+    caller: &Caller,
+    Path(place): Place,
+    change: impl FnOnce(&mut Bingo, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    enter_to_play(app, &mut *app.db.acquire().await?, caller, place.0).await?;
+    app.limits.round_answer(caller.user_id)?;
+    let now = Instant::now();
+    app.rounds.play(place, now, |kind| match kind {
+        Kind::Bingo(bingo) => change(bingo, now),
         _ => Err(OVER),
     })?;
     Ok(StatusCode::NO_CONTENT)

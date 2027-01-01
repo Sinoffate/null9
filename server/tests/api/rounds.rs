@@ -10,19 +10,19 @@ use crate::{
 };
 
 /// Ann owns the server and is not in the call. Bob made the call, and Cat joined it.
-struct Scene {
-    server: TestServer,
-    ann: Client,
-    bob: Client,
-    cat: Client,
-    id: String,
-    channel: String,
-    bobs: Phone,
-    cats: Phone,
+pub struct Scene {
+    pub server: TestServer,
+    pub ann: Client,
+    pub bob: Client,
+    pub cat: Client,
+    pub id: String,
+    pub channel: String,
+    pub bobs: Phone,
+    pub cats: Phone,
 }
 
 impl Scene {
-    async fn start(db: PgPool) -> Self {
+    pub async fn start(db: PgPool) -> Self {
         let server = TestServer::start(db).await;
         let ann = server.admin("ann").await;
         let (id, _) = ann.create_server().await;
@@ -36,7 +36,7 @@ impl Scene {
         Self { server, ann, bob, cat, id, channel, bobs, cats }
     }
 
-    fn path(&self, what: &str) -> String {
+    pub fn path(&self, what: &str) -> String {
         format!("/channels/{}/round{what}", self.channel)
     }
 
@@ -184,7 +184,7 @@ async fn people_come_and_go_meanwhile(db: PgPool) {
     assert_eq!(answers(&last["round"], &everyone), [Some(true), None, Some(true)]);
 }
 
-async fn joined_as_third(s: &mut Scene, person: &Client) -> Phone {
+pub async fn joined_as_third(s: &mut Scene, person: &Client) -> Phone {
     let mut phone = Phone::new(person, &s.channel).await;
     phone.join().await;
     s.bobs.commit().await;
