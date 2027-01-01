@@ -227,7 +227,11 @@ first.
 - `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
   sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
   stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
-  switch for 0.5.0 off, nothing about private messages shows.
+  switch for 0.5.0 off, nothing about private messages shows. The real one is
+  `synced_direct.dart`: it talks to the server through `direct_api.dart`, and leaves keys,
+  sealing and storing to `call-keys/messages/`. `direct_storage.dart` says where each account
+  has its sealed file, whose key is in the system's key store. Signing out deletes both, also
+  with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
