@@ -87,6 +87,13 @@ const EVENTS_ARE_NEEDED: &str = "
         END LOOP;
     END $$";
 
+/// For tests that build the tables themselves, with `migrations = false`. On GitHub a new
+/// database has all tables already, because building them for each test takes too long.
+pub async fn empty(db: &PgPool) {
+    let sql = "DROP SCHEMA public CASCADE; CREATE SCHEMA public";
+    sqlx::raw_sql(sql).execute(db).await.unwrap();
+}
+
 /// A machine with this much free space, in percent. It never changes by itself, so that the
 /// real one can be as full as it likes.
 pub fn machine_with(free: impl Fn() -> u64 + Send + Sync + 'static) -> Machine {

@@ -211,6 +211,7 @@ async fn a_ready_made_role_is_added_like_any_other(db: PgPool) {
 /// Everyone who could share files before the update still can, and nobody else.
 #[sqlx::test(migrations = false)]
 async fn the_update_lets_the_same_people_share_files(db: PgPool) {
+    crate::common::empty(&db).await;
     let run = async |from: i64, to: i64| {
         for m in null9_server::MIGRATOR.iter().filter(|m| (from..=to).contains(&m.version)) {
             raw_sql(m.sql.clone()).execute(&db).await.unwrap();
