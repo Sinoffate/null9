@@ -129,12 +129,14 @@ impl Store {
     /// Opens the file of a report, whether or not its message is still there. `content` is the id
     /// under which it is stored while the message is there.
     pub async fn open_kept(&self, id: Uuid, content: Uuid) -> std::io::Result<fs::File> {
-        match fs::File::open(self.kept(id)).await {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                fs::File::open(self.path(content)).await
+        // The last look is for a file that was moved between the first two.
+        for path in [self.kept(id), self.path(content)] {
+            match fs::File::open(path).await {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                other => return other,
             }
-            other => other,
         }
+        fs::File::open(self.kept(id)).await
     }
 
     /// Puts files back for a message that is shown again. Call it in the transaction that adds
@@ -712,6 +714,32 @@ mod tests {
             assert!(file_name(bad).is_err(), "{bad:?}");
         }
         assert_eq!(percent_encode("é \"x\".md"), "%C3%A9%20%22x%22.md");
+    }
+
+    /// `remove_deleted_once` can move a file at any moment, also between two looks for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_kept_file_opens_while_it_is_moved() {
+        let dir = std::env::temp_dir().join(format!("null9-test-{}", Uuid::new_v4()));
+        let store = Arc::new(Store::new(FileConfig {
+            dir: dir.clone(),
+            max_file_bytes: 1,
+            max_total_bytes: 1,
+            max_person_bytes: 1,
+        }));
+        store.prepare().await.unwrap();
+        for round in 0..3000 {
+            let id = Uuid::new_v4();
+            private_folder(store.path(id).parent().unwrap()).await.unwrap();
+            fs::write(store.path(id), "x").await.unwrap();
+            let moving = store.clone();
+            let moved = tokio::spawn(async move {
+                move_if_there(&moving.path(id), &moving.kept(id)).await.unwrap();
+            });
+            let opened = store.open_kept(id, id).await;
+            assert!(opened.is_ok(), "round {round}: {opened:?}");
+            moved.await.unwrap();
+        }
+        fs::remove_dir_all(dir).await.unwrap();
     }
 
     /// The upload that lost a race must not touch what the other one stored. Checked here

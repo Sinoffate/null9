@@ -26,6 +26,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | What is on a [wheel](server-api.md#rounds), who spun it and what it chose | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, until 10 minutes after the last spin. The server chooses |
 | The pieces of [four in a row](server-api.md#four-in-a-row), and the questions, answers and points of a [quiz](server-api.md#quiz) | Encrypted in transit, never stored or logged. Only people with an account in the call get them, and the right answer only once the time is up | Yes, while the game goes on |
 | The names, teams and choices of [pick and ban](server-api.md#pick-and-ban) | Encrypted in transit, never stored or logged. Only people with an account in the call get them. Which name someone is about to choose goes only to their own team | Yes, until the last step |
+| Who plays a game with [secret roles](server-api.md#secret-roles), their roles and what they pick at night | Encrypted in transit, never stored or logged. Each person gets their own role and what their group knows. Only whoever leads gets all of it, and at the end everyone who played gets the roles | Yes, during the game. The server deals the roles, and the app has to say so before someone joins |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -360,12 +361,14 @@ The app shows the start of every text file that people share, and all of it when
 What is in it can be anything.
 
 - **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
-  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+  turns text around shows as a mark with its number, such as `[U+202E, turns text]`. That goes for
+  characters that a terminal acts on, too. The marks have a color that a file can't give to its own
+  words. After 5,000 of them the app shows only a plain sign, so that a file can't make it slow.
 - **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
   themselves". A larger file shows its start. In a private conversation, a larger one shows only its
   name, because all of a file has to be there before the app can tell that nobody changed it.
 - **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
-  pasting the text presses no keys. "Save" gives the file as it was sent.
+  pasting the text presses no keys. The same goes for copying one line. "Save" gives the file as it was sent.
 - **A link to a line** has the server's address and the ids of the message and the file, and for a
   private conversation its id. It has no name and no text, and gives nobody access: the server answers only
   people who can see the message, and a private one opens only on a device that has it. Only the app's own
@@ -395,6 +398,23 @@ picture code holds the same link.
 - **On Android,** another app can say that it opens these links too. Android then asks which one to use.
 - **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
   used up or has ended, and streamer mode covers it.
+
+## Joining a call at the start
+
+A person can have Null9 join their usual voice channel when they start it. It is off at first.
+
+- **They are always muted,** also if their microphone is usually open. Only they can unmute. A test joins
+  with each kind of microphone and checks that it stays closed.
+- **Others see them in the channel at once.** The settings say so below the choice.
+- **Only a start by the person counts.** A notification, a link, a restart for an update and the start of
+  the phone join nothing. On Android, any other app can open Null9 the way the home screen does. That
+  leads at most to the chosen call, muted.
+- **It never takes a call away.** Null9 first waits until the server says who is in which call. If the
+  person is in one on another device, it only shows the channel.
+- **It tries once.** If that fails or takes more than 20 seconds, it joins nothing later, because the person may
+  have left by then.
+- **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
+  the account is deleted. Signing out keeps it.
 
 ## What the app contacts
 
@@ -466,16 +486,18 @@ the people in the call have. Nobody who runs a server can see it.
 
 ## Choosing what to share
 
-While the window for sharing a screen is open, and at no other time, the app tests how fast
+While the window for sharing a screen is open, and once in a
+[check for bad sound](#hearing-oneself-back), the app tests how fast
 it can send to the Null9 server. The person who runs the server can see that person's upload
-speed and that they opened the window. The test holds only random filler, which the server
+speed and that they opened the window or ran a check. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as
-[server API](server-api.md#hearing-oneself-back) describes. The app's part is not built yet.
+[server API](server-api.md#hearing-oneself-back) describes. The app uses it to find
+out why a call sounds bad, once the person presses "Start".
 
 - **The server can't listen.** The app makes a key for each check, gives it only to its own two
   connections, and never sends, saves or logs it. There is no call key in it.
@@ -486,6 +508,13 @@ The server can open a private room in which someone hears their own voice come b
   check starts, so a mistake in the app can't let the test into the call.
 - **It ends by itself.** The server closes the room after a minute at the latest, also if the
   app crashed or the server started anew.
+- **If it breaks off, the person stays muted.** That is so after a crash, a lost connection or when
+  someone else got in. When it ends as it should, the microphone is as before, unless the person or
+  a moderator muted it meanwhile.
+- **No whisper goes out meanwhile.** The server closes only the microphone of the call and the one
+  for viewers, so the app keeps the connections for whispers silent.
+- **Nothing is kept.** The sentence stays in memory until the check ends. The result stays on the
+  device until the window closes. Copied, it has no names, addresses or names of devices.
 - **What the server can see:** who runs a check, when, and how the connection does.
 
 ## Speech
@@ -686,6 +715,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open
 - [Looking around in a copy](look-around.md) before an update, which only the real server can reach
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back
 
 ## What we do not promise
 

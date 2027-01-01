@@ -87,6 +87,9 @@ For changes in `app/packages/soundboard/rust/`, `app/packages/speech/rust/`,
 `app/packages/call_recorder/rust/` or `app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
 need no database.
 
+For changes in `app/packages/voice_effects/rust/`, run the first three there, also with
+`--release`. It uses no other crates.
+
 For changes in `tests/extensions/`, run the same four there, also with `--release`. They need
 no database.
 

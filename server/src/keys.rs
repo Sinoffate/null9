@@ -147,6 +147,14 @@ impl Calls {
         places.filter(|(_, place)| !place.guest).map(|(device, _)| device.user).collect()
     }
 
+    /// Only those who have a device there whose app is connected at this moment. A lost
+    /// connection keeps its place in the call for a while.
+    pub fn connected_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        let places = places.unwrap_or_default().into_iter();
+        places.filter(|(_, place)| place.line.is_some()).map(|(device, _)| device.user).collect()
+    }
+
     /// True if this device is in the group of that call, and not only on its way in.
     pub fn is_member(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
@@ -675,7 +683,8 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
                     empty.insert(Access::find(&mut db, server, speaker.user).await?)
                 }
             };
-            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id));
+            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id))
+                && !app.rounds.mutes_anywhere(speaker.user, Instant::now());
             (!may).then_some(WhisperEnd::Removed)
         } else {
             Some(WhisperEnd::Removed)
@@ -792,6 +801,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
     app.rounds.follow(channel_id, &app.keys.accounts_in(channel_id), Instant::now());
+    app.rounds.notice(channel_id, &app.keys.connected_in(channel_id), Instant::now());
     app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
     app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));

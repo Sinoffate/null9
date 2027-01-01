@@ -234,11 +234,15 @@ is on purpose.
   any other device is in the own group. The new device takes one only from a device that its person approved and hasn't
   revoked. Both forget the key as soon as it was used.
 - A copy says nothing about whose a device is. Each device goes on by what it saw itself.
+- **It says who left a group,** and so does the locked backup. So the new device keeps out [whoever left](#in-the-code) too. What it
+  saw itself counts more than the copy.
 - The server never fills in history, and couldn't.
 - **Without another device,** the [locked backup](#the-locked-backup) brings older messages back. Without that too, they are
   gone. The app says this before signing out of the last device.
 
-Copying is a part of its own and can be built after the rest.
+The app does this in `app/lib/direct/history_copies.dart`. The new device reads every line first, so that a welcome
+from before the copy isn't passed over. A conversation that ended before the new device was there is only in
+the copy. The app shows it as closed, with the people who wrote in it.
 
 ### The locked backup
 
@@ -595,7 +599,9 @@ What the library decides where this page leaves it open:
   the group for that, also when the person deletes the rest. Another app of theirs could do it all the same. So a device that comes
   into a new group looks for people who had left before. If it finds one, it holds back everything, even if their device is
   verified, until its person takes them out or lets them stay. It doesn't take them out by itself, because after a gap it can't know
-  whether a member added them again. Until then, another new group leaves them out too.
+  whether a member added them again. Until then, another new group leaves them out too. A device that learns from a copy or the
+  backup that someone in the group had left does the same. If its person let them stay on the other device, it asks once more,
+  because a copy doesn't bring such answers along.
 - **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
   look as if the server held something back.
 - **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error

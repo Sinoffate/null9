@@ -80,7 +80,7 @@ void main() {
         return null;
       },
     );
-    await tapOn(tester, find.byTooltip('Copy a link to line 1,204'));
+    await tapOn(tester, find.text('Copy a link'));
     expect(copied, ['null9://voice.example.org/chat/c1/m1/f1#L1204']);
   });
 

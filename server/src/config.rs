@@ -164,7 +164,16 @@ fn spare() -> Result<Option<Arc<Spare>>> {
 
 /// `None` if this machine is the only one.
 pub fn spare_settings() -> Result<Option<spare::Settings>> {
-    let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else { return Ok(None) };
+    let Some(machine) = setting("NULL9_MACHINE_NUMBER")? else {
+        let dir = setting("NULL9_SPARE_DIR")?.map(PathBuf::from);
+        return match dir.map(spare::has_record).transpose()? {
+            // Another machine may be in charge, so a lost setting must not open the door.
+            Some(true) => Err("This machine keeps a record of who is in charge, and can't tell \
+                               whether that is this one. Set NULL9_MACHINE_NUMBER"
+                .into()),
+            _ => Ok(None),
+        };
+    };
     let machine = machine.parse().ok().filter(|number| *number > 0);
     let machine = machine.ok_or("NULL9_MACHINE_NUMBER must be a whole number from 1")?;
     let key = key("NULL9_SPARE_KEY")?.ok_or("Set NULL9_SPARE_KEY too, or its file")?;

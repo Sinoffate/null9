@@ -188,6 +188,8 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.temporaryRoleId,
+    this.knowsPlaceRoles = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -225,6 +227,8 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      temporaryRoleId = json['temporary_role_id'] as String?,
+      knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
 
   final String? ownerId;
@@ -327,6 +331,12 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// The role that whoever makes a temporary channel holds in it, or null for none.
+  final String? temporaryRoleId;
+
+  /// Whether the server is new enough for roles that someone holds in one place only.
+  final bool knowsPlaceRoles;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -378,6 +388,8 @@ class ServerDetails extends ServerSummary {
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    temporaryRoleId: temporaryRoleId,
+    knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasEvents: hasEvents,

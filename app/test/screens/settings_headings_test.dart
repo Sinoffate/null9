@@ -30,7 +30,11 @@ Map<String, List<String>> _pages(WidgetTester tester, Type list) {
   return pages;
 }
 
-Future<void> _pump(WidgetTester tester, {required bool has}) {
+Future<void> _pump(
+  WidgetTester tester, {
+  required bool has,
+  bool hasStart = false,
+}) {
   // Every page fits.
   tester.view
     ..physicalSize = const Size(400, 2000)
@@ -48,6 +52,7 @@ Future<void> _pump(WidgetTester tester, {required bool has}) {
           hasGames: has,
           hasCardDecoding: has,
           hasTray: has,
+          hasStart: hasStart,
           hasDirect: has,
           hasStatuses: has,
         ),
@@ -86,6 +91,25 @@ void main() {
       'Playing and streaming': ['Streamer mode'],
       'The app': ['Look', 'Notifications', 'Files', 'Updates'],
     });
+  });
+
+  testWidgets('the page about the window is also about the start', (
+    tester,
+  ) async {
+    await _pump(tester, has: true, hasStart: true);
+    expect(
+      _pages(tester, SettingsList)['The app'],
+      containsAllInOrder(['Files', 'Start and window', 'Updates']),
+    );
+    expect(find.text('Window'), findsNothing);
+    await _pump(tester, has: false, hasStart: true);
+    expect(_pages(tester, SettingsList)['The app'], [
+      'Look',
+      'Notifications',
+      'Files',
+      'Start',
+      'Updates',
+    ]);
   });
 
   group('The settings of a server', () {

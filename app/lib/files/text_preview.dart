@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../message_body/message_colors.dart';
 import '../streamer_mode/streamer_mode.dart';
+import '../screens/parts.dart' show phoneWidth;
 import '../theme/palette.dart';
 import 'file_list.dart';
 import 'file_settings.dart';
 import 'file_source.dart';
 import 'line_link.dart';
+import 'marked_text.dart';
 import 'shown_text.dart';
 import 'text_files.dart';
 import 'text_page.dart';
@@ -44,6 +47,9 @@ class TextPreview extends StatefulWidget {
 
 class _TextPreviewState extends State<TextPreview> {
   static const _mostLines = 10;
+
+  /// Shorter ones fit beside the numbers.
+  static const _shortLine = 60;
 
   /// More than fits beside each other in any window.
   static const _mostLetters = 400;
@@ -79,7 +85,10 @@ class _TextPreviewState extends State<TextPreview> {
         _isOther = text == null;
       });
     } on ApiException catch (error) {
-      if (mounted) setState(() => _problem = error.message);
+      if (!mounted) return;
+      setState(
+        () => _problem = 'The text could not be loaded. ${error.message}',
+      );
     }
   }
 
@@ -101,7 +110,7 @@ class _TextPreviewState extends State<TextPreview> {
       widget.file,
       save: widget.save,
       note: _isOther
-          ? 'This can\'t be shown as text.'
+          ? 'This is no text.'
           : _problem ?? (_isAsked ? 'Loading' : null),
       action: !_isAsked || _problem != null
           ? TextButton(
@@ -116,12 +125,16 @@ class _TextPreviewState extends State<TextPreview> {
     final palette = context.palette;
     final muted = TextStyle(fontSize: 14, color: palette.muted);
     final count = min(_mostLines, text.lines.length);
+    final isAll =
+        !text.isCut &&
+        text.lines.length == count &&
+        text.lines.every((line) => line.length <= _shortLine);
     final numbers = MediaQuery.textScalerOf(context).scale(count > 9 ? 22 : 12);
     // The button does the same, and says so.
     final start = ExcludeFocus(
       child: InkWell(
         excludeFromSemantics: true,
-        onTap: _open,
+        onTap: isAll ? null : _open,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
@@ -142,8 +155,8 @@ class _TextPreviewState extends State<TextPreview> {
                       ),
                     ),
                     Expanded(
-                      child: Text(
-                        _start(StreamerScope.safeText(context, line)),
+                      child: Text.rich(
+                        _start(context, text, at, line),
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
@@ -194,29 +207,35 @@ class _TextPreviewState extends State<TextPreview> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '${sizeText(widget.file.size)}, ${linesText(text)}',
+                            '${linesText(text)}, ${sizeText(widget.file.size)}',
                             style: muted,
                           ),
                         ],
                       ),
                     ),
+                    // On a phone it would leave no room for the name, and the
+                    // window with all of it has one too.
+                    if (isAll || MediaQuery.sizeOf(context).width >= phoneWidth)
+                      CopyTextButton(text, of: widget.file.name),
                     widget.save,
                   ],
                 ),
               ),
               ColoredBox(color: palette.code, child: start),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _open,
-                  child: Text(
-                    text.lines.length > count || text.isCut
-                        ? 'Show all of it'
-                        : 'Open',
-                    semanticsLabel: 'Open ${widget.file.name}',
+              if (!isAll)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _open,
+                    iconAlignment: IconAlignment.end,
+                    icon: const Icon(Icons.chevron_right),
+                    label: Text(
+                      _showAll(text, count),
+                      semanticsLabel:
+                          '${_showAll(text, count)} of ${widget.file.name}',
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -224,8 +243,59 @@ class _TextPreviewState extends State<TextPreview> {
     );
   }
 
-  static String _start(String line) {
-    if (line.length <= _mostLetters) return line;
-    return String.fromCharCodes(line.runes.take(_mostLetters));
+  static String _showAll(SharedText text, int count) => text.isCut
+      ? 'Show more lines'
+      : text.lines.length > count
+      ? 'Show all ${linesText(text)}'
+      : 'Show whole lines';
+
+  static TextSpan _start(
+    BuildContext context,
+    SharedText text,
+    int at,
+    String line,
+  ) {
+    final safe = StreamerScope.safeText(context, line);
+    final short = safe.length <= _mostLetters
+        ? safe
+        : String.fromCharCodes(safe.runes.take(_mostLetters));
+    return TextSpan(
+      children: markedSpans(
+        context.palette,
+        short,
+        start: 0,
+        end: short.length,
+        marks: safe == line ? text.marksIn(at) : const [],
+      ),
+    );
   }
+}
+
+/// Copies all of a text file that is shown.
+class CopyTextButton extends StatelessWidget {
+  const CopyTextButton(this.text, {super.key, required this.of});
+
+  final SharedText text;
+
+  /// The name of the file.
+  final String of;
+
+  Future<void> _copy(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: text.copied));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          text.isCut ? 'What you see here is copied.' : 'The text is copied.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Copy $of',
+    icon: const Icon(Icons.copy_outlined),
+    onPressed: () => unawaited(_copy(context)),
+  );
 }

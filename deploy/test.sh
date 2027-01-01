@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e settings.env ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e spare ] || [ -e settings.env ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -36,7 +36,7 @@ clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
-    rm -rf .env secrets files nightly settings.env "$work"
+    rm -rf .env secrets files nightly spare settings.env "$work"
 }
 # Two network interfaces with one address, which nothing else uses.
 twins() {
@@ -229,6 +229,27 @@ if docker compose logs server | grep -q 'NULL9_DOMAIN'; then
     exit 1
 fi
 echo "ok: the server can use security keys"
+
+# As on a server from before the folder was there, and then as on one that lost its settings.
+rm -r spare
+./setup.sh localhost >/dev/null
+echo not-for-the-log > spare/takeover/record
+chmod a+r spare/takeover/record
+docker compose up -d --force-recreate server 2>/dev/null
+tries=0
+until docker compose logs server | grep -q 'keeps a record of who is in charge'; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || { echo "FAIL: the server does not say why it stays shut" >&2; exit 1; }
+    sleep 1
+done
+expect "a server that can't read who is in charge stays shut" 502 "https://$site/api/v1/about"
+if docker compose logs server | grep -q not-for-the-log; then
+    echo "FAIL: the record of who is in charge is in the log" >&2
+    exit 1
+fi
+rm spare/takeover/record
+docker compose up -d --force-recreate --wait server 2>/dev/null
+expect "and opens without such a record" 200 "https://$site/api/v1/about"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 set_up() {

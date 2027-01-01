@@ -436,9 +436,11 @@ remove() {
         for other in $others; do echo "  $0 renew $other"; done
         return 0
     fi
-    if [ "$(setting NULL9_MACHINE_NAME)" != "$(domain)" ]; then
-        # This one took over once. Without the settings, it would forget its own name.
-        echo "Spare $1 is shut out. There are no spares now. This machine goes on at its own name."
+    if [ -s spare/takeover/record ]; then
+        # There was a takeover once. The server needs its number, key and list to read who is in
+        # charge, and stays shut without them. One that took over would also forget its own name.
+        echo "Spare $1 is shut out. There are no spares now. This machine keeps its settings, because"
+        echo "a spare took over once."
         return 0
     fi
     # Without a spare, the database goes back to having no network at all.

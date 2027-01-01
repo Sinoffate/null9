@@ -1,7 +1,8 @@
 # Quiz nights, campaigns and easier reading
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan and
-its places the same day. **Nothing of it is built.** The
+its places the same day. Of [pick and ban](#pick-and-ban), the server's part is built, and the app has
+both windows, which nothing opens yet. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -98,6 +99,8 @@ play it, like a show.
   [tournament](game-nights.md#tournament-brackets).
 - **At the end** the result can be posted in the channel. Otherwise nothing is kept.
 - **Left out:** pictures of maps, choosing in secret, and setting up the game itself.
+- **Still to come:** in the app, the entry in "Activities", the live round, teams from elsewhere, and posting
+  the result. They need the app's part of rounds.
 
 ## Campaign journal
 
