@@ -548,7 +548,7 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
 }
 
 /// Whether someone can see each of these channels, given with their servers.
-async fn which_visible(
+pub async fn which_visible(
     db: &mut PgConnection,
     user_id: Uuid,
     places: &[(Uuid, Uuid)],

@@ -119,6 +119,19 @@ pub enum Personal {
     TaskSeen {
         task_id: Uuid,
     },
+    /// Someone asked the person to join a list of shared costs. Never says what is on it.
+    CostListAsked {
+        server_id: Uuid,
+        channel_id: Uuid,
+        list_id: Uuid,
+    },
+    /// Something about a list of shared costs that the person is on, was on, or was asked to
+    /// join. This must not become an `Event`: its number would show others that there is one.
+    CostsChanged {
+        server_id: Uuid,
+        channel_id: Uuid,
+        list_id: Uuid,
+    },
     /// A match of the person's can be played now.
     MatchReady {
         channel_id: Uuid,

@@ -72,6 +72,7 @@ pub struct Limits {
     reactions: Bucket<Uuid>,
     tasks: Bucket<Uuid>,
     counters: Bucket<Uuid>,
+    costs: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
@@ -153,6 +154,7 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             tasks: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
+            costs: Bucket::new(30.0, 0.5),
             typing: Bucket::new(10.0, 1.0),
             stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
@@ -333,6 +335,11 @@ impl Limits {
     /// Every app that can see the channel hears of each change.
     pub fn count(&self, user: Uuid) -> Result<()> {
         self.counters.take(user)
+    }
+
+    /// Everything about shared costs but reading and leaving.
+    pub fn cost(&self, user: Uuid) -> Result<()> {
+        self.costs.take(user)
     }
 
     pub fn typing(&self, session: Uuid) -> Result<()> {

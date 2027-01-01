@@ -270,7 +270,7 @@ server's name. It asks over HTTPS, and the certificate has to be for that name.
 #### Removals and copies
 
 After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
-account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
+account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, taking someone off a list of [shared costs](#shared-costs) or deleting one, ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
 changing a [lockdown](#lockdown), a server
 with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
 
@@ -612,6 +612,8 @@ see it, in the account, the profile and the list of members:
 - Other people get `resync` for each server once that is done, and load it again.
 - Bans, timeouts, mutes and removals on the person go too. Those they gave stay, and
   `banned_by`, `given_by` or `set_by` becomes `null`.
+- On lists of [shared costs](#shared-costs), only one sum for each other person stays, and the names of lists and costs that they wrote are
+  emptied.
 - The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
   `reason` in entries about them.
 - What other people wrote stays as it is. A mention then holds an id that leads to nobody.
@@ -654,7 +656,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -2065,6 +2067,85 @@ channels can both have them.
   stream's own channel. It is left out when there is none, once the counter is removed, and when the
   stream ends. A removed counter sends no `message_updated`, only `counters`.
 
+### Shared costs
+
+Lists of who paid what for whom in a text channel, such as a game server or pizza. The server adds up
+who owes whom. It never touches money, and has no bank details and no links to pay.
+
+**Only the people on a list know that there is one.** Everyone else, also an administrator, the owner
+and whoever was only asked, gets the same `404` as for a list that doesn't exist. Nothing about a list
+is an event of the server, in its [log](#the-log) or in a search, so no number has a gap. Whoever
+runs the server can read it in the database, and the app says so.
+
+| Request | Body | Who |
+| --- | --- | --- |
+| `GET /channels/{channel}/costs` | | Everyone who sees the channel. Answers with the `lists` that the caller is on or was asked to join |
+| `POST /channels/{channel}/costs` | `name`, `currency`, `people`? | `send_messages` |
+| `GET /costs/{list}` | | On the list |
+| `PATCH /costs/{list}` | `name` | On the list, with `send_messages` |
+| `DELETE /costs/{list}` | | Whoever runs the list |
+| `PUT /costs/{list}/join` | | Whoever was asked |
+| `PUT /costs/{list}/people/{user}` | | On the list, with `send_messages`. Asks someone who sees the channel |
+| `DELETE /costs/{list}/people/{user}` | | The person themselves, to say no or leave. Whoever runs the list. For an ask, also whoever asked |
+| `POST /costs/{list}/let-go` | | On the list, for what people who left owe the caller |
+| `GET /costs/{list}/entries` | | On the list. `before` is the id of an entry, `limit` is 1 to 100 |
+| `POST /costs/{list}/entries` | See below | On the list, with `send_messages` |
+| `PUT /costs/{list}/entries/{entry}` | The same, and `version` | Whoever wrote it or paid, with `send_messages` |
+| `DELETE /costs/{list}/entries/{entry}` | | Whoever wrote it or paid |
+| `PUT /costs/{list}/entries/{entry}/objection` | `words`? | Whoever paid or has a part. `words` need `send_messages` |
+| `DELETE /costs/{list}/entries/{entry}/objection` | | Whoever said so |
+| `GET /costs/{list}/payments` | | On the list. `before` and `limit` as above |
+| `POST /costs/{list}/payments` | `from`, `to`, `amount`, `nonce`? | One of the two people |
+| `PUT /costs/{list}/payments/{payment}/received` | | Whoever got the money |
+| `DELETE /costs/{list}/payments/{payment}` | | Whoever got the money. Until they confirmed it, whoever paid too |
+
+Apart from leaving and saying no, everything also needs `view_channel`. Who lost it gets `404`.
+
+```json
+{
+  "id": "<list id>", "server_id": "<server id>", "channel_id": "<channel id>",
+  "name": "Friday evenings", "currency": "EUR", "run_by": "<Ann's id>",
+  "people": [
+    { "user_id": "<Ann's id>", "name": "Ann", "joined": true, "balance": 1200, "from_people_who_left": 0 },
+    { "user_id": "<Ben's id>", "name": "Ben", "joined": true, "balance": -1200, "from_people_who_left": 0 }
+  ],
+  "transfers": [{ "from": "<Ben's id>", "to": "<Ann's id>", "amount": 1200 }],
+  "waiting": []
+}
+```
+
+- **Amounts** are whole numbers in the smallest unit of the currency, such as cents, from 1 to
+  1,000,000,000. `currency` is three capital letters, and stays.
+- **Joining.** Nobody is on a list without their own yes. Until then, `GET /channels/{channel}/costs` shows them
+  the list with its `name`, its `currency`, the `people` on it, `asked_by` and `asked_by_name`, and no sums.
+  Nobody can write down a cost or a payment for them before. If they [blocked](#blocked-people) whoever asks, they don't hear
+  of it, and whoever asks isn't told.
+- **Who runs a list** is whoever joined first of those who are on it, so at first whoever started it.
+- **`balance`** is what someone gets from the others on the list, or owes them if it is below 0. All of them
+  add up to 0. `transfers` are the fewest payments that get everyone even.
+- **An entry** has `what`, `amount`, `paid_by`, `shared_by`, `day`, such as `2026-12-31`, and `monthly`?.
+  `shared_by` has a `user_id` for each person, and an `amount` for each of them or for nobody. Given amounts have to add up. Otherwise all
+  parts are equal, and what is left over goes to whoever paid. If they have no part, the first people each pay one more.
+- **Answers** have `id`, `version`, `what`, `amount`, `paid_by`, `written_by`, `day`, `repeats_on`, `was_changed`, `shares` and
+  `objections`. `written_by` is `null` once that person is not on the list any more. A change with an old `version` answers `409`.
+- **"This is not right".** An entry with an objection doesn't count until everyone who said so took that back, or until someone
+  changes the entry, which ends all of them.
+- **"Paid back".** A payment counts once `received` is `true`. Whoever got the money can write it down themselves, and then
+  it counts at once. Those that nobody confirmed yet are in `waiting`.
+- **Each month.** With `monthly`, the server adds the same entry on `repeats_on`, which is the same day of the next month, or
+  its last day if it is shorter. Only the newest one repeats. One with an objection waits until that is settled. It stops when someone with a part leaves.
+- **`nonce`** is a UUID that the app makes up. Sending the same again then answers with what is there, and adds nothing.
+- **When someone goes,** because they leave the list or the server, are taken off or delete their account, what was open
+  between them and each other person becomes one sum, `from_people_who_left`. It is more than 0 if that person gets money, and is not in `balance`. Entries
+  that they paid and their payments go, and the other entries keep only the others' parts. So nothing says any more who it was.
+  `let-go` sets that sum to 0, and answers `409` to someone who owes it. An entry that didn't count leaves nothing in the sum.
+- A list goes with its channel, or when the last person who joined leaves it.
+- **Limits.** `name` has 1 to 60 characters, `what` 1 to 100 and `words` at most 200, each in one line. A list has at most 15 people with
+  those who were asked, and 2,000 entries and payments. A person is on at most 50 lists of a server. `day` is at most 366 days away.
+- **Live.** The people on a list get `costs_changed` after each change. Someone who was taken off, or whose ask was taken back, gets it one last time.
+  Someone who was asked gets `cost_list_asked`. Both have only ids, no number, and are not repeated, so load the lists again
+  after a lost connection or a `resync`. A new cost notifies nobody.
+
 ### Who picks next
 
 Whose turn it is to choose the next game or film. Only voice channels have this list.
@@ -2463,6 +2544,8 @@ kind of message by itself, at the start and whenever it changes:
   from the last day. Each has `task_id`, `server_id`, `server_name`, `channel_id`,
   `channel_name`, `given_by_name` and `title`. The same rules hold for them. There are none from a
   channel that is muted or whose `level` is `nothing`.
+- `costs` is there when someone asked the person to join a [list of costs](#shared-costs), at most 20. Each has `list_id`, `server_id`, `server_name`,
+  `channel_id`, `channel_name`, `asked_by_name` and `name`, and no amount.
 - `stand_ins` is there when a server is about to get [another owner](#a-stand-in-for-the-owner), or someone was asked to stand in. Each has `server_id`, `server_name`, `kind` and `name`, which is the other person's. **Do not
   disturb doesn't hold them back,** because the owner has to hear of it in time.
 
@@ -3702,6 +3785,8 @@ start from now. The server then sends:
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `costs_changed` | Something changed in the [list of costs](#shared-costs) `list_id` | Load it again if it is shown, and the lists of the channel too. On a `404`, the person is not on it any more |
+| `cost_list_asked` | Someone asked the person to join the list of costs `list_id` in `channel_id` in `server_id` | Load the lists of the channel again |
 | `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
@@ -4036,6 +4121,7 @@ nobody else, not even the person themselves:
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
+| Changes to [shared costs](#shared-costs) by one person. Leaving, taking someone off and deleting a list always work | 30, then 1 every 2 seconds |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |

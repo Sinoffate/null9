@@ -272,6 +272,9 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
          WHERE d.marked_by = $1 LIMIT 1",
+        "SELECT server_id FROM cost_lists WHERE name_by = $1 LIMIT 1",
+        "SELECT l.server_id FROM cost_entries e JOIN cost_lists l ON l.id = e.list_id
+         WHERE e.written_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -343,6 +346,12 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE decisions d SET line = '', is_copied = false, marked_by = NULL
              FROM channels c
              WHERE d.marked_by = $1 AND c.id = d.channel_id AND c.server_id = $2",
+            // And what others share the costs of. `members::remove_member` did the rest.
+            "UPDATE cost_lists SET name = '', name_by = NULL
+             WHERE name_by = $1 AND server_id = $2",
+            "UPDATE cost_entries e SET version = version + 1, what = '', written_by = NULL
+             FROM cost_lists l
+             WHERE e.written_by = $1 AND l.id = e.list_id AND l.server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

@@ -11,6 +11,7 @@ mod call_signs;
 mod cameras;
 mod certificates;
 mod common;
+mod costs;
 mod counters;
 mod decisions;
 mod deletion;

@@ -153,6 +153,8 @@ pub struct Details {
     has_picks: bool,
     /// The same for a stand-in of the owner.
     has_stand_ins: bool,
+    /// The same for lists of shared costs. Says nothing of whether there are any.
+    has_costs: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
     /// Where idle people's apps move to, or null when this is off.
@@ -320,6 +322,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_predictions: true,
         has_picks: true,
         has_stand_ins: true,
+        has_costs: true,
         owner_change,
         away,
         lockdown,

@@ -8,6 +8,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    costs,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
@@ -343,6 +344,7 @@ pub async fn remove_member(
         .execute(&mut *db)
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
+    costs::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))

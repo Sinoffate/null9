@@ -2,7 +2,7 @@
 
 Six more features that the project owner picked from the feature list on 1 January 2027.
 The owner agreed to this
-plan and its places the same day. **Nothing of it is built.** The
+plan and its places the same day. **Of it, only the server part of [shared costs](../server-api.md#shared-costs) is built.** The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -107,8 +107,8 @@ points above.
 - **Each month:** a cost can repeat, which suits a rented server.
 - **One currency for each list.** Amounts are kept in the smallest unit, such as cents, so nothing gets lost by rounding.
 - **Nobody is reminded or shown as late.** The sums are there for whoever opens the list.
-- **If someone leaves or deletes their account,** their name goes. The amounts stay as "someone who left", so that the sums of the
-  others remain right.
+- **If someone leaves or deletes their account,** their name goes. For each of the others, one sum stays for everyone who left, so that
+  their sums remain right.
 - **Whoever runs the server can read it,** and the app says so.
 - **Left out:** exchange rates, pictures of receipts, and exports for taxes.
 

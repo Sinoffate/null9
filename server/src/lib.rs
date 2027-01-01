@@ -47,6 +47,7 @@ mod challenges;
 mod channels;
 mod color;
 pub mod config;
+mod costs;
 mod counters;
 mod decisions;
 pub mod deletion;
@@ -315,6 +316,7 @@ pub async fn serve(
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(costs::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
     background.spawn(stand_ins::tell_what_started_anew(app.clone()));
@@ -681,6 +683,17 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/channels/{channel}/costs", get(costs::list).post(costs::create))
+        .route("/costs/{list}", get(costs::show).patch(costs::rename).delete(costs::delete))
+        .route("/costs/{list}/join", put(costs::join))
+        .route("/costs/{list}/people/{user}", put(costs::ask).delete(costs::take_off))
+        .route("/costs/{list}/let-go", post(costs::let_go))
+        .route("/costs/{list}/entries", get(costs::entries).post(costs::add))
+        .route("/costs/{list}/entries/{entry}", put(costs::update).delete(costs::remove))
+        .route("/costs/{list}/entries/{entry}/objection", put(costs::object).delete(costs::agree))
+        .route("/costs/{list}/payments", get(costs::payments).post(costs::pay))
+        .route("/costs/{list}/payments/{payment}", delete(costs::remove_payment))
+        .route("/costs/{list}/payments/{payment}/received", put(costs::receive))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))

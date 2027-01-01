@@ -42,6 +42,18 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("channel_notify.user_id", "goes with the row"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
+    ("cost_entries.paid_by", "goes with the row, because the others only keep the sum"),
+    ("cost_entries.what", "emptied if they wrote it"),
+    ("cost_entries.written_by", "emptied"),
+    ("cost_lists.name", "emptied if they gave it"),
+    ("cost_lists.name_by", "emptied"),
+    ("cost_objections.user_id", "goes with the row"),
+    ("cost_objections.words", "goes with the row"),
+    ("cost_payments.from_id", "goes with the row"),
+    ("cost_payments.to_id", "goes with the row"),
+    ("cost_people.asked_by", "goes with the row"),
+    ("cost_people.user_id", "goes with the row"),
+    ("cost_shares.user_id", "goes with the row"),
     ("counters.changed_by", "emptied"),
     ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
     ("conversation_people.user_id", "goes with the row"),
@@ -187,6 +199,12 @@ const OTHERS: &str = "
         emoji color sound_mode sound_kbps slow_mode_seconds allows_visitors form_only
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for
+    cost_entries: id list_id version amount day repeats_on repeat_day was_changed nonce
+    cost_lists: id server_id channel_id currency
+    cost_objections: entry_id list_id
+    cost_payments: id list_id amount day is_received nonce
+    cost_people: list_id server_id asked_at joined_at carried
+    cost_shares: entry_id list_id amount
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
@@ -338,7 +356,7 @@ async fn delete(person: &Client) {
 }
 
 /// Waits until the server has erased everything that they wrote.
-async fn wait_until_gone(db: &PgPool) {
+pub async fn wait_until_gone(db: &PgPool) {
     for _ in 0..200 {
         let left = "SELECT count(*) FROM users WHERE being_deleted";
         if sqlx::query_scalar::<_, i64>(left).fetch_one(db).await.unwrap() == 0 {
@@ -479,6 +497,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
+    share_costs(ann, zan, &bob, channel).await;
 
     // A report about them, about a message that is hidden now, one from private messages, and
     // one that they sent and one that they dealt with.
@@ -615,6 +634,28 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         .execute(&server.db)
         .await
         .unwrap();
+}
+
+async fn share_costs(ann: &Client, zan: &Client, bob: &Client, channel: &str) {
+    let body = json!({ "name": "Zanzibar's list", "currency": "EUR", "people": [ann.id, bob.id] });
+    let list = text(&zan.post(&format!("/channels/{channel}/costs"), body).await.ok(201)["id"]);
+    let path = format!("/costs/{list}");
+    ann.put(&format!("{path}/join"), Value::Null).await.ok(200);
+    let both = json!([{ "user_id": ann.id }, { "user_id": zan.id }]);
+    let day = time::OffsetDateTime::now_utc().date().to_string();
+    for (who, paid_by, what) in [(zan, ann, "zanzibar's pizza"), (ann, zan, "drinks")] {
+        let body = json!({ "what": what, "amount": 1000, "paid_by": paid_by.id,
+            "shared_by": both, "day": day });
+        let entry = text(&who.post(&format!("{path}/entries"), body).await.ok(201)["id"]);
+        if who.id == zan.id {
+            let words = json!({ "words": "zanzibar was not there" });
+            zan.put(&format!("{path}/entries/{entry}/objection"), words).await.ok(200);
+        }
+    }
+    for (from, to) in [(ann, zan), (zan, ann)] {
+        let body = json!({ "from": from.id, "to": to.id, "amount": 5 });
+        zan.post(&format!("{path}/payments"), body).await.ok(201);
+    }
 }
 
 #[sqlx::test]
