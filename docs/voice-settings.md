@@ -224,6 +224,9 @@ unmutes, opening by voice does not need the level either.
   the code for other ways to get or open a microphone.
 - In a real call on Linux on 2026-12-30, a word said at the moment of unmuting, or of pressing
   the talk key, arrived as early and as loud as without resting.
+- The networks can leave the processor in a state that slows some other sums on the same
+  thread, so we tidy up after each piece of sound. On one Intel server processor, 480 sines,
+  powers and logarithms after a resting piece took 228 µs before that and 9 µs after.
 - Right after waking, the noise that is left sounds a little different, most of all next to a
   vacuum cleaner. One person compared five pairs of recordings without knowing which was
   which: two sounded the same, two better with resting, and one worse.
