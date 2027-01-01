@@ -216,4 +216,27 @@ void main() {
     }
     expect(watch.found, isNull);
   });
+
+  test('knows one sentence from a microphone that is set too loud', () {
+    const before = (loud: 1000, flat: 900, voiced: 1000);
+    bool isDistorted(int loud, int flat) => isSentenceDistorted(before, (
+      loud: 1000 + loud,
+      flat: 900 + flat,
+      voiced: 1000,
+    ));
+    expect(isDistorted(100, 4), isTrue);
+    // The most that a normal sentence had.
+    expect(isDistorted(100, 3), isFalse);
+    expect(isDistorted(0, 0), isFalse);
+    // Too little to say anything.
+    expect(isDistorted(49, 49), isFalse);
+    expect(isDistorted(50, 2), isTrue);
+  });
+
+  test('knows a sentence also when nothing was heard before', () {
+    const after = (loud: 100, flat: 50, voiced: 100);
+    expect(isSentenceDistorted(null, after), isTrue);
+    // A phone can't listen closer.
+    expect(isSentenceDistorted(null, null), isFalse);
+  });
 }

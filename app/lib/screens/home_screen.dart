@@ -118,6 +118,7 @@ import 'priority_parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
 import 'settings_view.dart';
+import 'slow_mode.dart';
 import 'temporary_channel.dart';
 import 'stream_view.dart';
 import 'streams_view.dart';
@@ -378,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         calls: _session.calls,
         settings: widget.settings,
         player: widget.app.soundPlayer,
-        speakerId: () => _session.voice.settings.speakerId,
+        speakerId: () => _session.voice.speakerForStreams,
         files: widget.app.soundFiles,
       );
     }
@@ -607,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await widget.app.soundPlayer?.play(switch (news) {
       WhisperNews.heard => whisperSound(),
       WhisperNews.nobodyHears => nobodyHearsSound(),
-    }, speakerId: choices.speakerId);
+    }, speakerId: _session.voice.speakerForSounds);
   }
 
   /// Tells someone who does not look at Null9.
@@ -1725,12 +1726,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool hasTopic = true,
   }) {
     final session = _session;
+    void openSettings() => unawaited(
+      showChannelSettings(
+        _inside.currentContext!,
+        session,
+        channel,
+        open: _openServer,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PageHeader(
           title: channel.name,
           detail: hasTopic ? channel.topic : '',
+          sign: slowModeSign(session, channel, onPressed: openSettings),
           onBack: isPhone ? _back : null,
           onClose: onClose,
           closeTooltip: 'Close ${channel.name}',
@@ -1763,14 +1773,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             else if (session.mayEdit(channel))
               IconButton(
                 tooltip: 'Channel settings',
-                onPressed: () => unawaited(
-                  showChannelSettings(
-                    _inside.currentContext!,
-                    session,
-                    channel,
-                    open: _openServer,
-                  ),
-                ),
+                onPressed: openSettings,
                 icon: const Icon(Icons.settings_outlined),
               ),
           ],

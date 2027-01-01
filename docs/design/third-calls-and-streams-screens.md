@@ -37,7 +37,7 @@ There is no new button in the main window. "More" on Android is full, so "Step a
 Built in [#822](https://github.com/Sinoffate/null9/issues/822). [Main screens](main-screens.md#finding-out-why-it-sounds-bad)
 says how it works in the app. Three things differ from what is below:
 
-- "Your voice is distorted" never shows yet. It waits for the [microphone alerts](https://github.com/Sinoffate/null9/issues/630).
+- "Your voice is distorted" never shows on Android, where the app can't tell.
 - "You may not speak in this channel" is new, for someone whose roles don't let them talk there.
 - "Nothing wrong so far" is new, for when Null9 could not check everything. It says what is missing.
 
@@ -101,7 +101,7 @@ The first one in this order that fits is on top. The numbers are rounded to whol
 | Nothing | All is well on your side | If someone still sounds bad, the trouble may be at their end. Ask them to run this check. | |
 
 - **The limits** for loss, jitter and ping are those of the [panel behind the ping](main-screens.md#the-details-of-the-voice-connection). Those for "very quiet"
-  and "distorted" are those of the [microphone alerts](https://github.com/Sinoffate/null9/issues/630). How much upload voice needs is for `network-engineer` to measure.
+  and "distorted" are in [voice settings](../voice-settings.md#when-a-check-calls-a-voice-too-quiet). How much upload voice needs is for `network-engineer` to measure.
 - **On Windows, Linux and Android** "your system's sound settings" is a link where the system lets an app open them.
 - **The copied text** has the sentence, the numbers, the system and the version. It has no names, no address, no server and no names of
   devices, because people name those after themselves.

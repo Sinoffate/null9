@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../debug_log/debug_log_page.dart';
 import '../message_body/message_body.dart' show OpenLink, openInBrowser;
 import '../state/settings.dart';
 import '../tour/tour.dart';
@@ -329,6 +330,11 @@ class _UpdatesViewState extends State<UpdatesView> {
           const SizedBox(height: 32),
           FeatureListLink(openLink: widget.openLink),
           const SizedBox(height: 32),
+          // The test client keeps no log.
+          if (checks != null) ...[
+            DebugLogLink(settings: widget.settings),
+            const SizedBox(height: 32),
+          ],
           Semantics(
             header: true,
             child: Text('Patch notes', style: theme.textTheme.titleLarge),

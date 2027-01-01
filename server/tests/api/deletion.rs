@@ -58,6 +58,11 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("certificates.name", "goes with the row"),
     ("certificates.user_id", "goes with the row"),
     ("given_badges.given_by", "emptied"),
+    ("owner_changes.new_owner_id", "goes with the row"),
+    ("owner_changes.old_owner_id", "goes with the row"),
+    ("owner_changes.way_back_id", "goes with the row"),
+    ("stand_ins.owner_id", "goes with the row"),
+    ("stand_ins.stand_in_id", "goes with the row"),
     ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
     ("given_badges.user_id", "goes with the row"),
     ("free_time_answers.user_id", "goes with the row"),
@@ -230,6 +235,7 @@ const OTHERS: &str = "
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
+    owner_changes: server_id by_host hours old_owner_saw new_owner_saw
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
     picture_words: file_id
@@ -261,10 +267,11 @@ const OTHERS: &str = "
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address temporary_role_id
-    sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until
+    sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until says_here
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
+    stand_ins: server_id phase days hours ended owner_saw stand_in_saw ask_again is_untold
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
@@ -587,6 +594,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ] {
         let query = sqlx::query(query).bind(zan.id.parse::<Uuid>().unwrap());
         query.execute(&server.db).await.unwrap();
+    }
+    // In one server they stand in and can take it back. In the other one, it is Ann.
+    for (server_id, one, two) in [(id, &ann.id, &zan.id), (&other, &zan.id, &ann.id)] {
+        for query in [
+            "INSERT INTO stand_ins (server_id, owner_id, stand_in_id, phase, days)
+             VALUES ($1, $2, $3, 'waiting', 30)",
+            "INSERT INTO owner_changes (server_id, new_owner_id, old_owner_id, by_host)
+             VALUES ($1, $2, $3, false)",
+        ] {
+            let mut query = sqlx::query(query);
+            for value in [server_id, one, two] {
+                query = query.bind(value.parse::<Uuid>().unwrap());
+            }
+            query.execute(&server.db).await.unwrap();
+        }
     }
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())

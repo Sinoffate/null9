@@ -27,6 +27,13 @@ The preview shows every channel, group and role, and each can be unticked. On a 
 exists, what is there stays: a name that is taken gets a number behind it, and what everyone may
 do only changes if the person ticks that.
 
+The preview can also keep everything together in one group, named "Discord" or "TeamSpeak" unless the
+person types another name. The old groups go inside it, as open or closed as they were. So a group can
+bring its Discord and its TeamSpeak server into the same Null9 server and still tell them apart. Names
+of channels and groups then stay as they were, and only roles get numbers. This is ticked on a server
+that exists, and not for a new one. A server from before
+[groups in groups](server-api.md#groups-in-groups) doesn't offer it.
+
 ## Discord
 
 It takes the link of a server template, which a person makes in the settings of their Discord

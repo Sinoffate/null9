@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:null9/pick_ban/saved_names.dart';
+import 'package:null9/saved_lists/saved_lists.dart';
 import 'package:null9/pick_ban/setup_window.dart';
 import 'package:null9/state/settings.dart';
 
@@ -144,7 +144,7 @@ void main() {
     await tester.enterText(find.byType(TextField).last, 'Our seven maps');
     await tester.pump();
     await tap(tester, find.widgetWithText(FilledButton, 'Save'));
-    expect(settings.savedNames.single.title, 'Our seven maps');
+    expect(SavedLists(settings, 'pick_ban').all.single.title, 'Our seven maps');
 
     await tap(tester, find.text('Our seven maps'));
     await tap(tester, find.text('New list'));
@@ -155,7 +155,7 @@ void main() {
 
     await tap(tester, find.text('Our seven maps'));
     await tap(tester, find.text('Delete “Our seven maps”'));
-    expect(settings.savedNames, isEmpty);
+    expect(SavedLists(settings, 'pick_ban').all, isEmpty);
     expect(find.text('7 of 200'), findsOneWidget);
   });
 
@@ -230,6 +230,22 @@ void main() {
       find.text('Ban, ban, pick, 4 bans, and the last one.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a list is saved even if the window got narrower meanwhile', (
+    tester,
+  ) async {
+    await open(tester);
+    await type(tester);
+    await tap(tester, find.text('New list'));
+    await tap(tester, find.text('Save with a title…'));
+    tester.view.physicalSize = narrow;
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Ours');
+    await tester.pump();
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(SavedLists(settings, 'pick_ban').all.single.title, 'Ours');
+    expect(find.text('Ours'), findsOneWidget);
   });
 
   for (final (name, size, scale) in [

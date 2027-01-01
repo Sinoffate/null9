@@ -90,7 +90,7 @@ class _AccountPageState extends State<AccountPage> {
             JoinSoundEditor(
               session: widget.session,
               volume: voice.settings.joinSounds,
-              speakerId: voice.settings.speakerId,
+              speakerId: voice.speakerForSounds,
             ),
             const SizedBox(height: 28),
             TwoFactorSection(session: widget.session),
@@ -109,6 +109,16 @@ class _AccountPageState extends State<AccountPage> {
               )
             else
               Text('Loading…', style: muted),
+            if (widget.session.triesNext) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton(
+                  onPressed: () => setState(() => _isInReports = true),
+                  child: const Text('Reports you sent'),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             ListenableBuilder(
               listenable: widget.settings,
@@ -124,16 +134,6 @@ class _AccountPageState extends State<AccountPage> {
               ),
             ),
             const SizedBox(height: 24),
-            if (widget.session.triesNext) ...[
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton(
-                  onPressed: () => setState(() => _isInReports = true),
-                  child: const Text('Reports you sent'),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: OutlinedButton(

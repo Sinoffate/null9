@@ -79,6 +79,19 @@ struct Group {
     overrides: Vec<Exception>,
     #[serde(default)]
     rows: Vec<Row>,
+    /// They come below the rows, and can't hold groups themselves.
+    #[serde(default)]
+    groups: Vec<InnerGroup>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InnerGroup {
+    name: String,
+    /// Left out: follows the group around it. Otherwise these are all it has.
+    overrides: Option<Vec<Exception>>,
+    #[serde(default)]
+    rows: Vec<Row>,
 }
 
 #[derive(Deserialize)]
@@ -166,10 +179,13 @@ impl Checked {
             Maker { server_id, everyone, roles, entries, apart: vec![], overrides: vec![] };
         maker.rows(db, None, &wanted.rows).await?;
         for group in &wanted.groups {
-            let id = channels::insert_group(db, server_id, None, &group.name).await?;
-            maker.entries.push(channels::group_created(id, &group.name));
-            maker.plan(Place::Group(id), &group.overrides);
+            let id = maker.group(db, None, &group.name, Some(&group.overrides)).await?;
             maker.rows(db, Some(id), &group.rows).await?;
+            for inner in &group.groups {
+                let own = inner.overrides.as_deref();
+                let inside = maker.group(db, Some(id), &inner.name, own).await?;
+                maker.rows(db, Some(inside), &inner.rows).await?;
+            }
         }
         let roles = maker.finish(db, &access).await?;
         events::emit(db, server_id, Event::AccessChanged).await?;
@@ -196,8 +212,15 @@ impl MoveIn {
         for group in &mut self.groups {
             group.name = text::name("The group name", &group.name, 60)?;
             check_overrides(&group.overrides, self.roles.len())?;
+            for inner in &mut group.groups {
+                inner.name = text::name("The group name", &inner.name, 60)?;
+                check_overrides(inner.overrides.iter().flatten(), self.roles.len())?;
+            }
         }
-        let in_groups = self.groups.iter_mut().flat_map(|group| &mut group.rows);
+        let in_groups = self.groups.iter_mut().flat_map(|group| {
+            let inner = group.groups.iter_mut().flat_map(|inner| &mut inner.rows);
+            group.rows.iter_mut().chain(inner)
+        });
         for row in self.rows.iter_mut().chain(in_groups) {
             match row {
                 Row::Spacer(look) => look.check()?,
@@ -223,12 +246,20 @@ impl MoveIn {
     }
 
     fn all_rows(&self) -> impl Iterator<Item = &Row> {
-        self.rows.iter().chain(self.groups.iter().flat_map(|group| &group.rows))
+        let in_groups = self.groups.iter().flat_map(|group| &group.rows);
+        self.rows.iter().chain(in_groups).chain(self.inner_groups().flat_map(|group| &group.rows))
+    }
+
+    fn inner_groups(&self) -> impl Iterator<Item = &InnerGroup> {
+        self.groups.iter().flat_map(|group| &group.groups)
     }
 
     fn all_overrides(&self) -> impl Iterator<Item = &Exception> {
         let groups = self.groups.iter().flat_map(|group| &group.overrides);
-        groups.chain(self.channels().flat_map(|channel| channel.overrides.iter().flatten()))
+        let inner = self.inner_groups().flat_map(|group| group.overrides.iter().flatten());
+        groups
+            .chain(inner)
+            .chain(self.channels().flat_map(|channel| channel.overrides.iter().flatten()))
     }
 
     /// Everything is new, so what counts is what the person may do in the server as a whole.
@@ -240,7 +271,8 @@ impl MoveIn {
             self.channels().any(|c| c.sound.is_some_and(|sound| sound != Sound::default()));
         // A channel in a group with settings of its own does not follow, even without any.
         let sets_access = self.all_overrides().next().is_some()
-            || self.channels().any(|channel| channel.overrides.is_some());
+            || self.channels().any(|channel| channel.overrides.is_some())
+            || self.inner_groups().any(|group| group.overrides.is_some());
         for (needed, permission) in [
             (self.everyone.is_some() || !self.roles.is_empty(), Permissions::MANAGE_ROLES),
             (has_channels, Permissions::MAKE_CHANNELS),
@@ -276,7 +308,7 @@ impl MoveIn {
             ),
             (
                 groups,
-                self.groups.len(),
+                self.groups.len() + self.inner_groups().count(),
                 channels::GROUPS_PER_SERVER,
                 "This server would have too many channel groups.",
             ),
@@ -379,6 +411,20 @@ impl Maker {
             }
         }
         Ok(())
+    }
+
+    /// In `parent_id`, one without overrides of its `own` follows that.
+    async fn group(
+        &mut self,
+        db: &mut PgConnection,
+        parent_id: Option<Uuid>,
+        name: &str,
+        own: Option<&[Exception]>,
+    ) -> Result<Uuid> {
+        let id = channels::insert_group(db, self.server_id, parent_id, own.is_none(), name).await?;
+        self.entries.push(channels::group_created(id, name));
+        self.plan(Place::Group(id), own.unwrap_or_default());
+        Ok(id)
     }
 
     async fn channel(

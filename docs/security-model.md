@@ -389,6 +389,8 @@ own microphone, on their device.
 - Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
   else learns of the hint.
 - It never opens the microphone or changes how loud it is.
+- The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
+  does so also when the hint is switched off, because the person started the check.
 
 ## Text files
 
@@ -450,6 +452,13 @@ A person can have Null9 join their usual voice channel when they start it. It is
   have left by then.
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
+
+## The app's debug log
+
+The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
+of its own. The file is not encrypted, and says when this device was in a call. It takes no free text,
+so it can't hold messages, names, keys or addresses. The app never sends it. Turning the log off,
+signing out or deleting the account deletes it. [Debug logs](debug-logs.md) has the rules.
 
 ## What the app contacts
 
@@ -541,6 +550,14 @@ pictures go through the same keys and the same gate as those of a computer. In a
 viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
+
+## Watching a share
+
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
+AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device. The
+server passes it on to the app of the person who shares and to nobody else. It keeps it in
+memory only until that person's app has let the viewer in, and never writes it down. It passes
+on only names that it knows, and refuses a list of more than 8.
 
 ## Hearing oneself back
 
@@ -761,6 +778,8 @@ lists the commands. This part comes after 0.5.0.
   also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
   still give away that there was a channel to ask for, which the person can join anyway.
 - **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.
+- **On Windows, scripts start the app in any folder.** So the app tells Windows first of all to look for no DLLs in
+  the folder that it was started in. Its own stand next to it, and Windows looks there first.
 - **The link of an invite is never a command,** because a web page chooses what stands in it.
 - **This device keeps** the programs with their names and switches, and the last thing that each did, such as the name of
   a channel it joined. Nothing of it goes to the server or into a log.
@@ -869,7 +888,7 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open
 - [Looking around in a copy](look-around.md) before an update, which only the real server can reach
-- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back
+- [Stepping in](stepping-in.md) for an owner who is away for months, with 30 days to take the server back. The server part is built, the app is not
 
 ## What we do not promise
 

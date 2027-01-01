@@ -230,7 +230,7 @@ Set LiveKit up like this:
 | Key derivation | HKDF | The default is for passwords and slow on phones. Our keys are already random. In the Flutter kit this needs the lower-level key provider options |
 | Ratchet window | 0 (the kit's default is 16) | MLS already changes the keys, and guessing ahead wastes effort on bad packets |
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded. Sound is only decoded while it is played, so a speaker that stalls says nothing about the keys. The app then keeps what it knew before |
-| Codecs | Opus, and VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row. The app takes every other codec out of what it offers and is offered (`allowed_codecs.dart`), and `deploy/livekit.yaml` leaves them out on the server |
+| Codecs | Opus, and VP8 or H.264. The picture of a share that someone watches also AV1, on Windows and Linux. See [AV1 only for shares](#av1-only-for-shares) | Encrypted AV1 needs [our own steps](../app/native/av1_frames/README.md), which only our build of the media library has. VP9 switches on the next row. The app takes every other codec out of what it offers and is offered (`allowed_codecs.dart`), and `deploy/livekit.yaml` leaves them out on the server |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
 | Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
 | Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
@@ -413,8 +413,8 @@ The checks in the app do not cover this connection, so the share part does its o
   dynacast, and no more than one version of the picture.
 - One connection never carries two formats. When the format changes, the share part goes to the
   slot without a key, and the connection ends. The next one begins with every check.
-- H.264 stays the usual one. The app can't ask for H.265 or AV1 yet, and
-  `deploy/livekit.yaml` leaves them out. If the media server does not take one of them, the share
+- H.264 stays the usual one. The app can ask for AV1. It can't ask for H.265 yet, and
+  `deploy/livekit.yaml` leaves that out. If the media server does not take one of them, the share
   part goes on with H.264.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
 - It subscribes to nothing. Unlike the app, it does not take other codecs out of what the server
@@ -461,6 +461,18 @@ With real media, next to the tests for the Flutter kit:
 8. The member list and `presence` show the person once.
 9. On an upload just large enough for both, the voice keeps its targets for delay and gaps
    while a share starts and runs.
+
+## AV1 only for shares
+
+AV1 is decoded inside the app, so only the picture of a share that someone chose to watch may
+reach that decoder, never a camera. The app takes care of it before anything is decoded:
+
+- The server's offer names the track in each of its parts. The app leaves AV1 only in a part that
+  names the share it asked for. In every other part, and in what the app itself sends, there is
+  only VP8 and H.264.
+- The server could lie about the names. So a receiver that may get AV1 first loses every key but
+  that of such a share, and gets no other for as long as it may. Anything else there can't be
+  decrypted, and the media library drops it before the decoder.
 
 ## Recording a call
 
@@ -524,7 +536,7 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   here, the app tries the wrong key and plays nothing.
 - **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
-  and its sender is in the group. Refuse AV1 and anything marked unencrypted.
+  and its sender is in the group. Refuse AV1 on Android, and anything marked unencrypted.
   LiveKit reports only when decryption starts or stops working. So when a receiver had
   someone else's keys before, wait until something was decoded with the new ones.
 - Judge by what the app attached itself, not by track details that came through the

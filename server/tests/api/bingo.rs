@@ -323,8 +323,9 @@ async fn one_for_the_call_and_the_stream_goes_on_in_the_call(db: PgPool) {
     assert_eq!(seen["players"].as_array().unwrap().len(), 2);
 
     s.bob.post(&format!("/streams/{id}/end"), Value::Null).await.ok(204);
-    let left = hear(&mut s.cats, |round| round["playing"] == 2).await;
-    assert_eq!((left.get("ended"), left.get("stream_id")), (None, None));
+    // Eve can be gone a moment before the stream is.
+    let without_it = |round: &Value| round["playing"] == 2 && round.get("stream_id").is_none();
+    assert_eq!(hear(&mut s.cats, without_it).await.get("ended"), None);
     eve.put(&format!("{path}/bingo/card"), Value::Null).await.ok(409);
     s.cat.patch(&format!("{path}/bingo/card"), json!({ "deal": 1 })).await.ok(204);
 }

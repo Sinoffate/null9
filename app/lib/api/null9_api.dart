@@ -14,6 +14,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
@@ -443,6 +444,27 @@ abstract interface class Null9Api implements FileSource {
   /// For the reminders of all events.
   Future<void> setEventReminders(bool on);
 
+  /// The predictions in a channel that this device may see.
+  Future<List<Prediction>> predictions(String channelId);
+  Future<void> askPrediction(String channelId, NewPrediction asked);
+
+  /// Takes the place of what the person guessed before.
+  Future<void> guess(
+    String channelId,
+    String predictionId, {
+    required int answer,
+    required int points,
+  });
+  Future<void> closePrediction(String channelId, String predictionId);
+
+  /// Says which answer was right. It can't be taken back.
+  Future<void> settlePrediction(
+    String channelId,
+    String predictionId,
+    int answer,
+  );
+  Future<void> callOffPrediction(String channelId, String predictionId);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
@@ -533,6 +555,9 @@ enum ApiProblem {
   notFound,
   tooFast,
 
+  /// The channel has slow mode, and this person wrote there a moment ago.
+  slowMode,
+
   /// It clashes with how things are now.
   conflict,
 
@@ -584,6 +609,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.waitSeconds,
     this.fields = const {},
   });
 
@@ -606,6 +632,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// How long to wait, with [ApiProblem.slowMode].
+  final int? waitSeconds;
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.
   final Map<String, String> fields;
