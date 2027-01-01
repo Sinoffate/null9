@@ -734,6 +734,26 @@ People start from a ready-made theme and change it with a live preview. The
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
+### Easier reading
+
+More space in text, in three steps, and the font OpenDyslexic. The setting has no drawing yet
+([issue 828](https://github.com/Sinoffate/null9/issues/828)), so nobody can choose it so far.
+
+- It is the person's own and not a part of a theme. No theme, theme file, server or time of day
+  changes it, and a shared theme does not carry it. The small picture of a shared theme shows
+  the theme without it.
+- "Messages only" is chosen at first. That is what people wrote, in every interface, and the field
+  for a new message. "The whole app" is everything, also the lettering of other interfaces.
+- The widest step puts 0.12 times the size of the letters between them and 0.16 times between
+  words. Messages always have lines of 1.5 times the size, and the whole app gets those too.
+- With "the whole app", letters larger than those of messages, such as headings, get the same
+  space as messages and so a smaller share of their size. Flutter takes one number for all sizes.
+- Code keeps its own font.
+- Mute, deafen, leave and the call sign stay whole and in view with all of it, on a phone too.
+- What no longer fits in the panel of the call scrolls, and its buttons do not. Another interface
+  that would have too little room gives way to the normal view, and a line above says so.
+- The app promises no effect of the font.
+
 ### Pictures of your own
 
 ![A channel with a picture of hills behind the messages, and a theme with the same picture](desktop-own-picture.png)

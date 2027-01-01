@@ -25,7 +25,7 @@ Map<String, FormDraft> _draftsOf(
 ) => {
   for (final form in channel.forms)
     form.id: ?CallPlaces.of(context).settings
-        .formDraft(session.account.id, form.id),
+        .formDraft(session.signedInId, form.id),
 };
 
 /// "You began it at 14:12", or on which day.

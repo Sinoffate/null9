@@ -138,11 +138,26 @@ void main() {
     final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
     expect(requests.last.$2, endsWith('/channels/c1/streams'));
     expect(requests.last.$3, {'title': 'Hills', 'nonce': 'n'});
+    await api.startStream('c1', title: '', nonce: 'n', tellFollowers: true);
+    expect(requests.last.$3, {
+      'title': '',
+      'nonce': 'n',
+      'tell_followers': true,
+    });
     expect(started.serverKey, [9]);
 
     answer = (request, _) => reply(request, 204);
     await api.endStream('m1');
     expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
+  test('follows the streams of a person', () async {
+    answer = (request, _) => reply(request, 204);
+    await api.followStreams('u1', true);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/me/stream-follows/u1'));
+    await api.followStreams('u1', false);
+    expect(requests.last.$1, 'DELETE');
   });
 
   test('asks for sound beside a share only when it is wanted', () async {
@@ -367,6 +382,52 @@ void main() {
       ('GET', '/api/v1/channels/c1/pins'),
     );
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
+  });
+
+  test('marks messages as decided, lists them and takes them off', () async {
+    const mark = {
+      'id': 'd1',
+      'line': 'Fridays',
+      'marked_by': 'u2',
+      'marked_by_name': 'Ben',
+      'replaced_by': null,
+    };
+    final decision = {
+      ...mark,
+      'seq': 12,
+      'marked_at': '2026-12-27T10:00:00Z',
+      'replaces': 'd0',
+      'message': {..._message, 'decision': mark},
+    };
+    answer = (request, _) => reply(request, 200, decision);
+    final made = await api.decide('m1', line: 'Fridays', replaces: 'd0');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/decision'),
+    );
+    expect(requests.last.$3, {'line': 'Fridays', 'replaces': 'd0'});
+    expect((made.id, made.seq, made.replaces), ('d1', 12, 'd0'));
+    expect(made.message!.decision!.markedByName, 'Ben');
+
+    answer = (request, _) => reply(request, 200, {
+      'decisions': [
+        {...decision, 'message': null, 'line': '', 'replaced_by': 'd2'},
+      ],
+      'has_more': true,
+    });
+    final page = await api.decisions('c1', before: 20);
+    expect(requests.last.$2, startsWith('/api/v1/channels/c1/decisions?'));
+    expect(requests.last.$2, contains('before=20'));
+    final [listed] = page.decisions;
+    expect(page.hasMore, isTrue);
+    expect((listed.message, listed.mark.replacedBy), (null, 'd2'));
+
+    answer = (request, _) => reply(request, 204, null);
+    await api.removeDecision('d1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/decisions/d1'),
+    );
   });
 
   test('sends a poll, votes in it, lists the votes and ends it', () async {
@@ -660,6 +721,19 @@ void main() {
         api.readFile('f1', limit: 199999),
         throwsA(isA<ApiException>()),
       );
+    });
+
+    test('stops where the app has enough of it', () async {
+      final never = Completer<void>();
+      addTearDown(never.complete);
+      answer = (request, _) async {
+        request.response.add(List.filled(200000, 1));
+        await request.response.flush();
+        await never.future;
+      };
+      expect(await api.readStart('f1', bytes: 1000), List.filled(1000, 1));
+      answer = (request, _) => send(request, [1, 2]);
+      expect(await api.readStart('f1', bytes: 1000), [1, 2]);
     });
 
     test('says why the server refused', () async {

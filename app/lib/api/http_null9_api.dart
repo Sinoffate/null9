@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
@@ -10,6 +11,7 @@ import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
+import '../direct/direct_api.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
@@ -19,6 +21,7 @@ import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../tasks/task_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -34,7 +37,7 @@ typedef _Send = Future<HttpClientResponse> Function(
 /// What an upload sends.
 typedef _Content = ({int size, Stream<List<int>> parts});
 
-class HttpNull9Api implements Null9Api {
+class HttpNull9Api implements Null9Api, PartialFileSource {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
     : _client = HttpClient()..connectionTimeout = timeout;
 
@@ -47,9 +50,14 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
+  @override
+  late final DirectApi direct = DirectApi(_ask);
 
   @override
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
+
+  @override
+  late final TaskApi tasks = HttpTaskApi(_ask);
 
   @override
   void Function()? onSignedOut;
@@ -175,6 +183,11 @@ class HttpNull9Api implements Null9Api {
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
+          'not_approved' => ApiProblem.notApproved,
+          'not_reachable' => ApiProblem.notReachable,
+          'not_accepted' => ApiProblem.notAccepted,
+          'stale' => ApiProblem.stale,
+          'needs_group' => ApiProblem.needsGroup,
           'unavailable' => ApiProblem.notReady,
           _ => ApiProblem.refused,
         },
@@ -841,11 +854,16 @@ class HttpNull9Api implements Null9Api {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/streams',
-      body: {'title': title, 'nonce': nonce},
+      body: {
+        'title': title,
+        'nonce': nonce,
+        if (tellFollowers) 'tell_followers': true,
+      },
     ),
     StartedStream.fromJson,
   );
@@ -984,6 +1002,34 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/channels/$channelId/decisions',
+      query: {'limit': '100', 'before': ?before?.toString()},
+    ),
+    DecisionPage.fromJson,
+  );
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/decision',
+      body: {'line': line, 'replaces': replaces},
+    ),
+    Decision.fromJson,
+  );
+
+  @override
+  Future<void> removeDecision(String decisionId) =>
+      _ask('DELETE', '/decisions/$decisionId');
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 
@@ -1054,6 +1100,19 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) =>
       _readAll('/files/$fileId', limit);
+
+  @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final start = BytesBuilder(copy: false);
+    await _receive('/files/$fileId', (parts) async {
+      await for (final part in parts) {
+        start.add(part);
+        if (start.length >= bytes) break;
+      }
+    });
+    final all = start.takeBytes();
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
 
   @override
   Future<Uint8List> readPicture(String pictureId) =>
@@ -1322,6 +1381,10 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> muteChannel(String channelId, bool on) =>
       _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> followStreams(String userId, bool on) =>
+      _ask(on ? 'PUT' : 'DELETE', '/me/stream-follows/$userId');
 
   @override
   void close() => _client.close(force: true);

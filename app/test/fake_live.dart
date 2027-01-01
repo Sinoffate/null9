@@ -32,6 +32,8 @@ class FakeLive {
     Message? message,
     String server = 's1',
     String? user,
+    String? channel,
+    ({String channel, String task})? task,
   }) => push({
     'type': 'event',
     'server_id': server,
@@ -39,6 +41,8 @@ class FakeLive {
     'kind': kind,
     if (message != null) 'message': messageJson(message),
     'user_id': ?user,
+    'channel_id': ?(channel ?? task?.channel),
+    'task_id': ?task?.task,
   });
 
   void drop([int? code]) {
@@ -97,6 +101,14 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.decision case final mark?)
+    'decision': {
+      'id': mark.id,
+      'line': mark.line,
+      'marked_by': mark.markedBy,
+      'marked_by_name': mark.markedByName,
+      'replaced_by': mark.replacedBy,
+    },
   if (message.poll case final poll?)
     'poll': {
       'question': poll.question,

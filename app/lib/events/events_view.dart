@@ -8,6 +8,7 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'event_clock.dart';
 import 'event_parts.dart';
 import 'event_words.dart';
@@ -208,7 +209,7 @@ class _EventCard extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, size) {
                 final isNarrow =
-                    size.maxWidth < MediaQuery.textScalerOf(context).scale(520);
+                    size.maxWidth < ReadingScope.room(context, 520);
                 return Row(
                   crossAxisAlignment: isNarrow
                       ? CrossAxisAlignment.start

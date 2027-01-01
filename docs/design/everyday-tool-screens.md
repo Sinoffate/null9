@@ -92,6 +92,10 @@ For [#839](https://github.com/Sinoffate/null9/issues/839) and [#840](https://git
 
 - **"More"** comes when a channel has more than five tabs. Pins, files, tasks and decisions stay in view.
 - **When a message is deleted,** the list shows none of its words. An own line that repeats them goes too.
+- **A line without its message** can't be changed any more, only taken off, because the server changes a decision through its
+  message. The picture says that whoever marked it can type a new one. That is not built.
+- **When someone else marked it first,** the app says who and how, with "Show it" and "Close". There is no "Use my line", because
+  nobody changes what someone else wrote.
 - **Taking a mark off** asks once. If it had replaced an older decision, that one stands again.
 
 ![The menu, marking, the sign and the list on Android](android-decided.png)

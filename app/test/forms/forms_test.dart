@@ -462,6 +462,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened.settings.formDraft('ann', form.id), isNull);
     });
+
+    for (final isByPerson in [true, false]) {
+      testDesktop('with the form open, signing out '
+          '${isByPerson ? 'here forgets' : 'elsewhere keeps'} the last words', (
+        tester,
+      ) async {
+        final form = opened.api.putForm('netcode', _bug);
+        await opened.open(tester);
+        await openForm(tester);
+        // No time passes, so that it is not saved yet.
+        await tester.enterText(what(), 'No sound');
+        if (isByPerson) {
+          await opened.app.signOut();
+        } else {
+          opened.api.onSignedOut!();
+        }
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        expect(
+          opened.settings.formDraft('ann', form.id),
+          isByPerson ? isNull : isNotNull,
+        );
+      });
+    }
   });
 
   group('making one', () {

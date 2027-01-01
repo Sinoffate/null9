@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/files/file_source.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
@@ -12,6 +13,8 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/direct/direct_api.dart';
+import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -23,6 +26,7 @@ import 'package:null9/updates/server_version.dart';
 import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
 import 'tournaments/fake_tournament_api.dart';
+import 'tasks/fake_task_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
@@ -42,8 +46,39 @@ class FakePoll {
   final List<List<String>> votes;
 }
 
+class FakeDecision {
+  FakeDecision({
+    required this.seq,
+    required this.channelId,
+    required this.messageId,
+    required this.by,
+    required this.byName,
+    required this.at,
+  });
+
+  final int seq;
+  final String channelId;
+  final String by;
+  final String byName;
+  final DateTime at;
+
+  /// Null once it is deleted.
+  String? messageId;
+  String line = '';
+  String? replacedBy;
+
+  String get id => 'd$seq';
+  DecisionMark get mark => DecisionMark(
+    id: id,
+    line: line,
+    markedBy: by,
+    markedByName: byName,
+    replacedBy: replacedBy,
+  );
+}
+
 /// A Null9 server in memory, as one person sees it.
-class FakeNull9Api implements Null9Api {
+class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   String? token;
   @override
@@ -52,8 +87,20 @@ class FakeNull9Api implements Null9Api {
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
 
+  /// A server that is older than private messages, unless a test says otherwise.
+  Ask askDirect = (method, path, {body, query}) async =>
+      throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
+  @override
+  late final DirectApi direct = DirectApi(
+    (method, path, {body, query}) =>
+        askDirect(method, path, body: body, query: query),
+  );
+
   @override
   late final FakeTournamentApi tournaments = FakeTournamentApi(this);
+
+  @override
+  late final FakeTaskApi tasks = FakeTaskApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -1000,8 +1047,11 @@ class FakeNull9Api implements Null9Api {
     String channelId, {
     required String title,
     required String nonce,
+    bool tellFollowers = false,
   }) async {
-    _check('stream $title in $channelId');
+    _check(
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+    );
     final message = Message(
       id: 'stream-$nonce',
       channelId: channelId,
@@ -1446,9 +1496,104 @@ class FakeNull9Api implements Null9Api {
     return now;
   }
 
-  /// Without a [body], only the reactions and the pin are different.
+  /// What was decided, the newest first.
+  final List<FakeDecision> decided = [];
+
+  /// Marks a message as if [userId] had done it.
+  FakeDecision setDecided(
+    String messageId,
+    String userId, {
+    String line = '',
+    String? replaces,
+    DateTime? at,
+  }) {
+    var made = decided.where((one) => one.messageId == messageId).firstOrNull;
+    if (made == null) {
+      made = FakeDecision(
+        seq: decided.length + 1,
+        channelId: posted.firstWhere((m) => m.id == messageId).channelId,
+        messageId: messageId,
+        by: userId,
+        byName: memberList.firstWhere((m) => m.id == userId).displayName,
+        at: at ?? DateTime.now(),
+      );
+      decided.insert(0, made);
+    }
+    made.line = line;
+    for (final one in decided) {
+      if (one.replacedBy == made.id) one.replacedBy = null;
+      if (one.id == replaces) one.replacedBy = made.id;
+    }
+    _markAgain();
+    return made;
+  }
+
+  void _markAgain() {
+    for (final message in [...posted]) {
+      if (!message.isDeleted) _change(message.id, null);
+    }
+  }
+
+  Decision _decision(FakeDecision one) => Decision(
+    one.mark,
+    seq: one.seq,
+    markedAt: one.at,
+    replaces: decided.where((o) => o.replacedBy == one.id).firstOrNull?.id,
+    message: posted.where((m) => m.id == one.messageId).firstOrNull,
+  );
+
+  @override
+  Future<DecisionPage> decisions(String channelId, {int? before}) async {
+    _check('decisions $channelId${before == null ? '' : ' before $before'}');
+    final all = [
+      for (final one in decided)
+        if (one.channelId == channelId && one.seq < (before ?? 1 << 40))
+          _decision(one),
+    ];
+    return DecisionPage(
+      all.take(pageSize).toList(),
+      hasMore: all.length > pageSize,
+    );
+  }
+
+  @override
+  Future<Decision> decide(
+    String messageId, {
+    required String line,
+    String? replaces,
+  }) async {
+    _check('decide $messageId "$line" replaces $replaces');
+    final old = decided.where((one) => one.messageId == messageId).firstOrNull;
+    if (old != null && old.by != account.id) {
+      throw const ApiException(
+        ApiProblem.conflict,
+        'Someone else already marked this as decided.',
+      );
+    }
+    return _decision(
+      setDecided(messageId, account.id, line: line, replaces: replaces),
+    );
+  }
+
+  @override
+  Future<void> removeDecision(String decisionId) async {
+    _check('remove decision $decisionId');
+    final gone = decided.firstWhere((one) => one.id == decisionId);
+    decided.remove(gone);
+    for (final one in decided) {
+      if (one.replacedBy == gone.id) one.replacedBy = gone.replacedBy;
+    }
+    _markAgain();
+  }
+
+  /// Without a [body], only the reactions, the pin and the decision are different.
   Message _change(String messageId, String? body, {bool isDeleted = false}) {
-    if (isDeleted) pinned.removeWhere((pin) => pin.messageId == messageId);
+    if (isDeleted) {
+      pinned.removeWhere((pin) => pin.messageId == messageId);
+      for (final one in decided) {
+        if (one.messageId == messageId) one.messageId = null;
+      }
+    }
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -1470,6 +1615,12 @@ class FakeNull9Api implements Null9Api {
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
+      decision: isDeleted
+          ? null
+          : decided
+                .where((one) => one.messageId == messageId)
+                .firstOrNull
+                ?.mark,
       poll: isDeleted ? null : _pollOf(messageId),
       form: isDeleted ? null : old.form,
     );
@@ -1576,6 +1727,12 @@ class FakeNull9Api implements Null9Api {
     Stream<List<int>> content, {
     required Future<void> stopped,
   }) async {}
+
+  @override
+  Future<Uint8List> readStart(String fileId, {required int bytes}) async {
+    final all = await readFile(fileId, limit: 1 << 40);
+    return all.length > bytes ? all.sublist(0, bytes) : all;
+  }
 
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
@@ -1848,6 +2005,12 @@ class FakeNull9Api implements Null9Api {
   Future<void> muteChannel(String channelId, bool on) async {
     _check('mute $channelId $on');
     notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
+  Future<void> followStreams(String userId, bool on) async {
+    _check('follow streams of $userId $on');
+    notifications = notifications.withStreamFollow(userId, on);
   }
 
   @override

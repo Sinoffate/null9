@@ -94,6 +94,8 @@ void main() {
           'pinned a message by Tess in netcode',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
+      entry('decision_removed', user: 'tess', channel: 'netcode'):
+          'took off a decision that Tess marked in netcode',
       entry(
         'role_given',
         user: 'tess',

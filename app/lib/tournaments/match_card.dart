@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'models.dart';
 import 'tournament_parts.dart';
 import 'tournament_words.dart';
@@ -20,7 +21,7 @@ class MatchCard extends StatelessWidget {
 
   /// How high one side is, with the size of text that the person chose.
   static double sideHeight(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(15) * 1.4 + 12;
+      ReadingScope.room(context, 15) * 1.4 + 12;
 
   static double heightOf(BuildContext context) => sideHeight(context) * 2 + 3;
 

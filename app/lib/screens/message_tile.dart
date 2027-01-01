@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../files/line_link.dart';
 import '../forms/form_view.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
@@ -47,6 +49,9 @@ class MessageTile extends StatefulWidget {
     this.onEdit,
     this.onEndPoll,
     this.onPin,
+    this.onDecide,
+    this.onMakeTask,
+    this.onShowTask,
     this.onDelete,
   });
 
@@ -70,6 +75,15 @@ class MessageTile extends StatefulWidget {
 
   /// Pins the message to its channel, or takes that back.
   final VoidCallback? onPin;
+
+  /// Marks the message as what was decided.
+  final VoidCallback? onDecide;
+
+  /// Makes a task from the message.
+  final VoidCallback? onMakeTask;
+
+  /// Shows the open task that was made from it. Then nobody makes a second one by accident.
+  final VoidCallback? onShowTask;
   final VoidCallback? onDelete;
 
   @override
@@ -124,10 +138,42 @@ class _MessageTileState extends State<MessageTile> {
     ),
   );
 
+  /// Opens the list at the decision that this message is. Null if it is none.
+  VoidCallback? _showDecision() {
+    final decision = widget.message.decision;
+    final show = DecisionsScope.of(context);
+    final channel = widget.session.channelHere(widget.message.channelId);
+    if (decision == null || show == null || channel == null) return null;
+    return () => show(channel, id: decision.id);
+  }
+
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
     final about = personActions(context, session, message.authorId);
+    final showDecision = _showDecision();
+    final keep = [
+      if (showDecision != null)
+        MenuRow(
+          icon: decisionIcon,
+          text: 'Show the decision',
+          onPressed: showDecision,
+        )
+      else if (widget.onDecide case final decide? when !message.isDeleted)
+        MenuRow(icon: decisionIcon, text: 'Mark as decided', onPressed: decide),
+      if (widget.onShowTask case final show? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.check_box_outlined,
+          text: 'Show its task',
+          onPressed: show,
+        )
+      else if (widget.onMakeTask case final make? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.check_box_outlined,
+          text: 'Make a task',
+          onPressed: make,
+        ),
+    ];
     final items = menuGroups([
       [
         if (widget.mayReact && !message.isDeleted)
@@ -183,6 +229,12 @@ class _MessageTileState extends State<MessageTile> {
             icon: Icons.push_pin_outlined,
             text: message.isPinned ? 'Unpin' : 'Pin to this channel',
             onPressed: pin,
+          ),
+        if (keep.isNotEmpty)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.bookmark_outline),
+            menuChildren: keep,
+            child: const Text('Keep'),
           ),
       ],
       [
@@ -288,6 +340,11 @@ class _MessageTileState extends State<MessageTile> {
               PollView(session: session, message: message, poll: poll)
             else
               MessageContent(session: session, message: message),
+            if (_showDecision() case final show?)
+              _DecisionSign(
+                isReplaced: message.decision!.replacedBy != null,
+                onPressed: show,
+              ),
             if (message.reactions.isNotEmpty)
               ReactionRow(
                 reactions: message.reactions,
@@ -365,6 +422,12 @@ class MessageContent extends StatelessWidget {
           api: session.api,
           files: files,
           author: session.nameOf(message.authorId),
+          linkTo: (file, line) => LineLink(
+            server: session.address.authority,
+            messageId: message.id,
+            fileId: file.id,
+            line: line,
+          ),
         ),
     ],
   );
@@ -582,6 +645,41 @@ class MessageFrame extends StatelessWidget {
       explicitChildNodes: true,
       label: follows ? '$name, $when' : null,
       child: row,
+    );
+  }
+}
+
+/// Says below a message that it is what was decided.
+class _DecisionSign extends StatelessWidget {
+  const _DecisionSign({required this.isReplaced, required this.onPressed});
+
+  /// Whether something else was decided later.
+  final bool isReplaced;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTouch = defaultTargetPlatform == TargetPlatform.android;
+    // Nobody wants to copy it.
+    return SelectionContainer.disabled(
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: context.palette.muted,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          minimumSize: Size(48, isTouch ? 40 : 26),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: onPressed,
+        icon: const Icon(decisionIcon, size: 16),
+        label: Text(
+          isReplaced ? 'Decided, replaced later' : 'Decided',
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.normal,
+            decoration: TextDecoration.underline,
+          ),
+        ),
+      ),
     );
   }
 }

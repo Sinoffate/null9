@@ -143,7 +143,7 @@ class _FormWindowState extends State<FormWindow> {
     }
   }
 
-  String get _accountId => widget.session.account.id;
+  String get _accountId => widget.session.signedInId;
 
   @override
   void dispose() {
@@ -158,8 +158,10 @@ class _FormWindowState extends State<FormWindow> {
     super.dispose();
   }
 
-  void _save() =>
-      widget.settings?.saveFormDraft(_accountId, widget.formId!, _draft);
+  void _save() {
+    if (widget.session.areFormsErased) return;
+    widget.settings?.saveFormDraft(_accountId, widget.formId!, _draft);
+  }
 
   void _saveSoon() {
     if (_isPreview) return;
