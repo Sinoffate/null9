@@ -21,6 +21,7 @@ import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
@@ -470,110 +471,119 @@ class _InCallState extends State<_InCall> {
         ],
       ),
     ];
+    // Words with more space leave some of the page to the people.
+    Widget below(BoxConstraints page) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: ReadingScope.isRoomy(context)
+            ? page.maxHeight * 0.35
+            : double.infinity,
+      ),
+      child: SingleChildScrollView(
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: about.reversed.toList(),
+        ),
+      ),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
-        children: [
-          if (state.isForMusic) const _ForMusic(),
-          if (isJoining)
-            const CallMessage(
-              isError: false,
-              title: 'Checking encryption',
-              text:
-                  'Your microphone is off and you hear nothing until this is '
-                  'done. It usually takes a moment.',
-            ),
-          if (state.phase == CallPhase.reconnecting)
-            const Note(
-              text:
-                  'Reconnecting. Sound and sharing start again by themselves '
-                  'once encryption is checked.',
-            ),
-          if (state.phase == CallPhase.inCall && !maySpeak)
-            Note(
-              icon: Icons.mic_off_outlined,
-              text:
-                  '${session.muteReason(channel)}. You can still listen'
-                  '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
-                  '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
-            ),
-          if (cameras.isNotEmpty) ...[
-            Expanded(child: _cameraRoom(context, cameras, above: blocked)),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: about.reversed.toList(),
-            ),
-          ] else if (voice.usesButton) ...[
-            for (final share in state.shares)
-              Expanded(flex: 3, child: _picture(share)),
-            Expanded(
-              child: ListView(
-                children: [
-                  ?blocked,
-                  if (isJoining)
-                    ..._waitingFor(context)
-                  else
-                    for (final person in state.people) _person(person),
-                  CallLimits(session: session, channel: channel),
-                  // The button to talk needs the room below the list.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 12,
-                      children: [
-                        ...about,
-                        if (hasLargeText(context)) TalkModeSwitch(voice: voice),
-                      ],
-                    ),
-                  ),
-                ],
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            if (state.isForMusic) const _ForMusic(),
+            if (isJoining)
+              const CallMessage(
+                isError: false,
+                title: 'Checking encryption',
+                text:
+                    'Your microphone is off and you hear nothing until this is '
+                    'done. It usually takes a moment.',
               ),
-            ),
-          ] else ...[
-            Expanded(
-              child: isJoining
-                  ? ListView(children: _waitingFor(context))
-                  : _CallRoom(
-                      people: state.people.length,
-                      pictures: [
-                        for (final share in state.shares) _picture(share),
-                      ],
-                      above: blocked,
-                      below: CallLimits(session: session, channel: channel),
-                      person: (index, {required isTile}) =>
-                          _person(state.people[index], isTile: isTile),
-                    ),
-            ),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: about.reversed.toList(),
-            ),
-          ],
-          if (voice.usesButton) ...[
-            TalkButton(
-              voice: voice,
-              state: state,
-              refusal: isJoining
-                  ? 'You can talk once this is done'
-                  : maySpeak
-                  ? null
-                  : session.muteReason(channel),
-            ),
-            if (!hasLargeText(context))
-              Padding(
-                // So that a thumb does not hit it by accident.
-                padding: const EdgeInsets.only(top: 4),
-                child: Center(child: TalkModeSwitch(voice: voice)),
+            if (state.phase == CallPhase.reconnecting)
+              const Note(
+                text:
+                    'Reconnecting. Sound and sharing start again by themselves '
+                    'once encryption is checked.',
               ),
+            if (state.phase == CallPhase.inCall && !maySpeak)
+              Note(
+                icon: Icons.mic_off_outlined,
+                text:
+                    '${session.muteReason(channel)}. You can still listen'
+                    '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
+                    '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
+              ),
+            if (cameras.isNotEmpty) ...[
+              Expanded(child: _cameraRoom(context, cameras, above: blocked)),
+              below(box),
+            ] else if (voice.usesButton) ...[
+              for (final share in state.shares)
+                Expanded(flex: 3, child: _picture(share)),
+              Expanded(
+                child: ListView(
+                  children: [
+                    ?blocked,
+                    if (isJoining)
+                      ..._waitingFor(context)
+                    else
+                      for (final person in state.people) _person(person),
+                    CallLimits(session: session, channel: channel),
+                    // The button to talk needs the room below the list.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          ...about,
+                          if (hasLargeText(context))
+                            TalkModeSwitch(voice: voice),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              Expanded(
+                child: isJoining
+                    ? ListView(children: _waitingFor(context))
+                    : _CallRoom(
+                        people: state.people.length,
+                        pictures: [
+                          for (final share in state.shares) _picture(share),
+                        ],
+                        above: blocked,
+                        below: CallLimits(session: session, channel: channel),
+                        person: (index, {required isTile}) =>
+                            _person(state.people[index], isTile: isTile),
+                      ),
+              ),
+              below(box),
+            ],
+            if (voice.usesButton) ...[
+              TalkButton(
+                voice: voice,
+                state: state,
+                refusal: isJoining
+                    ? 'You can talk once this is done'
+                    : maySpeak
+                    ? null
+                    : session.muteReason(channel),
+              ),
+              if (!hasLargeText(context))
+                Padding(
+                  // So that a thumb does not hit it by accident.
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Center(child: TalkModeSwitch(voice: voice)),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -698,7 +708,7 @@ class _CallRoom extends StatelessWidget {
         );
       }
       final perRow = max(1, width ~/ _besideWidth);
-      final rowHeight = 40 + MediaQuery.textScalerOf(context).scale(20);
+      final rowHeight = 40 + ReadingScope.room(context, 20);
       final belowHeight = min(height / 3, (people / perRow).ceil() * rowHeight);
       final isBeside =
           _pictureWidth(width - _besideWidth - _gap, height, pictures.length) >

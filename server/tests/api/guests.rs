@@ -512,6 +512,11 @@ async fn a_guest_hears_nothing_from_outside_the_call(db: PgPool) {
     s.server.join(&s.ann, &s.id, "zoe").await;
     let poke = format!("/servers/{}/members/{}/poke", s.id, bob.id);
     s.ann.post(&poke, json!({ "body": "hey" })).await;
+    // Members can take a guest out, but there is no account to report.
+    let reports = format!("/servers/{}/reports", s.id);
+    let about = |id: &str| json!({ "user_id": id, "reason": "harassment" });
+    s.ann.post(&reports, about(&bob.id)).await.ok(201);
+    s.ann.post(&reports, about(&gus.client.id)).await.ok(404);
     s.ann.delete(&format!("/servers/{}/members/{}", s.id, maker.id)).await;
     bobs.say(json!({ "type": "talking", "channel_id": other, "talking": true })).await;
     anns.say(json!({ "type": "typing", "channel_id": words })).await;
