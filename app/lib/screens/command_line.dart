@@ -6,12 +6,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
+import '../short_commands/short_commands.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
@@ -63,7 +66,7 @@ class _CommandLineState extends State<CommandLine> {
   Said? _said;
 
   Session get _session => widget.session;
-  TextEditingController get _text => widget.writer.text;
+  MessageController get _text => widget.writer.text;
   FocusNode get _focus => widget.writer.focus;
 
   @override
@@ -88,20 +91,38 @@ class _CommandLineState extends State<CommandLine> {
     });
   }
 
-  List<Suggestion> get _suggestions =>
-      suggestionsFor(_text.text, widget.commands());
+  List<Suggestion> get _suggestions => suggestionsFor(
+    _text.text,
+    widget.commands(),
+    own: _own,
+    hidesTexts: StreamerScope.hidesDetails(context),
+  );
 
-  void _write(String line) {
+  List<ShortCommand> get _own => _session.shortCommands?.all ?? const [];
+
+  void _write(String line, {int? cursor}) {
     _text.value = TextEditingValue(
       text: line,
-      selection: TextSelection.collapsed(offset: line.length),
+      selection: TextSelection.collapsed(offset: cursor ?? line.length),
     );
     _focus.requestFocus();
   }
 
+  /// Writes what [suggestion] stands for, without doing anything yet.
+  void _complete(Suggestion suggestion) {
+    final Suggestion(:line, :cursor) = suggestion;
+    if (cursor == null) return _write(line);
+    // The command stood in place of what was begun here, which stays below the text.
+    final begun = widget.writer.begun;
+    final text = begun.isEmpty ? line : '$line\n$begun';
+    // With a slash in front it would be a command again. The space is not sent.
+    final space = isCommand(text) ? ' ' : '';
+    _write('$space$text', cursor: space.length + cursor);
+  }
+
   Future<void> _take(Suggestion suggestion) async {
     final run = suggestion.run;
-    if (run == null) return _write(suggestion.line);
+    if (run == null) return _complete(suggestion);
     // First, because the command can lead to another channel with a text of its own.
     _text.clear();
     final said = await run();
@@ -114,7 +135,9 @@ class _CommandLineState extends State<CommandLine> {
     if (!isCommand(text)) return _send();
     final all = _suggestions;
     if (all.isEmpty) {
-      return setState(() => _said = nothingFor(text, widget.commands()));
+      return setState(
+        () => _said = nothingFor(text, widget.commands(), own: _own),
+      );
     }
     unawaited(_take(all[min(_chosen, all.length - 1)]));
   }
@@ -159,7 +182,7 @@ class _CommandLineState extends State<CommandLine> {
     final shown = min(all.length, _most);
     if (shown == 0) return KeyEventResult.ignored;
     if (isFor(LogicalKeyboardKey.tab)) {
-      _write(all[min(_chosen, shown - 1)].line);
+      _complete(all[min(_chosen, shown - 1)]);
     } else if (isFor(LogicalKeyboardKey.arrowDown)) {
       _move((_chosen + 1) % shown);
     } else if (isFor(LogicalKeyboardKey.arrowUp)) {
@@ -335,6 +358,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hasTasks = mayWrite && _session.hasTasks(channel);
+    final mayAddTime = mayWrite && _session.triesLater;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -428,7 +452,8 @@ class _CommandLineState extends State<CommandLine> {
                     (maxBytes != null ||
                         mayMakePolls ||
                         mayFindTimes ||
-                        hasTasks))
+                        hasTasks ||
+                        mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
@@ -443,6 +468,9 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTask: hasTasks
                         ? () =>
                               unawaited(makeTaskIn(context, _session, channel))
+                        : null,
+                    onAddTime: mayAddTime
+                        ? () => unawaited(addMoment(context, _text, _focus))
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
@@ -512,7 +540,7 @@ class _CommandLineState extends State<CommandLine> {
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
-            inputFormatters: formatters,
+            inputFormatters: [..._text.formatters, ...formatters],
             style: const TextStyle(fontSize: 18),
             decoration: InputDecoration(
               filled: false,

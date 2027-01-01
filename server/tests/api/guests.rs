@@ -18,6 +18,7 @@ use crate::{
     profiles::picture,
     server_log::Log,
     stream_reactions::heard,
+    terminals,
     watch::End,
 };
 
@@ -90,9 +91,9 @@ impl Scene {
         self.media.set(json!({ (self.lounge.as_str()): people }));
     }
 
-    /// Longer than it takes the server to look at every call.
+    /// Waits until the server has looked at every call.
     async fn look_around(&self) {
-        sleep(Duration::from_millis(2500)).await;
+        self.media.look_around().await;
     }
 
     fn passes(&self) -> String {
@@ -225,8 +226,13 @@ const FOR_STRANGERS: [&str; 15] = [
 ];
 
 /// What `docs/guests.md` opens to guests. **Anything new here needs a security review.**
-const FOR_GUESTS: [&str; 4] =
-    ["POST /guest/call", "GET /guest/live", "GET /guest/pictures/{picture}", "POST /guest/leave"];
+const FOR_GUESTS: [&str; 5] = [
+    "POST /guest/call",
+    "GET /guest/live",
+    "GET /guest/terminals/{group}/live",
+    "GET /guest/pictures/{picture}",
+    "POST /guest/leave",
+];
 
 /// Number 1. Whatever is added to the server is closed to guests until it is on the list.
 #[sqlx::test]
@@ -923,7 +929,10 @@ async fn the_minute_alone_counts_only_while_it_matters(db: PgPool) {
     assert!(is_counting().await);
     s.media.fail();
     s.look_around().await;
+    // In the middle of a look, this would come after the server has set the minute back.
+    let between = s.media.between_looks().await;
     long_ago().await;
+    drop(between);
     s.look_around().await;
     tav.client.post("/guest/call", Value::Null).await.ok(200);
     // Ann was there all the time.
@@ -1002,8 +1011,8 @@ async fn a_ready_check_goes_on_without_guests(db: PgPool) {
     let people = round["people"].as_array().unwrap().iter();
     let asked: BTreeSet<String> = people.map(|one| text(&one["user_id"])).collect();
     assert_eq!(asked, [s.ann.id.clone(), bob.id.clone()].into());
-    // Long enough for the server to look again who is there.
-    s.look_around().await;
+    // Long enough for the rounds to look again who is there.
+    sleep(Duration::from_millis(2500)).await;
     let ready = format!("/channels/{}/rounds/{}/ready", s.lounge, text(&round["id"]));
     gus.client.put(&ready, Value::Null).await.ok(401);
     // Nor do they take part in a prediction.
@@ -1092,6 +1101,49 @@ async fn a_guest_in_the_call_can_watch_a_share(db: PgPool) {
     // The pass ends, and with it the part in the share.
     gus.client.post("/guest/leave", Value::Null).await.ok(204);
     sharer.commit(true).await;
+}
+
+#[sqlx::test]
+async fn a_guest_in_the_call_can_watch_a_terminal_and_nothing_else(db: PgPool) {
+    let s = Scene::start(db).await;
+    let (anns, gus, phone) = in_call_together(&s, "Gus").await;
+    let mut sharer = End::new(&s.ann, anns.live).await;
+    sharer.start_as("watch_start_terminal", &s.lounge, json!({})).await;
+    sharer.hear_of("watch_started").await;
+    let (path, group) = (terminals::path(&sharer.group), sharer.group.clone());
+    let of_guest = format!("/guest{path}");
+    let mut live = phone.live;
+    let seen = people(&mut live, |m| !m["people"][&s.ann.id]["terminals"].is_null()).await;
+    assert_eq!(seen["people"][&s.ann.id]["terminals"], json!([group]));
+    assert_eq!(seen["people"][&s.ann.id]["sharing_screen"], false);
+
+    // Not before they asked, and never at the address of members.
+    assert_eq!(gus.client.connect(&of_guest).await.err(), Some(404));
+    let mut viewer = End::on(gus.identity.clone(), live);
+    viewer.ask(&group).await;
+    sharer.let_in().await;
+    sharer.commit(false).await;
+    viewer.welcome(&sharer).await;
+    assert_eq!(gus.client.connect(&path).await.err(), Some(401));
+    let mut anns = s.ann.connect(&path).await.unwrap();
+    let mut guests = gus.client.connect(&of_guest).await.unwrap();
+    let sealed = sharer.seal(b"$ make");
+    terminals::send(&mut anns, sealed.clone()).await;
+    assert_eq!(terminals::next(&mut guests).await.unwrap(), sealed);
+    assert_eq!(viewer.open(&sealed).unwrap(), b"$ make");
+
+    // There is no way back to the terminal, and they can't share one.
+    let typed = viewer.seal(b"rm -rf ~");
+    terminals::send(&mut guests, typed).await;
+    assert_eq!(terminals::next(&mut guests).await, Err(4004));
+    let mut guests = gus.client.connect(&of_guest).await.unwrap();
+
+    // The pass ends, and with it the part in the terminal.
+    gus.client.post("/guest/leave", Value::Null).await.ok(204);
+    assert_eq!(terminals::next(&mut guests).await, Err(1000));
+    assert_eq!(gus.client.connect(&of_guest).await.err(), Some(401));
+    sharer.commit(true).await;
+    assert_eq!(viewer.open(&sharer.seal(b"later")), None);
 }
 
 /// They see the picture, and nothing that floats over it.

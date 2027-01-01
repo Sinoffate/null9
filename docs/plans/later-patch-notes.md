@@ -6,12 +6,33 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Every day
+
+- Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
+  Arrow keys choose, and Enter goes there. On Android, the search button opens it.
+  "Jump to a channel or person" on the search page opens it without the key.
+- Before you type, it lists where you were last and what is unread.
+- A voice channel first shows who is there and whether your microphone will be on. A second press
+  joins.
+- To search messages, choose the last line of the box or press the search button at the top.
+- Add a time to a message, and everyone reads it in their own time zone, with "in 3 hours" beside it.
+  Press the plus in the message box and then "Add a time", or type `/time 18:00`. Point at a time to see its
+  full date, or press it on a phone. Nobody sees which time zone is yours.
+
 ## Calls
 
+- **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
+  the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
+  Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
+  H.264, and AV1 comes back by itself.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
+  settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
+  Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
+  the app then tells you.
 - **Use calls with one hand.** On an Android phone, "Look" in the settings has "Arrange the app". Pick
   "Left thumb" or "Right thumb", and the buttons of a call gather in the lower corner on that side.
   Mute, deafen and leave stay in view on every page you open from the call, also while you type. It is
@@ -93,6 +114,10 @@ without the switch "Try what comes after 0.5.0", which
   only while Null9 runs. Everyone who can see the channel reads what you send, so put no passwords in it.
 - Make a form in the settings of a channel. A bug report and a request are ready to use, and "Only with the
   form" lets nothing else start there. Threads stay free. Whoever runs the server has to update it first.
+- **Your own short commands.** Save a text that you need often under a short word, such as the rules of your
+  server under `/rules`. Type it at the start of a message, and the text stands in the message box. Nothing is sent
+  before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
+  "Keep". You can have 50, and say where the cursor goes. For now they stay on the device where you made them.
 
 ## Game nights
 
@@ -150,6 +175,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Easier reading.** The page "Look" now begins with more space between letters, words and lines, in three
   steps, and a second font, OpenDyslexic. Choose them for messages only or for the whole app. It is
   yours alone: no theme changes it, and it is not shared with one.
+- **Tell signs apart without their color.** What a moderator muted or stopped now stands on a filled ground,
+  and your own mute stays a plain microphone. The sign for the encryption has another icon for each state,
+  and the theme and the interface that you chose have a tick.
 - **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.

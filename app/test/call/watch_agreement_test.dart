@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 
 import 'fake_key_holder.dart';
@@ -146,6 +147,12 @@ class _Host implements WatchHost {
   }
 
   @override
+  Set<ShareFormat> playableFormats = const {};
+  @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
+
+  @override
   void send(Map<String, Object?> message) => sent.add(message);
 
   List<Object?> get types => [for (final message in sent) message['type']];
@@ -214,10 +221,11 @@ void main() {
     late SharedWatch share;
     String id() => share.group!.groupId;
 
-    void offer(String device, int package, int key) =>
+    void offer(String device, int package, int key, [Object? formats]) =>
         receive(id(), 'watch_offer', {
           'device': device,
           'key_package': base64Encode([package, key]),
+          'formats': ?formats,
         });
 
     void list({bool commitNow = true, bool takenOut = false}) =>
@@ -281,6 +289,37 @@ void main() {
       expect(share.viewers.single.trust, WatchTrust.known);
       commit({});
       expect(share.maySend, isFalse);
+    });
+
+    testWatching('knows the formats that everyone who watches can play', (
+      _,
+    ) async {
+      const h265 = ShareFormat.h265;
+      const av1 = ShareFormat.av1;
+      start();
+      expect(share.formats, {h265, av1});
+      // Also before they are in the group, so that the first picture is right.
+      offer(_ben, 1, 2, ['h265', 'av1', 'h266', 7]);
+      expect(share.formats, {h265, av1});
+      host.trusted[('cleo', _key(3))] = WatchTrust.warned;
+      offer(_cleo, 2, 3, ['av1']);
+      // Not while they wait for the person's answer.
+      expect(share.formats, {h265, av1});
+      share.answer(share.questions.single, mayWatch: true);
+      expect(share.formats, {av1});
+      list();
+      commit({_ben: 2, _cleo: 3});
+      expect(share.formats, {av1});
+      // Ben asks again from an app that says nothing, or through an older server.
+      offer(_ben, 3, 2);
+      expect(share.formats, isEmpty);
+      list();
+      commit({_cleo: 3});
+      expect(share.formats, isEmpty);
+      receive(id(), 'watch_offer_ended', {'device': _ben});
+      expect(share.formats, {av1});
+      commit({});
+      expect(share.formats, {h265, av1});
     });
 
     testWatching('shares a stream without a call, under its own server key', (
@@ -819,6 +858,31 @@ void main() {
       commit(epoch: 4);
       welcome();
       expect(watch.phase, WatchPhase.watching);
+    });
+
+    testWatching('says which newer formats this device can play', (_) async {
+      host.playableFormats = {ShareFormat.av1};
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      expect(host.sent.single['formats'], ['av1']);
+    });
+
+    testWatching('asks again without a format that it could not play', (
+      _,
+    ) async {
+      host.playableFormats = {ShareFormat.av1};
+      open();
+      // This one was not said to be playable, so asking again would change nothing.
+      watch.cannotPlay(ShareFormat.h265);
+      expect(host.sent, isEmpty);
+      watch.cannotPlay(ShareFormat.av1);
+      expect(watch.mayReceive, isFalse);
+      expect(host.sent.single['type'], 'watch_ask');
+      expect(host.sent.single, isNot(contains('formats')));
+      welcome();
+      expect(watch.phase, WatchPhase.watching);
+      host.sent.clear();
+      watch.cannotPlay(ShareFormat.av1);
+      expect(host.sent, isEmpty);
     });
 
     testWatching('gives up after asking 3 times again in a minute', (_) async {

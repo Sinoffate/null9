@@ -73,6 +73,12 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("incident_entries.added_by", "emptied"),
+    ("incident_entries.person_id", "emptied"),
+    ("incident_entries.words", "emptied"),
+    ("incident_told.user_id", "goes with the row"),
+    ("incidents.in_charge", "emptied"),
+    ("incidents.opened_by", "emptied"),
     ("hidden_messages.body", "goes with the row"),
     ("hidden_messages.files", "goes with the row"),
     ("hidden_messages.form", "goes with the row"),
@@ -81,6 +87,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("link_previews.description", "goes with the message"),
+    ("link_previews.title", "goes with the message"),
+    ("link_previews.url", "goes with the message"),
     ("lockdowns.started_by", "emptied"),
     ("locked_backups.user_id", "goes with the row, and every part with it"),
     ("login_ties.subject", "goes with the row"),
@@ -223,8 +232,14 @@ const OTHERS: &str = "
     guests: id session_id pass_id token_hash name muted joined_at
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
+    incident_calls: channel_id incident_id last_joined_at
+    incident_entries: id incident_id kind at message_id
+    incident_told: incident_id
+    incident_write_ups: message_id incident_id began_at ended_at
+    incidents: id server_id channel_id nonce began_at ended_at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
+    link_previews: id message_id server_id picture width height
     lockdowns: server_id until read_only
     locked_backups: version index updated_at
     login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
@@ -271,7 +286,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height seerr_address temporary_role_id
+        max_cameras camera_max_height seerr_address link_previews temporary_role_id
     sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until says_here
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
@@ -410,6 +425,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let marks = json!(["2222", "0000"]);
         free_times::answer(voter, &question, marks, &Value::Null).await.ok(200);
     }
+    let link = "https://zanzibar.example";
+    let linked = text(&zan.say(channel, link).await["id"]);
+    let preview = json!({ "url": link, "title": "Zanzibar", "description": "of zanzibar" });
+    zan.post(&format!("/messages/{linked}/previews"), preview).await.ok(201);
     let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "What" }] });
     let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
     let answer = json!({ "field_id": form["fields"][0]["id"], "value": "zanzibar" });
@@ -566,6 +585,16 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     // They keep order, or this would stop the rest of what they do here.
     zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 
+    // Something that they opened and wrote about, and one where they are in charge.
+    let role = ann.give_role(id, zan, json!([])).await;
+    for (opener, in_charge) in [(zan, ann), (ann, zan)] {
+        let body = json!({ "line": "x", "role_id": role, "in_charge": in_charge.id,
+            "nonce": Uuid::new_v4() });
+        let made = opener.post(&format!("/servers/{id}/incidents"), body).await.ok(201);
+        let entries = format!("/incidents/{}/entries", text(&made["id"]));
+        zan.post(&entries, json!({ "words": "zanzibar looked" })).await.ok(201);
+    }
+
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;
     let code = ann.invite(&other).await;
@@ -682,6 +711,13 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(limits, 2);
+    // The timelines still say that something was there.
+    let words: Vec<String> =
+        sqlx::query_scalar("SELECT words FROM incident_entries WHERE kind = 'words'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(words, ["", ""]);
     // Their message is not pinned any more. What they pinned of someone else's still is.
     let pins = ann.get(&format!("/channels/{channel}/pins")).await.ok(200);
     assert_eq!(pins["pins"].as_array().unwrap().len(), 1);

@@ -56,6 +56,7 @@ Future<void> _pump(
           hasDirect: has,
           hasStatuses: has,
           hasControl: has,
+          hasShortCommands: has,
         ),
       ),
     ),
@@ -68,7 +69,13 @@ void main() {
   ) async {
     await _pump(tester, has: true);
     expect(_pages(tester, SettingsList), {
-      'You': ['Account', 'Status', 'Direct messages', 'Verified people'],
+      'You': [
+        'Account',
+        'Status',
+        'Direct messages',
+        'Verified people',
+        'Short commands',
+      ],
       'Talking': ['Voice and sound', 'Soundboard', 'Whispers'],
       'Playing and streaming': [
         'Activity',

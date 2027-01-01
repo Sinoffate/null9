@@ -22,7 +22,8 @@ use tokio::{
     task::JoinSet,
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
-use tracing::Instrument;
+use tracing::{Instrument, Level};
+use tracing_subscriber::filter::{FilterFn, filter_fn};
 use uuid::Uuid;
 
 use reports::handling;
@@ -69,12 +70,14 @@ mod gifs;
 mod guests;
 pub mod health;
 mod home_screen;
+mod incidents;
 mod invites;
 mod join_sounds;
 mod keys;
 mod knocks;
 mod layers;
 mod limits;
+mod link_previews;
 mod live;
 mod lockdown;
 mod log;
@@ -134,6 +137,7 @@ mod table;
 mod talking;
 mod tasks;
 mod temporary;
+mod terminals;
 pub mod text;
 mod themes;
 mod threads;
@@ -153,6 +157,17 @@ use rounds::games;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
+/// Goes on top of what a host asks for in `RUST_LOG`. They may ask for a detailed log of
+/// everything, also by the name of one part. The library for WebSockets stays quiet even then,
+/// because it would log whole messages.
+pub fn without_messages() -> FilterFn {
+    filter_fn(|about| {
+        let mut parts = about.target().split("::");
+        *about.level() <= Level::INFO
+            || !matches!(parts.next(), Some("tungstenite" | "tokio_tungstenite"))
+    })
+}
+
 /// What every request handler shares.
 #[derive(Clone)]
 pub struct App(Arc<Shared>);
@@ -166,6 +181,7 @@ pub struct Shared {
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
     phones: live::Connections,
+    terminals: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     sound_checks: sound_check::Running,
@@ -250,6 +266,7 @@ impl App {
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
+            terminals: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             sound_checks: sound_check::Running::default(),
@@ -669,6 +686,7 @@ fn router(app: App) -> Router {
         .route("/guest/leave", post(guests::leave))
         .route("/guest/call", post(calls::join_as_guest))
         .route("/guest/live", get(guests::live::connect))
+        .route("/guest/terminals/{group}/live", get(terminals::connect_guest))
         .route("/guest/pictures/{picture}", get(guests::picture))
         .route(
             "/messages/{message}",
@@ -680,6 +698,8 @@ fn router(app: App) -> Router {
         .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/messages/{message}/previews/{preview}", delete(link_previews::remove))
+        .route("/link-previews/{preview}", get(link_previews::picture))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
@@ -693,6 +713,14 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/servers/{server}/incidents", post(incidents::open))
+        .route("/incidents/{incident}", get(incidents::show))
+        .route("/incidents/{incident}/seen", put(incidents::mark_seen))
+        .route("/incidents/{incident}/entries", post(incidents::add_entry))
+        .route("/incidents/{incident}/entries/{entry}", delete(incidents::remove_entry))
+        .route("/incidents/{incident}/in-charge", put(incidents::take_over))
+        .route("/incidents/{incident}/end", post(incidents::end))
+        .route("/incidents/{incident}/open-again", post(incidents::open_again))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
@@ -734,6 +762,7 @@ fn router(app: App) -> Router {
         )
         .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
+        .route("/terminals/{group}/live", get(terminals::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
         .route(
@@ -794,6 +823,7 @@ fn router(app: App) -> Router {
             get(sound_packs::list).post(sound_packs::share),
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/messages/{message}/previews", post(link_previews::add))
         .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))

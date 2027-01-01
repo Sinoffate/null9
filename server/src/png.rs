@@ -13,6 +13,9 @@ const MIN_MILLISECONDS: u32 = 40;
 /// The picture in a theme has at most this many pixels on a side.
 pub const BACKDROP: u32 = 1600;
 
+/// The largest width and height of the picture in the preview of a link.
+pub const LINK_PREVIEW: (u32, u32) = (420, 240);
+
 const START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Whether every part of the file is one we know, in its place and within the limits.
@@ -27,14 +30,21 @@ pub fn is_emoji(file: &[u8]) -> bool {
 
 /// The same for the picture in a theme. It has no opacity, and never moves.
 pub fn is_backdrop(file: &[u8]) -> bool {
-    check_backdrop(file).is_some()
+    check_opaque(file, BACKDROP, BACKDROP).is_some()
 }
 
-fn check_backdrop(file: &[u8]) -> Option<()> {
+/// The width and height of a picture in the preview of a link, which is like the one in a
+/// theme but smaller. None if it is anything else.
+pub fn link_preview(file: &[u8]) -> Option<(i32, i32)> {
+    let (width, height) = check_opaque(file, LINK_PREVIEW.0, LINK_PREVIEW.1)?;
+    Some((width.try_into().ok()?, height.try_into().ok()?))
+}
+
+fn check_opaque(file: &[u8], most_width: u32, most_height: u32) -> Option<(u32, u32)> {
     let mut rest = file.strip_prefix(START)?;
     let header = part(&mut rest)?;
     let (width, height) = (number(header.data, 0)?, number(header.data, 4)?);
-    let fits = [width, height].iter().all(|side| (1..=BACKDROP).contains(side));
+    let fits = (1..=most_width).contains(&width) && (1..=most_height).contains(&height);
     // 8 bits each of red, green and blue, not interlaced.
     let is_plain = header.data.get(8..)? == [8, 2, 0, 0, 0];
     if header.kind != b"IHDR" || !fits || !is_plain {
@@ -42,7 +52,8 @@ fn check_backdrop(file: &[u8]) -> Option<()> {
     }
     let next = part(&mut rest)?;
     let last = after_all(b"IDAT", next, &mut rest)?;
-    ends(&last, rest)
+    ends(&last, rest)?;
+    Some((width, height))
 }
 
 struct Part<'a> {
@@ -301,6 +312,17 @@ pub mod tests {
         ] {
             assert!(!is_backdrop(&bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_picture_of_a_link_is_a_small_backdrop() {
+        assert_eq!(link_preview(&backdrop(420, 240)), Some((420, 240)));
+        assert_eq!(link_preview(&backdrop(1, 1)), Some((1, 1)));
+        for (width, height) in [(421, 240), (420, 241), (0, 9), (240, 420)] {
+            assert_eq!(link_preview(&backdrop(width, height)), None, "{width} x {height}");
+        }
+        assert_eq!(link_preview(&file(&still())), None);
+        assert_eq!(link_preview(&[backdrop(9, 9).as_slice(), b"x"].concat()), None);
     }
 
     #[test]

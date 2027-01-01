@@ -10,6 +10,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Words in pictures](server-api.md#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
+| The timeline of [something broken](server-api.md#something-broke) | Encrypted in transit, stored on your server. It links to messages and holds no copies. Whoever can see the channel can see it | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
@@ -42,6 +43,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
+| Previews of links in messages: the title, a few words and a small picture | Encrypted in transit, stored on your server with the message | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
@@ -358,6 +360,24 @@ made, so the app treats it like any stranger's file:
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
 
+## Lists of mods
+
+Only the reading is built, for Minecraft. Nothing in the app uses it yet. Mods come from strangers, so the
+app treats each one as a hostile file:
+
+- **It only reads,** and only small files with facts about a mod. It never runs or writes anything.
+  Everything is unpacked in memory.
+- **A reader of its own.** The one for shared saves takes only zip files that Null9 made. Most
+  mods are written by Java or other programs, which it refuses. This one goes by the list at the end of the zip
+  file, and refuses a name that is there twice, passwords, and a file that is not where the
+  list says. It never looks into a zip file inside of another.
+- **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
+  512 MB for everything that is read and unpacked. Over a limit, the list says that it is not complete.
+- **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
+  that could not be read.
+- **A broken file is skipped** and named, and the others are still read.
+- **Checksums are not checked.** A damaged file can show a wrong name, and nothing else follows from it.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
@@ -500,6 +520,18 @@ A person can have Null9 join their usual voice channel when they start it. It is
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
 
+## Short commands
+
+The texts that a person saves under a word of their own stay in the settings file of this device. The server
+is not told of them, and learns only what the person sends. The file is not encrypted, so the app
+says to keep no passwords there. Signing out keeps them, like themes.
+
+- **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
+  messages and mentions count then.
+- **Streamer mode covers them,** on their page and in the list that `/` opens.
+- **A private message can't be saved as one** from its menu, because short commands are meant to go
+  through the server to the person's other devices later, and the host could read them there.
+
 ## The app's debug log
 
 The app writes down how it is doing, to help find faults, and keeps that for up to 7 days in a file
@@ -534,6 +566,13 @@ If a server's host has connected a [Seerr](media-requests.md), its page "Request
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
 gets their Plex token, but only after they agreed to its exact address, and then their searches and
 requests. Opening the page alone contacts neither.
+
+When someone sends a link in a channel, their app opens that page once and adds its title, a few words and a
+small picture to the message. The site then sees the sender's internet address, as if they had opened it. People who only
+read the message contact nobody but the server, and the server never opens a link. People can turn this off in
+the settings under Look, and whoever manages a server for everyone there.
+[Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) says how the app keeps out of private networks. A
+preview proves nothing: a changed app can attach any words and picture, so the card names the site from the link itself.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -612,6 +651,14 @@ pictures go through the same keys and the same gate as those of a computer. In a
 viewers hear the person, a share also keeps the microphone working beside other apps. Muting and
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
+
+## Watching a share
+
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
+AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device. The
+server passes it on to the app of the person who shares and to nobody else. It keeps it in
+memory only until that person's app has let the viewer in, and never writes it down. It passes
+on only names that it knows, and refuses a list of more than 8.
 
 ## Hearing oneself back
 

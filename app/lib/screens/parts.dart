@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../theme/palette.dart';
+import '../times/moment.dart';
 import '../theme/people_look.dart';
 import '../theme/reading.dart';
 
@@ -381,21 +382,7 @@ TextStyle windowTitle(BuildContext context) => context.palette.heading(24);
 
 /// Such as "3 December".
 String dayInWords(DateTime day, {bool withYear = false}) {
-  const months = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-  return '${day.day} ${months[day.month - 1]}${withYear ? ' ${day.year}' : ''}';
+  return '${day.day} ${monthNames[day.month - 1]}${withYear ? ' ${day.year}' : ''}';
 }
 
 /// Whether text is so large that things side by side on a phone need lines of their own.

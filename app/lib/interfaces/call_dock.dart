@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../quick_switcher/call_spots.dart';
 import '../screens/call_bar.dart';
+import '../screens/closed_sign.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import 'interface_host.dart';
@@ -39,24 +41,26 @@ class CallDock extends StatelessWidget {
     final palette = context.palette;
     final channel = host.session.callChannel;
     final most = MediaQuery.sizeOf(context).height * 0.4;
-    return ColoredBox(
-      color: palette.bar,
-      child: holdsButtonsStill && channel != null
-          ? _still(context, palette, channel, most)
-          : ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: most),
-              child: Row(
-                children: [
-                  _panel(),
-                  Expanded(
-                    child: channel == null
-                        ? const SizedBox.shrink()
-                        : _row(context, palette, channel),
-                  ),
-                  const SizedBox(width: 12),
-                ],
+    return CallSpot(
+      child: ColoredBox(
+        color: palette.bar,
+        child: holdsButtonsStill && channel != null
+            ? _still(context, palette, channel, most)
+            : ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: most),
+                child: Row(
+                  children: [
+                    _panel(),
+                    Expanded(
+                      child: channel == null
+                          ? const SizedBox.shrink()
+                          : _row(context, palette, channel),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 
@@ -170,7 +174,9 @@ class CallDock extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20),
       ),
       onPressed: onTap,
-      icon: Icon(icon, size: 20),
+      icon: isTaken
+          ? TakenIcon(icon, size: 20, colour: palette.listDanger)
+          : Icon(icon, size: 20),
       label: Text(
         isLeave && text == 'Leave' ? leaveWord : text,
         semanticsLabel: label,

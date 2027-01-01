@@ -158,6 +158,19 @@ async fn deleting_many_at_once_leaves_the_line(db: PgPool) {
     assert_eq!((&now["saved_copy"], &now["deleted"]), (&json!(true), &json!(false)));
 }
 
+/// The channel has to learn of a copy, also while nobody may write there.
+#[sqlx::test]
+async fn a_lockdown_does_not_hide_a_copy(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let_save(&ann, &channel, &bob).await;
+    let lockdown = json!({ "minutes": 60, "read_only": true });
+    ann.post(&format!("/servers/{id}/lockdown"), lockdown).await.ok(201);
+    announce(&bob, &channel, Uuid::new_v4()).await.ok(201);
+}
+
 #[sqlx::test]
 async fn the_size_counts_what_would_be_saved(db: PgPool) {
     let server = TestServer::start_with_space(db, 10_000).await;

@@ -269,6 +269,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM gifs WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT i.server_id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
+         WHERE e.added_by = $1 AND e.words <> '' LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
          WHERE d.marked_by = $1 LIMIT 1",
     ] {
@@ -308,6 +310,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         .bind(&messages)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
     messages::erase_parts(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
@@ -331,6 +337,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false
              WHERE title_by = $1 AND server_id = $2",
+            // The entry stays, so that the timeline shows that something was there.
+            "UPDATE incident_entries e SET words = '' FROM incidents i
+             WHERE e.added_by = $1 AND e.words <> '' AND i.id = e.incident_id
+                 AND i.server_id = $2",
             // So do the decisions, for everyone else.
             "UPDATE decisions d SET line = '', is_copied = false, marked_by = NULL
              FROM channels c

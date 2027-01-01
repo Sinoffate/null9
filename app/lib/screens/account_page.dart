@@ -91,7 +91,7 @@ class _AccountPageState extends State<AccountPage> {
             JoinSoundEditor(
               session: widget.session,
               volume: voice.settings.joinSounds,
-              speakerId: voice.settings.speakerId,
+              speakerId: voice.speakerForSounds,
             ),
             const SizedBox(height: 28),
             SigningIn(session: widget.session, service: _host?.loginService),

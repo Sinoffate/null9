@@ -222,6 +222,7 @@ pub async fn end(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the person who made a poll can end it."));
     }
+    access.require_not_over(message.channel_id)?;
     if !poll.ended {
         sqlx::query("UPDATE polls SET ends_at = clock_timestamp() WHERE message_id = $1")
             .bind(message_id)

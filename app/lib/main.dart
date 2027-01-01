@@ -14,6 +14,7 @@ import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
 import 'own_login/way_back.dart';
 import 'notifications/app_notifications.dart';
@@ -57,6 +58,7 @@ import 'start/start_channel.dart';
 import 'start/start_choice.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
+import 'link_previews/link_fetcher.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/system_secret.dart';
 import 'state/session_store.dart';
@@ -185,6 +187,11 @@ Future<void> main(List<String> arguments) async {
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
+    findPreview: (link) => const LinkFetcher().find(
+      link,
+      // Whoever does not load pictures does not want them for others either.
+      withPicture: FileSettings.loadsPicturesIn(settings),
+    ),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
@@ -200,7 +207,7 @@ Future<void> main(List<String> arguments) async {
               .start(
                 recordingSound(),
                 name: 'Recording',
-                speakerId: voice.settings.speakerId,
+                speakerId: voice.speakerForSounds,
               )
               .done,
     idleTime: phone == null

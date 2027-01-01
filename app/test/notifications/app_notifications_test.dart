@@ -15,6 +15,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
+import 'package:null9/times/moment.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -285,6 +286,24 @@ void main() {
       expect(system.visible, isEmpty);
     },
   );
+
+  test('a time shows as it is here, with the switch', () async {
+    await connect();
+    final sent = writeMoment(DateTime(2019, 3, 3, 20));
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was ${momentWords(DateTime(2019, 3, 3, 20))}.',
+    );
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was 3 March 2019, 8:00 PM.',
+    );
+  });
 
   test('a poll that mentions someone is shown by its question', () async {
     await connect();

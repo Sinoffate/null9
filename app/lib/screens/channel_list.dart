@@ -1818,6 +1818,8 @@ class _CallerRow extends StatelessWidget {
                   isMutedByModerator: caller.isMuted,
                   colour: palette.listMuted,
                   moderatorColour: palette.listDanger,
+                  // The name keeps some room beside a hand and a cup.
+                  isNarrow: isTight || hand != null,
                 ),
               ],
             );
