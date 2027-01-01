@@ -71,6 +71,29 @@ void main() {
     ]);
   }, variant: onLinux);
 
+  testWidgets('its menu says that a camera is on, and stops it', (_) async {
+    var stopped = 0;
+    final tray = Tray.here!;
+    Future<void> choose() async {
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('stopCamera')),
+        (_) {},
+      );
+    }
+
+    tray.showCamera(isOn: true, onStop: () => stopped++);
+    tray.showCamera(isOn: true, onStop: () => stopped++);
+    await choose();
+    expect(told, [true]);
+    expect(stopped, 1);
+    // A menu that was still open may ask too late.
+    tray.showCamera(isOn: false);
+    await choose();
+    expect(told, [true, false]);
+    expect(stopped, 1);
+  }, variant: onLinux);
+
   testWidgets('each switch changes its own choice', (tester) async {
     final settings = await open(tester);
     await tester.tap(find.text('Minimize to tray'));
@@ -87,14 +110,14 @@ void main() {
   ) async {
     support = {'canClose': false, 'canMinimize': false};
     await open(tester);
-    expect(usable(tester), [false, false]);
+    expect(usable(tester), [false, false, true]);
     expect(find.textContaining('shows no tray icons'), findsNWidgets(2));
   }, variant: onLinux);
 
   testWidgets('under Wayland, closing to the tray still works', (tester) async {
     support = {'canClose': true, 'canMinimize': false};
     await open(tester);
-    expect(usable(tester), [false, true]);
+    expect(usable(tester), [false, true, true]);
     expect(find.textContaining('X11 session'), findsOneWidget);
   }, variant: onLinux);
 
@@ -119,7 +142,10 @@ void main() {
               triesLater: false,
               hasCardDecoding: false,
               hasTray: has,
+              hasStart: false,
+              hasDirect: false,
               hasStatuses: false,
+              hasControl: false,
             ),
           ),
         ),

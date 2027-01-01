@@ -6,6 +6,7 @@ import '../activity/installed_games.dart';
 import '../activity/pick_program.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
+import 'game_choices.dart';
 import 'game_switcher.dart';
 
 /// Asks for a game on this computer. Looks at what is installed only while it opens.
@@ -39,10 +40,14 @@ class _GamePickerState extends State<GamePicker> {
     }
     if (!mounted) return;
     final all =
-        {...installed, for (final one in widget.games.games) one.game}.toList()
-          ..sort(
-            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-          );
+        {
+          // As the list keeps them, or a game could stand here twice.
+          for (final game in installed)
+            ?GameChoices.fromJson(GameChoices(game).toJson())?.game,
+          for (final one in widget.games.games) one.game,
+        }.toList()..sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
     setState(() => _found = all);
   }
 

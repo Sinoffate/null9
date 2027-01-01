@@ -68,7 +68,9 @@ class _CallerMenuState extends State<CallerMenu> {
       call: widget.channel,
       controller: _controller,
       before: [
-        if (widget.session.seesConnections)
+        // It is about the server on screen.
+        if (widget.session.seesConnections &&
+            widget.session.channelHere(widget.channel.id) != null)
           PersonConnection(
             session: widget.session,
             channelId: widget.channel.id,
@@ -78,7 +80,7 @@ class _CallerMenuState extends State<CallerMenu> {
         PersonVolume(
           volumes: widget.volumes,
           userId: widget.userId,
-          name: widget.session.nameOf(widget.userId),
+          name: widget.session.nameIn(widget.channel.id, widget.userId),
         ),
       ],
       child: widget.child,

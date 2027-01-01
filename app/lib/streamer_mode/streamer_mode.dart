@@ -36,6 +36,7 @@ class StreamerMode extends ChangeNotifier {
   static const _use = 'streamer.use';
   static const _details = 'streamer.hides_details';
   static const _notices = 'streamer.holds_notices';
+  static const _live = 'streamer.tells_live';
 
   static StreamerModeUse useIn(Settings settings) =>
       StreamerModeUse.values.asNameMap()[settings.choice<String>(_use)] ??
@@ -53,7 +54,16 @@ class StreamerMode extends ChangeNotifier {
   static void setHolding(Settings settings, {required bool isOn}) =>
       settings.setChoice(_notices, isOn ? null : false);
 
+  static bool tellsLive(Settings settings) =>
+      settings.choice<bool>(_live) ?? false;
+  static void setTellingLive(Settings settings, {required bool isOn}) =>
+      settings.setChoice(_live, isOn ? true : null);
+
   bool get isOn => _isOn;
+
+  /// Whether nothing may say now that someone went live. When it may, it names nobody
+  /// while this is on.
+  bool get holdsLive => _isOn && !tellsLive(_settings);
 
   /// Whether addresses, invites and codes stay hidden now.
   bool get hidesDetails => _isOn && wantsHiding(_settings);
@@ -96,12 +106,12 @@ class StreamerMode extends ChangeNotifier {
     );
   }
 
-  /// A server's address and a code, as in `Invitation`. An address with a path is an
-  /// ordinary link.
+  /// A server's address and a code, as in `Invitation`, or the link of one. An address with
+  /// any other path is an ordinary link.
   static final _invite = RegExp(
-    r'(?<![\w./:-])(?:https?://)?'
+    r'(?<![\w./:-])(?:(?:https?|null9)://)?'
     r'(?:\[[0-9a-f:]+\]|localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+)'
-    r'(?::\d+)?/?#[^\s<>()\[\]*`"]+',
+    r'(?::\d+)?(?:/|/invite)?#[^\s<>()\[\]*`"]+',
     caseSensitive: false,
   );
 
