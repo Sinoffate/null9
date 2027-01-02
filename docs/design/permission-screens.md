@@ -314,7 +314,7 @@ permission it belongs to, and the closed row names it, such as "1 hour at most".
 
 ### Who can act on them, and who can give the role
 
-New, [#462](https://github.com/Sinoffate/null9/issues/462).
+Built in [#462](https://github.com/Sinoffate/null9/issues/462).
 
 ![Who can act on the people with a role, and who can give it](desktop-role-protect.png)
 
@@ -324,18 +324,25 @@ counts now.
 - **Who can act on them** has a choice for removing or banning, timeouts, muting, moving or
   taking out, and whispering. Each is "Anyone above" or a list of roles. For whispers, which
   don't go by rank, it is "Anyone" or a list. The section always says that whoever is chosen
-  still has to rank above the role and have the permission.
+  still has to rank above the role and have the permission. A list with no role in it is "Nobody".
+  Choosing takes being able to give the permission that the act needs.
 - When someone has several roles, each of them protects: whoever acts has to be allowed by
   every one.
-- Menus leave out an action that a role prevents, as they do for rank.
+- Menus leave out an action that a role prevents, as they do for rank. The list of people to
+  whisper to leaves them out too, apart from those picked before.
+- Saving asks first when someone can no longer do something to the people of the role, and names
+  them.
 - **Who can give this role** names other roles that may give it, never to themselves. If the
   role holds "Administrator" or anything that changes or gives roles, the list can't be used
   and says why. In the other direction, those permissions can't be ticked while the list has
   a role in it, and say why.
 - When such a role is about to allow more, the app asks before saving: "The role Host can hand
   out Builder. Its people will be able to hand out Delete channels too."
+- Someone who may only hand out a role finds it under "Roles" in the menu of a person, where the
+  other roles can't be chosen. They can open the page of people for it too.
 - **May give this to others**, in each opened permission, is separate from having it. It says
-  "Counts only with Change roles and permissions" when the role lacks that. A row that the
+  "Counts only with permission to change or give roles, or to change channels" when the role has
+  none of those. A row that the
   viewer may not give says "You may not give this to others".
 - Whoever makes an invite that gives a role chooses from the same roles.
 
