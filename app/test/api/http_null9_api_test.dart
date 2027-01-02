@@ -18,6 +18,7 @@ import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/teams/team_models.dart';
 import 'package:null9/two_factor/models.dart';
 
 import '../health/health_samples.dart';
@@ -971,6 +972,50 @@ void main() {
       });
       expect(requests[1].$3, {'id': 'd1'});
     });
+  });
+
+  test('lists the files and links of a channel, and who shared them', () async {
+    answer = (request, _) => reply(request, 200, {
+      'entries': [
+        {
+          'message': _message,
+          'file_ids': ['f1'],
+          'links': true,
+        },
+      ],
+      'next': 'm1',
+    });
+    final page = await api.sharedIn(
+      'c1',
+      kind: SharedKind.voiceMessages,
+      authorId: 'u2',
+      name: 'route',
+      before: 'm9',
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/shared'),
+    );
+    expect(requests.last.$3, {
+      'kind': 'voice_messages',
+      'author_id': 'u2',
+      'name': 'route',
+      'before': 'm9',
+    });
+    final entry = page.entries.single;
+    expect((entry.message.id, entry.hasLinks, page.next), ('m1', true, 'm1'));
+    expect(entry.fileIds, {'f1'});
+    await api.sharedIn('c1');
+    expect(requests.last.$3, isEmpty);
+
+    answer = (request, _) => reply(request, 200, {
+      'people': [
+        {'user_id': 'u2', 'username': 'ben', 'name': 'Ben'},
+      ],
+    });
+    final [ben] = await api.sharedBy('c1');
+    expect(requests.last.$2, '/api/v1/channels/c1/shared/people');
+    expect((ben.id, ben.name), ('u2', 'Ben'));
   });
 
   group('the emoji of a server', () {
@@ -2408,6 +2453,55 @@ void main() {
             .having((error) => error.problem, 'problem', ApiProblem.forbidden)
             .having((error) => error.userId, 'userId', 'u2'),
       ),
+    );
+  });
+
+  test('splits a call into teams, and brings everyone back', () async {
+    answer = (request, _) => switch (request.uri.pathSegments.last) {
+      'teams' => reply(request, 200, {
+        'teams': ['t1', 't2'],
+        'people': [
+          {'user_id': 'u1', 'result': 'moved'},
+          {'user_id': 'u2', 'result': 'asked'},
+          {'user_id': 'u3', 'result': 'from_a_newer_server'},
+        ],
+      }),
+      'end' => reply(request, 200, [
+        {'user_id': 'u1', 'result': 'elsewhere'},
+      ]),
+      _ => reply(request, 204),
+    };
+    const teams = [
+      Team('Team 1', ['u1', 'u3']),
+      Team('Blue', ['u2'], channelId: 't2'),
+    ];
+    expect(await api.splitCall('c1', teams), {
+      'u1': MoveResult.moved,
+      'u2': MoveResult.asked,
+    });
+    expect(await api.endTeams('c1'), {'u1': MoveResult.elsewhere});
+    await api.answerTeams('c1', go: true);
+    await api.showTeams('c1', teams);
+    await api.hideTeams('c1');
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        (
+          'POST',
+          '/api/v1/channels/c1/teams',
+          '{teams: [{name: Team 1, people: [u1, u3]}, '
+              '{channel_id: t2, people: [u2]}]}',
+        ),
+        ('POST', '/api/v1/channels/c1/teams/end', 'null'),
+        ('POST', '/api/v1/channels/c1/teams/answer', '{go: true}'),
+        (
+          'PUT',
+          '/api/v1/channels/c1/teams/shown',
+          '{teams: [{name: Team 1, people: [u1, u3]}, '
+              '{name: Blue, people: [u2]}]}',
+        ),
+        ('DELETE', '/api/v1/channels/c1/teams/shown', 'null'),
+      ],
     );
   });
 

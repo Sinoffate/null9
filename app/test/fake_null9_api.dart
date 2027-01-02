@@ -12,6 +12,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
+import 'package:null9/files/shared_filter.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
@@ -26,6 +27,7 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
+import 'package:null9/teams/team_models.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
@@ -2176,6 +2178,55 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return now;
   }
 
+  /// How many messages a page of shared files and links holds.
+  int sharedPageSize = 50;
+
+  @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) async {
+    _check(
+      [
+        'shared $channelId',
+        ?kind?.id,
+        ?authorId,
+        if (name != '') name,
+      ].join(' '),
+    );
+    final filter = SharedFilter(kind: kind, authorId: authorId, name: name);
+    final all = [
+      for (final message in posted.reversed)
+        if (message.channelId == channelId) ?filter.entryOf(message),
+    ];
+    final from = before == null
+        ? 0
+        : all.indexWhere((entry) => entry.message.id == before) + 1;
+    final page = all.skip(from).take(sharedPageSize).toList();
+    final isEnd = from + page.length >= all.length;
+    return SharedPage(page, next: isEnd ? null : page.last.message.id);
+  }
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) async {
+    _check('shared by $channelId');
+    return [
+      for (final id in {
+        for (final message in posted)
+          if (message.channelId == channelId &&
+              const SharedFilter().entryOf(message) != null)
+            message.authorId,
+      })
+        SharedBy(
+          id: id,
+          name: posted.lastWhere((m) => m.authorId == id).authorName,
+        ),
+    ];
+  }
+
   /// What was decided, the newest first.
   final List<FakeDecision> decided = [];
 
@@ -2496,6 +2547,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     await holdCall?.future;
     return grant;
   }
+
+  /// What comes of moving people into teams or back. Whoever is not in it was moved.
+  Map<String, MoveResult> moveResults = {};
+
+  @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) async {
+    _check('split $channelId ${teams.join('; ')}');
+    return {
+      for (final team in teams)
+        for (final id in team.people) id: moveResults[id] ?? MoveResult.moved,
+    };
+  }
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) async {
+    _check('end teams $channelId');
+    return moveResults;
+  }
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) async =>
+      _check('answer teams $channelId $go');
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) async =>
+      _check('show teams $channelId ${teams.join('; ')}');
+
+  @override
+  Future<void> hideTeams(String channelId) async =>
+      _check('hide teams $channelId');
 
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>

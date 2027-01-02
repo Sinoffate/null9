@@ -93,6 +93,8 @@ without the switch "Try what comes after 0.5.0", which
   arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
   send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
   game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.
+  An Android TV starts in it, with a sign-in page for the remote. There you only listen, and the screen stays on
+  while you watch a stream.
 
 ## Streams
 
@@ -157,6 +159,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Split a call into teams.** Open "Activities" in a call, or "More" on a phone, and shuffle people
+  into 2 to 8 teams, or put them where you want them. Everyone moves to their team's own channel,
+  and "Bring everyone back" ends it. This needs the permission to move people.
+- Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
+- Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -279,3 +286,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Place people around you.** On Windows and Linux, you can hear each person in a call from their own
   side. Open the menu of the speaker, turn it on, and drag people to where you want them. It is meant for
   headphones. Only your device knows where you put them.
+
+## Finding things again
+
+- Find the files and links of a channel. The button with the pin opens "Kept here", and its new tab
+  "Files" lists them, the newest first. You can look for one kind, one person or a name, and go to
+  the message. "Make wider" gives the list more room. A link opens only when you press it.

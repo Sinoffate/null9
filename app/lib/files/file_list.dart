@@ -206,14 +206,16 @@ class FileRow extends StatelessWidget {
   }
 }
 
-/// Saves a file where the person wants it, and answers with what to tell them. Null if they
-/// picked no place.
-Future<String?> _saveFile(
+/// Asks where to save [file], saves it there and says how that went.
+Future<void> saveFile(
+  BuildContext context,
   FileSource api,
-  SharedFile file,
-  FileSaver saver, {
+  SharedFile file, {
+  FileSaver saver = const SystemFileSaver(),
   void Function(int received)? onProgress,
 }) async {
+  final messenger = ScaffoldMessenger.of(context);
+  String? result;
   try {
     final isSaved = await saver.save(
       file.name,
@@ -224,13 +226,33 @@ Future<String?> _saveFile(
         onProgress: onProgress,
       ),
     );
-    return isSaved ? '${file.name} is saved.' : null;
+    if (isSaved) result = '${file.name} is saved.';
   } on ApiException catch (error) {
-    return '${file.name} was not saved. ${error.message}';
+    result = '${file.name} was not saved. ${error.message}';
   } on IOException {
-    return '${file.name} could not be saved there.';
+    result = '${file.name} could not be saved there.';
+  }
+  if (result != null) {
+    messenger.showSnackBar(SnackBar(content: Text(result)));
   }
 }
+
+/// Shows a picture across the whole window.
+Future<void> showLargePicture(
+  BuildContext context,
+  FileSource api,
+  SharedFile file, {
+  FileSaver saver = const SystemFileSaver(),
+  void Function(BuildContext context)? showWords,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _LargePicture(
+    api: api,
+    file: file,
+    save: SaveFileButton(api, file, saver: saver),
+    showWords: showWords,
+  ),
+);
 
 /// Saves a file, and shows how far it is.
 class SaveFileButton extends StatefulWidget {
@@ -254,24 +276,21 @@ class _SaveFileButtonState extends State<SaveFileButton> {
   double _progress = 0;
 
   Future<void> _save() async {
-    final messenger = ScaffoldMessenger.of(context);
     final file = widget.file;
     setState(() {
       _isBusy = true;
       _progress = 0;
     });
-    final result = await _saveFile(
+    await saveFile(
+      context,
       widget.api,
       file,
-      widget.saver,
+      saver: widget.saver,
       onProgress: (received) {
         if (mounted) setState(() => _progress = received / file.size);
       },
     );
     if (mounted) setState(() => _isBusy = false);
-    if (result != null) {
-      messenger.showSnackBar(SnackBar(content: Text(result)));
-    }
   }
 
   @override
@@ -343,13 +362,8 @@ class _PictureState extends State<_Picture> {
     _ => null,
   };
 
-  Future<void> _save() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final result = await _saveFile(widget.api, widget.file, widget.saver);
-    if (result != null) {
-      messenger.showSnackBar(SnackBar(content: Text(result)));
-    }
-  }
+  Future<void> _save() =>
+      saveFile(context, widget.api, widget.file, saver: widget.saver);
 
   @override
   Widget build(BuildContext context) {
@@ -468,14 +482,12 @@ class _PictureState extends State<_Picture> {
               borderRadius: palette.corners,
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => _LargePicture(
-                    api: widget.api,
-                    file: file,
-                    save: save,
-                    showWords: showWords,
-                  ),
+                onTap: () => showLargePicture(
+                  context,
+                  widget.api,
+                  file,
+                  saver: widget.saver,
+                  showWords: showWords,
                 ),
                 child: Padding(
                   // Leaves room to see that it has the focus.

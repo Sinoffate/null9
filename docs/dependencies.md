@@ -167,6 +167,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   encrypted AV1 gives no picture. The same steps are in
   [our build of the media library](../app/native/webrtc/README.md). Check whether they are still
   needed when WebRTC or LiveKit can encrypt AV1 themselves.
+  The same patch, and [one of `libwebrtc`](../app/share_part/patches/libwebrtc-0.5.2.patch) above
+  it, take a picture that is encoded already in
+  [two sizes](../app/share_part/README.md#two-sizes). Check whether LiveKit's kit can do that
+  itself.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the

@@ -289,7 +289,7 @@ first.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
 - `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`,
-  `readFactorioMods` and `readTerrariaMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
+  `readFactorioMods`, `readTerrariaMods` and `readValheimMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
@@ -378,7 +378,7 @@ first.
   [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
   [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
-- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, and draws a
+- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, keeps its screen on, and draws a
   frame around what has the focus. That is only for Android devices that say they are a TV.
 - `icon/` has the app icon.
 

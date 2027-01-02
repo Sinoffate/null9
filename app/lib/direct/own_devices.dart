@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
 import '../own_login/models.dart';
@@ -652,17 +653,20 @@ String _lastDevice(
         'them back, not even whoever runs the server.',
 };
 
-/// Signs out, after a question if private messages are on this device.
+/// Signs out, after a question if private messages are on this device, or [alwaysAsks].
 Future<void> signOutOf(
   BuildContext context,
   AppModel app,
-  Session session,
-) async {
+  Session session, {
+  bool alwaysAsks = false,
+}) async {
   final direct = session.readyDirect;
-  if (direct == null) return app.signOut();
-  final isLast = !direct.ownDevices.any(
-    (one) => !one.isThis && one.state == OwnDeviceState.approved,
-  );
+  if (direct == null && !alwaysAsks) return app.signOut();
+  final isLast =
+      direct != null &&
+      !direct.ownDevices.any(
+        (one) => !one.isThis && one.state == OwnDeviceState.approved,
+      );
   final isSure = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -673,7 +677,9 @@ Future<void> signOutOf(
       content: SizedBox(
         width: 440,
         child: Text(
-          isLast
+          direct == null
+              ? 'You need your password to come back.'
+              : isLast
               ? _lastDevice(context, direct.backup)
               : 'Your direct messages are deleted here. They stay on your other '
                     'devices.',
@@ -681,9 +687,11 @@ Future<void> signOutOf(
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+        Careful(
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
         ),
         FilledButton(
           style: isLast ? harmful(context) : null,
