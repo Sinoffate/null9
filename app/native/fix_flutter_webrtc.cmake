@@ -1012,6 +1012,7 @@ namespace flutter_webrtc_plugin {
 #include "flutter_video_renderer.h"
 
 #include "card_video_renderer.h"
+#include "failure.h"
 
 namespace flutter_webrtc_plugin {
 
@@ -1035,6 +1036,14 @@ void ShowOnCard(IDXGIAdapter* adapter) {
 // For the test.
 extern "C" __declspec(dllexport) int null9_shows_on_card() {
   return OpenCard() != nullptr;
+}
+
+// For the app's log: how many pictures the card refused, and what the last one was.
+extern "C" __declspec(dllexport) int32_t null9_show_failures(int32_t* step, int32_t* code) {
+  const auto reported = hw_show::Reported();
+  *step = static_cast<int32_t>(reported.last.step);
+  *code = static_cast<int32_t>(reported.last.code);
+  return reported.count;
 }
 ]])
   replace_code([[

@@ -63,6 +63,7 @@ A test sends made-up secrets through each kind of entry and fails if one comes o
 | Calls | Joining, being in the call, lost connections and leaving, with how long each took, why it failed, and how many people |
 | Quality | Ping, loss and jitter, only when they get bad and when they recover |
 | Sharing | Start, encoder, format and its changes, whether sound goes along, and why it ended. For a picture that stops while it still arrives: its format, and how many packets and pictures came |
+| Showing video | On Windows, what the graphics card refused and Windows' number for it |
 | Sound | Microphone missing or blocked, and working again |
 | Updates | Each step, and why one failed |
 | Faults | Every error that nothing caught |

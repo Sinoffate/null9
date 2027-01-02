@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "failure.h"
+#include "picture.h"
 
 namespace hw_show {
 
@@ -50,7 +51,7 @@ ComPtr<ID3DBlob> Compile(const char* function, const char* target) {
   Check(
       D3DCompile(kShaders, sizeof(kShaders) - 1, nullptr, nullptr, nullptr, function, target,
                  D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS, 0, &code, &errors),
-      "compiling a shader");
+      Step::kShaders);
   return code;
 }
 
@@ -62,23 +63,23 @@ std::shared_ptr<Tools> MakeTools(IDXGIAdapter* adapter) {
   Check(D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
                           D3D11_CREATE_DEVICE_BGRA_SUPPORT, kLevels, ARRAYSIZE(kLevels),
                           D3D11_SDK_VERSION, &tools->device, nullptr, &context),
-        "opening the card");
-  Check(context.As(&tools->context), "the context");
+        Step::kOpening);
+  Check(context.As(&tools->context), Step::kOpening);
   ComPtr<ID3D11Multithread> threads;
-  Check(context.As(&threads), "using the card from several threads");
+  Check(context.As(&threads), Step::kOpening);
   // Each picture fills its own planes, at the same time as others.
   threads->SetMultithreadProtected(TRUE);
 
   const auto vertex = Compile("WholePicture", "vs_4_0");
   Check(tools->device->CreateVertexShader(vertex->GetBufferPointer(), vertex->GetBufferSize(),
                                           nullptr, &tools->whole_picture),
-        "the vertex shader");
+        Step::kShaders);
   const auto pixel = Compile("ToRgb", "ps_4_0");
   Check(tools->device->CreatePixelShader(pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr,
                                          &tools->to_rgb),
-        "the pixel shader");
+        Step::kShaders);
   const CD3D11_BUFFER_DESC settings(8 * sizeof(int), D3D11_BIND_CONSTANT_BUFFER);
-  Check(tools->device->CreateBuffer(&settings, nullptr, &tools->settings), "the settings");
+  Check(tools->device->CreateBuffer(&settings, nullptr, &tools->settings), Step::kOpening);
   return tools;
 }
 
@@ -89,12 +90,19 @@ std::shared_ptr<Card> Card::Open(IDXGIAdapter* adapter, bool allow_processor) no
     if (!adapter) return nullptr;
     ComPtr<IDXGIAdapter1> newer;
     DXGI_ADAPTER_DESC1 about = {};
-    Check(adapter->QueryInterface(IID_PPV_ARGS(&newer)), "the card");
-    Check(newer->GetDesc1(&about), "what card it is");
+    Check(adapter->QueryInterface(IID_PPV_ARGS(&newer)), Step::kOpening);
+    Check(newer->GetDesc1(&about), Step::kOpening);
     if (IsProcessor(about) && !allow_processor) return nullptr;
     auto card = std::make_shared<Card>(adapter);
-    card->tools();
+    // A driver can open and still refuse the planes or a shared picture. Later would be too late
+    // to go back to the old way.
+    constexpr uint8_t kGray[] = {128, 128, 128, 128};
+    Picture picture(card);
+    if (!picture.Draw({2, 2, kGray, kGray, kGray, 2, 1, 1}, 0)) return nullptr;
     return card;
+  } catch (const Failure& failure) {
+    Report(failure);
+    return nullptr;
   } catch (...) {
     return nullptr;
   }
@@ -110,9 +118,17 @@ bool Card::IsProcessor(const DXGI_ADAPTER_DESC1& about) noexcept {
 Card::Card(ComPtr<IDXGIAdapter> adapter) : adapter_(std::move(adapter)) {}
 
 std::shared_ptr<Tools> Card::tools() {
+  const std::lock_guard<std::mutex> making(making_);
+  if (auto ready = ready_tools()) return ready;
+  auto made = MakeTools(adapter_.Get());
+  const std::lock_guard<std::mutex> lock(mutex_);
+  tools_ = made;
+  return made;
+}
+
+std::shared_ptr<Tools> Card::ready_tools() {
   const std::lock_guard<std::mutex> lock(mutex_);
   if (tools_ && FAILED(tools_->device->GetDeviceRemovedReason())) tools_.reset();
-  if (!tools_) tools_ = MakeTools(adapter_.Get());
   return tools_;
 }
 

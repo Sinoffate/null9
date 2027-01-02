@@ -29,6 +29,15 @@ struct Shown {
   int height = 0;
 };
 
+// Whose thread draws.
+enum class Thread {
+  // May wait up to a second for the card.
+  kOwn,
+  // The whole app stands still meanwhile. So it gives up early, and does not even try while the
+  // card is stuck or has to be opened anew.
+  kFlutter,
+};
+
 class Picture {
  public:
   explicit Picture(std::shared_ptr<Card> card);
@@ -41,7 +50,7 @@ class Picture {
   //
   // What it gave before stays as it is for two more pictures, because Flutter may still be
   // drawing it.
-  std::optional<Shown> Draw(const Planes& planes, int turn) noexcept;
+  std::optional<Shown> Draw(const Planes& planes, int turn, Thread thread = Thread::kOwn) noexcept;
 
  private:
   struct Plane {
@@ -62,7 +71,7 @@ class Picture {
   static void Fill(const std::shared_ptr<Tools>& tools, Plane& plane, int width, int height,
                    const uint8_t* from, int stride);
   static void Prepare(const std::shared_ptr<Tools>& tools, Target& target, int width, int height);
-  void Render(Tools& tools, const Target& target, int turn);
+  void Render(Tools& tools, const Target& target, int turn, DWORD longest_wait);
 
   const std::shared_ptr<Card> card_;
   std::array<Plane, 3> planes_;

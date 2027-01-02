@@ -20,10 +20,10 @@ class CardVideoRenderer : public FlutterVideoRenderer {
   explicit CardVideoRenderer(std::shared_ptr<hw_show::Card> card) : newest_(std::move(card)) {}
 
   void OnFrame(scoped_refptr<RTCVideoFrame> frame) override {
-    newest_.Put([frame](hw_show::Picture& picture) {
+    newest_.Put([frame](hw_show::Picture& picture, hw_show::Thread thread) {
       return picture.Draw({frame->width(), frame->height(), frame->DataY(), frame->DataU(),
                            frame->DataV(), frame->StrideY(), frame->StrideU(), frame->StrideV()},
-                          frame->rotation());
+                          frame->rotation(), thread);
     });
     // Tells the app about it, and Flutter that there is something new.
     FlutterVideoRenderer::OnFrame(frame);

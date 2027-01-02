@@ -16,18 +16,16 @@ void Newest::Put(Drawing drawing) {
     is_drawing_ = true;
     waiting_ = nullptr;
   }
-  const auto drawn = drawing(picture_);
+  const auto drawn = drawing(picture_, Thread::kOwn);
   const std::lock_guard<std::mutex> lock(mutex_);
   is_drawing_ = false;
+  // Not left for Take(), because Flutter would have to wait for a card that doesn't answer. The
+  // next picture is drawn here again.
+  if (!drawn) return;
   // Only now, because Flutter may have taken the one before in the meantime. Nothing is drawn
   // over what it took last until it takes another one.
   was_taken_ = false;
-  if (drawn) {
-    shown_ = *drawn;
-  } else {
-    // Take() tries it once more.
-    waiting_ = std::move(drawing);
-  }
+  shown_ = *drawn;
 }
 
 Shown Newest::Take() {
@@ -36,7 +34,7 @@ Shown Newest::Take() {
   // While Put() draws, the picture before is the newest that is whole. Flutter asks again
   // after that.
   if (waiting_ && !is_drawing_) {
-    if (const auto drawn = waiting_(picture_)) shown_ = *drawn;
+    if (const auto drawn = waiting_(picture_, Thread::kFlutter)) shown_ = *drawn;
     waiting_ = nullptr;
   }
   return shown_;

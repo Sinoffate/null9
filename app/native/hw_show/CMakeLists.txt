@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.15)
 project(hw_show LANGUAGES CXX)
 
-add_library(hw_show STATIC card.cc newest.cc picture.cc)
+add_library(hw_show STATIC card.cc failure.cc newest.cc picture.cc)
 target_compile_features(hw_show PUBLIC cxx_std_17)
 target_compile_definitions(hw_show PRIVATE NOMINMAX UNICODE _UNICODE)
 target_compile_options(hw_show PRIVATE /W4 /WX /EHsc)

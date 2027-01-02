@@ -24,8 +24,10 @@ Flutter's thread:                                                    opens it, d
 
 - The planes go to the card as they are. A small program there turns the picture and makes RGB,
   with the same numbers as before (BT.601), so nothing looks different.
-- It waits until the card is done, on WebRTC's thread, so Flutter never shows half a picture and
-  never has to wait itself.
+- It waits until the card is done, on WebRTC's thread, so Flutter never shows half a picture.
+- Only a picture that comes before Flutter took the last one is drawn on Flutter's thread, once it
+  asks. There it waits at most a tenth of a second for the card, and after that not at all until
+  the card answers on another thread again. Otherwise a card that hangs would stop the whole app.
 - Three pictures take turns, because Flutter may still be drawing the one before. This takes more
   of the card's memory than before: about 28 MB for a video of 1920 x 1080 instead of 8, and 8 MB
   less of the computer's.
@@ -33,9 +35,17 @@ Flutter's thread:                                                    opens it, d
   picture is kept, and nothing is drawn. It is drawn once Flutter asks for it.
 
 If Windows gives the app no real graphics card, or one that can't do this, everything stays as it
-was before. The app finds that out when it shows its first video. If a card refuses a picture
-later, the one before stays until the next comes. If Windows resets the card, the next picture
-starts anew.
+was before. The app finds that out when it shows its first video, by drawing a small picture. If a
+card refuses a picture later, the one before stays until the next comes. If Windows resets the
+card, the next picture starts anew. The app's log says what the card refused, with Windows' number
+for it, but nothing about the picture.
+
+Whoever shares decides how large a picture is. More pixels than 7680 x 4320 are refused, because
+already those take about 450 MB of the card's memory.
+
+The shared pictures have no lock of their own, because Flutter can only open that kind. Another
+program of the same person on the computer could open one if it guessed its handle. Such a program
+can usually record the screen anyway.
 
 No video gets closer to the driver than before. It only sees finished pictures, after the
 decoder. It never sees what came over the network. [Decoding](../hw_watch/README.md) happens in a
@@ -49,6 +59,7 @@ program of its own.
 | `picture.h` | One video: its planes, and the three pictures |
 | `newest.h` | When to draw, and on which thread |
 | `card_video_renderer.h` | Connects this to flutter_webrtc |
+| `failure.h` | What the card refused, for the app's log |
 | `hw_show_test.cc` | The test, also for numbers from a real card |
 
 It uses nothing but Windows, so there is no licence to add.

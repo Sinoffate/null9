@@ -17,9 +17,11 @@
 #include <thread>
 #include <vector>
 
+#include "failure.h"
 #include "newest.h"
 #include "rtc_video_frame.h"
 
+using hw_show::Thread;
 using libwebrtc::RTCVideoFrame;
 using Microsoft::WRL::ComPtr;
 
@@ -171,10 +173,23 @@ void TestRefusals(const std::shared_ptr<hw_show::Card>& card) {
   Check(!picture.Draw(planes, 0), "no picture without a width");
   planes.width = 16385;
   Check(!picture.Draw(planes, 0), "no picture that is too wide");
+  planes.width = planes.height = 8192;
+  Check(!picture.Draw(planes, 0), "no picture with too many pixels");
   planes = raw.planes();
   planes.u = nullptr;
   Check(!picture.Draw(planes, 0), "no picture without colors");
+  const auto reported = hw_show::Reported();
+  Check(reported.count >= 4 && reported.last.step == hw_show::Step::kSize, "the log hears of it");
   Check(picture.Draw(raw.planes(), 0).has_value(), "the next one works");
+
+  // A card that doesn't answer can't be had here, so this only says that it didn't.
+  card->tools()->is_stuck = true;
+  Check(!picture.Draw(raw.planes(), 0, Thread::kFlutter), "Flutter never waits for a stuck card");
+  Check(picture.Draw(raw.planes(), 0).has_value() && !card->tools()->is_stuck,
+        "a picture on another thread finds out that it goes on");
+  Check(picture.Draw(raw.planes(), 0, Thread::kFlutter).has_value(), "then Flutter draws again");
+  hw_show::Picture on_closed(std::make_shared<hw_show::Card>(nullptr));
+  Check(!on_closed.Draw(raw.planes(), 0, Thread::kFlutter), "Flutter's thread opens no card");
   Check(!hw_show::Card::Open(nullptr), "no card, no pictures");
 }
 
@@ -198,9 +213,9 @@ void TestOnlyWhenSeen(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer
   int drawn = 0;
   const auto put = [&](unsigned seed) {
     auto raw = std::make_shared<Raw>(64, 48, seed);
-    newest.Put([&drawn, raw](hw_show::Picture& picture) {
+    newest.Put([&drawn, raw](hw_show::Picture& picture, Thread thread) {
       ++drawn;
-      return picture.Draw(raw->planes(), 0);
+      return picture.Draw(raw->planes(), 0, thread);
     });
   };
   const auto shows = [&](unsigned seed) {
@@ -217,8 +232,15 @@ void TestOnlyWhenSeen(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer
   Check(drawn == 3 && shows(20) && drawn == 3,
         "after a look, the next is drawn before it is asked");
 
-  newest.Put([](hw_show::Picture&) { return std::nullopt; });
-  Check(shows(20), "if the card refuses one, the one before stays");
+  int tries = 0;
+  const auto refuse = [&tries](hw_show::Picture&, Thread) {
+    ++tries;
+    return std::nullopt;
+  };
+  newest.Put(refuse);
+  Check(shows(20) && tries == 1, "if the card refuses one, the one before stays");
+  newest.Put(refuse);
+  Check(shows(20) && tries == 2, "and Flutter's thread never tries it again");
   put(21);
   Check(shows(21), "and the next one shows");
 }
@@ -234,7 +256,9 @@ void TestManyAtOnce(const std::shared_ptr<hw_show::Card>& card, IDXGIAdapter* ad
       std::atomic<bool> is_over = false;
       std::thread webrtc([&] {
         while (!is_over) {
-          newest.Put([raw](hw_show::Picture& picture) { return picture.Draw(raw->planes(), 0); });
+          newest.Put([raw](hw_show::Picture& picture, Thread thread) {
+            return picture.Draw(raw->planes(), 0, thread);
+          });
           // Without a pause, nobody else gets the lock.
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }

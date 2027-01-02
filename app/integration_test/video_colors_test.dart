@@ -12,6 +12,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:null9/debug_log/card_pictures.dart';
+import 'package:null9/debug_log/debug_log.dart';
+import 'package:null9/debug_log/log_entry.dart';
 
 // Both pictures are made this small, which also makes them short enough for the log.
 const _width = 64;
@@ -82,6 +85,8 @@ void main() {
     final onCard = DynamicLibrary.open(
       'flutter_webrtc_plugin.dll',
     ).lookupFunction<Int32 Function(), int Function()>('null9_shows_on_card')();
+    final refused = <LogEntry>[];
+    final looks = CardPictures.here!.follow(DebugLog()..onAdd = refused.add);
     expect(onCard, 1, reason: 'the old way showed it');
 
     // The picture shows itself, smaller and smaller, and needs some time for that.
@@ -117,6 +122,13 @@ void main() {
     printOnFailure('before: ${await _png(wanted)}');
     printOnFailure('now: ${await _png(got)}');
     expect(_wrong(wanted, got), isEmpty);
+
+    // It looks every 10 seconds.
+    for (var i = 0; i < 11; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    looks.cancel();
+    expect([for (final entry in refused) entry.values], isEmpty);
 
     renderer.srcObject = null;
     await tester.pumpWidget(const SizedBox());
