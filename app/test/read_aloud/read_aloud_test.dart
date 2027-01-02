@@ -124,6 +124,12 @@ void main() {
     time.flushMicrotasks();
   }
 
+  run('has to know who is talking only while it is on', () {
+    expect(calls.followsVoices, isTrue);
+    reader.choices.isOn = false;
+    expect(calls.followsVoices, isFalse);
+  });
+
   run('reads who wrote what, one after the other', () {
     arrive('Watch the *door*');
     expect(speech.spoken, hasLength(1));

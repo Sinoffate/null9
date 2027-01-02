@@ -131,6 +131,9 @@ class LiveKitCallService implements CallService {
       });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
+      // It can also start behind a dark screen.
+      _onLifecycle(WidgetsBinding.instance.lifecycleState);
+      AppLifecycleListener(onStateChange: _onLifecycle);
     }
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
@@ -139,6 +142,12 @@ class LiveKitCallService implements CallService {
       );
     }
   }
+
+  void _onLifecycle(AppLifecycleState? state) =>
+      watching.isOffScreen = _isOffScreen = isOffScreen(state);
+
+  /// Whether this is a phone that shows nothing of the app now.
+  bool _isOffScreen = false;
 
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
@@ -535,10 +544,14 @@ class LiveKitCallService implements CallService {
       if (room != null) _encryption?.checkReadable(_publications(room));
       if (_overdue.isWaiting) _refresh();
     });
-    _looks = Timer.periodic(
-      const Duration(milliseconds: 150),
-      (_) => _lookWhoIsTalking(),
-    );
+    _looks = Timer.periodic(const Duration(milliseconds: 150), (timer) {
+      if (!_mayLookLess || timer.tick % _restingLooks == 0) {
+        unawaited(_lookWhoIsTalking());
+      } else {
+        // No priority speaker is there, so this only keeps the volumes right.
+        _followPriority(isHeard: false);
+      }
+    });
     _sounds = SoundSender(
       room: room,
       encryption: _encryption!,
@@ -2406,6 +2419,11 @@ class LiveKitCallService implements CallService {
     unawaited(_applyVolumes());
   }
 
+  bool _followsVoices = false;
+
+  @override
+  void setFollowsVoices(bool isOn) => _followsVoices = isOn;
+
   @override
   void setMicrophoneAlerts(bool isOn) {
     if (isOn == _trouble.isOn) return;
@@ -2641,6 +2659,26 @@ class LiveKitCallService implements CallService {
     _voiceReports = count;
     return isNew ? (report?['fractionLost'] as num? ?? 0).toDouble() : 0;
   }
+
+  /// While [_mayLookLess], only one look in this many asks the media library, every 2
+  /// seconds. That is work for the whole phone.
+  static const _restingLooks = 13;
+
+  /// Whether nothing needs to know at once who is talking: nobody sees it, and no sound
+  /// depends on it.
+  bool get _mayLookLess =>
+      _isOffScreen &&
+      !_followsVoices &&
+      !_even.isOn &&
+      _openMicrophone == null &&
+      _sounds?.position == null &&
+      (_keys?.whispers.heard.isEmpty ?? true) &&
+      !(_room?.remoteParticipants.values.any(
+            (person) => person.audioTrackPublications.any(
+              (publication) => _isPriority(_ownerOf(person, publication)),
+            ),
+          ) ??
+          false);
 
   Future<void> _lookWhoIsTalking() async {
     final room = _room;

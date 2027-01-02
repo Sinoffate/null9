@@ -134,6 +134,10 @@ abstract interface class CallService {
   /// channels for music are left alone.
   void setEvenVoices(bool isOn);
 
+  /// Whether something besides the screen has to know at once who is talking. Otherwise a
+  /// phone asks less often while its screen is off.
+  void setFollowsVoices(bool isOn);
+
   /// Whether to look for [CallState.microphoneTrouble], for this call and later ones. A
   /// closed microphone is never listened to for that, and nothing leaves this device.
   void setMicrophoneAlerts(bool isOn);

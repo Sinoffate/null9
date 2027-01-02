@@ -420,6 +420,9 @@ class FakeCallService implements CallService {
   void setEvenVoices(bool isOn) => evensVoices = isOn;
   @override
   void setMicrophoneAlerts(bool isOn) => hasMicrophoneAlerts = isOn;
+  bool followsVoices = false;
+  @override
+  void setFollowsVoices(bool isOn) => followsVoices = isOn;
   @override
   void closeMicrophoneTrouble() => findTrouble(null);
 
