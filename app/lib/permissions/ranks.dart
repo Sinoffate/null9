@@ -298,11 +298,20 @@ extension Ranks on Session {
           : channelOf(place.id)?.permissions) ??
       const {};
 
+  /// Whether someone may say if people can ask the AI in [channel].
+  bool mayAllowAi(Channel channel) =>
+      triesLater &&
+      server?.ai != null &&
+      channel.kind == ChannelKind.text &&
+      channel.temporary == null &&
+      (server?.permissions.contains('manage_server') ?? false);
+
   /// Whether someone may change the channel itself, apart from its place and who can do what.
   bool mayEdit(Channel channel) =>
       channel.temporary == null &&
       (channel.may('manage_channels') ||
           maySlow(channel) ||
+          mayAllowAi(channel) ||
           channel.kind == ChannelKind.voice &&
               (channel.may('change_channel_sound') ||
                   triesLater &&

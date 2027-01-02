@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:speech/speech.dart';
 
+import '../ai/ai_notices.dart';
 import '../debug_log/debug_log.dart';
 import '../activity/game_sharing.dart';
 import '../channel_copy/copy_places.dart';
@@ -558,6 +559,7 @@ class AppModel extends ChangeNotifier {
       wantsLinkPreviews: () => settings.showsLinkPreviews,
       findPreview: findPreview,
       settings: settings,
+      aiNotices: AiNotices(account.id, settings),
       games: games,
       steam: SteamLink(
         api: _steam,

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../badges/badge_api.dart';
+import '../ai/ai_api.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
@@ -48,6 +49,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Private messages.
   DirectApi get direct;
+
+  /// The AI of the host.
+  AiApi get ai;
 
   /// What a guest may ask, with [token] for the one that they got for their pass.
   GuestApi get guests;
@@ -442,6 +446,7 @@ abstract interface class Null9Api implements FileSource {
     required String body,
     required String nonce,
     String? threadRootId,
+    bool asksAi,
     List<String> fileIds,
     NewPoll? poll,
     FilledIn? form,
@@ -863,6 +868,7 @@ class ApiException implements Exception {
     this.secondStep,
     this.waitSeconds,
     this.fields = const {},
+    this.code,
   });
 
   static const notNull9 = ApiException(
@@ -890,6 +896,9 @@ class ApiException implements Exception {
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.
   final Map<String, String> fields;
+
+  /// The server's own word for the reason, if it gave one.
+  final String? code;
 
   /// Whether the server no longer accepts the session, whatever the reason.
   bool get isSignedOut => problem.endsSession;

@@ -551,8 +551,8 @@ it is safer than your main one. Whoever misuses its token then gets little.
 If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
 `@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
 model here, and then until someone who may manage the server allows it in a channel.
-[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app does not
-have the screens for it yet.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app only shows
+it to people who chose "Try what comes after 0.5.0".
 
 1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
    `ollama pull <model>`.

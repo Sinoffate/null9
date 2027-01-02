@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../games_in_common/games_in_common_view.dart';
+import '../ai/ai_signs.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../away/away_question.dart';
@@ -2503,6 +2504,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           title: channel.name,
           detail: hasTopic ? channel.topic : '',
           sign: slowModeSign(session, channel, onPressed: openSettings),
+          beside: switch (session.aiIn(channel)) {
+            final ai? => AiSign(ai: ai, channel: channel),
+            null => null,
+          },
           onBack: isPhone ? _back : null,
           onClose: onClose,
           closeTooltip: 'Close ${channel.name}',

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../badges/badge_api.dart';
 import '../badges/http_badge_api.dart';
+import '../ai/ai_api.dart';
 import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../guests/http_guest_api.dart';
@@ -86,6 +87,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     _ask,
     (path) => _readAll(path, maxPictureBytes),
   );
+
+  @override
+  late final AiApi ai = HttpAiApi(_ask);
 
   @override
   void Function(ApiProblem why)? onSignedOut;
@@ -292,6 +296,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
         secondStep: _secondStepIn(error),
+        code: code,
         waitSeconds: switch (error['wait_seconds']) {
           final int seconds => seconds,
           _ => null,
@@ -1219,6 +1224,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    bool asksAi = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -1243,6 +1249,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
                 {'field_id': key, 'value': value},
             ],
           },
+        if (asksAi) 'ask_ai': true,
       },
     ),
     Message.fromJson,

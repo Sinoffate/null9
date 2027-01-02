@@ -150,6 +150,11 @@ without the switch "Try what comes after 0.5.0", which
   before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
   "Keep". You can have 50, and say where the cursor goes. They follow your
   account to your other devices, so whoever runs the server could read them. Keep no passwords in them.
+- **Ask your own AI.** If whoever runs your server connected a model to it, people who manage the
+  server can allow it in a text channel. Then write `@ai` and a question, and the answer comes in a
+  thread, in a frame that no person can have. A sign beside the channel's name says that it is
+  allowed, and before your first question Null9 tells you what the model gets. Nothing written
+  before it was allowed is given to it, and deleting a message deletes the answers that used it.
 
 ## Game nights
 
@@ -257,6 +262,9 @@ without the switch "Try what comes after 0.5.0", which
   when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- **How your AI does.** "Health" shows whether the model that you connected answers, how long it
+  takes and where it is allowed, and says what to do if something is wrong. "Ask a test question"
+  tries it. It shows no questions of members.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as
   the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
   is removed there is out of Null9 within an hour, with Authelia within a day.

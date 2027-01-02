@@ -3,6 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/ai_line.dart';
+import '../ai/ai_notices.dart';
+import '../ai/models.dart';
 import '../friends/friends.dart';
 import '../activity/activity_news.dart';
 import '../activity/game_activity.dart';
@@ -175,11 +178,13 @@ class Session extends ChangeNotifier {
     Idleness? idleness,
     this.streamLog,
     this.deviceKey,
+    AiNotices? aiNotices,
   }) : signedInId = account.id,
        _triesNext = triesNext ?? (() => false),
        _wantsLinkPreviews = wantsLinkPreviews ?? (() => true),
        _triesLater = triesLater ?? (() => false),
-       _isCallElsewhere = isCallElsewhere ?? (() => false) {
+       _isCallElsewhere = isCallElsewhere ?? (() => false),
+       aiNotices = aiNotices ?? AiNotices(account.id) {
     knownDevices.listen(
       namesOf: (userId) => [
         for (final members in _members.values)
@@ -405,6 +410,17 @@ class Session extends ChangeNotifier {
 
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
+
+  /// Where this person has read what happens with a question to the AI.
+  final AiNotices aiNotices;
+  late final aiLine = AiLine(api.ai);
+
+  /// The AI that people can ask in [channel], on the server on screen. Null where they can't,
+  /// or don't see what is coming.
+  ServerAi? aiIn(Channel? channel) => switch (server?.ai) {
+    final ai? when triesLater && ai.isOn && channel?.ai != null => ai,
+    _ => null,
+  };
 
   /// The texts that the person saved for the message box. Null while they don't see what comes
   /// after the next release.
@@ -1564,6 +1580,7 @@ class Session extends ChangeNotifier {
         _settingsChanges.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
+        aiLine.reconnected();
         _talking.reconnected();
         _closedNews.reconnected();
         _connections.reconnected();
@@ -1588,6 +1605,8 @@ class Session extends ChangeNotifier {
         _watchMessages.add(message);
       case LiveDirect(:final message):
         _directNews.add(message);
+      case LiveAiQuestions(:final channelId, :final questions):
+        aiLine.hear(channelId, questions);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
       case LiveSettingsChanged():
@@ -1859,6 +1878,9 @@ class Session extends ChangeNotifier {
   void _announce(String serverId, Message message) {
     // Nobody is told that someone streams. It stands in the list.
     if (message.isStream) return;
+    // Nor of what the server says, or that the AI answered someone else.
+    final asker = message.aiAnswer?.askedBy;
+    if (message.kind != MessageKind.person && asker != account.id) return;
     final server = _details[serverId];
     final channel = _channel(server, message.channelId);
     if (channel == null || message.authorId == account.id) return;
@@ -1872,7 +1894,8 @@ class Session extends ChangeNotifier {
         isMention: message.mentions(account.id),
         isFollowedThread:
             rootId != null &&
-            (_serverOfThread(rootId) == serverId ||
+            (asker == account.id ||
+                _serverOfThread(rootId) == serverId ||
                 // The first reply makes the thread a followed one.
                 _knownMessage(rootId)?.authorId == account.id),
       ),
@@ -3845,6 +3868,7 @@ class Session extends ChangeNotifier {
     ownTimes.dispose();
     tournaments.dispose();
     decisions.dispose();
+    aiLine.dispose();
     _talking.dispose();
     _connections.dispose();
     reports.dispose();

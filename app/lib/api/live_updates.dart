@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
 import '../guests/models.dart';
@@ -283,6 +284,10 @@ sealed class LiveUpdate {
       by: json['by'] as String,
       secondsLeft: json['seconds_left'] as int,
     ),
+    'ai_questions' => LiveAiQuestions(json['channel_id'] as String, [
+      for (final question in json['questions'] as List)
+        AiWaiting.fromJson(question as Json),
+    ]),
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
@@ -699,6 +704,14 @@ class LiveLetIn extends LiveUpdate {
 
   /// How long they have to join.
   final int secondsLeft;
+}
+
+/// All questions that wait for the AI in a channel, as they are now.
+class LiveAiQuestions extends LiveUpdate {
+  const LiveAiQuestions(this.channelId, this.questions);
+
+  final String channelId;
+  final List<AiWaiting> questions;
 }
 
 /// Another device changed a notification setting.

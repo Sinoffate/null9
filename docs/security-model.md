@@ -16,7 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
-| Questions to [the host's own AI](#the-hosts-own-ai) and its answers (the server's part is built, the app's comes later) | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
+| Questions to [the host's own AI](#the-hosts-own-ai) and its answers | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -727,8 +727,7 @@ server asks Steam. A person's browser contacts Steam only when they press the li
 
 ## The host's own AI
 
-A host can connect a model that answers questions in the channels where that is allowed. The server has
-this already. The app gets its part later. [Asking your own AI](own-ai.md) has the whole design.
+A host can connect a model that answers questions in the channels where that is allowed. [Asking your own AI](own-ai.md) has the whole design.
 
 - **We take for granted that people can trick the model.** So it can only answer, and only where
   everyone who reads the answer can read all that it was given: one thread of one channel.

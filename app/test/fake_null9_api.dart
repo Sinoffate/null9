@@ -30,6 +30,9 @@ import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
+import 'package:null9/ai/models.dart';
+
+import 'ai/fake_ai_api.dart';
 import 'fake_card_reader.dart';
 import 'badges/fake_badge_api.dart';
 import 'guests/fake_guest_api.dart';
@@ -134,6 +137,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeAiApi ai = FakeAiApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -259,6 +265,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    AiState? aiState,
   }) {
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
@@ -287,6 +294,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
+      aiState: aiState,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1651,10 +1659,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    bool asksAi = false,
   }) async {
-    _check('send $body');
+    _check(asksAi ? 'ask $body' : 'send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
+    }
+    if (asksAi) {
+      if (ai.refusal case final refusal?) throw refusal;
     }
     final filled = form == null ? null : _checkForm(channelId, form);
     fileIds = [...fileIds, ...?filled?.fileIds.cast<String>()];
@@ -1664,6 +1676,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       by: account.id,
       nonce: nonce,
       root: threadRootId,
+      aiState: asksAi ? AiState.waiting : null,
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
       freeTimes: freeTimes,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:null9/ai/models.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/free_times/free_times.dart';
@@ -27,6 +28,8 @@ Message messageAt(
   Poll? poll,
   FreeTimes? freeTimes,
   FilledForm? form,
+  MessageKind kind = MessageKind.person,
+  AiAnswer? aiAnswer,
 }) => Message(
   id: 'm$seq',
   channelId: channelId,
@@ -49,4 +52,6 @@ Message messageAt(
   poll: poll,
   freeTimes: freeTimes,
   form: form,
+  kind: kind,
+  aiAnswer: aiAnswer,
 );

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/ai_health.dart';
 import '../api/null9_api.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
@@ -157,6 +158,7 @@ class _HealthPageState extends State<HealthPage> {
       ),
       for (final warning in health.warnings) _note(warning, health, rows),
       _grid(_cards(health)),
+      AiHealth(session: widget.session),
       if (health.knowsBackups) ..._backups(context, health),
       if (isPhone)
         OutlinedButton(

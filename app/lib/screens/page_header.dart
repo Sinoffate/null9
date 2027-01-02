@@ -25,7 +25,7 @@ class PageHeader extends StatelessWidget {
   /// In front of the title, such as a picture.
   final Widget? leading;
 
-  /// In place of [detail], where that is more than words.
+  /// Between the title and [detail], for more than words.
   final Widget? beside;
 
   /// Stands beside the buttons, or under the title where there is little room.

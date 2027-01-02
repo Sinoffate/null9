@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../ai/ai_api.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
@@ -21,6 +22,8 @@ mixin _Closed {
 }
 
 class _NoPermissions with _Closed implements PermissionApi {}
+
+class _NoAi with _Closed implements AiApi {}
 
 class _NoTasks with _Closed implements TaskApi {}
 
@@ -79,6 +82,8 @@ class GuestServer with _Closed implements Null9Api {
   final PermissionApi permissions = _NoPermissions();
   @override
   final TaskApi tasks = _NoTasks();
+  @override
+  final AiApi ai = _NoAi();
   @override
   final ReportApi reports = _NoReports();
   @override
