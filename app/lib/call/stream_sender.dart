@@ -103,6 +103,7 @@ class StreamSender implements Streaming {
       maxKbps: maxKbps,
     ))..wantsSound = withSound;
     _isHeld = false;
+    _watching.sharedPlace = placeOf(source);
     _refresh();
     try {
       await _watching.prepare();

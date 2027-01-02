@@ -48,6 +48,10 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Streams
 
+- **Let a friend point at your screen.** While you share, open the list of viewers and press "Let them point" beside
+  one of them. Their mouse or finger then shows as a dot with their name, and everyone who watches sees it. It only
+  points: nothing on your computer is pressed or moved. On Windows the dot also lies on your real screen. Elsewhere you
+  see it in the preview of your share. "End it" stops it at once, and each new share starts without it.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's

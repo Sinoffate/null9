@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/watching.dart';
+import '../pointing/pointing_notice.dart';
 import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
 import '../screens/watch_parts.dart';
@@ -312,10 +313,14 @@ class _SceneScreenState extends State<SceneScreen> {
           ),
         ),
         Expanded(
-          child: StreamPicture(
-            source: source,
-            hasHeading: false,
-            child: WatchedPicture(session: session, share: share),
+          child: WithPointing(
+            watching: session.calls.watching,
+            share: share,
+            child: StreamPicture(
+              source: source,
+              hasHeading: false,
+              child: WatchedPicture(session: session, share: share),
+            ),
           ),
         ),
       ],

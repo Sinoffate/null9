@@ -279,6 +279,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   OfferedDevice dco_decode_box_autoadd_offered_device(dynamic raw);
 
   @protected
+  PointerSpot dco_decode_box_autoadd_pointer_spot(dynamic raw);
+
+  @protected
   ReceivedWelcome dco_decode_box_autoadd_received_welcome(dynamic raw);
 
   @protected
@@ -321,7 +324,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DraftPart dco_decode_draft_part(dynamic raw);
 
   @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   FoundMessage dco_decode_found_message(dynamic raw);
+
+  @protected
+  HeardPointing dco_decode_heard_pointing(dynamic raw);
 
   @protected
   HistoryCopy dco_decode_history_copy(dynamic raw);
@@ -441,6 +450,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  PointerSpot? dco_decode_opt_box_autoadd_pointer_spot(dynamic raw);
+
+  @protected
   StoredConversation? dco_decode_opt_box_autoadd_stored_conversation(
     dynamic raw,
   );
@@ -456,6 +468,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PackedHistory dco_decode_packed_history(dynamic raw);
+
+  @protected
+  PointerSpot dco_decode_pointer_spot(dynamic raw);
 
   @protected
   ReceivedWelcome dco_decode_received_welcome(dynamic raw);
@@ -736,6 +751,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PointerSpot sse_decode_box_autoadd_pointer_spot(SseDeserializer deserializer);
+
+  @protected
   ReceivedWelcome sse_decode_box_autoadd_received_welcome(
     SseDeserializer deserializer,
   );
@@ -786,7 +804,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DraftPart sse_decode_draft_part(SseDeserializer deserializer);
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   FoundMessage sse_decode_found_message(SseDeserializer deserializer);
+
+  @protected
+  HeardPointing sse_decode_heard_pointing(SseDeserializer deserializer);
 
   @protected
   HistoryCopy sse_decode_history_copy(SseDeserializer deserializer);
@@ -924,6 +948,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  PointerSpot? sse_decode_opt_box_autoadd_pointer_spot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   StoredConversation? sse_decode_opt_box_autoadd_stored_conversation(
     SseDeserializer deserializer,
   );
@@ -943,6 +972,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PackedHistory sse_decode_packed_history(SseDeserializer deserializer);
+
+  @protected
+  PointerSpot sse_decode_pointer_spot(SseDeserializer deserializer);
 
   @protected
   ReceivedWelcome sse_decode_received_welcome(SseDeserializer deserializer);
@@ -1262,6 +1294,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_pointer_spot(
+    PointerSpot self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_received_welcome(
     ReceivedWelcome self,
     SseSerializer serializer,
@@ -1334,7 +1372,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_draft_part(DraftPart self, SseSerializer serializer);
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_found_message(FoundMessage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_heard_pointing(HeardPointing self, SseSerializer serializer);
 
   @protected
   void sse_encode_history_copy(HistoryCopy self, SseSerializer serializer);
@@ -1520,6 +1564,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_pointer_spot(
+    PointerSpot? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_stored_conversation(
     StoredConversation? self,
     SseSerializer serializer,
@@ -1545,6 +1595,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_packed_history(PackedHistory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pointer_spot(PointerSpot self, SseSerializer serializer);
 
   @protected
   void sse_encode_received_welcome(

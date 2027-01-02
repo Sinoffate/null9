@@ -8,6 +8,7 @@ use std::{
     time::Instant,
 };
 
+use null9_call_keys::MAX_POINTING;
 use uuid::Uuid;
 
 use super::{
@@ -70,6 +71,8 @@ struct Share {
     unready: HashSet<Device>,
     /// The sharer knows that nobody is left in `unready`.
     told_ready: bool,
+    /// The only viewer whose dots are passed on.
+    pointer: Option<Device>,
 }
 
 struct Seat {
@@ -93,6 +96,7 @@ struct Offer {
     reference: Bytes,
     key_package: Bytes,
     formats: Formats,
+    points: bool,
     /// Whether the sharer's app got it on this connection.
     told: bool,
 }
@@ -287,6 +291,7 @@ impl Watching {
             keys_since: now,
             unready: HashSet::new(),
             told_ready: true,
+            pointer: None,
         };
         self.groups.insert(group_id, share);
         self.outbox.push((line, group_id, WatchSay::WatchStarted));
@@ -299,7 +304,7 @@ impl Watching {
         line: u64,
         device: Device,
         group_id: Uuid,
-        (key_package, formats): (Bytes, Formats),
+        (key_package, formats, points): (Bytes, Formats, bool),
         limit: usize,
         now: Instant,
     ) -> Result<(), Code> {
@@ -328,7 +333,8 @@ impl Watching {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         } else {
             let reference = reference.into();
-            let step = Step::Offered(Offer { reference, key_package, formats, told: false });
+            let step =
+                Step::Offered(Offer { reference, key_package, formats, points, told: false });
             let seat = Seat { line: Some(line), lost: None, outside: !in_call, step };
             share.seats.insert(device, seat);
         }
@@ -481,6 +487,58 @@ impl Watching {
         }
         let say = WatchSay::WatchSending { epoch };
         self.outbox.extend(lines.into_iter().map(|line| (line, group_id, say.clone())));
+        Ok(())
+    }
+
+    /// Only `pointer` may point at the picture from now on, or nobody.
+    pub fn let_point(
+        &mut self,
+        line: u64,
+        device: Device,
+        group_id: Uuid,
+        pointer: Option<&str>,
+        message: Option<Bytes>,
+    ) -> Result<(), Code> {
+        let share = self.shared(line, device, group_id)?;
+        // Whatever is wrong with the new one, the one before is over.
+        share.pointer = None;
+        if let Some(wanted) = pointer {
+            let mut viewers = share.seats.keys().filter(|viewer| share.is_watching(**viewer));
+            let viewer = viewers.find(|viewer| viewer.to_string() == wanted);
+            share.pointer = Some(*viewer.ok_or(Code::Stale)?);
+        }
+        if let Some(message) = message {
+            self.pass_on(group_id, device, message)?;
+        }
+        Ok(())
+    }
+
+    /// A dot. One that comes a moment too late is no mistake of the app.
+    pub fn point(
+        &mut self,
+        line: u64,
+        device: Device,
+        group_id: Uuid,
+        message: Bytes,
+    ) -> Result<(), Code> {
+        match self.watched(line, device, group_id) {
+            Ok(share) if share.pointer == Some(device) => self.pass_on(group_id, device, message),
+            _ => Ok(()),
+        }
+    }
+
+    /// Gives a message about pointing to everyone else in the group.
+    fn pass_on(&mut self, group_id: Uuid, from: Device, message: Bytes) -> Result<(), Code> {
+        if message.0.len() > MAX_POINTING {
+            return Err(Code::TooLarge);
+        }
+        let Some(share) = self.groups.get(&group_id) else { return Err(Code::Stale) };
+        let sharer = share.line.filter(|_| share.sharer != from);
+        let viewers = share.seats.iter().filter(|(viewer, _)| **viewer != from);
+        let viewers = viewers.filter(|(_, seat)| matches!(seat.step, Step::Watching(_)));
+        let lines = viewers.filter_map(|(_, seat)| seat.line).chain(sharer);
+        let say = WatchSay::WatchPointing { message };
+        self.outbox.extend(lines.map(|line| (line, group_id, say.clone())));
         Ok(())
     }
 
@@ -739,7 +797,7 @@ impl Watching {
             offer.told = true;
             let (device, key_package) = (device.to_string(), offer.key_package.clone());
             let formats = offer.formats.clone();
-            let say = WatchSay::WatchOffer { device, key_package, formats };
+            let say = WatchSay::WatchOffer { device, key_package, formats, points: offer.points };
             self.outbox.push((line, group_id, say));
         }
     }
@@ -771,6 +829,7 @@ impl Watching {
         let Some(share) = self.groups.get_mut(&group_id) else { return };
         let Some(seat) = share.seats.remove(&device) else { return };
         share.unready.remove(&device);
+        share.pointer = share.pointer.filter(|pointer| *pointer != device);
         if let (Some(reason), Some(line)) = (reason, seat.line) {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         }

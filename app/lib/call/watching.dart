@@ -4,9 +4,11 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'call_key_link.dart';
 import 'call_service.dart' show CallException;
+import 'pointing.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
 
+export 'pointing.dart';
 export 'watch_agreement.dart' show WatchEnd, WatchPhase;
 
 /// What watching needs from the Null9 server that the person is signed in to.
@@ -96,6 +98,25 @@ abstract interface class Watching {
   /// Keeps someone out of our share for as long as it goes on.
   void takeOut(String userId);
 
+  /// Lets this viewer point at our share with a dot, and nobody else. Null ends it, or puts
+  /// away the line about [OwnShareState.lostPointer].
+  void letPoint(ShareDevice? viewer);
+
+  /// The dot on what this device shares. Ask again after each change of [state].
+  ValueListenable<PointedDot?> get ownDot;
+
+  /// The dot on a share, this device's own too. Ask again after each change of [state].
+  ValueListenable<PointedDot?> dotOf(WatchedShare share);
+
+  /// Starts to send what the mouse does on the picture, after [PointingTurn.offered].
+  void startPointing(WatchedShare share);
+
+  /// Gives the pointing back, says no to it, or puts away the line about its end.
+  void stopPointing(WatchedShare share);
+
+  /// The mouse is at this place of the picture. Only for [PointingTurn.on].
+  void point(WatchedShare share, PointedDot spot);
+
   /// The code to compare with a device that is in the same share, or null.
   String? personCode(ShareDevice device);
 }
@@ -162,9 +183,25 @@ class OwnShareState {
     this.questions = const [],
     this.takingOut = const {},
     this.streamId,
+    this.pointer,
+    this.lostPointer,
+    this.canPoint = const {},
+    this.isDotOnScreen = false,
   });
 
   final String channelId;
+
+  /// The only viewer who may point at it.
+  final ShareDevice? pointer;
+
+  /// Who might point and stopped watching, until the person puts that away.
+  final ShareDevice? lostPointer;
+
+  /// The [ShareDevice.identity] of each viewer whose app is new enough to point.
+  final Set<String> canPoint;
+
+  /// Whether the dot lies on the real screen. Otherwise only a preview has it.
+  final bool isDotOnScreen;
 
   /// Everyone who can see it. The server can't leave anyone out of this list.
   final List<ShareDevice> viewers;
@@ -183,6 +220,10 @@ class OwnShareState {
       other is OwnShareState &&
       other.channelId == channelId &&
       other.streamId == streamId &&
+      other.pointer == pointer &&
+      other.lostPointer == lostPointer &&
+      setEquals(other.canPoint, canPoint) &&
+      other.isDotOnScreen == isDotOnScreen &&
       listEquals(other.viewers, viewers) &&
       listEquals(other.questions, questions) &&
       setEquals(other.takingOut, takingOut);
@@ -193,6 +234,10 @@ class OwnShareState {
     Object.hashAll(viewers),
     Object.hashAll(questions),
     Object.hashAllUnordered(takingOut),
+    pointer,
+    lostPointer,
+    Object.hashAllUnordered(canPoint),
+    isDotOnScreen,
   );
 }
 
@@ -213,6 +258,8 @@ class WatchedShare {
     this.volumeBefore = 1,
     this.isPaused = false,
     this.streamId,
+    this.pointer,
+    this.turn = PointingTurn.none,
   });
 
   /// Tells it apart from others on this device, for as long as it is open.
@@ -250,7 +297,15 @@ class WatchedShare {
   /// The stream that this is the picture of. Null for a share that belongs to a call.
   final String? streamId;
 
+  /// The only viewer who may point at it, perhaps this device.
+  final ShareDevice? pointer;
+
+  /// What this device can do with pointing on it.
+  final PointingTurn turn;
+
   (
+    Object?,
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -279,6 +334,8 @@ class WatchedShare {
     volumeBefore,
     isPaused,
     streamId,
+    pointer,
+    turn,
   );
   @override
   bool operator ==(Object other) =>

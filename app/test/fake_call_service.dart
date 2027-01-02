@@ -56,7 +56,27 @@ class FakeWatching implements Watching {
   @override
   void prefer(WatchedShare? share) => preferred = share?.id;
   @override
-  Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
+  Widget pictureOf(WatchedShare share) =>
+      picture?.call(share) ?? Text('picture ${share.id}');
+  Widget Function(WatchedShare share)? picture;
+
+  @override
+  final DotOnShare ownDot = DotOnShare();
+  final dots = <int, DotOnShare>{};
+  final points = <PointedDot>[];
+  @override
+  DotOnShare dotOf(WatchedShare share) => dots[share.id] ??= DotOnShare();
+  @override
+  void letPoint(ShareDevice? viewer) =>
+      asked.add('let point ${viewer?.identity}');
+  @override
+  void startPointing(WatchedShare share) =>
+      asked.add('start pointing ${share.id}');
+  @override
+  void stopPointing(WatchedShare share) =>
+      asked.add('stop pointing ${share.id}');
+  @override
+  void point(WatchedShare share, PointedDot spot) => points.add(spot);
 
   StreamDetails? details;
   @override

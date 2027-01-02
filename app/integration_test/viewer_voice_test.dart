@@ -37,6 +37,11 @@ class _MixedUp implements ListenerGroup {
   @override
   Uint8List mediaKey() => _real.mediaKey();
   @override
+  HeardPointing hear({required List<int> message}) =>
+      _real.hear(message: message);
+  @override
+  Uint8List point({PointerSpot? spot}) => _real.point(spot: spot);
+  @override
   Uint32List code() => _real.code();
   @override
   Uint8List confirmationTag() => _real.confirmationTag();

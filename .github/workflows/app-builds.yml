@@ -150,6 +150,20 @@ jobs:
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test where the dot of someone who points goes
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++14 -Wall -Wextra -Werror app/native/test/screen_dot_test.cpp -o "$RUNNER_TEMP/screen_dot_test"
+          "$RUNNER_TEMP/screen_dot_test"
+      # On the build machine's own screen.
+      - name: Test that the dot is not in the shared picture
+        if: matrix.name == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir "%RUNNER_TEMP%\dot" || exit /b 1
+          cl /nologo /std:c++17 /EHsc /W4 /WX /DUNICODE /D_UNICODE /DNOMINMAX app\native\test\screen_dot_window_test.cpp app\windows\runner\screen_dot_window.cpp /Fe:"%RUNNER_TEMP%\dot\test.exe" /Fo:"%RUNNER_TEMP%\dot\\" user32.lib gdi32.lib gdiplus.lib dwmapi.lib shcore.lib || exit /b 1
+          "%RUNNER_TEMP%\dot\test.exe" || exit /b 1
       - name: Test how the command for scripts reads its arguments
         if: matrix.name == 'Linux'
         run: |

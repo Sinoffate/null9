@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../call/watching.dart';
+import '../pointing/dot_over.dart';
+import '../pointing/pointing_notice.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/floating_reactions.dart';
@@ -60,13 +62,16 @@ class WatchedShareSource implements StreamSource {
       session: _session,
       channelId: share.channelId,
       streamId: share.streamId,
-      child: _watching.pictureOf(share),
+      child: WatchedDot(watching: _watching, share: share),
     ),
     null => const SizedBox.shrink(),
   };
 
   @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => [
+    // Elsewhere the notice above the picture says it.
+    if (_share case final share? when onHold != null)
+      PointingControls(watching: _watching, share: share),
     if (_share case final share? when share.hasSound)
       ShareVolumeButton(session: _session, share: share, onHold: onHold),
     if (_share

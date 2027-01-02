@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/watching.dart';
+import '../pointing/pointing_notice.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
@@ -246,25 +247,33 @@ class _StreamPageState extends State<StreamPage> {
         padding: isPhone
             ? EdgeInsets.zero
             : const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: palette.code,
-            border: isPhone ? null : Border.all(color: palette.line),
-            borderRadius: isPhone ? null : palette.corners,
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (source == null)
-                inside
-              else
-                StreamPicture(source: source, hasHeading: false, child: inside),
-              if (isPhone && source != null && (share?.hasPicture ?? false))
-                Align(
-                  alignment: Alignment.topRight,
-                  child: OverPicture(child: StreamButtons(source: source)),
-                ),
-            ],
+        child: WithPointing(
+          watching: _session.calls.watching,
+          share: share,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: palette.code,
+              border: isPhone ? null : Border.all(color: palette.line),
+              borderRadius: isPhone ? null : palette.corners,
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (source == null)
+                  inside
+                else
+                  StreamPicture(
+                    source: source,
+                    hasHeading: false,
+                    child: inside,
+                  ),
+                if (isPhone && source != null && (share?.hasPicture ?? false))
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: OverPicture(child: StreamButtons(source: source)),
+                  ),
+              ],
+            ),
           ),
         ),
       );

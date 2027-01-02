@@ -272,6 +272,8 @@ the call panel.
 | **"More"** | Draw on it, a lighter picture, cast, details, hide what lies on the picture |
 | **On the picture** | One corner that the person who streams picks, for a counter and the run timer together. Reactions float up at the other side. A warning always wins |
 | **Beside the picture** | The chat, and above it one open block, a prediction or bingo. If both run, the second is a single line that opens with a press |
+| **Above the picture** | That this person may [point at it](../watch-keys.md#pointing), and "Stop pointing" while they do. In full screen it is a small sign among the controls |
+| **In the list of viewers,** for whoever shares | "Let them point" beside each one. "End it" is then in the call panel, or beside the preview of a stream |
 
 A clip goes where the person sends it: into a channel, or on the photo wall.
 

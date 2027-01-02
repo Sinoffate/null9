@@ -100,6 +100,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine(), GetHandle());
   headset_buttons_ = std::make_unique<HeadsetButtons>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  screen_dot_ =
+      std::make_unique<ScreenDot>(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   frame_.Start(GetHandle(), flutter_controller_->view()->GetNativeWindow(),
                flutter_controller_->engine()->messenger());
@@ -120,6 +122,7 @@ void FlutterWindow::OnDestroy() {
   frame_.Stop();
   tray_.Stop();
   headset_buttons_ = nullptr;
+  screen_dot_ = nullptr;
   links_.Stop();
   stream_windows_ = nullptr;
   window_channel_ = nullptr;

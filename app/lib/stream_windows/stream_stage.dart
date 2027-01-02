@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../pointing/dot_over.dart';
 import 'stream_source.dart';
 
 /// A stream across a whole window or screen. The controls lie over the picture and go away
@@ -132,18 +133,25 @@ class _StreamStageState extends State<StreamStage> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Not around the controls, whose button would then wait for a second click.
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _picture.requestFocus();
-                  _show();
-                },
-                onDoubleTap: _toggle,
-                child: ListenableBuilder(
-                  listenable: widget.source.changes,
-                  builder: (context, _) => StreamView(source: widget.source),
-                ),
+              // Also while this person points, when nothing below hears of it.
+              Listener(
+                onPointerDown: (_) => _show(),
+                child:
+                    // Not around the controls, whose button would then wait for a second click.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        _picture.requestFocus();
+                        _show();
+                      },
+                      onDoubleTap: _toggle,
+                      child: ListenableBuilder(
+                        listenable: widget.source.changes,
+                        builder: (context, _) => TakesPointing(
+                          child: StreamView(source: widget.source),
+                        ),
+                      ),
+                    ),
               ),
               Align(alignment: Alignment.topCenter, child: _controls()),
             ],

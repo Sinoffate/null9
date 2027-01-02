@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/watching.dart';
+import '../pointing/pointing_notice.dart';
 import '../state/session.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show StreamView;
@@ -281,12 +282,16 @@ class _Tile extends StatelessWidget {
             ),
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: _Frame(
-              child: StreamPicture(
-                source: WatchedShareSource(session, share),
-                hasHeading: false,
-                child: _pressable(
-                  WatchedPicture(session: session, share: share),
+            child: WithPointing(
+              watching: session.calls.watching,
+              share: share,
+              child: _Frame(
+                child: StreamPicture(
+                  source: WatchedShareSource(session, share),
+                  hasHeading: false,
+                  child: _pressable(
+                    WatchedPicture(session: session, share: share),
+                  ),
                 ),
               ),
             ),

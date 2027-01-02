@@ -9,6 +9,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `channel`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ListenerGroup>>
 abstract class ListenerGroup implements RustOpaqueInterface {
@@ -18,6 +19,10 @@ abstract class ListenerGroup implements RustOpaqueInterface {
   Uint8List confirmationTag();
 
   PlatformInt64 epoch();
+
+  /// The same as [`SpeakerGroup::hear`], and also opens what the sharer says about who may
+  /// point.
+  HeardPointing hear({required List<int> message});
 
   /// Refuses the group unless `speaker` made it and signed the welcome. Whether the
   /// speaker's device key is the right one is for the app to check.
@@ -70,6 +75,10 @@ abstract class ListenerGroup implements RustOpaqueInterface {
 
   /// Twelve groups of five digits that only this device and `other` can compare.
   Uint32List personCode({required String other});
+
+  /// Says where the dot of this device is, or gives the pointing back. Refuses it unless the
+  /// sharer lets this device point now.
+  Uint8List point({PointerSpot? spot});
 
   CommitResult receiveCommit({
     required PlatformInt64 epoch,
@@ -128,12 +137,20 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
 
   PlatformInt64 epoch();
 
+  /// Opens a dot. An honest server can pass one on a moment too late, so an error is only a
+  /// reason to ignore it.
+  HeardPointing hear({required List<int> message});
+
   /// Whether the last list removes someone. Send nothing until that commit is accepted, and
   /// neither after [`SpeakerGroup::set_proposals`] failed.
   bool isRemoving();
 
   /// Lets in one offered key package. It can be used once.
   void letIn({required List<int> reference});
+
+  /// Lets one viewer point at the shared screen, in this epoch only, or nobody. Returns what
+  /// to tell everyone. Whoever could before can't any more, also when this fails.
+  Uint8List letPoint({String? who, required bool rests});
 
   /// The key to encrypt the whisper with in this epoch. Overwrite it after use.
   Uint8List mediaKey();
@@ -173,6 +190,65 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
   /// Takes back whatever a device was let in with. If it listens already, it stays until
   /// the server removes it.
   void withdraw({required String device});
+}
+
+/// What someone in the group of a share said about pointing. Either who may point now, as the
+/// sharer says, or the dot of whoever may.
+class HeardPointing {
+  final bool isDot;
+
+  /// Who may point, or nobody. Empty for a dot.
+  final String? who;
+
+  /// Not at the moment, because the picture is covered.
+  final bool rests;
+
+  /// Where the dot is. Empty when whoever pointed gives it back.
+  final PointerSpot? spot;
+
+  const HeardPointing({
+    required this.isDot,
+    this.who,
+    required this.rests,
+    this.spot,
+  });
+
+  @override
+  int get hashCode =>
+      isDot.hashCode ^ who.hashCode ^ rests.hashCode ^ spot.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HeardPointing &&
+          runtimeType == other.runtimeType &&
+          isDot == other.isDot &&
+          who == other.who &&
+          rests == other.rests &&
+          spot == other.spot;
+}
+
+/// A place on a shared picture: 0 is the left or the top, and 1 the right or the bottom.
+class PointerSpot {
+  final double x;
+  final double y;
+
+  /// The ring is larger for a moment. It presses nothing.
+  final bool pressed;
+
+  const PointerSpot({required this.x, required this.y, required this.pressed});
+
+  @override
+  int get hashCode => x.hashCode ^ y.hashCode ^ pressed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PointerSpot &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          pressed == other.pressed;
 }
 
 /// A device that could hear a whisper, once the app lets it in.

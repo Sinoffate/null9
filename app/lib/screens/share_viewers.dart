@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/watching.dart';
+import '../pointing/own_pointing.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/own_reactions.dart';
@@ -96,6 +97,10 @@ class OwnSharePanel extends StatelessWidget {
                   ),
               ],
             ),
+            OwnPointing(
+              watching: session.calls.watching,
+              hasPreview: hasOwnPreview(session),
+            ),
             OwnPreview(session: session),
             OwnReactions(session: session),
             if (shareEncoder != null)
@@ -137,6 +142,10 @@ class OwnSharePanel extends StatelessWidget {
   );
 }
 
+/// Nobody can point on the screen of a phone.
+bool _canLetPoint(BuildContext context) =>
+    Theme.of(context).platform != TargetPlatform.android;
+
 class _OwnViewers extends StatelessWidget {
   const _OwnViewers();
 
@@ -157,8 +166,15 @@ class _OwnViewers extends StatelessWidget {
         final palette = context.palette;
         return CallWindow(
           title: 'Who watches your screen',
+          width: 600,
           children: [
             OwnViewerRows(session: session),
+            if (own.viewers.isNotEmpty && _canLetPoint(context))
+              const Text(
+                "One of them can point at something with a dot. They can't "
+                'press, move or open anything.',
+                style: TextStyle(fontSize: 15, height: 1.5),
+              ),
             Text(
               'Everyone who can open this picture is in this list. Your app '
               'checks that, not the server. Any of them can record it.',
@@ -191,15 +207,36 @@ class OwnViewerRows extends StatelessWidget {
       return ViewerRows(
         checks: session.codeChecks,
         viewers: own.viewers,
+        about: (device) => !_canLetPoint(context)
+            ? null
+            : own.pointer?.identity == device.identity
+            ? 'May point on your screen'
+            : own.canPoint.contains(device.identity)
+            ? null
+            : 'Needs a newer Null9 to point',
         action: (device, name) => own.takingOut.contains(device.userId)
             ? Text('Taking out', style: TextStyle(color: context.palette.muted))
-            : OutlinedButton(
-                onPressed: () =>
-                    showCallWindow(context, _TakeOut(device: device)),
-                child: Text(
-                  'Take out',
-                  semanticsLabel: 'Take $name out of this share',
-                ),
+            : Wrap(
+                // So that nobody presses the wrong one.
+                spacing: 32,
+                runSpacing: 8,
+                children: [
+                  if (_canLetPoint(context))
+                    LetPointButton(
+                      watching: session.calls.watching,
+                      own: own,
+                      viewer: device,
+                      name: name,
+                    ),
+                  OutlinedButton(
+                    onPressed: () =>
+                        showCallWindow(context, _TakeOut(device: device)),
+                    child: Text(
+                      'Take out',
+                      semanticsLabel: 'Take $name out of this share',
+                    ),
+                  ),
+                ],
               ),
       );
     },

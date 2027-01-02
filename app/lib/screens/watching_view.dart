@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/watching.dart';
+import '../pointing/dot_over.dart';
+import '../pointing/pointing_notice.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_reactions/floating_reactions.dart';
@@ -176,7 +178,9 @@ class WatchingView extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            place,
+                            share.turn == PointingTurn.on
+                                ? 'Only you may point'
+                                : place,
                             style: TextStyle(
                               fontSize: 15,
                               color: palette.muted,
@@ -224,27 +228,33 @@ class WatchingView extends StatelessWidget {
             padding: isPhone
                 ? EdgeInsets.zero
                 : const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.code,
-                border: isPhone ? null : Border.all(color: palette.line),
-                borderRadius: isPhone ? null : palette.corners,
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  StreamPicture(
-                    source: source,
-                    hasHeading: false,
-                    child: WatchedPicture(session: session, share: share),
-                  ),
-                  // The heading of a phone has no room for them.
-                  if (isPhone && share.hasPicture)
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: OverPicture(child: StreamButtons(source: source)),
+            child: WithPointing(
+              watching: session.calls.watching,
+              share: share,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.code,
+                  border: isPhone ? null : Border.all(color: palette.line),
+                  borderRadius: isPhone ? null : palette.corners,
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    StreamPicture(
+                      source: source,
+                      hasHeading: false,
+                      child: WatchedPicture(session: session, share: share),
                     ),
-                ],
+                    // The heading of a phone has no room for them.
+                    if (isPhone && share.hasPicture)
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: OverPicture(
+                          child: StreamButtons(source: source),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           );
@@ -439,7 +449,9 @@ class WatchedPicture extends StatelessWidget {
           child: Semantics(
             label: screenOf(share),
             image: true,
-            child: watching.pictureOf(share),
+            child: TakesPointing(
+              child: WatchedDot(watching: watching, share: share),
+            ),
           ),
         ),
         if (isBack)

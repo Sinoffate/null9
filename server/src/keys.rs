@@ -239,6 +239,9 @@ impl Calls {
         let mut watching = lock(self.watching.as_ref()?);
         let done = change(&mut watching);
         for (line, group_id, say) in watching.take_outbox() {
+            if matches!(say, WatchSay::WatchPointing { .. }) && self.is_behind(line) {
+                continue;
+            }
             if say.is_for_guests() || !self.is_guest(line) {
                 self.send_any(line, &WatchToApp { group_id, say });
             }
@@ -254,6 +257,11 @@ impl Calls {
 
     fn is_guest(&self, line: u64) -> bool {
         lock(&self.lines).get(&line).is_some_and(|to| to.is_guest)
+    }
+
+    /// Whether an app is so slow that it gets only what it can't do without.
+    fn is_behind(&self, line: u64) -> bool {
+        lock(&self.lines).get(&line).is_some_and(|to| to.sender.capacity() < QUEUE / 2)
     }
 
     fn send_any(&self, line: u64, message: &impl Serialize) {
@@ -532,6 +540,14 @@ async fn handle_whisper(app: &App, line: &Line, message: WhisperFromApp) -> Resu
 async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(), Code> {
     let WatchFromApp { group_id, ask } = message;
     let (from, device, now) = (line.id, line.device, Instant::now());
+    if let WatchAsk::WatchPoint { message } = ask {
+        // There are many, and the next one makes up for any that is lost.
+        if app.limits.watch_point(device.session).is_err() {
+            return Ok(());
+        }
+        let done = app.keys.watch(|all| all.point(from, device, group_id, message));
+        return done.unwrap_or(Ok(()));
+    }
     app.limits.watch_message(device.session).map_err(|_| Code::SlowDown)?;
     if matches!(ask, WatchAsk::WatchStart { .. } | WatchAsk::WatchAsk { .. }) {
         // These make others do work.
@@ -559,8 +575,8 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
             let new = Start { group_id, room, info, taken_out: without, stream_id, outside };
             keys.watch(|all| all.start(from, device, new, now))
         }
-        WatchAsk::WatchAsk { key_package, formats } => {
-            return ask_to_watch(app, line, group_id, (key_package, formats)).await;
+        WatchAsk::WatchAsk { key_package, formats, points } => {
+            return ask_to_watch(app, line, group_id, (key_package, formats, points)).await;
         }
         WatchAsk::WatchLetIn { packages } => {
             keys.watch(|all| all.let_in(from, device, group_id, &packages, now))
@@ -578,6 +594,11 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
         WatchAsk::WatchSending { epoch } => {
             keys.watch(|all| all.sending(from, device, (group_id, epoch)))
         }
+        WatchAsk::WatchLetPoint { device: pointer, message } => {
+            let pointer = pointer.as_deref();
+            keys.watch(|all| all.let_point(from, device, group_id, pointer, message))
+        }
+        WatchAsk::WatchPoint { .. } => return Ok(()),
         WatchAsk::WatchLeave => keys.watch(|all| all.leave(from, device, group_id, now)),
         WatchAsk::WatchResume { epoch, confirmation_tag } => keys.watch(|all| {
             all.resume(from, device, (group_id, epoch), &confirmation_tag, now);
@@ -591,7 +612,7 @@ async fn ask_to_watch(
     app: &App,
     line: &Line,
     group_id: Uuid,
-    package: (Bytes, Formats),
+    package: (Bytes, Formats, bool),
 ) -> Result<(), Code> {
     let device = line.device;
     let room = app.keys.watch(|all| all.room_of(group_id)).ok_or(Code::Unavailable)?;

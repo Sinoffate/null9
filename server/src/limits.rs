@@ -99,6 +99,7 @@ pub struct Limits {
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    watch_points: Bucket<Uuid>,
     rounds: Bucket<Uuid>,
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
@@ -183,6 +184,8 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            // An app sends at most 20 in a second.
+            watch_points: Bucket::new(40.0, 25.0),
             rounds: Bucket::new(5.0, 1.0 / 20.0),
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
@@ -437,6 +440,11 @@ impl Limits {
     /// For messages that make others in a watch group do work.
     pub fn watch_change(&self, session: Uuid) -> Result<()> {
         self.watch_changes.take(session)
+    }
+
+    /// For the dot of someone who points at a shared screen.
+    pub fn watch_point(&self, session: Uuid) -> Result<()> {
+        self.watch_points.take(session)
     }
 
     /// For messages that make others in a whisper group do work.

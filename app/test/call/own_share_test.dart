@@ -54,6 +54,8 @@ class _Group extends Fake implements SpeakerGroup {
 }
 
 class _Host implements WatchHost {
+  @override
+  String? identity = 'me:1';
   final sent = <Map<String, Object?>>[];
   @override
   List<int>? serverKey = [9];

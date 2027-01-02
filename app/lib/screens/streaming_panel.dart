@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../call/streaming.dart';
+import '../pointing/own_pointing.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../stream_reactions/own_reactions.dart';
@@ -115,6 +116,10 @@ class StreamingPanel extends StatelessWidget {
                 ),
               ],
             ),
+          OwnPointing(
+            watching: session.calls.watching,
+            hasPreview: hasOwnPreview(session),
+          ),
           OwnPreview(session: session),
           OwnReactions(session: session),
           Text(

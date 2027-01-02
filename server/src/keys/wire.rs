@@ -377,6 +377,9 @@ pub enum WatchAsk {
         /// Older apps don't say.
         #[serde(default)]
         formats: Formats,
+        /// Whether the app can point at the picture. Older ones can't.
+        #[serde(default)]
+        points: bool,
     },
     WatchLetIn {
         /// The MLS references of key packages that were on offer.
@@ -401,10 +404,20 @@ pub enum WatchAsk {
         epoch: u64,
         confirmation_tag: Bytes,
     },
+    /// Only this viewer may point at the picture from now on, or nobody.
+    WatchLetPoint {
+        device: Option<String>,
+        /// The same for everyone who watches, encrypted.
+        message: Option<Bytes>,
+    },
+    /// Where the dot is, encrypted.
+    WatchPoint {
+        message: Bytes,
+    },
 }
 
 impl WatchAsk {
-    pub const TYPES: [&str; 9] = [
+    pub const TYPES: [&str; 11] = [
         "watch_start",
         "watch_ask",
         "watch_let_in",
@@ -414,6 +427,8 @@ impl WatchAsk {
         "watch_sending",
         "watch_leave",
         "watch_resume",
+        "watch_let_point",
+        "watch_point",
     ];
 
     pub fn name(&self) -> &'static str {
@@ -427,6 +442,8 @@ impl WatchAsk {
             Self::WatchSending { .. } => 6,
             Self::WatchLeave => 7,
             Self::WatchResume { .. } => 8,
+            Self::WatchLetPoint { .. } => 9,
+            Self::WatchPoint { .. } => 10,
         }]
     }
 }
@@ -438,12 +455,14 @@ impl WatchAsk {
             Self::WatchAsk { .. }
             | Self::WatchReady { .. }
             | Self::WatchLeave
-            | Self::WatchResume { .. } => true,
+            | Self::WatchResume { .. }
+            | Self::WatchPoint { .. } => true,
             Self::WatchStart { .. }
             | Self::WatchLetIn { .. }
             | Self::WatchTakeOut { .. }
             | Self::WatchCommit { .. }
-            | Self::WatchSending { .. } => false,
+            | Self::WatchSending { .. }
+            | Self::WatchLetPoint { .. } => false,
         }
     }
 }
@@ -465,6 +484,7 @@ pub enum WatchSay {
         device: String,
         key_package: Bytes,
         formats: Formats,
+        points: bool,
     },
     WatchOfferEnded {
         device: String,
@@ -498,6 +518,11 @@ pub enum WatchSay {
     WatchResumed {
         epoch: u64,
     },
+    /// What the sharer says about who may point, or the dot of whoever may. This server can't
+    /// read it.
+    WatchPointing {
+        message: Bytes,
+    },
     WatchEnded {
         reason: WatchEnd,
     },
@@ -516,6 +541,7 @@ impl WatchSay {
             | Self::WatchEveryoneReady { .. }
             | Self::WatchSending { .. }
             | Self::WatchResumed { .. }
+            | Self::WatchPointing { .. }
             | Self::WatchEnded { .. }
             | Self::WatchRefused { .. } => true,
             Self::WatchStarted

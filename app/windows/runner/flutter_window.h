@@ -11,6 +11,7 @@
 #include "edge_window.h"
 #include "headset_buttons.h"
 #include "links.h"
+#include "screen_dot.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "win32_window.h"
@@ -47,6 +48,7 @@ class FlutterWindow : public Win32Window {
 
   // Must be gone before the engine is, too.
   std::unique_ptr<HeadsetButtons> headset_buttons_;
+  std::unique_ptr<ScreenDot> screen_dot_;
 
   WindowMemory memory_;
   EdgeWindow edge_{memory_};

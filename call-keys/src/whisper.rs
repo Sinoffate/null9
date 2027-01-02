@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 use crate::{
     device::Device,
     group::{Commit, Group, Outcome, Person, Welcome, first},
+    pointing::{Pointer, Pointing, Spot},
     rules::{Call, Error, Identity, check_key_package},
 };
 
@@ -21,6 +22,8 @@ struct Labels {
     person: &'static str,
     /// For the whole group.
     code: Option<&'static str>,
+    /// Whether the speaker can let one listener point.
+    points: bool,
 }
 
 static WHISPER: Labels = Labels {
@@ -29,6 +32,7 @@ static WHISPER: Labels = Labels {
     voice: None,
     person: "null9 whisper person code v1",
     code: Some("null9 whisper code v1"),
+    points: false,
 };
 
 /// A shared screen, as in `docs/watch-keys.md`. The speaker is the one who shares.
@@ -38,6 +42,7 @@ static SHARE: Labels = Labels {
     voice: Some("null9 watch voice v1"),
     person: "null9 watch person code v1",
     code: None,
+    points: true,
 };
 
 /// What the speaker and the listeners of a whisper have in common.
@@ -47,9 +52,79 @@ struct Whisper {
     /// Where the listeners are.
     channel: Uuid,
     speaker: Identity,
+    /// Who may point, and the epoch in which the speaker said so. It holds for no other.
+    pointer: Option<(u64, Pointer)>,
 }
 
 impl Whisper {
+    fn new(labels: &'static Labels, group: Group, channel: Uuid, speaker: Identity) -> Self {
+        Self { labels, group, channel, speaker, pointer: None }
+    }
+
+    fn pointer(&self) -> Result<Option<Pointer>, Error> {
+        let now = self.epoch()?;
+        Ok(self.pointer.filter(|(epoch, _)| *epoch == now).map(|(_, pointer)| pointer))
+    }
+
+    fn epoch(&self) -> Result<u64, Error> {
+        self.group.epoch()
+    }
+
+    fn take_pointer(&mut self, pointer: Option<Pointer>) -> Result<(), Error> {
+        // Whatever comes of the new one, the one before is over.
+        self.pointer = None;
+        if let Some(pointer) = pointer {
+            if pointer.who == self.speaker {
+                return Err(Error::NotAllowed);
+            }
+            self.group.place_of(pointer.who)?;
+            self.pointer = Some((self.epoch()?, pointer));
+        }
+        Ok(())
+    }
+
+    fn let_point(&mut self, pointer: Option<Pointer>) -> Result<Vec<u8>, Error> {
+        if !self.labels.points {
+            return Err(Error::NotAllowed);
+        }
+        self.take_pointer(pointer)?;
+        let said = self.group.seal(&Pointing::May(pointer).write());
+        if said.is_err() {
+            self.pointer = None;
+        }
+        said
+    }
+
+    fn point(&mut self, spot: Option<Spot>) -> Result<Vec<u8>, Error> {
+        let own = self.group.own_identity();
+        let may = |pointer: Pointer| pointer.who == own && (spot.is_none() || !pointer.rests);
+        if !self.pointer()?.is_some_and(may) {
+            return Err(Error::NotAllowed);
+        }
+        self.group.seal(&Pointing::Dot(spot).write())
+    }
+
+    fn hear(&mut self, message: &[u8]) -> Result<Pointing, Error> {
+        if !self.labels.points {
+            return Err(Error::NotAllowed);
+        }
+        let (from, text) = self.group.open(message)?;
+        let said = Pointing::read(&text)?;
+        match said {
+            Pointing::May(pointer) if from == first() => self.take_pointer(pointer)?,
+            Pointing::Dot(spot) => {
+                // Giving it back is right at any time.
+                let pointer = self.pointer()?.filter(|pointer| spot.is_none() || !pointer.rests);
+                let pointer = pointer.ok_or(Error::NotAllowed)?;
+                if self.group.place_of(pointer.who)? != from {
+                    return Err(Error::NotAllowed);
+                }
+            }
+            Pointing::May(_) => return Err(Error::NotAllowed),
+        }
+        Ok(said)
+    }
+
     /// The key for what the speaker sends in this epoch. Nobody else ever sends.
     fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.key(self.labels.media)
@@ -134,7 +209,7 @@ impl Whispering {
     ) -> Result<(Self, Vec<u8>), Error> {
         let speaker = device.identity();
         let (group, info) = Group::create(device, call)?;
-        let whisper = Whisper { labels, group, channel, speaker };
+        let whisper = Whisper::new(labels, group, channel, speaker);
         Ok((Self { whisper, packages: HashMap::new(), adding: vec![], removing: false }, info))
     }
 
@@ -274,6 +349,19 @@ impl Whispering {
         self.whisper.person_code(other)
     }
 
+    /// Lets one viewer point at the shared screen, in this epoch only, or nobody. Returns what
+    /// to tell everyone. Whoever could before can't any more, also when this fails, as it does
+    /// while the server's list has a change.
+    pub fn let_point(&mut self, pointer: Option<Pointer>) -> Result<Vec<u8>, Error> {
+        self.whisper.let_point(pointer)
+    }
+
+    /// Opens a dot. Refuses everyone but the viewer who may point now. An honest server can
+    /// pass one on a moment too late, so an error here is only a reason to ignore it.
+    pub fn hear(&mut self, message: &[u8]) -> Result<Pointing, Error> {
+        self.whisper.hear(message)
+    }
+
     /// Forgets the group's secrets.
     pub fn stop(&mut self) {
         self.whisper.group.stop();
@@ -334,7 +422,7 @@ impl Listening {
             }
         })?;
         group.follow_only_the_first();
-        Ok(Self(Whisper { labels, group, channel, speaker }))
+        Ok(Self(Whisper::new(labels, group, channel, speaker)))
     }
 
     pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
@@ -383,6 +471,18 @@ impl Listening {
     /// The same as [`Group::person_code`], for someone in this group.
     pub fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
         self.0.person_code(other)
+    }
+
+    /// Says where the dot of this device is on the shared screen, or gives the pointing back.
+    /// Refuses it unless the sharer lets this device point now.
+    pub fn point(&mut self, spot: Option<Spot>) -> Result<Vec<u8>, Error> {
+        self.0.point(spot)
+    }
+
+    /// Opens what the sharer says about who may point, or the dot of whoever may. Refuses
+    /// everything else, as [`Whispering::hear`] does.
+    pub fn hear(&mut self, message: &[u8]) -> Result<Pointing, Error> {
+        self.0.hear(message)
     }
 
     /// Forgets the group's secrets.

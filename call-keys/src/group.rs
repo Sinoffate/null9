@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 use crate::{
     codes,
     device::{Device, write},
+    pointing::MAX_POINTING,
     rules::{
         CIPHERSUITE, Call, Error, Identity, MAX_MESSAGE, check_commit, check_members,
         check_proposal, read,
@@ -392,6 +393,42 @@ impl Group {
             }
             _ => Error::Invalid,
         })
+    }
+
+    /// Encrypts and signs a short text for everyone in the group. Fails while there are
+    /// proposals, because their commit comes first.
+    pub(crate) fn seal(&mut self, text: &[u8]) -> Result<Vec<u8>, Error> {
+        let (group, device) = self.parts()?;
+        let message = group
+            .create_message(&device.provider, &*device.signer, text)
+            .map_err(|_| Error::Internal)?;
+        write(&message)
+    }
+
+    /// Opens what [`Group::seal`] made in this epoch, once, and says who signed it. Nothing
+    /// that goes wrong here changes the group.
+    pub(crate) fn open(&mut self, message: &[u8]) -> Result<(LeafNodeIndex, Vec<u8>), Error> {
+        let MlsMessageBodyIn::PrivateMessage(message) = read(message, MAX_POINTING)? else {
+            return Err(Error::Invalid);
+        };
+        let (group, device) = self.parts()?;
+        // It refuses a commit or a proposal of this kind, as `PURE_PLAINTEXT` says.
+        let message = group
+            .process_message(&device.provider, ProtocolMessage::from(message))
+            .map_err(|_| Error::Invalid)?;
+        let &Sender::Member(place) = message.sender() else { return Err(Error::NotAllowed) };
+        let ProcessedMessageContent::ApplicationMessage(text) = message.into_content() else {
+            return Err(Error::NotAllowed);
+        };
+        Ok((place, text.into_bytes()))
+    }
+
+    pub(crate) fn place_of(&self, who: Identity) -> Result<LeafNodeIndex, Error> {
+        let members = self.group()?.members();
+        let mut places = members.filter_map(|member| {
+            (Identity::from_credential(&member.credential) == Ok(who)).then_some(member.index)
+        });
+        places.next().ok_or(Error::NotInGroup)
     }
 
     fn use_commit(&mut self, commit: &[u8]) -> Result<Outcome, Error> {

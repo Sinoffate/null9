@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use flutter_rust_bridge::frb;
-use null9_call_keys::{Listening, Welcome, Whispering};
+use null9_call_keys::{Listening, Pointer, Pointing, Spot, Welcome, Whispering};
 use uuid::Uuid;
 
 use crate::api::{
@@ -15,6 +15,50 @@ pub struct WhisperOffer {
     /// Names its key package, for the server and for [`SpeakerGroup::let_in`].
     pub reference: Vec<u8>,
     pub device_key: Vec<u8>,
+}
+
+/// A place on a shared picture: 0 is the left or the top, and 1 the right or the bottom.
+pub struct PointerSpot {
+    pub x: f64,
+    pub y: f64,
+    /// The ring is larger for a moment. It presses nothing.
+    pub pressed: bool,
+}
+
+/// What someone in the group of a share said about pointing. Either who may point now, as the
+/// sharer says, or the dot of whoever may.
+pub struct HeardPointing {
+    pub is_dot: bool,
+    /// Who may point, or nobody. Empty for a dot.
+    pub who: Option<String>,
+    /// Not at the moment, because the picture is covered.
+    pub rests: bool,
+    /// Where the dot is. Empty when whoever pointed gives it back.
+    pub spot: Option<PointerSpot>,
+}
+
+impl From<Pointing> for HeardPointing {
+    fn from(said: Pointing) -> Self {
+        let part = |place: u16| f64::from(place) / f64::from(u16::MAX);
+        match said {
+            Pointing::May(pointer) => Self {
+                is_dot: false,
+                who: pointer.map(|pointer| pointer.who.to_string()),
+                rests: pointer.is_some_and(|pointer| pointer.rests),
+                spot: None,
+            },
+            Pointing::Dot(spot) => Self {
+                is_dot: true,
+                who: None,
+                rests: false,
+                spot: spot.map(|spot| PointerSpot {
+                    x: part(spot.x),
+                    y: part(spot.y),
+                    pressed: spot.pressed,
+                }),
+            },
+        }
+    }
 }
 
 fn channel(id: &str) -> Result<Uuid, CallKeyError> {
@@ -165,6 +209,27 @@ impl SpeakerGroup {
         Ok(self.group.person_code(other.parse()?)?.to_vec())
     }
 
+    /// Lets one viewer point at the shared screen, in this epoch only, or nobody. Returns what
+    /// to tell everyone. Whoever could before can't any more, also when this fails.
+    #[frb(sync)]
+    pub fn let_point(&mut self, who: Option<String>, rests: bool) -> Result<Vec<u8>, CallKeyError> {
+        let pointer = match who.map(|who| who.parse()).transpose() {
+            Ok(who) => who.map(|who| Pointer { who, rests }),
+            Err(error) => {
+                let _ = self.group.let_point(None);
+                return Err(error.into());
+            }
+        };
+        Ok(self.group.let_point(pointer)?)
+    }
+
+    /// Opens a dot. An honest server can pass one on a moment too late, so an error is only a
+    /// reason to ignore it.
+    #[frb(sync)]
+    pub fn hear(&mut self, message: Vec<u8>) -> Result<HeardPointing, CallKeyError> {
+        Ok(self.group.hear(&message)?.into())
+    }
+
     #[frb(sync)]
     pub fn stop(&mut self) {
         self.group.stop();
@@ -280,6 +345,24 @@ impl ListenerGroup {
     #[frb(sync)]
     pub fn person_code(&self, other: String) -> Result<Vec<u32>, CallKeyError> {
         Ok(self.0.person_code(other.parse()?)?.to_vec())
+    }
+
+    /// Says where the dot of this device is, or gives the pointing back. Refuses it unless the
+    /// sharer lets this device point now.
+    #[frb(sync)]
+    pub fn point(&mut self, spot: Option<PointerSpot>) -> Result<Vec<u8>, CallKeyError> {
+        // Anything outside the picture ends at its edge.
+        let place = |part: f64| (part.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16;
+        let spot =
+            spot.map(|spot| Spot { x: place(spot.x), y: place(spot.y), pressed: spot.pressed });
+        Ok(self.0.point(spot)?)
+    }
+
+    /// The same as [`SpeakerGroup::hear`], and also opens what the sharer says about who may
+    /// point.
+    #[frb(sync)]
+    pub fn hear(&mut self, message: Vec<u8>) -> Result<HeardPointing, CallKeyError> {
+        Ok(self.0.hear(&message)?.into())
     }
 
     #[frb(sync)]

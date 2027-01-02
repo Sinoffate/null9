@@ -4,6 +4,12 @@ import 'call_service.dart';
 import 'share_part.dart';
 import 'share_support.dart';
 
+/// The number of [source], or null for what has none, such as a stream from OBS.
+PartSource? placeOf(ShareSource source) => switch (int.tryParse(source.id)) {
+  final id? => (id: id, isWindow: source.kind == ShareKind.window),
+  null => null,
+};
+
 /// The encoders of this computer's graphics card, which only the share part can use.
 class CardEncoders {
   CardEncoders(
@@ -42,8 +48,8 @@ class CardEncoders {
     EncoderChoice encoder,
   ) async {
     if (encoder.encoder == ShareEncoder.processor) return null;
-    final id = int.tryParse(source.id);
-    if (id == null || (await (_found ?? find())).isEmpty) return null;
-    return (id: id, isWindow: source.kind == ShareKind.window);
+    final place = placeOf(source);
+    if (place == null || (await (_found ?? find())).isEmpty) return null;
+    return place;
   }
 }
