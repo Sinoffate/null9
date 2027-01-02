@@ -161,6 +161,8 @@ class _TimelineViewState extends State<TimelineView>
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
       _session.shortCommands == null,
+      _session.showsGameNews,
+      _session.mayOpen(const GameNewsPlace()),
     );
   }
 
@@ -479,14 +481,25 @@ class _TimelineViewState extends State<TimelineView>
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
-      onPin: PinsScope.of(context) != null && mayPin(widget.channel)
+      onPin:
+          message.news == null &&
+              PinsScope.of(context) != null &&
+              mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
             )
           : null,
+      onChangeNews: message.news == null
+          ? null
+          : switch (ServerNavigation.maybeOf(context)) {
+              final open? when _session.mayOpen(const GameNewsPlace()) =>
+                () => open(const GameNewsPlace()),
+              _ => null,
+            },
       onDecide:
           DecisionsScope.of(context) != null &&
               mayDecide(widget.channel) &&
+              message.news == null &&
               !message.isStream &&
               !message.isSavedCopy
           ? () => unawaited(
@@ -495,6 +508,7 @@ class _TimelineViewState extends State<TimelineView>
           : null,
       onMakeTask:
           !message.isSavedCopy &&
+              message.news == null &&
               _session.hasTasks(widget.channel) &&
               mayChangeTasks(widget.channel)
           ? () => unawaited(

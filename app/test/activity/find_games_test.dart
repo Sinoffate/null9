@@ -65,6 +65,10 @@ void main() {
       ]),
     );
     expect(gamesOfSteam('${folder.path}/nowhere'), isEmpty);
+    expect(steamGamesIn(['${folder.path}/steam', '${folder.path}/steam']), [
+      (number: 1, name: 'Hollow "Hills"™'),
+      (number: 2, name: 'Tiny Trains'),
+    ]);
   });
 
   test('finds the games of the Epic launcher', () {
@@ -116,6 +120,7 @@ void main() {
     );
     // Whatever is installed here, looking must work.
     expect(findInstalledGames, returnsNormally);
+    expect(findSteamGames, returnsNormally);
   });
 
   test('sees the Windows game that Wine runs', () {

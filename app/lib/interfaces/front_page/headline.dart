@@ -26,7 +26,10 @@ String headlineOf(
   String Function(String id) nameOf, {
   String Function(DateTime moment)? timeInWords,
 }) {
-  final words = message.words.trim().isEmpty
+  final words = message.news != null
+      // A stranger wrote it, so none of it means anything.
+      ? message.words
+      : message.words.trim().isEmpty
       ? message.files.map((file) => file.name).join(', ')
       : _wordsOf(
           parseMessage(message.words, hasMoments: timeInWords != null),
