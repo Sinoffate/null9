@@ -50,6 +50,23 @@ void main() {
     expect(microphone!.onLevel, isNull);
   });
 
+  test('leaves out how much louder night voice makes it', () async {
+    var lift = 1.0;
+    level = MicrophoneLevel(
+      microphone: () => microphone,
+      isMuted: () => false,
+      use: MicrophoneUse((_) {}),
+      lift: () => lift,
+    );
+    final got = <double>[];
+    level.forVoice.listen(got.add);
+    microphone!.onLevel!(0.5);
+    lift = 10;
+    microphone!.onLevel!(0.5);
+    await pumpEventQueue();
+    expect(got, [0.5, 0.05]);
+  });
+
   test('keeps the noise remover awake until nobody listens', () {
     fakeAsync((time) {
       final listening = level.shown.listen((_) {});

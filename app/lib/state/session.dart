@@ -3388,8 +3388,11 @@ class Session extends ChangeNotifier {
         onLeft?.call((serverId: from, channelId: id, closed: closed));
       }
       _endCall();
+      final hadNightVoice = calls.nightVoice.isOn;
       await calls.leave();
       if (isOff()) return;
+      // Moving to another channel is not leaving.
+      if (hadNightVoice) calls.nightVoice.turnOn();
     }
     final closed = _closed;
     _callServerId = serverId;
@@ -3409,6 +3412,7 @@ class Session extends ChangeNotifier {
       );
     } on CallException {
       if (_runningJoin != join) return;
+      calls.nightVoice.turnOff();
       _endCall();
       if (isOff()) return;
       rethrow;

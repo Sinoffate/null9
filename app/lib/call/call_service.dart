@@ -8,6 +8,7 @@ import 'call_details.dart';
 import 'check_microphone.dart';
 import 'cameras.dart';
 import 'microphone_trouble.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
@@ -294,6 +295,9 @@ abstract interface class CallService {
 
   /// The cameras of the call, this person's own too.
   Cameras get cameras;
+
+  /// Makes this person louder while they talk softly, for this call only.
+  NightVoice get nightVoice;
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;

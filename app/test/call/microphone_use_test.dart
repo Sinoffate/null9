@@ -138,4 +138,14 @@ void main() {
       expect(listened, [true, false]);
     });
   });
+
+  test('lifts a soft voice only while a track is open', () {
+    final open = <bool>[];
+    MicrophoneUse((_) {}, (_) {}, open.add)
+      ..opened('call')
+      ..opened('viewers')
+      ..closing('call')
+      ..closing('viewers');
+    expect(open, [true, true, true, false]);
+  });
 }

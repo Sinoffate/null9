@@ -582,8 +582,8 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
-- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
-  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+- `even_voices_test.dart` has a loud and a quiet person in a call, then night voice, also with places, and
+  then a bad microphone. It needs the same and PulseAudio with `parec`, but no microphone. The people who talk are copies of the program,
   so build it first:
 
   ```sh

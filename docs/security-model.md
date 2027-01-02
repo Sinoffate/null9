@@ -529,6 +529,22 @@ own microphone, on their device.
 - The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
   does so also when the hint is switched off, because the person started the check.
 
+## Night voice
+
+[Night voice](voice-settings.md#night-voice) makes a soft voice louder on the person's own device, before
+it is encrypted.
+
+- It never opens the microphone. Who is muted stays muted, and a talk key still has to be held.
+- It notices nothing about a closed or muted microphone, and lifts nothing of it. The microphone's own
+  track tells it, as for the [hint above](#trouble-with-the-microphone). Opening the microphone by talking
+  measures how loud a microphone is that is not muted, with night voice as without.
+- Two numbers and a yes or no leave the part that lifts: whether it runs, by how much it lifts now, and
+  whether the room is loud. They are not sent, saved or logged. Neither the server nor anyone else is told.
+- It opens the microphone at a quieter sound, so others can hear more of the room. The switch says so when
+  the room is loud.
+- It ends when the person leaves the call, so that nobody is heard from further away the next day without
+  knowing.
+
 ## Text files
 
 The app shows the start of every text file that people share, and all of it when someone presses it.

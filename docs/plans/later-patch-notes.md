@@ -190,6 +190,9 @@ without the switch "Try what comes after 0.5.0", which
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
+- **Night voice.** When others sleep, press "Microphone" in a call and turn on "Night voice". Talk softly,
+  and others hear you about as loud as always. A laugh doesn't get louder. If your room is not quiet, they
+  hear more of it too, and Null9 tells you. It goes off when you leave the call. On Windows and Linux.
 - **Start from a ready-made server.** "Make a server" asks what it is for: gaming, a project or a
   family. You see its channels and roles first, and what each role can do. Rename or untick what you
   like.
