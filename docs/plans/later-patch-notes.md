@@ -272,6 +272,6 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Sound
 
-- **Place people around you.** On Windows and Linux, you can hear each person in a call from their own
+- **Place people around you.** You can hear each person in a call from their own
   side. Open the menu of the speaker, turn it on, and drag people to where you want them. It is meant for
   headphones. Only your device knows where you put them.

@@ -28,6 +28,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // The part in C++ that places voices. ndkBuild comes with the NDK, and CMake would not.
+    externalNativeBuild {
+        ndkBuild {
+            path = file("src/main/jni/Android.mk")
+        }
+    }
+
     packaging {
         // Compresses the libraries in the APK, which makes it less than half as large. The app
         // comes from GitHub, not from a store that would compress it on the way.

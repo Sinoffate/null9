@@ -614,9 +614,10 @@ export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
 
-`placed_voice_test.dart` places a voice that the app sends to itself, on Windows or Linux. It needs
-speakers with two channels, or virtual ones, but no server. Run it after each new version of
-`flutter_webrtc` or the media library.
+`placed_voice_test.dart` places a voice that the app sends to itself. On Windows and Linux it needs
+speakers with two channels, or virtual ones, but no server. It also runs on an Android phone or emulator,
+and waits there until `adb shell pm grant io.github.sinoffate.null9 android.permission.RECORD_AUDIO` allows
+the microphone. Run it after each new version of `flutter_webrtc` or the media library.
 
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.

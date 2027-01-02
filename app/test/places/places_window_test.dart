@@ -157,6 +157,13 @@ void main() {
     expect(tester.widget<Switch>(find.byType(Switch).last).value, isTrue);
   });
 
+  testWidgets('a phone says what would have sides', (tester) async {
+    await openWindow(tester, ['Mako']);
+    it.calls.placingProblem.value = PlacingProblem.oneChannel;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Headphones with a cable'), findsOneWidget);
+  });
+
   testDesktop('when it did not start, it can be tried again', (tester) async {
     await openWindow(tester, ['Mako']);
     it.calls.placingProblem.value = PlacingProblem.failed;
