@@ -240,6 +240,7 @@ class _FormState extends State<_Form> {
       username: _username.text.trim().toLowerCase(),
       displayName: displayName.isEmpty ? null : displayName,
       invite: _invitation?.code,
+      knowsChecks: widget.app.settings.triesNext,
     );
   }
 

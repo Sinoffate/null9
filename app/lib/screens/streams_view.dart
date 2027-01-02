@@ -28,7 +28,7 @@ import 'parts.dart';
 /// The voice channels of the server on screen that this person may stream in.
 List<Channel> channelsToStreamIn(Session session) {
   final server = session.server;
-  if (server == null || server.timedOutUntil != null) return const [];
+  if (server == null || server.onlyReads) return const [];
   return [
     for (final channel in server.channels)
       if (channel.kind == ChannelKind.voice &&

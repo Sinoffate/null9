@@ -15,12 +15,16 @@ class InterfaceBar extends StatelessWidget {
     required this.session,
     required this.onSettings,
     required this.onNormal,
+    required this.onJoining,
     this.onDirect,
     this.isPhone = false,
   });
 
   final Session session;
   final VoidCallback onSettings;
+
+  /// Shows the page of a server that the person is not in yet.
+  final void Function(String serverId) onJoining;
 
   /// Leads to the private conversations. Null where there are none.
   final VoidCallback? onDirect;
@@ -46,6 +50,7 @@ class InterfaceBar extends StatelessWidget {
     final name = session.server?.name ?? '';
     // The other servers, and what this one says.
     final actions = welcomeActions(context, session);
+    final joinings = session.joinings.all;
     final hasNews = others.any((server) => session.hasUnread(server.id));
     return Material(
       color: palette.bar,
@@ -61,7 +66,7 @@ class InterfaceBar extends StatelessWidget {
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: others.isEmpty && actions.isEmpty
+                child: others.isEmpty && joinings.isEmpty && actions.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
@@ -83,6 +88,13 @@ class InterfaceBar extends StatelessWidget {
                                 session.hasUnread(server.id)
                                     ? '${server.name}, unread'
                                     : server.name,
+                              ),
+                            ),
+                          for (final joining in joinings)
+                            MenuItemButton(
+                              onPressed: () => onJoining(joining.serverId),
+                              child: Text(
+                                '${joining.serverName}, you are not in yet',
                               ),
                             ),
                           for (final action in actions) MenuRow.of(action),

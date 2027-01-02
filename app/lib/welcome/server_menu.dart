@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../newcomers/joining_page.dart';
+import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../screens/menu_parts.dart';
 import '../screens/server_dialogs.dart';
@@ -14,8 +16,9 @@ List<List<MenuAction>> serverMenu(
   Session session, {
   required VoidCallback onSettings,
 }) {
-  // It comes with the rest of what is after 0.5.0.
-  if (!session.triesLater) return const [];
+  final again = welcomeActions(context, session);
+  // The rest of it comes after 0.5.0.
+  if (!session.triesLater) return [if (again.isNotEmpty) again];
   return [
     [
       if (session.serverPlaces.isNotEmpty)
@@ -27,12 +30,18 @@ List<List<MenuAction>> serverMenu(
           () => unawaited(showInviteDialog(context, session)),
         ),
     ],
-    [...welcomeActions(context, session)],
+    again,
   ];
 }
 
 /// What can be read again.
 List<MenuAction> welcomeActions(BuildContext context, Session session) => [
+  if (session.knowsNewcomerChecks && session.server!.newcomerChecks!.hasRules)
+    MenuAction(
+      Icons.rule,
+      'Rules',
+      () => unawaited(showRules(context, session)),
+    ),
   if (session.welcomes.messageOf(session.serverId) != null)
     MenuAction(
       dailyMessageIcon,

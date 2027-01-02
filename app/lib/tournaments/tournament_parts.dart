@@ -15,19 +15,19 @@ class TournamentRights {
   TournamentRights(Session session, this.of)
     : _ownId = session.account.id,
       _channel = session.loadedChannel(of.channelId),
-      _isTimedOut = session.server?.timedOutUntil != null;
+      _onlyReads = session.server?.onlyReads ?? false;
 
   final Tournament of;
   final String _ownId;
   final Channel? _channel;
-  final bool _isTimedOut;
+  final bool _onlyReads;
 
   /// Whoever made it runs it, and so do those who may remove messages in its channel.
   bool get runsIt =>
       of.madeBy == _ownId || (_channel?.may('manage_messages') ?? false);
 
   bool get _mayWrite =>
-      !_isTimedOut && (_channel?.may('send_messages') ?? false);
+      !_onlyReads && (_channel?.may('send_messages') ?? false);
 
   bool get mayChange => runsIt && _mayWrite;
 
@@ -61,7 +61,7 @@ extension TournamentSession on Session {
 
   /// The text channels of the server on screen where this person may start a tournament.
   List<Channel> get channelsForTournaments =>
-      !showsTournaments || server!.timedOutUntil != null
+      !showsTournaments || server!.onlyReads
       ? const []
       : [
           for (final channel in server!.channels)

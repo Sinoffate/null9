@@ -22,6 +22,7 @@ import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
+import '../newcomers/models.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../tasks/task_news.dart';
@@ -112,6 +113,7 @@ class AppNotifications {
           onNotices: _onNotices,
           onEvents: _onQuietEvents,
           onVotes: _onQuietVotes,
+          onNewcomers: _onQuietNewcomers,
           onTurnedOff: _onTurnedOff,
         );
       }
@@ -218,6 +220,7 @@ class AppNotifications {
   String? _unopenedChat;
 
   late final ToldTasks _told = ToldTasks(_device);
+  late final _toldNewcomers = ToldTasks(_device, name: 'newcomers.told');
   final _openedTasks = _Clicks<GivenTask>();
 
   /// The tasks that others give this person. Null while nobody is signed in.
@@ -346,6 +349,7 @@ class AppNotifications {
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
       session.reportUpdates.listen(_onReport),
+      session.joinings.letIn.listen(_onLetIn),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
       session.voteNotices.listen(_onVote),
@@ -500,6 +504,7 @@ class AppNotifications {
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
+      unawaited(_notifier?.clearNewcomers());
       unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
@@ -666,8 +671,49 @@ class AppNotifications {
           .where((server) => server.id == serverId)
           .firstOrNull;
       if (server != null) unawaited(_notifier?.reported(server.name));
+    } else if (update case LiveNewcomersChanged(:final serverId)) {
+      final server = session?.servers
+          .where((server) => server.id == serverId)
+          .firstOrNull;
+      if (server != null) unawaited(_notifier?.newcomerAsks(server.name));
     } else {
       unawaited(_notifier?.reportHandled());
+    }
+  }
+
+  /// The app itself says so too, to someone who comes back to it.
+  Future<void> _onLetIn(Joining joining) async {
+    final wasTold = _toldNewcomers.contains(joining.serverId);
+    // They may leave and be let in again.
+    _toldNewcomers.remove(joining.serverId);
+    if (_isInFront()) return unawaited(_notifier?.clearNewcomers());
+    final session = _session;
+    await _store.current;
+    if (wasTold ||
+        session != _session ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    unawaited(_notifier?.wasLetIn(joining.serverName));
+  }
+
+  /// The server repeats them for a day, so the phone remembers what it told. What came while
+  /// the person looked at the app is no news.
+  void _onQuietNewcomers(NewcomerNotices notices, DateTime? since) {
+    if (!_device.triesNext || _app.streamerMode.holdsBack) return;
+    for (final (:serverId, :serverName, :toldAt) in notices.asks) {
+      final name = '$serverId@${toldAt.toUtc().toIso8601String()}';
+      if (_toldNewcomers.contains(name)) continue;
+      _toldNewcomers.add(name);
+      if (since?.isAfter(toldAt) ?? false) continue;
+      unawaited(_notifier?.newcomerAsks(serverName));
+    }
+    for (final (:serverId, :serverName) in notices.letIn) {
+      if (_toldNewcomers.contains(serverId)) continue;
+      _toldNewcomers.add(serverId);
+      unawaited(_notifier?.wasLetIn(serverName));
     }
   }
 

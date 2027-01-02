@@ -11,6 +11,7 @@ import '../free_times/free_times.dart';
 import '../game_votes/game_vote.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news.dart';
+import '../newcomers/models.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -221,6 +222,8 @@ class ServerDetails extends ServerSummary {
     super.seq,
     this.ownerId,
     this.timedOutUntil,
+    this.writesAt,
+    this.newcomerChecks,
     this.maxFileBytes,
     this.permissions = const {},
     this.roles = const [],
@@ -271,6 +274,15 @@ class ServerDetails extends ServerSummary {
     : ownerId = json['owner_id'] as String,
       timedOutUntil = switch (json['timed_out_until']) {
         final String time => DateTime.parse(time).toLocal(),
+        _ => null,
+      },
+      writesAt = switch (json['writes_in_seconds']) {
+        // This device's clock may be wrong, so the server says how long it takes.
+        final int seconds => DateTime.now().add(Duration(seconds: seconds)),
+        _ => null,
+      },
+      newcomerChecks = switch (json['newcomer_checks']) {
+        final Json checks => NewcomerChecks.fromJson(checks),
         _ => null,
       },
       maxFileBytes = json['max_file_bytes'] as int?,
@@ -333,6 +345,15 @@ class ServerDetails extends ServerSummary {
 
   /// When the person's own timeout ends, if they have one.
   final DateTime? timedOutUntil;
+
+  /// When the time ends in which new members only read. Null if it is over.
+  final DateTime? writesAt;
+
+  /// Whether the person can read but not write or join calls, for either reason.
+  bool get onlyReads => timedOutUntil != null || writesAt != null;
+
+  /// What the server asks of people who join, without the words. Null on an older one.
+  final NewcomerChecks? newcomerChecks;
 
   /// The largest file that can be shared, or null if this server shares no files.
   final int? maxFileBytes;
@@ -537,6 +558,8 @@ class ServerDetails extends ServerSummary {
     seq: seq,
     ownerId: ownerId,
     timedOutUntil: timedOutUntil,
+    writesAt: writesAt,
+    newcomerChecks: newcomerChecks,
     maxFileBytes: maxFileBytes,
     permissions: permissions,
     roles: roles,

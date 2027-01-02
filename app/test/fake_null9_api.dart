@@ -25,6 +25,7 @@ import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
+import 'package:null9/newcomers/models.dart';
 import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/predictions/prediction.dart';
@@ -49,6 +50,7 @@ import 'game_shelf/fake_shelf_api.dart';
 import 'guests/fake_guest_api.dart';
 
 import 'permissions/fake_permission_api.dart';
+import 'newcomers/fake_newcomer_api.dart';
 import 'reports/fake_report_api.dart';
 import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
@@ -168,6 +170,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeReportApi reports = FakeReportApi(this);
+  @override
+  late final FakeNewcomerApi newcomers = FakeNewcomerApi(this);
 
   @override
   late final FakeTournamentApi tournaments = FakeTournamentApi(this);
@@ -659,8 +663,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     required String username,
     required String password,
     String? displayName,
+    bool knowsChecks = false,
   }) async {
-    _check('register $username as $displayName with $invite');
+    _check(
+      'register $username as $displayName with $invite'
+      '${knowsChecks ? ', knows checks' : ''}',
+    );
     return SignedIn(account, 'token-of-$username');
   }
 
@@ -1417,22 +1425,30 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     required int maxUses,
     required int expiresInHours,
     String? roleId,
+    bool skipsApproval = false,
   }) async {
     _check(
       'invite to $serverId for $maxUses, $expiresInHours hours'
-      '${roleId == null ? '' : ' as $roleId'}',
+      '${roleId == null ? '' : ' as $roleId'}'
+      '${skipsApproval ? ', straight in' : ''}',
     );
     return 'c0de';
   }
 
   @override
-  Future<String> acceptInvite(String code) async {
-    _check('accept $code');
+  Future<UsedInvite> acceptInvite(
+    String code, {
+    bool knowsChecks = false,
+  }) async {
+    _check('accept $code${knowsChecks ? ', knows checks' : ''}');
+    if (newcomers.mine.firstOrNull case final joining? when knowsChecks) {
+      return (serverId: joining.serverId, step: joining.step);
+    }
     serverList = [
       ...serverList,
       ServerDetails(id: 's2', name: 'Friday raids', seq: seq),
     ];
-    return 's2';
+    return (serverId: 's2', step: JoinStep.isIn);
   }
 
   @override

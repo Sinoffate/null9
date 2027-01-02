@@ -190,6 +190,12 @@ class Starter extends ChangeNotifier {
     if (server.timedOutUntil != null) {
       return StartNotice(now, 'You are in a timeout on ${server.name}.');
     }
+    if (server.writesAt != null) {
+      return StartNotice(
+        now,
+        'New members of ${server.name} can\'t join calls at first.',
+      );
+    }
     if (channel.isTakenOut) {
       return StartNotice(now, 'A moderator took you out of its call.');
     }

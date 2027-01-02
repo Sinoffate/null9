@@ -4,13 +4,13 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../newcomers/wait_note.dart';
 import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../guests/guest_mark.dart';
 import '../guests/models.dart';
 import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
-import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
 import '../game_votes/vote_window.dart';
 import '../polls/poll_window.dart';
@@ -300,9 +300,7 @@ class _CommandLineState extends State<CommandLine> {
         widget.writer.isChannelShown &&
         channel.kind == ChannelKind.text &&
         !channel.may('send_messages')) {
-      if (_session.server?.timedOutUntil case final until?) {
-        return TimeoutNote(until: until);
-      }
+      if (onlyReadsNote(_session.server) case final note?) return note;
       return Text(
         'You can read this channel but not write in it. Commands still work.',
         style: style,

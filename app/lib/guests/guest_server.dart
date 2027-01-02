@@ -11,6 +11,7 @@ import '../direct/direct_api.dart';
 import '../game_shelf/shelf_api.dart';
 import '../game_news/game_news_api.dart';
 import '../permissions/permission_api.dart';
+import '../newcomers/newcomer_api.dart';
 import '../reports/report_api.dart';
 import '../tasks/task_api.dart';
 import '../tournaments/tournament_api.dart';
@@ -34,6 +35,8 @@ class _NoShelf with _Closed implements ShelfApi {}
 class _NoTasks with _Closed implements TaskApi {}
 
 class _NoReports with _Closed implements ReportApi {}
+
+class _NoNewcomers with _Closed implements NewcomerApi {}
 
 class _NoTournaments with _Closed implements TournamentApi {}
 
@@ -98,6 +101,8 @@ class GuestServer with _Closed implements Null9Api {
   final AiApi ai = _NoAi();
   @override
   final ReportApi reports = _NoReports();
+  @override
+  final NewcomerApi newcomers = _NoNewcomers();
   @override
   final TournamentApi tournaments = _NoTournaments();
   @override

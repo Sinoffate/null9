@@ -3,23 +3,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../api/null9_api.dart';
-import 'models.dart';
 
-/// How many reports are new on each server, and when a list of them is out of date.
-class ReportNews extends ChangeNotifier {
-  ReportNews(this._load);
+/// How many of something wait for a moderator on each server, such as new reports, and when a
+/// list of them is out of date.
+class CountedNews extends ChangeNotifier {
+  CountedNews(this._count);
 
-  final Future<ReportPage> Function(String serverId) _load;
+  final Future<int> Function(String serverId) _count;
 
   /// Null until the server has said it.
   final _counts = <String, int?>{};
   final _versions = <String, int>{};
   bool _isDisposed = false;
 
-  /// How many reports there nobody has taken yet.
+  /// How many there nobody has looked after yet.
   int newOn(String serverId) => _counts[serverId] ?? 0;
 
-  /// Changes whenever the reports there may have changed.
+  /// Changes whenever the list there may have changed.
   int versionOf(String serverId) => _versions[serverId] ?? 0;
 
   /// To call for a server whose number is about to be shown.
@@ -50,12 +50,12 @@ class ReportNews extends ChangeNotifier {
   Future<void> _refresh(String serverId) async {
     final version = versionOf(serverId);
     try {
-      final page = await _load(serverId);
+      final count = await _count(serverId);
       if (version == versionOf(serverId) && _counts.containsKey(serverId)) {
-        heard(serverId, page.newOnes);
+        heard(serverId, count);
       }
     } on ApiException {
-      // The person may no longer read them. The next change or connection tries again.
+      // The person may no longer see them. The next change or connection tries again.
       if (_counts[serverId] == null) _counts.remove(serverId);
     }
   }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../guests/passes.dart';
 import '../state/session.dart';
+import '../newcomers/models.dart' show letInMembers;
 import 'models.dart';
 import 'names.dart';
 import 'ranks.dart';
@@ -191,6 +192,13 @@ extension Openable on Session {
   bool _mayAny(Set<String> permissions) =>
       server?.permissions.any(permissions.contains) ?? false;
 
+  /// Whether the server on screen can ask something of people who join, and this person sees
+  /// that.
+  bool get knowsNewcomerChecks => triesNext && server?.newcomerChecks != null;
+
+  /// Whether this person decides who gets in where a moderator has to let people in.
+  bool get mayLetIn => knowsNewcomerChecks && _mayAny(const {letInMembers});
+
   bool mayOpen(ServerPlace place) => switch (place) {
     OverviewPlace() => _mayAny(const {
       'manage_server',
@@ -214,12 +222,14 @@ extension Openable on Session {
             'ban_members',
             'view_bans',
           }) ||
+          mayLetIn ||
           (server?.roles.any(mayGive) ?? false),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
     WelcomePlace() =>
-      _mayAny(const {'edit_welcome'}) && welcomes.of(serverId) != null,
+      _mayAny(const {'edit_welcome'}) &&
+          (knowsNewcomerChecks || welcomes.of(serverId) != null),
     InvitesPlace() =>
       _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
     BadgesPlace() => mayGiveBadges,
@@ -272,7 +282,7 @@ extension Openable on Session {
       'Pictures for messages and reactions, and GIFs for everyone here to send. '
           'The limits are about space on the disk of the server, and whoever '
           'runs it can change them.',
-    WelcomePlace() => 'What people read when they open the server.',
+    WelcomePlace() => 'What new people do and read first.',
     InvitesPlace() => 'Ways to join that still work.',
     BadgesPlace() =>
       'Badges that your group makes up. Give one from the menu of a person. '

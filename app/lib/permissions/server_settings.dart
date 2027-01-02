@@ -11,6 +11,8 @@ import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
+import '../newcomers/check_settings.dart';
+import '../state/counted_news.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../updates/server_updates.dart';
@@ -130,9 +132,14 @@ class ServerSettingsList extends StatelessWidget {
                       : palette.listMuted,
                   isBold: _isIn(place, open),
                   isSelected: _isIn(place, open),
-                  trailing: place is ReportsPlace
-                      ? _NewReports(session: session)
-                      : null,
+                  trailing: switch (place) {
+                    ReportsPlace() => _Count(session, session.reports),
+                    PeoplePlace() when session.mayLetIn => _Count(
+                      session,
+                      session.newcomers,
+                    ),
+                    _ => null,
+                  },
                   onTap: () => ServerNavigation.of(context)(place),
                 ),
           ]),
@@ -141,19 +148,20 @@ class ServerSettingsList extends StatelessWidget {
   }
 }
 
-/// How many reports nobody has taken yet.
-class _NewReports extends StatelessWidget {
-  const _NewReports({required this.session});
+/// How many of something wait for a moderator.
+class _Count extends StatelessWidget {
+  const _Count(this.session, this.news);
 
   final Session session;
+  final CountedNews news;
 
   @override
   Widget build(BuildContext context) {
     final serverId = session.serverId!;
-    session.reports.follow(serverId);
+    news.follow(serverId);
     return ListenableBuilder(
-      listenable: session.reports,
-      builder: (context, _) => switch (session.reports.newOn(serverId)) {
+      listenable: news,
+      builder: (context, _) => switch (news.newOn(serverId)) {
         0 => const SizedBox.shrink(),
         final count => CountBadge(count),
       },
@@ -218,7 +226,18 @@ class ServerSettingsView extends StatelessWidget {
               ),
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiAndGifsPage(session: session),
-              WelcomePlace() => WelcomeSettings(session: session),
+              WelcomePlace() => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (session.knowsNewcomerChecks)
+                    CheckSettings(session: session),
+                  if (session.welcomes.of(session.serverId) != null) ...[
+                    if (session.knowsNewcomerChecks)
+                      Divider(height: 48, color: context.palette.line),
+                    WelcomeSettings(session: session),
+                  ],
+                ],
+              ),
               InvitesPlace() => InvitesPage(session: session),
               BadgesPlace() => BadgesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),

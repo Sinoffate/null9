@@ -241,6 +241,7 @@ void main() {
       onNotices: (_, _) {},
       onEvents: (_) {},
       onVotes: (_) {},
+      onNewcomers: (_, _) {},
       onTurnedOff: () {},
     );
     addTearDown(choices.dispose);

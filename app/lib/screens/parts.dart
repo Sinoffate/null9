@@ -235,6 +235,7 @@ class Note extends StatelessWidget {
     this.action,
     this.isBelow = false,
     this.isError = false,
+    this.isLive = true,
   });
 
   final String text;
@@ -250,6 +251,9 @@ class Note extends StatelessWidget {
   /// Whether something went wrong, and not only needs a look.
   final bool isError;
 
+  /// Whether a screen reader says it by itself, and again when it changes.
+  final bool isLive;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -261,7 +265,7 @@ class Note extends StatelessWidget {
         ReadingScope.isRoomy(context) && hasLargeText(context);
     return Semantics(
       container: true,
-      liveRegion: true,
+      liveRegion: isLive,
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(

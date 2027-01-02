@@ -5,6 +5,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'navigation.dart';
+import 'timeouts.dart' show unitText;
 
 /// The tools in the list of channels, in this order. Each shows only to those who may open it.
 const _tools = <(IconData, ServerPlace)>[
@@ -53,18 +54,26 @@ class ModerationPart extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final serverId = session.serverId!;
-    if (session.mayOpen(const ReportsPlace())) session.reports.follow(serverId);
+    final mayReport = session.mayOpen(const ReportsPlace());
+    final mayLetIn = session.mayLetIn;
+    if (mayReport) session.reports.follow(serverId);
+    if (mayLetIn) session.newcomers.follow(serverId);
     return ListenableBuilder(
-      listenable: Listenable.merge([settings, session.reports]),
+      listenable: Listenable.merge([
+        settings,
+        session.reports,
+        session.newcomers,
+      ]),
       builder: (context, _) {
         final isOpen = session.isModerationOpen(settings);
-        final count = session.mayOpen(const ReportsPlace())
-            ? session.reports.newOn(serverId)
-            : 0;
+        final reports = mayReport ? session.reports.newOn(serverId) : 0;
+        final waiting = mayLetIn ? session.newcomers.newOn(serverId) : 0;
+        final count = reports + waiting;
         final isTouch = Theme.of(context).platform == TargetPlatform.android;
         void toggle() =>
             settings.setChoice(session._moderationChoice, isOpen ? null : true);
-        final counted = count == 1 ? '1 new report' : '$count new reports';
+        final reported = unitText(reports, 'new report');
+        final wait = '$waiting waiting to join';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -72,7 +81,11 @@ class ModerationPart extends StatelessWidget {
               header: true,
               button: true,
               expanded: isOpen,
-              label: ['Moderation', if (count > 0) counted].join(', '),
+              label: [
+                'Moderation',
+                if (reports > 0) reported,
+                if (waiting > 0) wait,
+              ].join(', '),
               excludeSemantics: true,
               onTap: toggle,
               child: Padding(
@@ -123,8 +136,12 @@ class ModerationPart extends StatelessWidget {
                   place is PeoplePlace
                       ? 'Manage people'
                       : session.titleOf(place),
-                  count: place is ReportsPlace ? count : 0,
-                  counted: counted,
+                  count: switch (place) {
+                    ReportsPlace() => reports,
+                    PeoplePlace() => waiting,
+                    _ => 0,
+                  },
+                  counted: place is PeoplePlace ? wait : reported,
                   isSelected: open.runtimeType == place.runtimeType,
                   onTap: () => onOpen(place),
                 ),

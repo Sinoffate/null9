@@ -84,7 +84,12 @@ class _GameVoteViewState extends State<GameVoteView>
     final wanted = this.wanted;
     final vote = wanted == null ? widget.vote : widget.vote.choosing(wanted);
     final isOver = vote.isOver(now);
-    final until = _session.server?.timedOutUntil;
+    final server = _session.server;
+    final until = ([
+      ?server?.timedOutUntil,
+      ?server?.writesAt,
+    ]..sort()).lastOrNull;
+    final wasBefore = server?.writesAt == null;
     final mayVote = !isOver && until == null;
     return [
       PollSign(
@@ -127,7 +132,12 @@ class _GameVoteViewState extends State<GameVoteView>
             isOver
                 ? 'The votes are being counted.'
                 : until != null
-                ? _untilText(context, until.toLocal(), now)
+                ? _untilText(
+                    context,
+                    until.toLocal(),
+                    now,
+                    wasBefore: wasBefore,
+                  )
                 : '${endText(context, vote.endsAt, isOver: false, now: now)}. '
                       'Everyone can see who chose what.',
           ),
@@ -140,10 +150,14 @@ class _GameVoteViewState extends State<GameVoteView>
     ];
   }
 
-  static String _untilText(BuildContext context, DateTime end, DateTime now) =>
-      DateUtils.isSameDay(end, now)
-      ? 'You can vote again at ${TimeOfDay.fromDateTime(end).format(context)}.'
-      : 'You can vote again on ${voteTimeInText(context, end, now)}.';
+  static String _untilText(
+    BuildContext context,
+    DateTime end,
+    DateTime now, {
+    required bool wasBefore,
+  }) =>
+      'You can vote ${wasBefore ? 'again ' : ''}'
+      '${DateUtils.isSameDay(end, now) ? 'at ${TimeOfDay.fromDateTime(end).format(context)}' : 'on ${voteTimeInText(context, end, now)}'}.';
 
   void _showVotes() => unawaited(
     showDialog<void>(

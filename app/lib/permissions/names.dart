@@ -1,4 +1,5 @@
 import '../api/models.dart';
+import '../newcomers/models.dart' show letInMembers;
 
 /// Where a permission is shown among those for the whole server.
 enum PermissionSection {
@@ -152,6 +153,7 @@ class PermissionGroup {
       editShelf,
       _copies,
       handleReports,
+      letInMembers,
     }.contains(parts.first.name)) {
       return const [];
     }
@@ -486,6 +488,15 @@ const _groups = [
       alsoFor: 'create link',
     ),
   ]),
+  PermissionGroup._(_people, 'Let new people in', [
+    PermissionInfo._(
+      letInMembers,
+      _Reach.serverOnly,
+      'Let new people in',
+      detail: 'Or refuse them, where a moderator has to let people in',
+      alsoFor: 'approve accept applications requests waiting newcomers',
+    ),
+  ]),
   PermissionGroup._(_people, 'Invite guests', [
     PermissionInfo._(
       _guests,
@@ -676,8 +687,9 @@ const _groups = [
     PermissionInfo._(
       'edit_welcome',
       _Reach.serverOnly,
-      'Message of the day and welcome page',
-      alsoFor: 'announcement news newcomers questions',
+      'Welcome page, and checks for new people',
+      detail: 'Also the message of the day',
+      alsoFor: 'announcement news newcomers questions rules wait',
     ),
   ]),
   PermissionGroup._(

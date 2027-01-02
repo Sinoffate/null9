@@ -501,6 +501,7 @@ class AppModel extends ChangeNotifier {
       username: username,
       password: password,
       displayName: displayName,
+      knowsChecks: settings.triesNext,
     ),
     isNew: true,
   );

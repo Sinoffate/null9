@@ -140,16 +140,25 @@ class LoginInHand {
 
 /// The account that someone wants to have on a server.
 class Newcomer {
-  const Newcomer({required this.username, this.displayName, this.invite});
+  const Newcomer({
+    required this.username,
+    this.displayName,
+    this.invite,
+    this.knowsChecks = false,
+  });
 
   final String username;
   final String? displayName;
   final String? invite;
 
+  /// Whether this app has the pages for the checks for new members.
+  final bool knowsChecks;
+
   Json toJson() => {
     'username': username,
     'display_name': ?displayName,
     'invite': ?invite,
+    if (knowsChecks) 'knows_checks': true,
   };
 }
 

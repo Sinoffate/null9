@@ -125,6 +125,67 @@ void main() {
     expect(live.sockets, hasLength(2));
   });
 
+  test('tells once about people who wait, and about being let in', () async {
+    device
+      ..isTestVersion = true
+      ..triesNext = true;
+    await start(onScreen: false);
+    Future<void> hear(DateTime toldAt, {bool isIn = true}) async {
+      quiet.push({
+        'notices': <Json>[],
+        'newcomers': [
+          {
+            'server_id': 's1',
+            'server_name': 'Home',
+            'told_at': toldAt.toUtc().toIso8601String(),
+          },
+        ],
+        if (isIn)
+          'let_in': [
+            {'server_id': 's2', 'server_name': 'Friday raids'},
+          ],
+      });
+      await pumpEventQueue();
+    }
+
+    final first = DateTime.now().subtract(const Duration(hours: 2));
+    await hear(first);
+    expect(system.visible.values.map((notice) => notice.title), [
+      'Someone wants to join Home',
+      'Friday raids let you in',
+    ]);
+    system.visible.clear();
+    await hear(first);
+    expect(system.visible, isEmpty);
+    await hear(DateTime.now());
+    expect(system.visible.values.single.title, 'Someone wants to join Home');
+  });
+
+  test('says nothing of who asked while the app was open', () async {
+    device
+      ..isTestVersion = true
+      ..triesNext = true;
+    await start();
+    live.ready({'s1': 100});
+    await pumpEventQueue();
+    await go(AppLifecycleState.paused);
+    quiet.push({
+      'notices': <Json>[],
+      'newcomers': [
+        {
+          'server_id': 's1',
+          'server_name': 'Home',
+          'told_at': DateTime.now()
+              .subtract(const Duration(minutes: 5))
+              .toUtc()
+              .toIso8601String(),
+        },
+      ],
+    });
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+  });
+
   test('warnings about the machine come while the app is closed too', () async {
     device
       ..isTestVersion = true

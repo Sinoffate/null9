@@ -160,6 +160,7 @@ class _InviteMakerState extends State<InviteMaker> {
   int _people = 1;
   late int _hours = widget.session.triesLater ? 24 : 7 * 24;
   late String? _roleId = widget.roleId;
+  bool _skipsApproval = false;
   bool _isBusy = false;
   String? _invite;
 
@@ -179,6 +180,7 @@ class _InviteMakerState extends State<InviteMaker> {
         maxUses: _closest(RoleLimit.inviteUses, _people),
         expiresInHours: _closest(RoleLimit.inviteLife, _hours),
         roleId: _roleId,
+        skipsApproval: _maySkip && _skipsApproval,
       );
       _invite = '${Invitation(session.address, code)}';
       if (session.triesLater) _code = code;
@@ -188,6 +190,11 @@ class _InviteMakerState extends State<InviteMaker> {
     }
     if (mounted) setState(() => _isBusy = false);
   }
+
+  /// Whether an invite can let people in without a moderator, who would be this person too.
+  bool get _maySkip =>
+      widget.session.mayLetIn &&
+      widget.session.server!.newcomerChecks!.needsApproval;
 
   int? _most(RoleLimit limit) => widget.session.server?.limits?[limit.id];
 
@@ -265,6 +272,23 @@ class _InviteMakerState extends State<InviteMaker> {
           ),
         ],
       ),
+      if (_maySkip)
+        Material(
+          type: MaterialType.transparency,
+          child: CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('Let them straight in'),
+            subtitle: const Text(
+              'They skip the waiting, because you may let people in. They still '
+              'accept the rules.',
+            ),
+            value: _skipsApproval,
+            onChanged: _isBusy
+                ? null
+                : (skips) => setState(() => _skipsApproval = skips!),
+          ),
+        ),
       if (_problem case final problem?) Problem(problem),
       if (_invite case final invite?) ...[
         Covered(

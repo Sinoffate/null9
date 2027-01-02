@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../newcomers/models.dart' show letInMembers;
 import '../api/models.dart';
 import '../state/session.dart';
 import 'models.dart';
@@ -163,7 +164,7 @@ extension Ranks on Session {
   /// Whether the person may give [role] only because a role of theirs is named for it.
   bool _isNamedFor(Role role, Place? place) {
     final mine = _allRolesOf(account.id, place);
-    return server?.timedOutUntil == null &&
+    return !(server?.onlyReads ?? false) &&
         mine.any((one) => role.givers.contains(one.id)) &&
         !mine.any((one) => one.never?.contains('give_roles') ?? false);
   }
@@ -350,6 +351,7 @@ extension Ranks on Session {
             'save_copies' => triesLater && (server?.hasCopies ?? false),
             // Without the screens for it, it would do nothing.
             handleReports => triesNext,
+            letInMembers => triesNext && server?.newcomerChecks != null,
             _ => true,
           },
         );

@@ -45,6 +45,8 @@ import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
 import '../pause_card/pause_card.dart';
 import '../screen_part/share_frame.dart';
+import '../newcomers/joinings.dart';
+import '../newcomers/models.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show giveBadges, makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
@@ -52,7 +54,6 @@ import '../link_previews/message_links.dart';
 import '../message_body/markup.dart';
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
-import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
 import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
@@ -74,6 +75,7 @@ import '../voice_messages/voice_draft.dart';
 import '../watch_together/watch_together.dart';
 import '../welcome/welcomes.dart';
 import 'channel_people.dart';
+import 'counted_news.dart';
 import 'closed.dart';
 import 'connection_news.dart';
 import 'code_checks.dart';
@@ -581,7 +583,24 @@ class Session extends ChangeNotifier {
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
-  late final reports = ReportNews(api.reports.reports);
+  late final reports = CountedNews(
+    (serverId) async => (await api.reports.reports(serverId)).newOnes,
+  );
+
+  /// Who waits to be let in to each server.
+  late final newcomers = CountedNews(
+    (serverId) async => (await api.newcomers.waiting(serverId)).count,
+  );
+
+  /// The servers that this person is on their way into.
+  late final joinings = Joinings(
+    api.newcomers,
+    isOn: () => triesNext,
+    enter: (serverId) async {
+      if (!_cursors.containsKey(serverId)) await _join(serverId, 0);
+    },
+    settings: _settings,
+  );
   late final pictures = ProfilePictures(api);
   late final shelfPictures = ProfilePictures.shelf(api.shelf);
   late final emojiPictures = ProfilePictures.emoji(api);
@@ -970,8 +989,9 @@ class Session extends ChangeNotifier {
   /// Tells when something of [tableNews] may have been missed.
   Stream<void> get tableMisses => _tableMisses.stream;
 
-  /// A [LiveReportsChanged] for each new report that this person can read, and a
-  /// [LiveReportHandled] when someone looked at one of theirs.
+  /// A [LiveReportsChanged] for each new report that this person can read, a
+  /// [LiveReportHandled] when someone looked at one of theirs, and a [LiveNewcomersChanged] when
+  /// someone asked to be let in.
   Stream<LiveUpdate> get reportUpdates => _reportUpdates.stream;
 
   /// Streams that just started, of people whom this person follows.
@@ -1204,6 +1224,9 @@ class Session extends ChangeNotifier {
       unawaited(
         sectionDrafts.keepOnly({for (final server in found) server.id}),
       );
+      // They may only just be on their way into their first one.
+      if (found.isEmpty) await joinings.load();
+      if (_isDisposed) return;
       // The one to open first can be gone.
       if (!isLoaded && !found.any((server) => server.id == _serverId)) {
         _serverId = null;
@@ -1326,7 +1349,9 @@ class Session extends ChangeNotifier {
 
   void _watchTimeout(ServerDetails server) {
     _timeouts.remove(server.id)?.cancel();
-    final until = server.timedOutUntil;
+    // The time in which new members only read ends the same way.
+    final ends = [?server.timedOutUntil, ?server.writesAt]..sort();
+    final until = ends.firstOrNull;
     if (until == null) return;
     final left = until.difference(DateTime.now());
     // This device's clock may be ahead of the server's.
@@ -1368,9 +1393,8 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _countPosts(serverId);
         _watchTimeout(details);
-        // A timeout decides whether they can change the shelf.
-        if (old != null &&
-            (old.timedOutUntil == null) != (details.timedOutUntil == null)) {
+        // It decides whether they can change the shelf.
+        if (old != null && old.onlyReads != details.onlyReads) {
           shelves.miss(serverId);
         } else if (shelves.of(serverId)?.canEdit == false) {
           unawaited(_dropSectionTexts(serverId));
@@ -1799,6 +1823,8 @@ class Session extends ChangeNotifier {
         _closedNews.reconnected();
         _connections.reconnected();
         reports.reconnected();
+        newcomers.reconnected();
+        unawaited(joinings.load());
         _activity?.reconnected();
         _idleNews?.reconnected();
         _callConnections.add(null);
@@ -1949,7 +1975,15 @@ class Session extends ChangeNotifier {
         if (isNew) _reportUpdates.add(update);
       case LiveReportHandled() when triesNext:
         _reportUpdates.add(update);
-      case LiveReportsChanged() || LiveReportHandled():
+      case LiveNewcomersChanged(:final serverId, :final isNew) when triesNext:
+        newcomers.changed(serverId);
+        if (isNew) _reportUpdates.add(update);
+      case LiveJoiningChanged() when triesNext:
+        unawaited(joinings.load());
+      case LiveReportsChanged() ||
+          LiveReportHandled() ||
+          LiveNewcomersChanged() ||
+          LiveJoiningChanged():
         // Someone who doesn't see the next release has no screens for them.
         break;
       case LiveStreamStarted():
@@ -2735,7 +2769,7 @@ class Session extends ChangeNotifier {
         if (identical(before, _details[serverId])) return;
       }
       if (_isDisposed ||
-          _details[serverId]?.timedOutUntil != null ||
+          (_details[serverId]?.onlyReads ?? false) ||
           shelves.of(serverId)?.canEdit != false) {
         return;
       }
@@ -2992,6 +3026,7 @@ class Session extends ChangeNotifier {
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
+    newcomers.forget(serverId);
     teams.forget(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
@@ -3376,8 +3411,13 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Opens the server that an invite leads to, or the page with what it asks for first.
   Future<void> acceptInvite(String code) async {
-    final serverId = await api.acceptInvite(code);
+    final (:serverId, :step) = await api.acceptInvite(
+      code,
+      knowsChecks: triesNext,
+    );
+    if (step != JoinStep.isIn) return joinings.show(serverId);
     await _join(serverId, 0);
     selectServer(serverId);
   }
@@ -3440,7 +3480,7 @@ class Session extends ChangeNotifier {
       channel.kind == ChannelKind.voice &&
       channel.may('connect') &&
       !channel.isTakenOut &&
-      _details[_serverOf(channel.id)]?.timedOutUntil == null;
+      !onlyReadsAt(channel.id);
 
   String? get callServerId => _callServerId;
 
@@ -3636,7 +3676,7 @@ class Session extends ChangeNotifier {
     final wanted = name.trim().toLowerCase();
     List<Channel> on(Iterable<ServerDetails> servers) => [
       for (final server in servers)
-        if (server.timedOutUntil == null)
+        if (!server.onlyReads)
           for (final channel in server.channels)
             if (channel.kind == ChannelKind.voice &&
                 channel.may('connect') &&
@@ -3648,9 +3688,10 @@ class Session extends ChangeNotifier {
     return here.isNotEmpty ? here : on(_details.values);
   }
 
-  /// Whether this person is in a timeout on the server of a channel.
-  bool isTimedOutAt(String channelId) =>
-      _details[_serverOf(channelId)]?.timedOutUntil != null;
+  /// Whether this person can't write or join calls on the server of a channel, because of a
+  /// timeout or because they are new there.
+  bool onlyReadsAt(String channelId) =>
+      _details[_serverOf(channelId)]?.onlyReads ?? false;
 
   /// The server of a channel, if it is loaded.
   String? serverIdOf(String channelId) => _serverOf(channelId);
@@ -3754,9 +3795,7 @@ class Session extends ChangeNotifier {
 
   /// Whether this person may open what others share in [channel], in the call or not.
   bool mayWatchIn(Channel channel) =>
-      channel.may('connect') &&
-      !channel.isTakenOut &&
-      _details[_serverOf(channel.id)]?.timedOutUntil == null;
+      channel.may('connect') && !channel.isTakenOut && !onlyReadsAt(channel.id);
 
   /// [left] is the call to go back to if this fails, unless they leave another one for it.
   Future<void> _enter(
@@ -4367,6 +4406,8 @@ class Session extends ChangeNotifier {
     _talking.dispose();
     _connections.dispose();
     reports.dispose();
+    newcomers.dispose();
+    joinings.dispose();
     pictures.dispose();
     events.dispose();
     gameNews.dispose();

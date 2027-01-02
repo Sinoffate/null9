@@ -33,6 +33,7 @@ class QuietConnection {
     required this._onNotices,
     required this._onEvents,
     required this._onVotes,
+    required this._onNewcomers,
     required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
@@ -58,6 +59,9 @@ class QuietConnection {
 
   /// The same for votes on a game night.
   final void Function(List<VoteNotice> notices) _onVotes;
+
+  /// Gets all there is to know about the checks for new members.
+  final void Function(NewcomerNotices notices) _onNewcomers;
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
@@ -144,6 +148,7 @@ class QuietConnection {
             _onNotices(notices);
             _onEvents(readEventNotices(json));
             _onVotes(readVoteNotices(json));
+            _onNewcomers(readNewcomerNotices(json));
             _onWarnings(HealthWarning.readAll(json['warnings']));
           }
           if (json['calls'] case final Json calls) _onCalls?.call(calls);
@@ -220,6 +225,32 @@ List<VoteNotice> readVoteNotices(Json json) => [
   for (final notice in (json['game_votes'] as List? ?? const []).cast<Json>())
     ?VoteNotice.read(notice),
 ];
+
+/// Where people wait for this person to let them in, since when, and the servers that let this
+/// person in lately.
+typedef NewcomerNotices = ({
+  List<({String serverId, String serverName, DateTime toldAt})> asks,
+  List<({String serverId, String serverName})> letIn,
+});
+
+/// The server leaves them out if there are none, and an older one always does.
+NewcomerNotices readNewcomerNotices(Json json) => (
+  asks: [
+    for (final ask in (json['newcomers'] as List? ?? const []).cast<Json>())
+      (
+        serverId: ask['server_id'] as String,
+        serverName: ask['server_name'] as String,
+        toldAt: DateTime.parse(ask['told_at'] as String),
+      ),
+  ],
+  letIn: [
+    for (final server in (json['let_in'] as List? ?? const []).cast<Json>())
+      (
+        serverId: server['server_id'] as String,
+        serverName: server['server_name'] as String,
+      ),
+  ],
+);
 
 DirectNotice _directNotice(Json json) => DirectNotice(
   chatId: json['conversation_id'] as String,

@@ -94,7 +94,7 @@ class CallTable extends ChangeNotifier {
   /// Whether this person may do more here than look.
   bool get mayTakePart =>
       (channel?.may('send_messages') ?? false) &&
-      _session.callServer?.timedOutUntil == null;
+      !(_session.callServer?.onlyReads ?? false);
 
   bool get mayEndGameMaster =>
       _gameMaster != null &&

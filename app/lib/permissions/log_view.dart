@@ -292,6 +292,7 @@ class _LogViewState extends State<LogView> {
                           !key.startsWith(
                             RegExp('emoji_|gif_|link_preview_'),
                           )) &&
+                      (_session.triesNext || !key.startsWith('newcomer_')) &&
                       (_session.triesLater ||
                           key != 'moved_in' &&
                               !_laterActions.contains(key) &&

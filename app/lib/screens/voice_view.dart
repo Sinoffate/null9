@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../newcomers/wait_note.dart';
 import '../api/models.dart';
 import '../call_check/check_window.dart';
 import '../call/call_service.dart';
@@ -17,7 +18,6 @@ import '../guests/guest_mark.dart';
 import '../call_activities/call_activities.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
-import '../permissions/timeouts.dart';
 import '../places/places_window.dart';
 import '../predictions/prediction_places.dart';
 import '../profiles/person_picture.dart';
@@ -167,8 +167,8 @@ class _Join extends StatelessWidget {
             children: [
               if (SplitStrip.isShown(session, channel))
                 SplitStrip(session: session, channel: channel),
-              if (session.server?.timedOutUntil case final until?)
-                TimeoutNote(until: until)
+              if (onlyReadsNote(session.server) case final note?)
+                note
               else if (channel.isTakenOut)
                 Note(
                   text:

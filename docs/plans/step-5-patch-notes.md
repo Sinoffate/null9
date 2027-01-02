@@ -107,3 +107,10 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   two messages, from 5 seconds to 6 hours. This takes the permission to delete messages, and people
   who have it are not slowed. While you wait, you can go on typing, and the button to send counts
   down. The person who runs the server has to update it first.
+- Decide who comes in with an invite. In Server settings, under Welcome, a server can have rules that new
+  people accept first, let a moderator decide about each of them, and let them wait before they write or join calls.
+  All three are off until you turn them on. The person who runs the server has to update it first.
+- Who asks to join is under "Manage people" in the part "Moderation", with their answer to your question. People with
+  the new permission "Let new people in" decide, and can make invites that skip the waiting.
+- While you wait to be let in, the server has its tab already, and Null9 tells you when it happens. The rules can be
+  read again in the menu of the server.

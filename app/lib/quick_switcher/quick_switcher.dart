@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../newcomers/wait_note.dart';
 import '../api/models.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
@@ -804,7 +805,12 @@ class _SwitcherState extends State<_Switcher> {
   }
 
   String _whyNot(ChannelPlace place) {
-    if (_session.loadedServer(place.serverId)?.timedOutUntil != null) {
+    final server = _session.loadedServer(place.serverId);
+    if (server?.timedOutUntil == null && server?.writesAt != null) {
+      return 'You are new on ${place.serverName}. You can join calls there in '
+          '${waitText(server!.writesAt!)}';
+    }
+    if (server?.timedOutUntil != null) {
       return 'You are timed out on ${place.serverName}, so you may not join '
           'calls there yet';
     }
