@@ -83,6 +83,9 @@ import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
+import '../costs/asked_card.dart';
+import '../costs/cost_news.dart';
+import '../costs/cost_windows.dart';
 import '../tasks/given_card.dart';
 import '../tasks/task_news.dart';
 import '../tasks/tasks_view.dart';
@@ -302,6 +305,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<AskedList> _fromAsks;
   late final StreamSubscription<TimerNews> _fromTimer;
   late final StreamSubscription<KnockNews> _fromKnocks;
   late final StreamSubscription<String> _toChannels;
@@ -396,6 +400,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The task that is open in the list of tasks.
   String? _task;
 
+  /// The list of shared costs that was chosen.
+  String? _costList;
+
   /// Whether what is kept in a channel has the room of the channel too.
   bool _isKeptWide = false;
 
@@ -451,6 +458,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _normally(() => _openGiven(task));
+    });
+    _fromAsks = widget.notifications.openedAsks.listen((ask) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _normally(() => _openAsk(ask));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
@@ -1064,6 +1076,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTurns.cancel());
     unawaited(_fromReports.cancel());
     unawaited(_fromTasks.cancel());
+    unawaited(_fromAsks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
     unawaited(_fromTimer.cancel());
@@ -1515,6 +1528,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         (_keptTabs[channel.id] == KeptTab.tasks || _hasTasks(channel)))
       KeptTab.tasks,
     if (_hasFiles) KeptTab.files,
+    // Nothing may hint at it for anyone else.
+    if (_session.hasCosts(channel) &&
+        (_keptTabs[channel.id] == KeptTab.costs || _hasCosts(channel)))
+      KeptTab.costs,
   ];
 
   /// As far as the app knows.
@@ -1524,7 +1541,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _hasTasks(Channel channel) =>
       _session.tasks.of(channel.id)?.isUsed ?? false;
 
-  /// The channel whose pins, decisions, tasks or files are on screen. A thread that was opened after
+  bool _hasCosts(Channel channel) =>
+      _session.costs.titles[channel.id]?.isNotEmpty ?? false;
+
+  /// The channel whose pins, decisions, tasks, files or costs are on screen. A thread that was opened after
   /// them comes first.
   Channel? get _pinsChannel {
     final pins = _pins;
@@ -1552,6 +1572,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       KeptTab.decisions =>
         !_hasDecisions(channel) && _session.decisions.lists[channel.id] != null,
       KeptTab.tasks => !_hasTasks(channel),
+      KeptTab.costs => !_hasCosts(channel),
       _ => false,
     };
     if (tab != null) {
@@ -1560,6 +1581,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _keptTabs.remove(channel.id);
     }
     _task = null;
+    _costList = null;
     _isTableOpen = false;
     _pins = (channelId: channel.id, covers: _session.thread);
   });
@@ -1588,6 +1610,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _showTask(String? taskId) => setState(() => _task = taskId);
+
+  void _showCosts(Channel channel, {String? listId}) {
+    if (![_session.channel?.id, _beside.channel?.id].contains(channel.id)) {
+      _open(channel);
+    }
+    // It may have been started a moment ago.
+    _session.costs.titles.changed(channel.id);
+    _showKept(channel, tab: KeptTab.costs);
+    _showCostList(listId);
+  }
+
+  void _showCostList(String? listId) => setState(() => _costList = listId);
+
+  /// Shows a list that this person was asked to join, on whichever server it is.
+  void _openAsk(AskedList ask) {
+    widget.notifications.costNews?.opened(ask.id);
+    if (!_session.goToChannel(ask.channelId)) return;
+    _showChannel();
+    _showCosts(_session.channel!, listId: ask.id);
+  }
 
   void _openPinned(Message message) {
     final staysBeside = _session.hasRoomForThread && !_isKeptWide;
@@ -2536,6 +2578,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onOpen: (task) => _normally(() => _openGiven(task)),
           ),
         ),
+      if (widget.notifications.costNews case final news?)
+        closing(
+          AskedCard(
+            news: news,
+            onOpen: (ask) => _normally(() => _openAsk(ask)),
+          ),
+        ),
       closing(MovedAwayNote(session: _session)),
       closing(TeamNotes(session: _session)),
       closing(ViewerQuestion(session: _session)),
@@ -2900,6 +2949,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 listenable: Listenable.merge([
                   _session.decisions,
                   _session.tasks,
+                  _session.costs,
                 ]),
                 builder: (context, _) {
                   final tabs = _tabsOf(channel);
@@ -2915,11 +2965,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       _keptTabs[channel.id] = tab;
                       _decision = null;
                       _task = null;
+                      _costList = null;
                     }),
                     onOpen: _openPinned,
                     decision: _decision,
                     taskId: _task,
                     onTask: _showTask,
+                    costListId: _costList,
+                    onCostList: _showCostList,
                   );
                 },
               ),
@@ -3994,120 +4047,128 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               openMessage: _openMessage,
               openShortCommands: () => _showSettings(shortCommandsPage),
               openOwnDays: () => _showSettings(profilePage),
-              child: TasksScope(
-                show: _showTasks,
-                child: PinsScope(
-                  show: _hasPins ? _showPins : null,
-                  child: DecisionsScope(
-                    show: _session.showsDecisions ? _showDecisions : null,
-                    child: ChannelCopiesScope(
-                      copies: widget.settings.triesLater ? _copies : null,
-                      child: VoiceMessageScope(
-                        isOn: widget.settings.triesNext,
-                        voice: _session.voice,
-                        player: _voicePlayer,
-                        child: SoundboardScope(
-                          board: _board,
-                          hotkeys: _hotkeys,
-                          child: ProgramsScope(
-                            programs: _programs,
-                            openPage: _hasControl
-                                ? () => _showSettings(controlPage)
-                                : null,
-                            child: WhisperScope(
-                              whispers: _whispers,
-                              child: _callPlaces(
-                                sheet: _sheet,
-                                child: ScreenshotTaker(
-                                  take: _screenshotFromMenu,
-                                  child: LeftBehindQuestion(
-                                    session: _session,
-                                    child: LayoutBuilder(
-                                      key: _inside,
-                                      builder: (context, box) {
-                                        _session.hasRoomForThread =
-                                            box.maxWidth >= 1040;
-                                        final isNarrow =
-                                            box.maxWidth < phoneWidth;
-                                        if (showsPhoneInterface(
-                                          widget.settings,
-                                        )) {
-                                          final chosen = chosenInterface(
+              child: CostsScope(
+                show: _showCosts,
+                child: TasksScope(
+                  show: _showTasks,
+                  child: PinsScope(
+                    show: _hasPins ? _showPins : null,
+                    child: DecisionsScope(
+                      show: _session.showsDecisions ? _showDecisions : null,
+                      child: ChannelCopiesScope(
+                        copies: widget.settings.triesLater ? _copies : null,
+                        child: VoiceMessageScope(
+                          isOn: widget.settings.triesNext,
+                          voice: _session.voice,
+                          player: _voicePlayer,
+                          child: SoundboardScope(
+                            board: _board,
+                            hotkeys: _hotkeys,
+                            child: ProgramsScope(
+                              programs: _programs,
+                              openPage: _hasControl
+                                  ? () => _showSettings(controlPage)
+                                  : null,
+                              child: WhisperScope(
+                                whispers: _whispers,
+                                child: _callPlaces(
+                                  sheet: _sheet,
+                                  child: ScreenshotTaker(
+                                    take: _screenshotFromMenu,
+                                    child: LeftBehindQuestion(
+                                      session: _session,
+                                      child: LayoutBuilder(
+                                        key: _inside,
+                                        builder: (context, box) {
+                                          _session.hasRoomForThread =
+                                              box.maxWidth >= 1040;
+                                          final isNarrow =
+                                              box.maxWidth < phoneWidth;
+                                          if (showsPhoneInterface(
                                             widget.settings,
-                                          )!;
-                                          if (chosen != _broken) {
-                                            final isInSettings =
-                                                _pane == _Pane.settings ||
-                                                _pane == _Pane.server;
-                                            // On a tablet the settings stay as they are, also while someone
-                                            // tries one interface after the other in them.
-                                            return isInSettings && !isNarrow
-                                                ? _desktop(
-                                                    palette,
-                                                    box.maxWidth,
-                                                  )
-                                                : _phone(palette, chosen);
+                                          )) {
+                                            final chosen = chosenInterface(
+                                              widget.settings,
+                                            )!;
+                                            if (chosen != _broken) {
+                                              final isInSettings =
+                                                  _pane == _Pane.settings ||
+                                                  _pane == _Pane.server;
+                                              // On a tablet the settings stay as they are, also while someone
+                                              // tries one interface after the other in them.
+                                              return isInSettings && !isNarrow
+                                                  ? _desktop(
+                                                      palette,
+                                                      box.maxWidth,
+                                                    )
+                                                  : _phone(palette, chosen);
+                                            }
                                           }
-                                        }
-                                        final (shown, chosen) = _interfaceFor(
-                                          box.biggest,
-                                        );
-                                        if (shown != null) {
-                                          _isEdgeBack = shown.isEdgeBar;
-                                          return _interface(
-                                            palette,
-                                            shown,
+                                          final (shown, chosen) = _interfaceFor(
                                             box.biggest,
                                           );
-                                        }
-                                        if (_isEdgeBack && box.maxWidth < 300) {
-                                          return _EdgeGoesBack(
-                                            onLate: () => setState(
-                                              () => _isEdgeBack = false,
+                                          if (shown != null) {
+                                            _isEdgeBack = shown.isEdgeBar;
+                                            return _interface(
+                                              palette,
+                                              shown,
+                                              box.biggest,
+                                            );
+                                          }
+                                          if (_isEdgeBack &&
+                                              box.maxWidth < 300) {
+                                            return _EdgeGoesBack(
+                                              onLate: () => setState(
+                                                () => _isEdgeBack = false,
+                                              ),
+                                            );
+                                          }
+                                          _isEdgeBack = false;
+                                          if (isNarrow) return _phone(palette);
+                                          final normal = _desktop(
+                                            palette,
+                                            box.maxWidth,
+                                          );
+                                          // While a server loads or can't be reached, it says so itself.
+                                          if (chosen == null ||
+                                              !chosen.isBigScreen &&
+                                                  chosen != _broken &&
+                                                  (_session.server == null ||
+                                                      _session.problem !=
+                                                          null)) {
+                                            return normal;
+                                          }
+                                          final mayGoBack =
+                                              widget.settings.isTv &&
+                                              chosen.isBigScreen &&
+                                              chosen != _broken;
+                                          return PopScope(
+                                            canPop: !mayGoBack,
+                                            onPopInvokedWithResult:
+                                                (didPop, _) {
+                                                  if (!didPop) {
+                                                    _backToInterface();
+                                                  }
+                                                },
+                                            child: Column(
+                                              children: [
+                                                NormalForNow(
+                                                  interface: chosen,
+                                                  problem: chosen == _broken
+                                                      ? _whyBroken
+                                                      : null,
+                                                  fits: _fits(
+                                                    chosen,
+                                                    box.biggest,
+                                                  ),
+                                                  onBack: _backToInterface,
+                                                ),
+                                                Expanded(child: normal),
+                                              ],
                                             ),
                                           );
-                                        }
-                                        _isEdgeBack = false;
-                                        if (isNarrow) return _phone(palette);
-                                        final normal = _desktop(
-                                          palette,
-                                          box.maxWidth,
-                                        );
-                                        // While a server loads or can't be reached, it says so itself.
-                                        if (chosen == null ||
-                                            !chosen.isBigScreen &&
-                                                chosen != _broken &&
-                                                (_session.server == null ||
-                                                    _session.problem != null)) {
-                                          return normal;
-                                        }
-                                        final mayGoBack =
-                                            widget.settings.isTv &&
-                                            chosen.isBigScreen &&
-                                            chosen != _broken;
-                                        return PopScope(
-                                          canPop: !mayGoBack,
-                                          onPopInvokedWithResult: (didPop, _) {
-                                            if (!didPop) _backToInterface();
-                                          },
-                                          child: Column(
-                                            children: [
-                                              NormalForNow(
-                                                interface: chosen,
-                                                problem: chosen == _broken
-                                                    ? _whyBroken
-                                                    : null,
-                                                fits: _fits(
-                                                  chosen,
-                                                  box.biggest,
-                                                ),
-                                                onBack: _backToInterface,
-                                              ),
-                                              Expanded(child: normal),
-                                            ],
-                                          ),
-                                        );
-                                      },
+                                        },
+                                      ),
                                     ),
                                   ),
                                 ),

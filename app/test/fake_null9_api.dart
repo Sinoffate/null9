@@ -52,6 +52,7 @@ import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
 import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
+import 'costs/fake_cost_api.dart';
 import 'tasks/fake_task_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -174,6 +175,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeCostApi costs = FakeCostApi(this);
 
   @override
   late final FakeAiApi ai = FakeAiApi(this);

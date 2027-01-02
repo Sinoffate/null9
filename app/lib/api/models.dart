@@ -243,6 +243,7 @@ class ServerDetails extends ServerSummary {
     this.hasInnerGroups = false,
     this.cameraLimits,
     this.hasTasks = false,
+    this.hasCosts = false,
     this.hasSharedList = false,
     this.hasClearing = false,
     this.hasPermissionParts = false,
@@ -302,6 +303,7 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
+      hasCosts = json['has_costs'] as bool? ?? false,
       hasSharedList = json['has_shared_list'] as bool? ?? false,
       hasClearing = json['has_clearing'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
@@ -422,6 +424,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for tasks.
   final bool hasTasks;
+
+  /// Whether the server is new enough for shared costs.
+  final bool hasCosts;
 
   /// Whether the server is new enough to list the files and links of a channel.
   final bool hasSharedList;
@@ -565,6 +570,7 @@ class ServerDetails extends ServerSummary {
     hasPredictions: hasPredictions,
     hasVideos: hasVideos,
     hasTasks: hasTasks,
+    hasCosts: hasCosts,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasCelebrations: hasCelebrations,

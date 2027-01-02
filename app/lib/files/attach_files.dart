@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../costs/cost_words.dart' show costIcon;
 import '../screenshots/mark_up_page.dart';
 import '../picture_words/attached_words.dart';
 import '../screens/menu_parts.dart';
@@ -40,6 +41,7 @@ class AttachButton extends StatefulWidget {
     this.onFindTime,
     this.onPlanGameNight,
     this.onAddTask,
+    this.onWriteCost,
     this.takesScreenshots = true,
     this.onAddTime,
     this.picker = const SystemFilePicker(),
@@ -61,6 +63,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null when no costs can be shared here.
+  final VoidCallback? onWriteCost;
 
   /// False in a private conversation. The window of a screenshot sends to channels only.
   final bool takesScreenshots;
@@ -126,12 +131,14 @@ class _AttachButtonState extends State<AttachButton> {
         if (widget.onPlanGameNight case final plan?)
           MenuAction(Icons.sports_esports_outlined, 'Plan a game night', plan),
       ],
-      [
-        if (widget.onAddTask case final add?)
-          MenuAction(Icons.check_box_outlined, 'Add a task', add),
-      ],
     ];
-    final actions = [for (final group in groups) ...group];
+    final toKeep = [
+      if (widget.onAddTask case final add?)
+        MenuAction(Icons.check_box_outlined, 'Add a task', add),
+      if (widget.onWriteCost case final write?)
+        MenuAction(costIcon, 'Write down a cost', write),
+    ];
+    final actions = [for (final group in groups) ...group, ...toKeep];
     if (actions.isEmpty) return const SizedBox();
     if (actions case [final only]) {
       return IconButton(
@@ -145,10 +152,22 @@ class _AttachButtonState extends State<AttachButton> {
       menuChildren: menuGroups([
         for (final group in groups)
           [for (final action in group) MenuRow.of(action)],
+        // Two or more would make the menu long.
+        if (toKeep.length > 1)
+          [
+            SubmenuButton(
+              leadingIcon: const Icon(Icons.bookmark_outline),
+              menuChildren: [for (final action in toKeep) MenuRow.of(action)],
+              child: const Text('Keep in this channel'),
+            ),
+          ]
+        else
+          [for (final action in toKeep) MenuRow.of(action)],
       ]),
       builder: (context, menu, _) => IconButton(
         tooltip:
             widget.onAddTask != null ||
+                widget.onWriteCost != null ||
                 widget.onFindTime != null ||
                 widget.onPlanGameNight != null ||
                 takeScreenshot != null ||

@@ -51,6 +51,7 @@ import '../game_votes/vote_view.dart';
 import '../game_votes/vote_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
+import '../costs/cost_windows.dart';
 import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
 import '../decisions/decision_window.dart';
@@ -1016,6 +1017,15 @@ class _TimelineViewState extends State<TimelineView>
                                           ),
                                         )
                                       : null,
+                                  onWriteCost: _session.hasCosts(widget.channel)
+                                      ? () => unawaited(
+                                          writeCostIn(
+                                            context,
+                                            _session,
+                                            widget.channel,
+                                          ),
+                                        )
+                                      : null,
                                   onSendGif: _sendGif,
                                   onSend: _send,
                                   // Otherwise it would take the keyboard from the command line.
@@ -1347,6 +1357,7 @@ class Composer extends StatelessWidget {
     required this.onFindTime,
     required this.onPlanGameNight,
     required this.onAddTask,
+    required this.onWriteCost,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -1393,6 +1404,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null when no costs can be shared here.
+  final VoidCallback? onWriteCost;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -1541,6 +1555,7 @@ class Composer extends StatelessWidget {
                               onFindTime == null &&
                               onPlanGameNight == null &&
                               onAddTask == null &&
+                              onWriteCost == null &&
                               !session.triesLater
                           ? null
                           : AttachButton(
@@ -1550,6 +1565,7 @@ class Composer extends StatelessWidget {
                               onFindTime: onFindTime,
                               onPlanGameNight: onPlanGameNight,
                               onAddTask: onAddTask,
+                              onWriteCost: onWriteCost,
                               takesScreenshots: channelId != null,
                               onAddTime: session.triesLater
                                   ? () => unawaited(

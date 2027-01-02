@@ -342,6 +342,12 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'costs_changed' || 'cost_list_asked' => LiveCosts(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      listId: json['list_id'] as String,
+      isAsk: json['type'] == 'cost_list_asked',
+    ),
     'welcome_seen' => LiveWelcomeSeen(json['server_id'] as String),
     // The rest of these are about its keys.
     final String type
@@ -837,6 +843,22 @@ class LiveTaskGiven extends LiveUpdate {
 class LiveTaskSeen extends LiveUpdate {
   const LiveTaskSeen(this.taskId);
   final String taskId;
+}
+
+/// Something changed in a list of shared costs that this person is on, or someone asked them to
+/// join it. Nobody else hears of it.
+class LiveCosts extends LiveUpdate {
+  const LiveCosts({
+    required this.serverId,
+    required this.channelId,
+    required this.listId,
+    required this.isAsk,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String listId;
+  final bool isAsk;
 }
 
 /// Another device of this person changed whose whispers they accept.

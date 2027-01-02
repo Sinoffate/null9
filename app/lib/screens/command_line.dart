@@ -20,6 +20,7 @@ import '../short_commands/short_commands.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../costs/cost_windows.dart';
 import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -366,6 +367,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayPlanNights =
         mayWrite && timeline?.root == null && _session.canPlanGameNights;
     final hasTasks = mayWrite && _session.hasTasks(channel);
+    final hasCosts = mayWrite && _session.hasCosts(channel);
     final mayAddTime = mayWrite && _session.triesLater;
     final hints = _suggestions;
     final prompt = TextStyle(
@@ -463,6 +465,7 @@ class _CommandLineState extends State<CommandLine> {
                         mayFindTimes ||
                         mayPlanNights ||
                         hasTasks ||
+                        hasCosts ||
                         mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
@@ -487,6 +490,10 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTask: hasTasks
                         ? () =>
                               unawaited(makeTaskIn(context, _session, channel))
+                        : null,
+                    onWriteCost: hasCosts
+                        ? () =>
+                              unawaited(writeCostIn(context, _session, channel))
                         : null,
                     onAddTime: mayAddTime
                         ? () => unawaited(addMoment(context, _text, _focus))

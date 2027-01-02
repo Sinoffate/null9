@@ -44,6 +44,7 @@ import '../updates/server_version.dart';
 import '../status/person_status.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../costs/cost_api.dart';
 import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
 import '../timer/call_timer.dart';
@@ -91,6 +92,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final CostApi costs = HttpCostApi(_ask);
 
   @override
   late final BadgeApi badges = HttpBadgeApi(_ask);
