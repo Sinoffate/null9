@@ -35,6 +35,7 @@ class Account {
     this.hasStatuses = true,
     this.knowsMovingIn = true,
     this.movesInTogether = true,
+    this.knowsReadyMade = true,
   });
 
   Account.fromJson(Json json)
@@ -49,7 +50,8 @@ class Account {
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
       knowsMovingIn = json['moves_in'] == true,
-      movesInTogether = json['moves_in_inner_groups'] == true;
+      movesInTogether = json['moves_in_inner_groups'] == true,
+      knowsReadyMade = json['moves_in_ready_made'] == true;
 
   final String id;
   final String username;
@@ -82,6 +84,9 @@ class Account {
   /// Whether that can have groups in groups.
   final bool movesInTogether;
 
+  /// Whether it takes the ready-made channels and roles of the app.
+  final bool knowsReadyMade;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -95,6 +100,7 @@ class Account {
     hasStatuses: hasStatuses,
     knowsMovingIn: knowsMovingIn,
     movesInTogether: movesInTogether,
+    knowsReadyMade: knowsReadyMade,
   );
 }
 

@@ -1,9 +1,9 @@
 # The last seconds of a stream
 
 Keeps the last seconds of a watched stream in memory, for
-[instant clips](https://github.com/Sinoffate/null9/issues/635). **Nothing in the app uses it yet.**
-The pictures come through `encoded_video.patch` in
-[our build of the media library](../webrtc/README.md).
+[instant clips](https://github.com/Sinoffate/null9/issues/635). The pictures come through
+`encoded_video.patch` in [our build of the media library](../webrtc/README.md). **Nothing in the app
+turns it on yet.** That waits for the switch with which a host allows clips.
 
 The pictures stay as they came: decrypted, but still encoded, so 30 seconds at 8 Mbps take 30 MB.
 The sound is decoded, which takes another 6 MB. No code here looks inside a picture, and none of it
@@ -27,6 +27,33 @@ Null9's shares have a key frame only when a viewer needs one. So `WantsKeyFrame(
 the sender: 5 to 6 seconds after the last one. A key frame reaches every viewer, so the first who
 asks does it for all of them, and 20 viewers cost no more than one. It asks less and less often
 when no answer comes, and not at all while the picture stands still.
+
+Measured on Linux with a 1080p share from the app, 40 seconds at a time, twice with a buffer and
+twice without:
+
+| Picture | Without | With | Key frames in 40 s |
+| --- | --- | --- | --- |
+| A clock on an empty desktop | 148 and 169 kbps | 196 and 194 kbps | 0 and 7 |
+| A moving picture that fills the limit | 8,073 and 7,853 kbps | 8,050 and 3,098 kbps | 0 and 7 |
+
+So a busy share stays within the same limit. The last 3,098 is the picture, which had become
+simpler by then. 30 seconds of the busy share took 31 MB.
+
+## How the app uses it
+
+`connect.cc` fills a buffer from the tracks that it is given, and `lib/call/kept_streams.dart` says
+which. `ReceivedShares` decides that with the same check that shows the picture.
+
+| What could go wrong | What prevents it |
+| --- | --- |
+| A voice gets in | Only tracks that are decrypted with the keys of a share's picture or sound are taken, by the name of those keys and never by what the media server says |
+| It holds what the person may not see any more | It is emptied in the same step in which the share is hidden: when it ends, the person stops watching or is taken out, its decryption fails, or the connection ends |
+| Another stream goes on in the same buffer | A new track, or other keys, always get a new buffer |
+| Some way to end was forgotten | It checks again every second |
+
+So a short fault in the encryption, or a move to another connection, starts it anew. The sound is
+kept as it came, also when the person turned it down. Android has no buffer, because it uses a
+ready-made media library.
 
 ## For whoever connects it
 

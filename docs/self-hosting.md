@@ -632,9 +632,9 @@ deleting everything can break them.
 4. Ask a lawyer where you live, before you need the answer.
 
 [Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
-them. Keep them as private as the server itself. The
-[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) hold the reports, but not
-yet the files that only a report still keeps, for example once their message is hidden. Copy those out with `file` if you may need them.
+them. Keep them as private as the server itself. That goes for the
+[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) too. They also hold the files
+that only a report still keeps, for example once their message is hidden.
 
 ### Guests
 
@@ -1210,3 +1210,8 @@ The test also needs Python 3, which a server does not.
 `deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
 Run it as root: `python3 -I deploy/test_spare.py`. `deploy/test_move.py` [moves a server](#move-to-another-machine) again and again, also
 as root, and uses ports 80 and 443 at addresses that it makes for itself.
+
+`deploy/test_updates.py` updates a throwaway server the way the app asks for it. Most of the time of these
+last three goes into building the server. To build it once for all of them, run
+`python3 -I deploy/test_updates.py --pack package.tar.gz` and name that file in `NULL9_TEST_PACKAGE`. Build it
+again after every change, as the tests refuse a package only if its files from `deploy` are not the same.

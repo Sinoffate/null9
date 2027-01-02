@@ -36,27 +36,38 @@ void CheckWindows(bool worked, const char* where) {
   if (!worked) throw Failure{HRESULT_FROM_WIN32(GetLastError()), where};
 }
 
-// The driver's functions, or nullptr if there is no NVIDIA driver or it is too old. They stay
-// loaded until the program ends.
-const NV_ENCODE_API_FUNCTION_LIST* Functions() {
-  static NV_ENCODE_API_FUNCTION_LIST list = {NV_ENCODE_API_FUNCTION_LIST_VER};
-  static const bool is_there = [] {
+using Create = NVENCSTATUS(NVENCAPI*)(NV_ENCODE_API_FUNCTION_LIST*);
+
+// The driver's function that gives the others, or nullptr if there is no NVIDIA driver or it is
+// too old. It stays loaded until the program ends.
+Create FindDriver() {
+  static const Create found = []() -> Create {
     // Only from Windows' own folder, never from ours or the current one.
     const HMODULE library =
         LoadLibraryExW(L"nvEncodeAPI64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!library) return false;
+    if (!library) return nullptr;
     using Version = NVENCSTATUS(NVENCAPI*)(uint32_t*);
-    using Create = NVENCSTATUS(NVENCAPI*)(NV_ENCODE_API_FUNCTION_LIST*);
     const auto version = reinterpret_cast<Version>(
         reinterpret_cast<void*>(GetProcAddress(library, "NvEncodeAPIGetMaxSupportedVersion")));
     const auto create = reinterpret_cast<Create>(
         reinterpret_cast<void*>(GetProcAddress(library, "NvEncodeAPICreateInstance")));
     uint32_t newest = 0;
-    return version && create && version(&newest) == NV_ENC_SUCCESS &&
-           newest >= (NVENCAPI_MAJOR_VERSION << 4 | NVENCAPI_MINOR_VERSION) &&
-           create(&list) == NV_ENC_SUCCESS;
+    const bool is_new_enough =
+        version && create && version(&newest) == NV_ENC_SUCCESS &&
+        newest >= (NVENCAPI_MAJOR_VERSION << 4 | NVENCAPI_MINOR_VERSION);
+    return is_new_enough ? create : nullptr;
   }();
-  return is_there ? &list : nullptr;
+  return found;
+}
+
+// Ask for them again before each encoder. The driver seems to remember one version for the whole
+// program, from whoever asked last. Windows' way to an NVIDIA card asks with its own, and after
+// that the driver refuses to open ours with NV_ENC_ERR_INVALID_VERSION:
+// https://forums.developer.nvidia.com/t/392180
+bool GetFunctions(NV_ENCODE_API_FUNCTION_LIST* list) {
+  const Create create = FindDriver();
+  *list = {NV_ENCODE_API_FUNCTION_LIST_VER};
+  return create && create(list) == NV_ENC_SUCCESS;
 }
 
 bool IsOnNvidia(ID3D11Device* device) {
@@ -284,7 +295,7 @@ class Nvenc : public Encoder {
     if (encoder_) nv_.nvEncDestroyEncoder(encoder_);
   }
 
-  const NV_ENCODE_API_FUNCTION_LIST& nv_;
+  const NV_ENCODE_API_FUNCTION_LIST nv_;
   const std::wstring name_;
   void* encoder_ = nullptr;
   NV_ENC_CONFIG config_ = {};
@@ -310,9 +321,11 @@ std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted, i
   try {
     if (preset < kFastestPreset || preset > kBestPreset) throw Failure{E_INVALIDARG, "preset"};
     if (!IsOnNvidia(device)) return nullptr;
-    const auto* const functions = Functions();
-    if (!functions) throw Failure{HRESULT_FROM_WIN32(ERROR_OLD_WIN_VERSION), "NVIDIA's driver"};
-    return std::make_unique<Nvenc>(*functions, device, wanted, preset);
+    NV_ENCODE_API_FUNCTION_LIST functions;
+    if (!GetFunctions(&functions)) {
+      throw Failure{HRESULT_FROM_WIN32(ERROR_OLD_WIN_VERSION), "NVIDIA's driver"};
+    }
+    return std::make_unique<Nvenc>(functions, device, wanted, preset);
   } catch (const Failure& problem) {
     *failure = problem;
   }
