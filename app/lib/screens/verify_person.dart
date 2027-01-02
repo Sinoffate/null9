@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../guests/guest_mark.dart';
 import '../state/code_checks.dart';
 import '../state/known_devices.dart';
 import '../state/session.dart';
@@ -162,6 +163,30 @@ class _VerifyPersonState extends State<_VerifyPerson> {
     final title = 'Compare codes with $_name';
     final person = _person;
     return switch (_step) {
+      _Step.comparing when !_shown!.canRemember => CallWindow(
+        title: title,
+        close: 'Close',
+        children: [
+          ..._comparison(context, _shown!),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Icon(Icons.info_outline, color: context.palette.muted),
+              Expanded(
+                child: Text(
+                  widget.session.isGuest
+                      ? "Null9 can't remember anyone here. Your key ends with "
+                            'your pass.'
+                      : "Null9 can't remember a guest. Their key ends with the "
+                            'pass.',
+                  style: TextStyle(fontSize: 14, color: context.palette.muted),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
       _Step.comparing => CallWindow(
         title: title,
         close: 'Cancel',
@@ -307,7 +332,9 @@ class _VerifyPersonState extends State<_VerifyPerson> {
               _name,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
-            if (_shown case final shown?)
+            if (_checks.guestSignOf(widget.person.userId) case final guest?)
+              GuestMark(guest),
+            if (_shown case final shown? when shown.username.isNotEmpty)
               Text(
                 'Username ${shown.username}',
                 style: TextStyle(fontSize: 14, color: context.palette.muted),
@@ -336,9 +363,13 @@ class _VerifyPersonState extends State<_VerifyPerson> {
       child: CodeText(shown.code, readsGroups: true),
     ),
     Text(
-      'Best over something other than Null9, or by voice if you know how $_name '
-      "sounds. You each confirm for yourselves, because your app can't speak for "
-      '$_name.',
+      shown.canRemember
+          ? 'Best over something other than Null9, or by voice if you know how '
+                "$_name sounds. You each confirm for yourselves, because your app "
+                "can't speak for $_name."
+          : 'Best over something other than Null9, or by voice if you know how '
+                "$_name sounds. If the codes differ, don't say anything private in "
+                'this call.',
       style: TextStyle(fontSize: 14, height: 1.5, color: context.palette.muted),
     ),
   ];

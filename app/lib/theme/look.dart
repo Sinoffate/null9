@@ -218,6 +218,12 @@ class Look {
   /// A picture of someone's own in place of a [scene].
   final ThemePicture? picture;
 
+  /// Whether the background is light, by the same measure as the app's buttons.
+  bool get isLight {
+    final light = background.computeLuminance() + 0.05;
+    return light * light > 0.15;
+  }
+
   /// Whether there is anything behind the messages.
   bool get hasBackdrop => scene != Scene.none || picture != null;
 

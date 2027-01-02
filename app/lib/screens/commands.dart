@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
 import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
@@ -13,6 +14,7 @@ import '../sleep_timer/sleep_timer.dart';
 import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
+import '../times/moment.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -186,7 +188,9 @@ class CommandPlaces {
     required this.stopSharing,
     required this.check,
     required this.leave,
+    required this.inviteGuest,
     required this.openCall,
+    required this.time,
     required this.search,
     required this.threads,
     required this.streams,
@@ -224,7 +228,13 @@ class CommandPlaces {
   /// Finds out why a call sounds bad.
   final void Function() check;
   final Future<void> Function() leave;
+
+  /// Makes a guest pass, for [channel] at first.
+  final void Function(Channel channel) inviteGuest;
   final void Function() openCall;
+
+  /// Adds a time of day to the message, or lets the person choose one if that is none.
+  final void Function(String typed)? time;
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
@@ -258,7 +268,7 @@ List<Command> commandsFor(
 
   String who(Channel channel) => switch ([
     for (final id in session.callers(channel.id).keys)
-      id == session.account.id ? 'You' : session.nameOf(id),
+      id == session.account.id ? 'You' : session.nameInWords(id),
   ]) {
     [] => 'Empty',
     final names => names.join(', '),
@@ -342,7 +352,10 @@ List<Command> commandsFor(
       for (final id in _called(typed, others, nameOf))
         Suggestion(
           '/volume ${nameOf(id)} ',
-          '${percent(volumes.of(id))} now',
+          [
+            '${percent(volumes.of(id))} now',
+            ?session.guestSignOf(id)?.inText,
+          ].join(', '),
           null,
         ),
     ];
@@ -367,7 +380,11 @@ List<Command> commandsFor(
                 volumes
                   ..change(id, level / 100)
                   ..keep(id);
-                return _did('${nameOf(id)} is at $level% for you.');
+                final name = session.nameInWords(
+                  id,
+                  serverId: session.callServerId,
+                );
+                return _did('$name is at $level% for you.');
               },
             ),
       ...people,
@@ -419,6 +436,15 @@ List<Command> commandsFor(
       return _did(words);
     } on ApiException catch (error) {
       return _cannot(statusProblem(error));
+    }
+  }
+
+  Future<Said> roll(String dice) async {
+    try {
+      await session.timeline!.roll(dice);
+      return _did('Rolled in ${session.channel!.name}.');
+    } on ApiException catch (error) {
+      return _cannot(error.message);
     }
   }
 
@@ -690,12 +716,43 @@ List<Command> commandsFor(
       if (!isIn) return _cannot(outside);
       return go(to.openCall, 'This is your call.');
     }, isOffered: isIn),
+    if (session.channelsForGuests case [final first, ...] && final open)
+      Command(
+        'guest',
+        'Invite a guest into a call',
+        () => go(
+          () => to.inviteGuest(
+            open.firstWhere(
+              (one) => one.id == callChannel?.id,
+              orElse: () => first,
+            ),
+          ),
+          '',
+        ),
+      ),
     if (to.soundboard case final soundboard?)
       Command(
         'soundboard',
         'Open or close your soundboard',
         () => isIn ? go(soundboard, '') : _cannot(outside),
         isOffered: isIn,
+      ),
+    if (session.rollsInText &&
+        session.timeline != null &&
+        (session.channel?.may('send_messages') ?? false))
+      Command.about(
+        'roll',
+        'dice',
+        'Roll dice for everyone in the channel, such as 2d6+3',
+        (typed) => [
+          Suggestion(
+            '/roll $typed',
+            typed.isEmpty ? 'Such as /roll 2d6+3' : 'Roll $typed',
+            () => typed.isEmpty
+                ? _cannot('Type the dice after /roll, such as 2d6+3.')
+                : roll(typed.trim()),
+          ),
+        ],
       ),
     if (session.showsStatuses) ...[
       status(
@@ -723,6 +780,21 @@ List<Command> commandsFor(
         words,
       ),
     ],
+    if (to.time case final time?)
+      Command.about(
+        'time',
+        'time',
+        'Add a time that everyone reads in their own time zone',
+        (typed) => [
+          Suggestion(
+            '/time $typed',
+            nextAt(typed, DateTime.now()) == null
+                ? 'Choose a day and a time'
+                : 'Add this time',
+            () => go(() => time(typed), ''),
+          ),
+        ],
+      ),
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),

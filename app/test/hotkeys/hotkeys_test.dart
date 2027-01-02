@@ -165,6 +165,85 @@ void main() {
     });
   });
 
+  group('the key for screenshots', () {
+    final choices = muteOnly
+        .having(HotkeyAction.screenshot, f10)
+        .having(const WhisperHotkey('raid'), const Hotkey(HoldKey.f9));
+
+    test('is watched without a call, and nothing else works then', () {
+      run((time) {
+        hotkeys.takesScreenshots = true;
+        time.flushMicrotasks();
+        expect(watcher.watching, {'mute': ctrlM, 'screenshot': f10});
+        expect(held.watching, isNull);
+        watcher
+          ..press('screenshot')
+          ..press('mute');
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.screenshot]);
+      }, choices: choices);
+    });
+
+    test('goes on through a call and after it', () {
+      run((time) {
+        hotkeys.takesScreenshots = true;
+        time.flushMicrotasks();
+        join(time);
+        expect(watcher.watching, {'mute': ctrlM, 'screenshot': f10});
+        expect(held.watching, isNotNull);
+        leave(time);
+        expect(watcher.watching, {'mute': ctrlM, 'screenshot': f10});
+        expect(held.watching, isNull);
+        hotkeys.change(hotkeys.choices.having(HotkeyAction.screenshot, null));
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+      }, choices: choices);
+    });
+
+    test('belongs to nobody while screenshots are switched off', () {
+      run((time) {
+        time.flushMicrotasks();
+        expect(watcher.starts, isEmpty);
+        expect(told.last.$2, isNot(contains('screenshot')));
+        join(time);
+        expect(watcher.watching, {'mute': ctrlM});
+        leave(time);
+        hotkeys.takesScreenshots = true;
+        time.flushMicrotasks();
+        expect(watcher.watching, isNotNull);
+        expect(told.last.$2, contains('screenshot'));
+        hotkeys.takesScreenshots = false;
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+      }, choices: choices);
+    });
+
+    test('works in the window where the system can not watch it', () {
+      run((time) {
+        bool press() => hotkeys.pressInWindow(
+          const KeyDownEvent(
+            physicalKey: PhysicalKeyboardKey.f10,
+            logicalKey: LogicalKeyboardKey.f10,
+            timeStamp: Duration.zero,
+          ),
+          {PhysicalKeyboardKey.f10},
+        );
+        expect(press(), isFalse, reason: 'it is switched off');
+        watcher.results[f10.id] = const CannotWatch(
+          CannotWatchReason.noShortcutService,
+        );
+        hotkeys.takesScreenshots = true;
+        time.flushMicrotasks();
+        expect(press(), isTrue);
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.screenshot]);
+        watcher.results.clear();
+        join(time);
+        expect(press(), isFalse, reason: 'the system reports it too');
+      }, choices: choices);
+    });
+  });
+
   test('starts again when the system stopped watching', () {
     run((time) {
       join(time);

@@ -4,6 +4,8 @@
 //! arrange different channels at once do not undo each other. Lock the server first.
 //! Temporary channels take no part, because they are always last in their group.
 
+use std::collections::HashMap;
+
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -96,10 +98,16 @@ pub async fn last_channel(
 /// Numbers what one person sees. Stored positions stay in the server, because gaps between
 /// them would count what is hidden from someone.
 pub fn number(channels: &mut [Channel], spacers: &mut [Spacer]) {
-    let channels = channels.iter_mut().map(|c| (c.id, &mut c.position));
-    let spacers = spacers.iter_mut().map(|s| (s.id, &mut s.position));
-    let mut all: Vec<(Uuid, &mut i32)> = channels.chain(spacers).collect();
-    all.sort_by_key(|(id, position)| (**position, *id));
+    // The channel of a team comes right after the one it was split from.
+    let places: HashMap<Uuid, i32> = channels.iter().map(|c| (c.id, c.position)).collect();
+    let channels = channels.iter_mut().map(|c| {
+        let split_from = c.temporary.as_ref().and_then(|t| t.split_from);
+        let place = split_from.and_then(|id| Some((*places.get(&id)?, id, Some(c.id))));
+        (place.unwrap_or((c.position, c.id, None)), &mut c.position)
+    });
+    let spacers = spacers.iter_mut().map(|s| ((s.position, s.id, None), &mut s.position));
+    let mut all: Vec<_> = channels.chain(spacers).collect();
+    all.sort_by_key(|(place, _)| *place);
     for (place, (_, position)) in (0..).zip(all) {
         *position = place;
     }

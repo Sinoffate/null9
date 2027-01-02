@@ -48,6 +48,8 @@ class TroubleNote extends StatelessWidget {
       onPressed: calls.closeMicrophoneTrouble,
       child: const Text('Close'),
     );
+    // A guest has no settings here.
+    final hasSettings = !CallPlaces.of(context).session.isGuest;
     final look = FilledButton(
       style: FilledButton.styleFrom(padding: padding),
       onPressed: () {
@@ -83,14 +85,14 @@ class TroubleNote extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 8,
-                children: [look, close],
+                children: [if (hasSettings) look, close],
               )
             else
               Row(
                 spacing: 8,
                 children: [
                   Expanded(child: close),
-                  Expanded(child: look),
+                  if (hasSettings) Expanded(child: look),
                 ],
               ),
           ],

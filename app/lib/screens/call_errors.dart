@@ -258,7 +258,7 @@ class _BlockedNotesState extends State<BlockedNotes> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<CallState>(
-    valueListenable: widget.session.calls.state,
+    valueListenable: widget.session.callState,
     builder: (context, state, _) {
       final blocked = EncryptionStatus.of(state).blocked;
       _closed.retainAll([for (final one in blocked) one.id]);

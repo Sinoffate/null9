@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../guests/models.dart';
 import '../theme/theme_file.dart';
 import 'models.dart';
 import 'permission_api.dart';
@@ -37,6 +38,7 @@ class HttpPermissionApi implements PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,
@@ -49,6 +51,7 @@ class HttpPermissionApi implements PermissionApi {
       'name': ?name,
       'screen_limits': ?screenLimits?.toJson(),
       'recording_allowed': ?isRecordingAllowed,
+      'link_previews': ?hasLinkPreviews,
       if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
       'camera_limits': ?cameraLimits?.toJson(),
@@ -551,4 +554,33 @@ class HttpPermissionApi implements PermissionApi {
     '${_inCall(channelId, userId)}/move',
     body: {'channel_id': toChannelId},
   );
+
+  @override
+  Future<List<GuestPass>> guestPasses(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/guest-passes'),
+    GuestPass.fromJson,
+  );
+
+  @override
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/guest-passes',
+      body: {
+        'expires_in_minutes': minutes,
+        'max_uses': maxUses,
+        'may_speak': maySpeak,
+      },
+    ),
+    NewGuestPass.fromJson,
+  );
+
+  @override
+  Future<void> endGuestPass(String channelId, String passId) =>
+      _ask('DELETE', '/channels/$channelId/guest-passes/$passId');
 }

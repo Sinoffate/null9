@@ -84,6 +84,7 @@ class _CodeDialogState extends State<_CodeDialog> {
                 title: Text(_checks.nameOf(person)),
                 subtitle: Text(
                   [
+                    ?_checks.guestSignOf(person.userId)?.text,
                     _checks.isCompared(person) ? 'Compared' : 'Not compared',
                     if (_checks.isNew(person)) 'New device',
                     if (!person.isConnected) 'Can listen, but is not connected',

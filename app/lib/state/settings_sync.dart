@@ -186,7 +186,7 @@ class SettingsSync {
     final before = _known;
     final here = _shared.read(_serverIds);
     final known = {...?before};
-    final lost = <Look>[];
+    final copies = <void Function()>[];
     // What another account has safely on its own server makes way for this one.
     final others = before == null ? _settings.synced?.values : null;
     if (before == null && found.isNotEmpty) {
@@ -196,26 +196,31 @@ class SettingsSync {
         }
       }
     }
-    for (final MapEntry(key: name, :value) in found.entries) {
+    final (gone, there) = (
+      found.entries.where((one) => one.value == null),
+      found.entries.where((one) => one.value != null),
+    );
+    // What is gone first, because it makes room for short commands.
+    for (final MapEntry(key: name, :value) in [...gone, ...there]) {
       final text = SharedSettings.textOf(value);
       final own = here[name] ?? _normal;
       if (before == null) {
         final isOwn = own != _normal && own != text && others?[name] != own;
-        // Someone may have a theme here that they deleted elsewhere, or another with the
-        // same name.
-        if (isOwn && value == null && SharedSettings.isTheme(name)) continue;
-        if (isOwn && looks.containsKey(name)) {
-          lost.add(_shared.lookAt(name)!);
-        }
+        // Someone may have a theme or short command here that they deleted elsewhere, or
+        // another with the same name.
+        if (isOwn && value == null && SharedSettings.isMade(name)) continue;
+        if (isOwn) copies.addAll([?_shared.copyBefore(name, value, looks)]);
       } else if (own != (known[name] ?? _normal) && own != text) {
         continue;
       }
       if (own != text) _shared.take(name, value, looks, _serverIds);
       // Not always what the server has: this version may not know that value.
-      known[name] = _shared.read(_serverIds)[name] ?? _normal;
+      known[name] = _shared.readOne(name, _serverIds) ?? _normal;
     }
     _keep(known);
-    lost.forEach(_settings.keepTheme);
+    for (final copy in copies) {
+      copy();
+    }
   }
 
   void dispose() {

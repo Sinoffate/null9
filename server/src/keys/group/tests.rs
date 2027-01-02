@@ -430,3 +430,16 @@ fn whoever_makes_the_group_passes_the_same_check_as_everyone_else() {
     let marked = Extensions::single(marked).unwrap();
     assert_eq!(refused(start(marked)), Refusal::Shared(Error::WrongSettings));
 }
+
+#[test]
+fn only_the_outside_of_a_sealed_message_is_checked() {
+    let (_, id, group, mut apps) = call(&["ann", "bob"]);
+    let sealed = apps[0].seal(b"$ make");
+    assert_eq!(sealed_epoch(id, &sealed, sealed.len()), Ok(group.epoch()));
+    assert_eq!(apps[1].open(&sealed).unwrap(), b"$ make");
+    assert_eq!(sealed_epoch(id, &sealed, sealed.len() - 1), Err(Refusal::TooLarge));
+    assert!(sealed_epoch(Uuid::new_v4(), &sealed, 1000).is_err());
+    assert!(sealed_epoch(id, &sealed[..sealed.len() - 1], 1000).is_err());
+    let (commit, _) = apps[0].commit(None);
+    assert!(sealed_epoch(id, &commit, MAX_MESSAGE).is_err());
+}

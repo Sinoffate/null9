@@ -35,6 +35,7 @@ void main() {
       {
         'type': 'resume',
         'cursors': {'s1': 5},
+        'knows_guests': true,
       },
     ]);
     expect(live.status.value.isConnected, isFalse);

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
+import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_fonts.dart';
@@ -21,9 +22,11 @@ import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
+import '../theme/day_changer.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../theme/sign_shapes.dart';
+import '../ui/tv.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -43,6 +46,7 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
+    this.isTv = false,
     this.voiceWidgets,
     this.frame,
     this.words,
@@ -59,6 +63,9 @@ class Null9 extends StatefulWidget {
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
 
+  /// Whether people use it with the remote of a TV.
+  final bool isTv;
+
   /// The channels on the home screen of a phone. Null on a computer.
   final VoiceWidgets? voiceWidgets;
 
@@ -73,6 +80,20 @@ class Null9 extends StatefulWidget {
 }
 
 class _Null9State extends State<Null9> {
+  late final _dayChanger = DayChanger(widget.settings);
+
+  @override
+  void initState() {
+    super.initState();
+    _dayChanger.start();
+  }
+
+  @override
+  void dispose() {
+    _dayChanger.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
@@ -99,6 +120,8 @@ class _Null9State extends State<Null9> {
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
+    Widget guests(Widget child) =>
+        GuestLayer(app: app, settings: settings, links: links, child: child);
     final reading = settings.reading;
     if (reading.hasFont) unawaited(Reading.loadFont());
     if (SceneFont.standIn != reading.appFont) {
@@ -138,7 +161,7 @@ class _Null9State extends State<Null9> {
                   builder: (_, child) => ProfileScope(
                     session: app.session,
                     motion: settings.pictureMotion,
-                    child: child!,
+                    child: widget.isTv ? RemoteKeys(child: child!) : child!,
                   ),
                 ),
               ),
@@ -156,7 +179,7 @@ class _Null9State extends State<Null9> {
           if (session == null) {
             return UpdateQuestion(
               checks: updates,
-              child: WelcomeScreen(app: app, links: links),
+              child: guests(WelcomeScreen(app: app, links: links)),
             );
           }
           final home = SoundPackScope(
@@ -181,14 +204,16 @@ class _Null9State extends State<Null9> {
           );
           return UpdateQuestion(
             checks: updates,
-            child: links == null
-                ? home
-                : InviteQuestion(
-                    key: ObjectKey(session),
-                    links: links,
-                    session: session,
-                    child: home,
-                  ),
+            child: guests(
+              links == null
+                  ? home
+                  : InviteQuestion(
+                      key: ObjectKey(session),
+                      links: links,
+                      session: session,
+                      child: home,
+                    ),
+            ),
           );
         },
       ),

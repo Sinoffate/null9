@@ -14,17 +14,20 @@ permissions:
 
 # A new push to a pull request ends the jobs of the run before it. That is set for each job,
 # because the last one always runs: the new run would otherwise wait until it has.
+# On main nothing is ended, but a job that still waits makes way for the same one of a newer
+# commit. So the newest commit always gets every check.
 jobs:
   # A required check has to report on every pull request, so this workflow always
   # starts and skips the work when nothing it covers has changed.
   changes:
     concurrency:
-      group: server-package-changes-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-changes-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
+      arch: ${{ steps.compare.outputs.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,19 +38,24 @@ jobs:
         name: See if anything covered here has changed
         run: |
           needed=true
+          arch=true
           # Pointing a pull request at another base starts no new run, so a pass with
           # the work skipped must only ever be a comparison with main.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             changed=$(git diff --name-only HEAD^1 HEAD -- deploy server call-keys .dockerignore docs/self-hosting.md release/server_package.sh release/sign.py app/release-keys .github/workflows/server-package.yml)
             [ -n "$changed" ] || needed=false
+            # The server runs in the same image everywhere. What differs on Arch Linux is what
+            # starts it, so a change of only the server gets that test once it is on main.
+            changed=$(git diff --name-only HEAD^1 HEAD -- deploy .dockerignore server/Dockerfile docs/self-hosting.md release/server_package.sh .github/workflows/server-package.yml)
+            [ -n "$changed" ] || arch=false
           fi
-          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+          printf 'needed=%s\narch=%s\n' "$needed" "$arch" | tee -a "$GITHUB_OUTPUT"
 
   call:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-call-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-call-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -70,7 +78,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-image-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-image-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -100,7 +108,7 @@ jobs:
     needs: [changes, image]
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-updates-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-updates-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -124,7 +132,7 @@ jobs:
     needs: [changes, image]
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-spare-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-spare-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -148,7 +156,7 @@ jobs:
     needs: [changes, image]
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-move-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-move-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -173,7 +181,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-tunnel-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-tunnel-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -203,9 +211,9 @@ jobs:
   # install command is the one in docs/self-hosting.md.
   arch:
     needs: changes
-    if: needs.changes.outputs.needed == 'true'
+    if: needs.changes.outputs.arch == 'true'
     concurrency:
-      group: server-package-arch-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-arch-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -222,6 +230,11 @@ jobs:
               $install
               # Only the test needs it, a server does not.
               pacman -S --noconfirm python
+              # Docker in Docker can limit memory only once the first group has no programs of
+              # its own. The official docker:dind image does the same.
+              mkdir /sys/fs/cgroup/init
+              xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || true
+              sed "s/ / +/g; s/^/+/" /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
               dockerd > /tmp/dockerd.log 2>&1 &
               for _ in $(seq 30); do
                 if docker info > /dev/null 2>&1; then exec deploy/test.sh; fi
@@ -234,7 +247,8 @@ jobs:
   # and said there was nothing to do.
   package:
     name: Server package checks
-    if: always()
+    # Replaced on main is not a failure. In a pull request it has to count as one.
+    if: always() && (github.event_name == 'pull_request' || !contains(needs.*.result, 'cancelled'))
     needs: [changes, call, image, updates, spare, move, tunnel, arch]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -242,9 +256,17 @@ jobs:
       - name: Check the results of the other jobs
         env:
           NEEDED: ${{ needs.changes.outputs.needed }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          ARCH: ${{ needs.changes.outputs.arch }} ${{ needs.arch.result }}
+          RESULTS: >-
+            ${{ needs.changes.result }} ${{ needs.call.result }} ${{ needs.image.result }}
+            ${{ needs.updates.result }} ${{ needs.spare.result }} ${{ needs.move.result }}
+            ${{ needs.tunnel.result }}
         run: |
-          echo "Needed: $NEEDED. Results: $RESULTS"
+          echo "Needed: $NEEDED. Arch Linux: $ARCH. Results: $RESULTS"
+          case "$ARCH" in
+            "true success" | "false skipped") ;;
+            *) exit 1 ;;
+          esac
           case "$NEEDED $RESULTS" in
             *failure* | *cancelled*) exit 1 ;;
             "true "*skipped*) exit 1 ;;

@@ -41,6 +41,9 @@ class HeadsetButtons extends ChangeNotifier {
   /// Set while there is a screen for a server.
   HeadsetActions? actions;
 
+  /// For the call of a guest. They come first, because the call on this device is that one.
+  HeadsetActions? guestActions;
+
   /// A press can arrive twice, as two buttons.
   static const oncePer = Duration(milliseconds: 300);
 
@@ -138,7 +141,7 @@ class HeadsetButtons extends ChangeNotifier {
   }
 
   Future<void> _do(HeadsetSign sign) async {
-    final actions = this.actions;
+    final actions = guestActions ?? this.actions;
     if (actions == null) return;
     switch (_choice.use) {
       case HeadsetUse.nothing:

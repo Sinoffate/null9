@@ -245,6 +245,35 @@ void main() {
     expect(world.system.calls, hasLength(told));
   });
 
+  check('says who is a guest', (world) {
+    world
+      ..place()
+      ..use(true)
+      ..ready();
+    world.live.push({
+      ..._presence({
+        'workshop': ['ann', 'gus'],
+      }),
+      'guests': {
+        'workshop': {
+          'gus': {
+            'name': 'Gus',
+            'guest_of': 'ann',
+            'may_speak': true,
+            'expires_at': '2030-12-30T22:20:00Z',
+          },
+        },
+      },
+    });
+    world.time.flushMicrotasks();
+    expect(world.system.calls.last, {
+      'workshop': {
+        'count': 2,
+        'people': [_person('ann', 'Ann'), _person('gus', 'Gus (guest)')],
+      },
+    });
+  });
+
   check('asks once a minute in the background, while the phone is in use', (
     world,
   ) {
