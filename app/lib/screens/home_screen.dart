@@ -159,6 +159,9 @@ import 'kept_here.dart';
 import 'pins_view.dart';
 import '../decisions/decisions_scope.dart';
 import '../decisions/decisions_view.dart';
+import '../players/game_card.dart';
+import '../players/game_notices.dart';
+import '../players/player_ask.dart';
 import '../watch_together/start_video.dart';
 import 'priority_parts.dart';
 import 'server_dialogs.dart';
@@ -281,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<EventNotice> _fromEventNotices;
+  late final StreamSubscription<OpenedGame> _fromGameNotices;
   late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
@@ -436,6 +440,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromChatNotices = widget.notifications.openedChats.listen(showChat);
     _fromEventNotices = widget.notifications.openedEvents.listen(
       (notice) => _normally(() => _openNews(notice)),
+    );
+    _fromGameNotices = widget.notifications.openedGames.listen(
+      (opened) => _normally(() => _openGame(opened.notice, acts: opened.acts)),
     );
     _fromMatches = _session.readyMatches.listen(_onMatch);
     _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
@@ -609,6 +616,87 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showEvents(notice.eventId);
     }
   }
+
+  /// Shows the ask or the event that a notice was about. With [acts], it also joins or takes
+  /// the spot, as the button of the notice says.
+  void _openGame(GameNotice notice, {required bool acts}) {
+    if (!_goToServer(notice.serverId)) return;
+    if (!acts) {
+      // There, a button does what the one of the notification can't.
+      if (actionOf(notice) != showIt) {
+        widget.notifications.games.showCard(notice);
+      }
+      return unawaited(_showGame(notice));
+    }
+    widget.notifications.games.closeCard(notice);
+    unawaited(switch (notice) {
+      PlayersNotice(:final voiceChannelId) => () async {
+        final channel = _session.channelHere(voiceChannelId);
+        // It may be gone, because nobody came.
+        await (channel == null ? _showGame(notice) : _choose(channel));
+      }(),
+      SpotNotice() => _takeSpot(notice),
+    });
+  }
+
+  Future<void> _showGame(GameNotice notice) async {
+    final messageId = switch (notice) {
+      PlayersNotice(:final messageId) => messageId,
+      SpotNotice(:final messageId, :final eventId) => () {
+        if (eventId != null) _showEvents(eventId);
+        return messageId;
+      }(),
+    };
+    if (messageId == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final message = await _session.api.message(messageId);
+      if (mounted) await _openMessage(message);
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _takeSpot(SpotNotice notice) async {
+    final messenger = ScaffoldMessenger.of(context);
+    String said;
+    try {
+      if (notice.eventId case final id?) {
+        await _session.events.answer(
+          notice.serverId,
+          id,
+          isComing: true,
+          spot: (notice.spotId,),
+        );
+      } else {
+        await _session.withPlayers(
+          (players) => players.answer(
+            notice.messageId!,
+            isIn: true,
+            spotId: notice.spotId,
+          ),
+        );
+      }
+      said = 'You have ${notice.spotName}.';
+    } on ApiException catch (error) {
+      said = error.problem == ApiProblem.full
+          ? 'Someone was faster.'
+          : error.message;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(said)));
+    if (mounted) await _showGame(notice);
+  }
+
+  GameCard _gameCard(GameNotice notice) => GameCard(
+    key: ObjectKey(notice),
+    session: _session,
+    notice: notice,
+    onAct: () {
+      widget.notifications.games.closeCard(notice);
+      _normally(() => _openGame(notice, acts: actionOf(notice) != showIt));
+    },
+    onClose: () => widget.notifications.games.closeCard(notice),
+  );
 
   /// Shows a stream that has started, or the others if it is gone.
   Future<void> _openStarted(String id) async {
@@ -1032,6 +1120,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHeldKeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
+    unawaited(_fromGameNotices.cancel());
     unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
@@ -2405,6 +2494,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _session.voice,
     _watching.state,
     widget.notifications.liveNews,
+    widget.notifications.games.cards,
     _starter,
     ?_session.direct,
   ]);
@@ -2590,7 +2680,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
         ),
       ),
-      // Elsewhere a card at the top says it.
+      // Elsewhere cards at the top say these two.
+      closing(switch (_isBig
+          ? widget.notifications.games.cards.value.lastOrNull
+          : null) {
+        final notice? => Padding(
+          key: ObjectKey(notice),
+          padding: palette.notice,
+          child: _gameCard(notice),
+        ),
+        null => const SizedBox.shrink(),
+      }),
       closing(switch (_isBig
           ? widget.notifications.liveNews.value.lastOrNull
           : null) {
@@ -3962,6 +4062,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onWatch: _watchLive,
           onRoom: (hasRoom) => widget.notifications.hasRoomForCards = hasRoom,
           onClose: _closeLive,
+          games: widget.notifications.games.cards,
+          gameCard: _gameCard,
           child: ListenableBuilder(
             listenable: Listenable.merge([
               _session,
@@ -4519,11 +4621,15 @@ class _LiveOver extends StatelessWidget {
     required this.onWatch,
     required this.onClose,
     required this.onRoom,
+    required this.games,
+    required this.gameCard,
     required this.child,
   });
 
   final BigScreen? big;
   final ValueListenable<List<LiveNews>> news;
+  final ValueListenable<List<GameNotice>> games;
+  final Widget Function(GameNotice notice) gameCard;
   final void Function(LiveNews news) onWatch;
   final void Function(LiveNews news, {required bool isSeen}) onClose;
   final void Function(bool hasRoom) onRoom;
@@ -4533,8 +4639,12 @@ class _LiveOver extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([big]),
+    listenable: Listenable.merge([big, games]),
     builder: (context, child) => LiveCards(
+      games: [
+        if (!(big?.isShown ?? false))
+          for (final notice in games.value) gameCard(notice),
+      ],
       news: big?.isShown ?? false ? _none : news,
       onWatch: onWatch,
       onRoom: onRoom,

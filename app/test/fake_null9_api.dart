@@ -26,6 +26,7 @@ import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/players/player_ask.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -46,8 +47,8 @@ import 'badges/fake_badge_api.dart';
 import 'celebrations/fake_celebration_api.dart';
 import 'game_shelf/fake_shelf_api.dart';
 import 'guests/fake_guest_api.dart';
-
 import 'permissions/fake_permission_api.dart';
+import 'players/fake_players.dart';
 import 'reports/fake_report_api.dart';
 import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
@@ -275,6 +276,15 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': identity})))}.x';
 
   /// Puts a message in the history, as if someone had sent it.
+  @override
+  late final FakePlayers players = FakePlayers(
+    check: _check,
+    ownId: () => account.id,
+    change: (id) => _change(id, null),
+    nameOf: (id) =>
+        memberList.firstWhere((member) => member.id == id).displayName,
+  );
+
   Message post(
     String channelId,
     String body, {
@@ -290,7 +300,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     Celebration? celebration,
     AiState? aiState,
     GamePost? news,
+    NewAsk? ask,
   }) {
+    if (ask != null) {
+      players.add('m${seq + 1}', body, ask, by: by);
+      body = 'Who is up for $body?\n\nUpdate Null9 to be in.';
+    }
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
       body = 'When are you free? $body\n\nUpdate Null9 to answer.';
@@ -321,6 +336,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       previews: previews,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
+      players: players.asks['m$seq'],
       form: form,
       celebration: celebration,
       aiState: aiState,
@@ -1805,6 +1821,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<String> fileIds = const [],
     NewPoll? poll,
     List<AskedDay>? freeTimes,
+    NewAsk? players,
     FilledIn? form,
     bool asksAi = false,
   }) async {
@@ -1827,6 +1844,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
       freeTimes: freeTimes,
+      ask: players,
       form: filled,
     );
     if (losesNextAnswer) {
@@ -2542,6 +2560,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
                 ?.mark,
       poll: isDeleted ? null : _pollOf(messageId),
       freeTimes: isDeleted ? null : freeTimesOf(messageId),
+      players: isDeleted ? null : players.asks[messageId],
       form: isDeleted ? null : old.form,
     );
   }
@@ -2961,6 +2980,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     PlannedEvent old, {
     List<String>? people,
     bool? reminder,
+    List<Spot>? spots,
+    List<Player>? standingByAny,
   }) => _replaced(
     PlannedEvent(
       id: old.id,
@@ -2975,6 +2996,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       people: people ?? old.people,
       reminder: reminder,
       post: old.post,
+      spots: spots ?? old.spots,
+      standingByAny: standingByAny ?? old.standingByAny,
     ),
   );
 
@@ -2995,6 +3018,18 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       isStream: plan.isStream,
       people:
           planned.where((one) => one.id == id).firstOrNull?.people ?? const [],
+      spots: switch (plan.spots) {
+        null => planned.where((one) => one.id == id).firstOrNull?.spots,
+        [] => null,
+        final spots => [
+          for (final (at, spot) in spots.indexed)
+            Spot(
+              id: spot.id ?? 'spot$at',
+              name: spot.name,
+              places: spot.places,
+            ),
+        ],
+      },
     ),
   );
 
@@ -3099,9 +3134,17 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<PlannedEvent> answerEvent(
     String eventId, {
     required bool isComing,
+    (String?,)? spot,
   }) async {
-    _check('coming $eventId $isComing');
+    _check(
+      'coming $eventId $isComing'
+      '${spot == null ? '' : ' ${spot.$1}'}',
+    );
     final old = _event(eventId);
+    final to = old.spots?.where((one) => one.id == spot?.$1).firstOrNull;
+    if (to != null && to.isFull) {
+      throw const ApiException(ApiProblem.full, 'That spot is taken.');
+    }
     return _copy(
       old,
       reminder: isComing ? true : null,
@@ -3109,6 +3152,36 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
         ...old.people.where((id) => id != account.id),
         if (isComing) account.id,
       ],
+      spots: spot == null && isComing
+          ? null
+          : [
+              for (final one in old.spots ?? const <Spot>[])
+                Spot(
+                  id: one.id,
+                  name: one.name,
+                  places: one.places,
+                  people: [
+                    ...one.people.where((person) => person.id != account.id),
+                    if (one.id == to?.id) players.person(account.id),
+                  ],
+                  standingBy: one.standingBy,
+                ),
+            ],
+    );
+  }
+
+  @override
+  Future<PlannedEvent> standByAtEvent(
+    String eventId, {
+    required bool isOn,
+    String? spotId,
+  }) async {
+    _check('stand by at $eventId $isOn $spotId');
+    final old = _event(eventId);
+    return _copy(
+      old,
+      reminder: old.reminder,
+      standingByAny: [if (isOn && spotId == null) players.person(account.id)],
     );
   }
 

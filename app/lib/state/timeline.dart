@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
 import '../free_times/free_draft.dart';
+import '../players/players_draft.dart';
 import '../forms/channel_form.dart';
 import '../polls/poll_draft.dart';
 import '../voice_messages/voice_draft.dart';
@@ -106,6 +107,9 @@ class Timeline extends ChangeNotifier {
 
   /// The same for a question about when people are free.
   FreeDraft draftFree = FreeDraft();
+
+  /// The same for asking for players.
+  PlayersDraft draftPlayers = PlayersDraft();
 
   /// The files that someone added to a form here, by the id of their field.
   final Map<String, OutgoingFile> formFiles = {};
@@ -397,6 +401,19 @@ class Timeline extends ChangeNotifier {
     if (_isDisposed) return;
     apply(sent);
     if (root != null) noteReply(sent);
+  }
+
+  /// Asks for players with [draftPlayers], as [sendPoll] does. A thread has none.
+  Future<void> sendPlayers() async {
+    final draft = draftPlayers;
+    final sent = await _api.send(
+      channelId,
+      body: draft.game.trim(),
+      nonce: draft.nonce,
+      players: draft.ask,
+    );
+    if (draftPlayers == draft) draftPlayers = PlayersDraft();
+    if (!_isDisposed) apply(sent);
   }
 
   /// Sends a filled in [form], and first the [files] that belong in it, by the ids of their

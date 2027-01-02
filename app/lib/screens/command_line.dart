@@ -12,6 +12,7 @@ import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
+import '../players/ask_players.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
@@ -361,6 +362,7 @@ class _CommandLineState extends State<CommandLine> {
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
+    final mayAskPlayers = mayWrite && mayAskForPlayers(_session, channel);
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hasTasks = mayWrite && _session.hasTasks(channel);
     final mayAddTime = mayWrite && _session.triesLater;
@@ -457,6 +459,7 @@ class _CommandLineState extends State<CommandLine> {
                 if (timeline != null &&
                     (maxBytes != null ||
                         mayMakePolls ||
+                        mayAskPlayers ||
                         mayFindTimes ||
                         hasTasks ||
                         mayAddTime))
@@ -465,6 +468,11 @@ class _CommandLineState extends State<CommandLine> {
                     maxFileBytes: maxBytes,
                     onMakePoll: mayMakePolls
                         ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
+                    onAskPlayers: mayAskPlayers
+                        ? () => unawaited(
+                            askForPlayers(context, _session, timeline, channel),
+                          )
                         : null,
                     onFindTime: mayFindTimes
                         ? () => unawaited(

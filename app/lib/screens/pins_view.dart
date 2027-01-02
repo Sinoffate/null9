@@ -9,6 +9,7 @@ import '../files/file_names.dart';
 import '../free_times/free_view.dart';
 import '../message_body/message_body.dart';
 import '../permissions/ranks.dart';
+import '../players/players_card.dart';
 import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../state/session.dart';
@@ -343,6 +344,12 @@ class _PinCard extends StatelessWidget {
                     PollName(session: session, message: message)
                   else if (message.freeTimes != null && session.showsFreeTimes)
                     FreeName(session: session, message: message)
+                  else if (message.players case final ask?
+                      when session.showsPlayers)
+                    PlayersName(
+                      game: ask.game,
+                      state: ask.stateAt(DateTime.now()),
+                    )
                   else if (message.body.isNotEmpty)
                     FirstLines(
                       child: MessageBody(

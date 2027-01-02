@@ -57,7 +57,8 @@ For [#551](https://github.com/Sinoffate/null9/issues/551).
 
 - **The game** can be any name of up to 100 characters. "Games that people here have in common"
   appears only with the
-  [shared game list](https://github.com/Sinoffate/null9/issues/539), and only if there are any.
+  [shared game list](https://github.com/Sinoffate/null9/issues/539), and only if there are any. The
+  app does not have it there yet.
 - **How many play** counts the person who asks, from 2 to 25. It starts at 4, then at what was used
   last.
 - **"At a time…"** takes a day and a time within the next 7 days. Anything later is an

@@ -36,6 +36,8 @@ import '../events/planned_event.dart';
 import '../events/planned_events.dart';
 import '../game_servers/game_servers.dart';
 import '../free_times/own_times.dart';
+import '../players/player_ask.dart';
+import '../players/players_api.dart';
 import '../game_news/news_lists.dart';
 import '../health/machine_health.dart';
 import '../own_login/browser_trip.dart';
@@ -846,6 +848,7 @@ class Session extends ChangeNotifier {
   final _liveStarts = StreamController<ArrivedMessage>.broadcast();
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
   final _eventNotices = StreamController<EventNotice>.broadcast();
+  final _gameNotices = StreamController<GameNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
@@ -998,6 +1001,9 @@ class Session extends ChangeNotifier {
 
   /// News about events that this person comes to. The same one can arrive again.
   Stream<EventNotice> get eventNotices => _eventNotices.stream;
+
+  /// News about games that this person is in, and spots that they stand by for.
+  Stream<GameNotice> get gameNotices => _gameNotices.stream;
 
   /// What the server warns about, if this person runs it. Tells its listeners each time that
   /// the server says it.
@@ -1953,6 +1959,10 @@ class Session extends ChangeNotifier {
         if (triesLater && _cursors.containsKey(notice.serverId)) {
           _eventNotices.add(notice);
         }
+      case LiveGameNotice(:final notice):
+        if (triesLater && _cursors.containsKey(notice.serverId)) {
+          _gameNotices.add(notice);
+        }
       case LiveEventReminderChanged(:final eventId):
         events.reminderChanged(eventId);
       case LiveHandLowered(:final channelId, :final by):
@@ -2636,6 +2646,24 @@ class Session extends ChangeNotifier {
 
   /// Whether the person can ask that on this server.
   bool get hasFreeTimes => showsFreeTimes && (server?.hasFreeTimes ?? false);
+
+  /// Whether the person sees a message that asks for players as one.
+  bool get showsPlayers => triesLater;
+
+  /// Whether the person can ask for players on this server.
+  bool get hasPlayers => showsPlayers && (server?.hasPlayers ?? false);
+
+  /// Whether those who play can have spots on this server.
+  bool get hasSpots => showsPlayers && (server?.hasSpots ?? false);
+
+  /// Does something with a message that asks for players, and shows what came of it. Throws an
+  /// [ApiException].
+  Future<void> withPlayers(
+    Future<Message> Function(PlayersApi players) change,
+  ) async {
+    final changed = await change(api.players);
+    if (!_isDisposed) _onMessage(changed);
+  }
 
   /// Marks [message] as decided, or changes what was said about it. Throws an
   /// [ApiException].
@@ -4344,6 +4372,7 @@ class Session extends ChangeNotifier {
       _liveStarts,
       _readyMatches,
       _eventNotices,
+      _gameNotices,
       _reads,
       _taskNews,
       _deletions,

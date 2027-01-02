@@ -13,6 +13,8 @@ import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
 import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
+import '../players/player_ask.dart';
+import '../players/players_api.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
@@ -59,6 +61,9 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+
+  /// Messages that ask for players, and saved spots.
+  PlayersApi get players;
 
   /// Private messages.
   DirectApi get direct;
@@ -504,6 +509,7 @@ abstract interface class Null9Api implements FileSource {
     NewPoll? poll,
     FilledIn? form,
     List<AskedDay>? freeTimes,
+    NewAsk? players,
   });
 
   /// Sends what the server rolls for [dice]. The same [nonce] again rolls nothing new.
@@ -708,7 +714,21 @@ abstract interface class Null9Api implements FileSource {
 
   /// Takes an event out of the text channel that it was posted in.
   Future<void> removeEventPost(String eventId);
-  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+
+  /// With a [spot], it also takes the one with that id, or none for null. Without it, the person
+  /// keeps the one that they have. Throws [ApiProblem.full] if someone was faster.
+  Future<PlannedEvent> answerEvent(
+    String eventId, {
+    required bool isComing,
+    (String?,)? spot,
+  });
+
+  /// Asks to be told when a spot opens, or when any does if [spotId] is null.
+  Future<PlannedEvent> standByAtEvent(
+    String eventId, {
+    required bool isOn,
+    String? spotId,
+  });
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
 
   /// What a server shows of the group's game servers. Older servers answer that there is
@@ -937,6 +957,9 @@ enum ApiProblem {
 
   /// The form was changed or removed since the person saw it.
   formChanged,
+
+  /// Someone else took the last place, or the spot.
+  full,
 
   /// The password was right, but the account also asks for a second step.
   codeNeeded,

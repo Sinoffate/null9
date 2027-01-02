@@ -288,7 +288,11 @@ class EventNotices {
             '${noticeText(notice.serverName)}.';
   switch (notice.news) {
     case EventNews.reminder || EventNews.started:
-      return ('$what starts at $start', '$day at $start.$place');
+      final spot = switch (notice.spotName) {
+        final name? when !hidesText => ' You have ${noticeText(name)}.',
+        _ => '',
+      };
+      return ('$what starts at $start', '$day at $start.$place$spot');
     case EventNews.moved:
       final old = switch (oldStartsAt) {
         null => '',

@@ -226,6 +226,15 @@ without the switch "Try what comes after 0.5.0", which
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
 - Only people who can see the voice channel of an event see the event.
+- **Ask who is up for a game.** Press the plus beside the message box, then "Ask for players". Say what
+  you play, how many of you, and whether it is for now, in an hour or later. One press on "I'm in" is enough
+  to be in, and "I can't make it" takes it back.
+- Once it is full and the time has come, Null9 opens a voice channel, or uses the one you chose.
+  Everyone who is in gets a button to join. Nobody is put into a call.
+- **Say who plays what.** "Add spots" turns the number of players into spots, such as two healers and a
+  tank, and everyone takes one. You can save them for that game, for everyone on the server who
+  may ask for players. An event can have spots too, and people can still come without one.
+- "Stand by" tells you when a spot opens. It is held for nobody, so the first press takes it.
 - **Find a time that suits everyone.** "Find a time", in the plus beside the message box, asks a
   channel when people are free, on up to 14 days. Everyone marks their hours, in their own time
   zone, and Null9 shows which times suit most. "Plan it" makes an event with whoever is free.

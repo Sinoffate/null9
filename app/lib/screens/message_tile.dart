@@ -23,6 +23,7 @@ import '../message_body/message_copying.dart';
 import '../permissions/navigation.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../players/players_card.dart';
 import '../polls/poll_view.dart';
 import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
@@ -63,6 +64,7 @@ class MessageTile extends StatefulWidget {
     this.mayStopAi = false,
     required this.onReact,
     this.onEdit,
+    this.onJoin,
     this.onEndPoll,
     this.onShowFreeList,
     this.onTakeFreeBack,
@@ -93,6 +95,9 @@ class MessageTile extends StatefulWidget {
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
+
+  /// Joins the call of a game that the message asked for. Null where nobody can.
+  final ValueChanged<Channel>? onJoin;
 
   /// Ends the poll of the message before its time.
   final VoidCallback? onEndPoll;
@@ -494,6 +499,13 @@ class _MessageTileState extends State<MessageTile> {
             else if (message.freeTimes case final times?
                 when session.showsFreeTimes)
               FreeView(session: session, message: message, times: times)
+            else if (message.players case final ask? when session.showsPlayers)
+              PlayersCard(
+                session: session,
+                message: message,
+                ask: ask,
+                onJoin: widget.onJoin,
+              )
             else
               MessageContent(
                 session: session,
@@ -604,6 +616,8 @@ class MessageContent extends StatelessWidget {
         PollName(session: session, message: message)
       else if (message.freeTimes != null && session.showsFreeTimes)
         FreeName(session: session, message: message)
+      else if (message.players case final ask? when session.showsPlayers)
+        PlayersName(game: ask.game, state: ask.stateAt(DateTime.now()))
       else if (message.form case final form? when session.showsForms)
         FormView(session: session, message: message, form: form)
       else if (message.body.isNotEmpty)

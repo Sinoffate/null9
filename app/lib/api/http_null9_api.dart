@@ -21,6 +21,8 @@ import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
+import '../players/player_ask.dart';
+import '../players/players_api.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
@@ -90,6 +92,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final PlayersApi players = HttpPlayersApi(_ask);
 
   @override
   late final BadgeApi badges = HttpBadgeApi(_ask);
@@ -274,6 +279,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'conflict' => ApiProblem.conflict,
         'answer_changed' => ApiProblem.answerChanged,
         'form_changed' => ApiProblem.formChanged,
+        'full' || 'spot_full' => ApiProblem.full,
         'two_factor_needed' => ApiProblem.codeNeeded,
         'two_factor_wrong' => ApiProblem.codeWrong,
         'security_key_wrong' => ApiProblem.keyWrong,
@@ -1338,6 +1344,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     List<String> fileIds = const [],
     NewPoll? poll,
     List<AskedDay>? freeTimes,
+    NewAsk? players,
     FilledIn? form,
     bool asksAi = false,
   }) => readAnswer(
@@ -1355,6 +1362,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'free_times': {
             'days': [for (final day in freeTimes) day.toJson()],
           },
+        'players': ?players?.toJson(),
         if (form case (:final id, :final version, :final answers))
           'form': {
             'id': id,
@@ -2136,11 +2144,32 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('DELETE', '/events/$eventId/post');
 
   @override
-  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing}) =>
-      readAnswer(
-        _ask('PUT', '/events/$eventId/answer', body: {'coming': isComing}),
-        PlannedEvent.fromJson,
-      );
+  Future<PlannedEvent> answerEvent(
+    String eventId, {
+    required bool isComing,
+    (String?,)? spot,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/events/$eventId/answer',
+      body: {'coming': isComing, if (spot case (final id,)) 'spot_id': id},
+    ),
+    PlannedEvent.fromJson,
+  );
+
+  @override
+  Future<PlannedEvent> standByAtEvent(
+    String eventId, {
+    required bool isOn,
+    String? spotId,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/events/$eventId/stand-by',
+      body: {'on': isOn, 'spot_id': ?spotId},
+    ),
+    PlannedEvent.fromJson,
+  );
 
   @override
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on}) =>

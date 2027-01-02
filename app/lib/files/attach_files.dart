@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../players/players_words.dart' show playersIcon;
 import '../screenshots/mark_up_page.dart';
 import '../picture_words/attached_words.dart';
 import '../screens/menu_parts.dart';
@@ -37,6 +38,7 @@ class AttachButton extends StatefulWidget {
     required this.files,
     required this.maxFileBytes,
     this.onMakePoll,
+    this.onAskPlayers,
     this.onFindTime,
     this.onAddTask,
     this.takesScreenshots = true,
@@ -51,6 +53,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Asks who is up for a game. Null when nobody can do that here.
+  final VoidCallback? onAskPlayers;
 
   /// Asks when people are free. Null when nobody can do that here.
   final VoidCallback? onFindTime;
@@ -117,6 +122,8 @@ class _AttachButtonState extends State<AttachButton> {
       [
         if (widget.onMakePoll case final make?)
           MenuAction(Icons.notes, 'Make a poll', make),
+        if (widget.onAskPlayers case final ask?)
+          MenuAction(playersIcon, 'Ask for players', ask),
         if (widget.onFindTime case final find?)
           MenuAction(Icons.event_available_outlined, 'Find a time', find),
       ],
@@ -143,6 +150,7 @@ class _AttachButtonState extends State<AttachButton> {
       builder: (context, menu, _) => IconButton(
         tooltip:
             widget.onAddTask != null ||
+                widget.onAskPlayers != null ||
                 widget.onFindTime != null ||
                 takeScreenshot != null ||
                 widget.onAddTime != null

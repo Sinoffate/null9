@@ -5,6 +5,7 @@ import '../files/image_check.dart';
 import '../files/line_link.dart';
 import '../forms/channel_form.dart';
 import '../free_times/free_times.dart';
+import '../players/player_ask.dart';
 import '../free_times/free_words.dart' show daysText;
 import '../message_body/markup.dart';
 import '../screens/mentions.dart' show readMentions;
@@ -464,6 +465,7 @@ class _Pages {
       for (final block in parseMessage(message.words)) _block(block),
       if (message.poll case final poll?) _poll(poll),
       if (message.freeTimes case final times?) _freeTimes(times),
+      if (message.players case final ask?) _players(ask),
     ],
     for (final file in message.files) _file(file),
     if (message.reactions.isNotEmpty)
@@ -500,6 +502,14 @@ class _Pages {
       'A question of when people are free, ${daysText(times.days)}. '
       '${countText(times.answered, 'person', 'people')} answered.'
       '${times.event == null ? '' : ' An event was planned from it.'}',
+    ),
+  ]);
+
+  /// Without what each person plays or who stands by.
+  Html _players(PlayerAsk ask) => Html.tag(Tag.p, [
+    _quiet(
+      'A question of who is up for a game. ${ask.people.length} of '
+      '${ask.places} were in.',
     ),
   ]);
 
