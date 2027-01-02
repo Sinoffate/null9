@@ -35,6 +35,7 @@ class Account {
     this.hasStatuses = true,
     this.knowsMovingIn = true,
     this.movesInTogether = true,
+    this.knowsReadyMade = true,
   });
 
   Account.fromJson(Json json)
@@ -49,7 +50,8 @@ class Account {
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
       knowsMovingIn = json['moves_in'] == true,
-      movesInTogether = json['moves_in_inner_groups'] == true;
+      movesInTogether = json['moves_in_inner_groups'] == true,
+      knowsReadyMade = json['moves_in_ready_made'] == true;
 
   final String id;
   final String username;
@@ -82,6 +84,9 @@ class Account {
   /// Whether that can have groups in groups.
   final bool movesInTogether;
 
+  /// Whether it takes the ready-made channels and roles of the app.
+  final bool knowsReadyMade;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -95,6 +100,7 @@ class Account {
     hasStatuses: hasStatuses,
     knowsMovingIn: knowsMovingIn,
     movesInTogether: movesInTogether,
+    knowsReadyMade: knowsReadyMade,
   );
 }
 
@@ -663,6 +669,8 @@ class Channel implements ListRow {
     this.unreadEvents = 0,
     this.mentions = 0,
     this.sound = const VoiceSound(),
+    this.slowModeSeconds,
+    this.slowModeWait = 0,
     this.forms = const [],
     this.isFormOnly = false,
     this.permissions = const {},
@@ -697,6 +705,8 @@ class Channel implements ListRow {
         final Json sound => VoiceSound.fromJson(sound),
         _ => const VoiceSound(),
       },
+      slowModeSeconds = json['slow_mode_seconds'] as int?,
+      slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
       permissions = permissionsIn(json['permissions']);
@@ -742,6 +752,13 @@ class Channel implements ListRow {
   /// Only voice channels use it.
   final VoiceSound sound;
 
+  /// How long each person waits between two messages, and 0 for not at all. Null if the
+  /// server is too old for it.
+  final int? slowModeSeconds;
+
+  /// How many seconds this person still had to wait when the server said this.
+  final int slowModeWait;
+
   /// The oldest first.
   final List<FormTitle> forms;
 
@@ -781,6 +798,8 @@ class Channel implements ListRow {
     unreadEvents: unreadEvents ?? this.unreadEvents,
     mentions: mentions ?? this.mentions,
     sound: sound,
+    slowModeSeconds: slowModeSeconds,
+    slowModeWait: slowModeWait,
     forms: forms,
     isFormOnly: isFormOnly,
     permissions: permissions ?? this.permissions,
@@ -980,12 +999,22 @@ class Reaction {
 /// A file that came with a message.
 @immutable
 class SharedFile {
-  const SharedFile({required this.id, required this.name, required this.size});
+  const SharedFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    this.hasWords = false,
+    this.loadBy,
+    this.isGone = false,
+  });
 
   SharedFile.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
-      size = json['size'] as int;
+      size = json['size'] as int,
+      hasWords = json['has_words'] as bool? ?? false,
+      loadBy = null,
+      isGone = false;
 
   final String id;
 
@@ -994,6 +1023,15 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+
+  /// Whether the device of whoever shared it read words in it.
+  final bool hasWords;
+
+  /// When the server deletes it, if this device has to have it before then.
+  final DateTime? loadBy;
+
+  /// Whether nobody can give it to this device any more.
+  final bool isGone;
 }
 
 /// A picture of a server's own, for messages and reactions there.
@@ -1506,15 +1544,25 @@ class DecisionPage {
 }
 
 class MessagePage {
-  const MessagePage(this.messages, {this.hasMore = false});
+  const MessagePage(
+    this.messages, {
+    this.hasMore = false,
+    this.foundInPictures = const {},
+  });
 
   MessagePage.fromJson(Json json)
     : messages = listOf(json['messages'], Message.fromJson),
-      hasMore = json['has_more'] as bool;
+      hasMore = json['has_more'] as bool,
+      foundInPictures = {
+        ...(json['found_in_pictures'] as List? ?? const []).cast<String>(),
+      };
 
   /// Oldest first.
   final List<Message> messages;
   final bool hasMore;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
 }
 
 /// A thread that the person follows.

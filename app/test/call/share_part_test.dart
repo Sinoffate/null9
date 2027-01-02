@@ -120,9 +120,60 @@ void main() {
     });
   });
 
+  test('asks for a newer format, and hears which one it is', () {
+    run((time) {
+      part.choose(
+        'a:b:share',
+        _limits,
+        encoder: const EncoderChoice(ShareEncoder.nvenc, 5, ShareFormat.h265),
+      );
+      part.changeFormat(ShareFormat.h264);
+      time.flushMicrotasks();
+      expect(
+        (program.commands.first! as Map)['start'],
+        containsPair('format', 'h265'),
+      );
+      expect(program.commands.last, {'format': 'h264'});
+      program.say({'is': 'encoded_by', 'encoder': 'card', 'format': 'av1'});
+      time.flushMicrotasks();
+      expect(part.format, ShareFormat.av1);
+      program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
+      time.flushMicrotasks();
+      expect(part.format, ShareFormat.h264);
+      expect(program.wasKilled, isFalse);
+      program.say({'is': 'encoded_by', 'encoder': 'nvenc', 'format': 'h266'});
+      time.flushMicrotasks();
+      expect(program.wasKilled, isTrue);
+    });
+  });
+
+  test('asks which newer formats the encoders make', () {
+    run((time) {
+      CardFormats? encoders;
+      part.encoders().then((work) => encoders = work);
+      program
+        ..say({
+          'is': 'encoders',
+          'work': ['nvenc', 'card'],
+          'newer': [
+            ['nvenc', 'av1'],
+            ['card', 'h265'],
+            ['nvenc', 'h265'],
+            ['nvenc', 'h266'],
+          ],
+        })
+        ..say({'is': 'ended', 'why': 'stopped'});
+      time.flushMicrotasks();
+      expect(encoders, {
+        ShareEncoder.nvenc: {ShareFormat.h265, ShareFormat.av1},
+        ShareEncoder.card: {ShareFormat.h265},
+      });
+    });
+  });
+
   test('asks which encoders work', () {
     run((time) {
-      List<ShareEncoder>? encoders;
+      CardFormats? encoders;
       part.encoders().then((work) => encoders = work);
       time.flushMicrotasks();
       expect(program.commands, ['encoders']);
@@ -133,13 +184,18 @@ void main() {
         })
         ..say({'is': 'ended', 'why': 'stopped'});
       time.flushMicrotasks();
-      expect(encoders, [ShareEncoder.nvenc, ShareEncoder.card]);
+      expect(encoders, {
+        ShareEncoder.nvenc: <ShareFormat>{},
+        ShareEncoder.card: <ShareFormat>{},
+      });
+      // The best first.
+      expect(encoders!.keys.first, ShareEncoder.nvenc);
     });
   });
 
   test('no encoder works when the program ends without a word', () {
     run((time) {
-      List<ShareEncoder>? encoders;
+      CardFormats? encoders;
       part.encoders().then((work) => encoders = work);
       program.end();
       time.flushMicrotasks();

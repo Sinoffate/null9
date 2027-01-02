@@ -7,9 +7,11 @@ import 'package:livekit_client/livekit_client.dart'
 import 'call_access.dart';
 import 'call_key_library.dart';
 import 'call_key_link.dart';
+import 'kept_streams.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
 import 'share_preview.dart' show wholePicture;
+import 'share_support.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
 import 'watch_allowance.dart';
@@ -248,6 +250,13 @@ class WatchingShares implements Watching, WatchHost {
       _server?.sharesOf(channelId, userId) ?? const [];
   @override
   CallDevice newDevice() => _device!.forCall();
+
+  /// One that failed stays out until the app starts again.
+  @override
+  Set<ShareFormat> playableFormats = ShareFormat.playedHere;
+  @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
   @override
   void send(Map<String, Object?> message) => _server?.send(message);
   @override
@@ -447,9 +456,23 @@ class WatchingShares implements Watching, WatchHost {
     return watch == null ? null : _receiverOf(watch)?.trackOf(watch);
   }
 
+  /// Keeps the last seconds of a share in memory from now on, or stops that and lets go
+  /// of them at once. Nothing calls this yet: it waits for the host's switch.
+  void keep(WatchedShare share, {required bool isKept}) =>
+      _find(share)?.watch?.isKept = isKept;
+
+  /// What is kept of a share now.
+  KeptNow? keptOf(WatchedShare share) {
+    final watch = _find(share)?.watch;
+    return watch == null ? null : _receiverOf(watch)?.keptOf(watch);
+  }
+
   /// What the shares of a channel come over while we are not in its call.
   @visibleForTesting
   ShareConnection? connectionTo(String channelId) => _alone[channelId];
+
+  @visibleForTesting
+  List<Watch> get watches => _agreement?.watches ?? const [];
 
   void _changed() {
     onKeysChanged?.call();

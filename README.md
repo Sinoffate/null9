@@ -38,9 +38,10 @@ it on beyond what GitHub's terms allow.
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How watching videos together could work | [Watching videos together](docs/watch-together.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
-| How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
+| How guests, linked servers, a spare server, sharing a terminal, your own AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | What moves in from Discord or TeamSpeak | [Moving in](docs/moving-in.md) |
+| What a ready-made server starts with | [Ready-made servers](docs/ready-made-servers.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
@@ -58,6 +59,7 @@ it on beyond what GitHub's terms allow.
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How guest passes look, for members and guests | [Screens for guests](docs/design/guest-screens.md) |
 | How a spare server and taking over look | [Screens for a spare server](docs/design/spare-server-screens.md) |
+| How a stand-in for an absent owner looks | [Screens for a stand-in](docs/design/stand-in-screens.md) |
 | How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
@@ -73,6 +75,8 @@ it on beyond what GitHub's terms allow.
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How news of games and choosing them look | [Screens for patch day](docs/design/patch-day-screens.md) |
 | How spots, the game club, predictions, backgrounds of channels and the run timer look | [Screens for club nights](docs/design/club-night-screens.md) |
+| How shared costs, signs without color, giving away keys, comparing mods, maps and seasons look | [Screens for shared costs, signs, keys, mods, maps and seasons](docs/design/mods-maps-and-seasons-screens.md) |
+| How the waiting list, goals and saved evenings look | [Screens for full teams, goals and saved evenings](docs/design/evenings-and-goals-screens.md) |
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |

@@ -62,6 +62,8 @@ void main() {
           'moved channels and roles in from TeamSpeak',
       entry('moved_in', details: {'from': 'discord'}):
           'moved channels and roles in from Discord',
+      entry('moved_in', details: const {'from': 'ready_made'}):
+          'started with ready-made channels and roles',
       entry('moved_in'): 'moved channels and roles in from an old server',
       entry('away_channel_unset', channel: 'room'):
           'stopped using Staff room as the away channel',
@@ -187,6 +189,16 @@ void main() {
         },
       ): 'set the sound of Staff room to music and set the bitrate of Staff '
           'room to 192 kbps',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 0, 30),
+      ): 'set slow mode in netcode to 30 seconds',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 30, 0),
+      ): 'turned slow mode off in netcode',
       entry(
         'channel_updated',
         channel: 'room',

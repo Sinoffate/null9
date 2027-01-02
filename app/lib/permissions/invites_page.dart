@@ -19,17 +19,21 @@ class InviteRolePicker extends StatefulWidget {
     super.key,
     required this.session,
     required this.onChanged,
+    this.roleId,
   });
 
   final Session session;
   final ValueChanged<String?> onChanged;
+
+  /// The role that is chosen at first. Null for none.
+  final String? roleId;
 
   @override
   State<InviteRolePicker> createState() => _InviteRolePickerState();
 }
 
 class _InviteRolePickerState extends State<InviteRolePicker> {
-  String? _roleId;
+  late String? _roleId = widget.roleId;
 
   @override
   Widget build(BuildContext context) {
@@ -37,10 +41,9 @@ class _InviteRolePickerState extends State<InviteRolePicker> {
     final server = session.server;
     final roles = [
       for (final role in server?.roles ?? const <Role>[])
-        if (!role.isEveryone && session.outranks(Subject.role(role.id))) role,
+        if (session.mayGive(role)) role,
     ];
-    final mayGive = server?.permissions.contains('give_roles') ?? false;
-    if (!mayGive || roles.isEmpty) return const SizedBox.shrink();
+    if (roles.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       width: 240,
       child: DropdownButtonFormField<String?>(

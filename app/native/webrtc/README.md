@@ -21,11 +21,12 @@ gives no decoder, H.264 is decoded as before.
 
 `encoded_video.patch` hands over a frame after it was decrypted and given to the decoder, also when
 the decoder refused it. So the app gets nothing that it had no key for, but a frame can be broken.
-Only the app can start this, for one track at a time. Nothing in the app does yet.
+Only the app can start this, for one track at a time, and
+[so far it does for nobody](../stream_buffer/README.md#how-the-app-uses-it).
 
 `other_device.patch` adds the other device's sound to what the echo removal is shown, never to what
 WebRTC plays, sends or records. As long as the app hands over nothing, everything passes as it did
-before. Nothing in the app does yet.
+before. The app does it [for streams on a speaker of their own](../second_device/README.md).
 
 Opus comes from Chromium's `third_party/opus`, at the commit that
 [webrtc-build.yml](../../../.github/workflows/webrtc-build.yml) names. That copy has the build file

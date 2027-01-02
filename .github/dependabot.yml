@@ -62,6 +62,10 @@ updates:
     schedule:
       interval: "weekly"
   - package-ecosystem: "cargo"
+    directory: "/app/packages/camera_background/rust"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
     directory: "/app/packages/soundboard/rust"
     schedule:
       interval: "weekly"

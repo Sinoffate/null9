@@ -42,6 +42,7 @@ class CameraSource implements StreamSource {
   String? get waiting => switch (_camera?.sign) {
     CameraSign.checking => 'Checking encryption',
     CameraSign.problem => 'Problem with $title. Null9 does not show it',
+    CameraSign.heldBack => 'Nobody sees you right now',
     CameraSign.paused => 'Paused, so that your call stays clear',
     CameraSign.reconnecting => 'Reconnecting',
     CameraSign.hidden => 'You hid this camera',
@@ -122,6 +123,7 @@ class CameraTile extends StatelessWidget {
       camera!.isMine ? 'Nobody sees it' : 'Null9 does not show it',
       true,
     ),
+    CameraSign.heldBack => ('Nobody sees you right now', null, false),
     CameraSign.paused => ('Paused', 'So that your call stays clear', false),
     CameraSign.hidden => ('You hid this camera', null, false),
     CameraSign.notLoaded => ('Camera on', 'Not loaded on mobile data', false),
@@ -156,6 +158,7 @@ class CameraTile extends StatelessWidget {
       CameraSign.checking => CheckingRing(colour: palette.muted, size: 24),
       final sign => Icon(switch (sign) {
         CameraSign.problem => Icons.warning_amber_rounded,
+        CameraSign.heldBack => Icons.videocam_off_outlined,
         CameraSign.paused => Icons.pause,
         CameraSign.hidden => Icons.visibility_off_outlined,
         _ => Icons.videocam_outlined,

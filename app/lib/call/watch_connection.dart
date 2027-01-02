@@ -7,6 +7,7 @@ import 'call_encryption.dart';
 import 'call_room.dart';
 import 'call_service.dart';
 import 'incoming_tracks.dart';
+import 'kept_streams.dart';
 import 'received_shares.dart';
 import 'watch_agreement.dart';
 
@@ -53,6 +54,9 @@ class WatchConnection implements ShareConnection {
   void applyVolumes() => _shares?.applyVolumes();
 
   @override
+  KeptNow? keptOf(Watch watch) => _shares?.keptOf(watch);
+
+  @override
   Future<void> close() async {
     if (_isClosed) return;
     _shares?.update(const []);
@@ -94,6 +98,8 @@ class WatchConnection implements ShareConnection {
       connections,
     );
     connections.isStereo = (track) => isShareSoundIn(room, track);
+    connections.isWatched = (track) => encryption.isWatched(room, track);
+    connections.setNewer = encryption.setNewer;
     final ended = Completer<void>();
     final events = room.createListener();
     Timer? checks;

@@ -57,6 +57,7 @@ class MessageTile extends StatefulWidget {
     this.onDecide,
     this.onMakeTask,
     this.onShowTask,
+    this.onSaveCommand,
     this.onDelete,
   });
 
@@ -95,6 +96,9 @@ class MessageTile extends StatefulWidget {
 
   /// Shows the open task that was made from it. Then nobody makes a second one by accident.
   final VoidCallback? onShowTask;
+
+  /// Saves the text as a short command of this person.
+  final VoidCallback? onSaveCommand;
   final VoidCallback? onDelete;
 
   @override
@@ -218,6 +222,12 @@ class _MessageTileState extends State<MessageTile> {
           icon: Icons.check_box_outlined,
           text: 'Make a task',
           onPressed: make,
+        ),
+      if (widget.onSaveCommand case final save? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.short_text,
+          text: 'Save as a short command',
+          onPressed: save,
         ),
     ];
     final items = menuGroups([
@@ -439,10 +449,14 @@ class MessageContent extends StatelessWidget {
     super.key,
     required this.session,
     required this.message,
+    this.foundInPictures = const {},
   });
 
   final Session session;
   final Message message;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
 
   /// Those that do not stand among the answers of a form.
   List<SharedFile> get _files {
@@ -487,6 +501,11 @@ class MessageContent extends StatelessWidget {
             messageId: message.id,
             fileId: file.id,
             line: line,
+          ),
+          words: (
+            api: session.api,
+            isOwn: message.authorId == session.account.id,
+            found: foundInPictures,
           ),
         ),
     ],

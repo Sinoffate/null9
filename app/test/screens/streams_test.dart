@@ -557,7 +557,7 @@ void main() {
   ) async {
     final encoders = find.byType(DropdownButtonFormField<ShareEncoder>);
     await open(tester);
-    calls.encoders = [ShareEncoder.nvenc];
+    calls.encoders = {ShareEncoder.nvenc: {}};
     await openList(tester);
     await tapOn(tester, button('Start a stream'));
     await tester.ensureVisible(encoders);
