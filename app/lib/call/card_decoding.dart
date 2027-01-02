@@ -13,7 +13,7 @@ import 'share_support.dart';
 ///
 /// See `native/hw_watch/README.md`. The processor takes over whenever the card can't go on,
 /// so there is nothing to report here. The details of a stream say which one it is. Only H.265
-/// needs the card, so [ShareFormat.isH265Played] says whether that works. It is for those who try
+/// needs the card, so [ShareFormat.h265Played] says whether that works. It is for those who try
 /// what comes after 0.5.0, because virus protection may block the program.
 class CardDecoding {
   @visibleForTesting
@@ -46,12 +46,12 @@ class CardDecoding {
       if (wanted != last) _allow(last = wanted);
       if (wantsH265 == (wanted && settings.triesLater)) return;
       wantsH265 = !wantsH265;
-      ShareFormat.isH265Played = false;
+      ShareFormat.h265Played.value = false;
       if (!wantsH265) return;
-      // Streams that are open already stay as they are.
+      // Streams that are open already stay as they are. Once it goes off, they ask again.
       unawaited(
         (hasH265 ??= _findH265().onError((_, _) => false)).then((has) {
-          ShareFormat.isH265Played = has && wantsH265;
+          ShareFormat.h265Played.value = has && wantsH265;
         }),
       );
     }

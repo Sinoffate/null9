@@ -661,6 +661,8 @@ mod tests {
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
             time_zone: "UTC".into(),
+            ai: None,
+            steam: None,
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

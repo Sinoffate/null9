@@ -11,6 +11,7 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
@@ -86,7 +87,13 @@ class _Server implements WatchServer {
   @override
   Listenable get trustChanges => trust;
   @override
-  void send(Map<String, Object?> message) => sent.add(message['type']);
+  void send(Map<String, Object?> message) {
+    sent.add(message['type']);
+    if (message['type'] == 'watch_ask') asked.add(message['formats']);
+  }
+
+  /// The formats that each question named.
+  final asked = <Object?>[];
   @override
   CallDevices get devices => _Devices();
   @override
@@ -248,6 +255,23 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('asks for another format as soon as H.265 is off', (
+    tester,
+  ) async {
+    addTearDown(() => ShareFormat.h265Played.value = false);
+    ShareFormat.h265Played.value = true;
+    await open(tester);
+    expect(server.asked.single, contains('h265'));
+    ShareFormat.h265Played.value = false;
+    expect(server.asked, hasLength(2));
+    expect(server.asked.last ?? const <Object?>[], isNot(contains('h265')));
+    // So the H.265 that still comes in is gone, and the next picture is another track.
+    expect(alone['here']!.isClosed, isTrue);
+    welcome();
+    say('watch_sending', {'epoch': 1});
+    expect(shown().phase, WatchPhase.watching);
   });
 
   testWatching('keeps the last seconds of a share only when asked', (

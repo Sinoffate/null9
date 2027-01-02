@@ -834,11 +834,13 @@ class Watch {
   void cannotPlay(ShareFormat format, {bool hasPlayed = false}) {
     if (_end != null || !_askedFor.contains(format)) return;
     _stopped.add(format);
-    // Without this, decoding on the graphics card was turned off, and it may come back.
-    if (!hasPlayed && _all._host.playableFormats.contains(format)) {
-      _all._host.cannotPlay(format);
-    }
+    if (!hasPlayed) _all._host.cannotPlay(format);
     _askAgain();
+  }
+
+  /// Without one that we named, the picture would not be allowed any more.
+  void _formatsChanged() {
+    if (!_all._host.playableFormats.containsAll(_askedFor)) _askAgain();
   }
 
   /// The newer formats that we said we can play.
@@ -1187,6 +1189,14 @@ class WatchAgreement {
   void sharesChanged() {
     for (final watch in [..._watches]) {
       watch._sharesChanged();
+    }
+  }
+
+  /// [WatchHost.playableFormats] has changed. A share that named one which is gone asks again
+  /// without it. One that is new counts from the next time on that a share asks.
+  void formatsChanged() {
+    for (final watch in [..._watches]) {
+      watch._formatsChanged();
     }
   }
 

@@ -29,7 +29,7 @@ env:
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
-  WEBRTC_RELEASE: webrtc-m150.7871.10-5
+  WEBRTC_RELEASE: webrtc-m150.7871.10-6
   # Where the build hooks and the parts next to the app compile their Rust.
   COMPILED: |
     call-keys/target
@@ -137,13 +137,13 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: b0d742a2922e85bb6e10f9f79d4dc15fa5389224f505fa11445896624d483554
+            webrtc_sha256: 9fd4b56e08cca71834899d44f26b06af01226ce0dbf85fcb407e5d53aabcaa15
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: 82fe078e42af81b6e4d3cec629c2ae2fb98c22f8c768a271309c41e53f42f4ae
+            webrtc_sha256: e297231f45d8f38930147ada6bbd2635b8d2d64679310f7435236a7bc846f4a9
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release

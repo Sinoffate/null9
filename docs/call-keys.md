@@ -383,7 +383,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | App | Not for OBS: show a preview of at most this size, or stop that |
+| App | Not for OBS: cover the screen with [a color and a picture](../app/share_part/README.md#the-pause-card), or show it again. The picture's pixels come right after the message |
 | Share part | Did what the message with this number asked |
+| Share part | The screen is covered, and no picture of it should wait for the encoder any more. Packets from before can still wait to be sent, or be on their way |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |
@@ -463,17 +465,17 @@ With real media, next to the tests for the Flutter kit:
 
 ## H.265 and AV1 only for shares
 
-AV1 is decoded inside the app, so only the picture of a share that someone chose to watch may
-reach that decoder, never a camera. The same goes for H.265, which only
-[a program of its own](../app/native/hw_watch/README.md) decodes, without any keys. The app takes
-care of it before anything is decoded:
+On Windows, [a program of its own](../app/native/hw_watch/README.md), which has no keys, decodes
+AV1 on the graphics card where that works. Everywhere else, AV1 is decoded inside the app. H.265 is
+only ever decoded by that program. Only the picture of a share that someone chose to watch may reach
+a decoder of either, never a camera. The app takes care of it before anything is decoded:
 
-- The server's offer names the track in each of its parts. The app leaves these two only in a part that
-  names the share it asked for. In every other part, and in what the app itself sends, there is
-  only VP8 and H.264.
-- The server could lie about the names. So a receiver that may get one of them first loses every key but
-  that of such a share, and gets no other for as long as it may. Anything else there can't be
-  decrypted, and the media library drops it before the decoder.
+- The server's offer names the track in each of its parts. The app leaves these two only in
+  a part that names the share it asked for. In every other part, and in what the app itself sends,
+  there is only VP8 and H.264.
+- The server could lie about the names. So a receiver that may get one of them first loses
+  every key but that of such a share, and gets no other for as long as it may. Anything else there
+  can't be decrypted, and the media library drops it before the decoder.
 
 ## Recording a call
 

@@ -52,6 +52,13 @@ class _GamesInCommonViewState extends State<GamesInCommonView> {
   void initState() {
     super.initState();
     if (!_isPicking) unawaited(_compare());
+    unawaited(_findSeveral());
+  }
+
+  /// The list shows without the signs until they are there.
+  Future<void> _findSeveral() async {
+    await widget.session.steam?.findSeveral();
+    if (mounted) setState(() {});
   }
 
   Future<void> _compare() async {
@@ -78,6 +85,7 @@ class _GamesInCommonViewState extends State<GamesInCommonView> {
 
   Future<void> _openMyGames() async {
     await showMyGames(context, widget.session, widget.settings);
+    unawaited(_findSeveral());
     // What the person shares may be different now.
     if (mounted && !_isPicking) await _compare();
   }
@@ -211,10 +219,19 @@ class _GamesInCommonViewState extends State<GamesInCommonView> {
         allButOne.add((name: name, missing: missing.single));
       }
     }
+    final several = widget.session.steam?.forSeveral ?? const <String>{};
+    bool isForSeveral(String name) => several.contains(foldedName(name));
+    // Those for several people first, and otherwise in the order of the server.
+    List<T> sorted<T>(List<T> games, String Function(T game) nameOf) => [
+      ...games.where((game) => isForSeveral(nameOf(game))),
+      ...games.where((game) => !isForSeveral(nameOf(game))),
+    ];
     final others = [
       for (final id in sharing)
         if (id != _me) _nameOf(id),
     ];
+    final shownAll = sorted(all, (name) => name);
+    final shownAllButOne = sorted(allButOne, (game) => game.name);
     return [
       SliverList.list(
         children: [
@@ -239,7 +256,8 @@ class _GamesInCommonViewState extends State<GamesInCommonView> {
       ),
       SliverList.builder(
         itemCount: all.length,
-        itemBuilder: (_, index) => _Game(all[index]),
+        itemBuilder: (_, index) =>
+            _Game(shownAll[index], isForSeveral: isForSeveral(shownAll[index])),
       ),
       if (allButOne.isNotEmpty) ...[
         const SliverToBoxAdapter(
@@ -251,9 +269,10 @@ class _GamesInCommonViewState extends State<GamesInCommonView> {
         SliverList.builder(
           itemCount: allButOne.length,
           itemBuilder: (_, index) {
-            final (:name, :missing) = allButOne[index];
+            final (:name, :missing) = shownAllButOne[index];
             return _Game(
               name,
+              isForSeveral: isForSeveral(name),
               about: missing == _me
                   ? "You don't have it"
                   : "${_nameOf(missing)} doesn't have it",
@@ -276,9 +295,10 @@ class _GamesInCommonViewState extends State<GamesInCommonView> {
 }
 
 class _Game extends StatelessWidget {
-  const _Game(this.name, {this.about});
+  const _Game(this.name, {required this.isForSeveral, this.about});
 
   final String name;
+  final bool isForSeveral;
   final String? about;
 
   @override
@@ -289,6 +309,7 @@ class _Game extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(name, style: const TextStyle(fontSize: 16)),
+          if (isForSeveral) const Muted('For several people'),
           if (about case final about?) Muted(about),
         ],
       ),

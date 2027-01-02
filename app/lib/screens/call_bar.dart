@@ -13,6 +13,7 @@ import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_signs.dart';
 import '../cameras/camera_window.dart';
@@ -265,7 +266,8 @@ class CallActions {
           _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls, _settings)
+          canShare(_calls, _settings) &&
+          !_session.isVisiting
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -809,6 +811,7 @@ class CallBar extends StatelessWidget {
         calls.cameras,
         calls.nightVoice.state,
         session.signs,
+        session.knocks,
         priority,
         recordings,
         whispers,
@@ -951,7 +954,12 @@ class CallBar extends StatelessWidget {
           onChange: actions.changeCamera,
         );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
-        final question = isIn && session.signs.question != null
+        final question =
+            isIn &&
+                (!isCallOpen || !session.knocks.isPageOpen) &&
+                KnockPanel.isFor(context, session)
+            ? KnockPanel(session: session, channel: channel, onOpen: onOpen)
+            : isIn && session.signs.question != null
             ? SignQuestionPanel(
                 session: session,
                 stopCamera: actions.stopCamera,

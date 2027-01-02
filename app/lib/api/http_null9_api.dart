@@ -1761,6 +1761,43 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
 
   @override
+  Future<void> knock(String channelId, {String message = ''}) => _ask(
+    'PUT',
+    '/channels/$channelId/call/knock',
+    body: {'message': message},
+  );
+
+  @override
+  Future<void> takeKnockBack(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/knock');
+
+  @override
+  Future<OwnKnockNews?> ownKnock(String channelId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/channels/$channelId/call/knock'),
+        (json) => (
+          letInBy: json['let_in_by'] as String?,
+          secondsLeft: json['seconds_left'] as int,
+        ),
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<Knock>> knocks(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/call/knocks'),
+    Knock.fromJson,
+  );
+
+  @override
+  Future<void> letIn(String channelId, String userId) =>
+      _ask('POST', '/channels/$channelId/call/knocks/$userId/let-in');
+
+  @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>
       _ask(
         'POST',

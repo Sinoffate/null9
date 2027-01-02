@@ -298,7 +298,8 @@ Windows plays H.265 ([#508](https://github.com/Sinoffate/null9/issues/508)), and
 graphics card does. It starts the program that decodes once to see, and says so only while
 "Decode streams on the graphics card" and "Try what comes after 0.5.0" are on. The second one is
 needed until the program is signed ([#570](https://github.com/Sinoffate/null9/issues/570)), because
-virus protection may block it.
+virus protection may block it. When either goes off, every share that it watches asks again without
+H.265 at once.
 
 - The person who shares chooses the format. The picture goes out as H.264 while anyone who
   watches, or was just let in, did not name that format. That change comes at once.

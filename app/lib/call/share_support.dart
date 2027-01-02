@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 /// What encodes a share.
 enum ShareEncoder {
   /// The best that works.
@@ -29,13 +31,13 @@ enum ShareFormat {
   /// The one on Android does not, because encrypted AV1 needs steps that it lacks. See
   /// `native/av1_frames/README.md`.
   static Set<ShareFormat> get playedHere => {
-    if (isH265Played) h265,
+    if (h265Played.value) h265,
     if (Platform.isWindows || Platform.isLinux) av1,
   };
 
   /// Whether the graphics card decodes H.265 now, which nothing else here can. Only
   /// `CardDecoding` changes it.
-  static bool isH265Played = false;
+  static final h265Played = ValueNotifier(false);
 
   /// The newer format that is called [codec], such as `video/AV1`.
   static ShareFormat? ofCodec(String? codec) => newer

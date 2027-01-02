@@ -127,6 +127,7 @@ class WatchingShares implements Watching, WatchHost {
       unawaited(one.cancel());
     }
     _server?.trustChanges.removeListener(_onTrust);
+    ShareFormat.h265Played.removeListener(_onFormats);
     _agreement?.close();
     _agreement = null;
     for (final one in _opened) {
@@ -153,10 +154,12 @@ class WatchingShares implements Watching, WatchHost {
             }),
           ];
     server?.trustChanges.addListener(_onTrust);
+    if (server != null) ShareFormat.h265Played.addListener(_onFormats);
     _show();
   }
 
   void _onTrust() => _agreement?.callChanged();
+  void _onFormats() => _agreement?.formatsChanged();
 
   /// We came into a call, or left it. The pictures go on over the other connection.
   void useCall(CurrentCall? call) {

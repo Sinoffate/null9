@@ -927,17 +927,23 @@ void main() {
       },
     );
 
-    testWatching('asks again when a format is turned off while it comes', (
+    testWatching('asks again at once when a format that it named goes off', (
       _,
     ) async {
-      host.playableFormats = {ShareFormat.h265};
+      host.playableFormats = {ShareFormat.h265, ShareFormat.av1};
       open();
-      host.playableFormats = const {};
-      watch.cannotPlay(ShareFormat.h265);
+      host.playableFormats = {ShareFormat.av1};
+      watching.formatsChanged();
       expect(host.sent.single['type'], 'watch_ask');
-      expect(host.sent.single, isNot(contains('formats')));
+      expect(host.sent.single['formats'], ['av1']);
       // It may be turned on again.
       expect(host.failed, isEmpty);
+      // Neither that nor the next change disturbs the picture.
+      host.playableFormats = {ShareFormat.h265, ShareFormat.av1};
+      watching.formatsChanged();
+      host.playableFormats = {ShareFormat.av1};
+      watching.formatsChanged();
+      expect(host.sent, hasLength(1));
     });
 
     testWatching('gives up after asking 3 times again in a minute', (_) async {

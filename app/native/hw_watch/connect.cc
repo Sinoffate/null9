@@ -65,6 +65,12 @@ libwebrtc::RTCVideoDecoder* MakeDecoder() {
   return stream ? new CardDecoder(std::move(stream)) : nullptr;
 }
 
+// Where the card can't, WebRTC goes on with its own decoder, as it does for H.264.
+libwebrtc::RTCVideoDecoder* MakeAv1Decoder() {
+  auto stream = hw_watch::OpenOnCard(ProgramPath(), hw_watch::kAv1);
+  return stream ? new CardDecoder(std::move(stream)) : nullptr;
+}
+
 // Whether the program was seen starting for H.265.
 std::atomic<bool> has_h265{false};
 
@@ -82,6 +88,7 @@ extern "C" __declspec(dllexport) void null9_decode_on_card(int32_t is_allowed) {
   // is always there. The app leaves H.265 out of every connection while it can't be decoded.
   libwebrtc::SetH265DecoderMaker(MakeH265Decoder);
   libwebrtc::SetH264DecoderMaker(is_allowed ? MakeDecoder : nullptr);
+  libwebrtc::SetAv1DecoderMaker(is_allowed ? MakeAv1Decoder : nullptr);
 }
 
 // Whether the graphics card decodes H.265. There is no other decoder for it, and virus protection

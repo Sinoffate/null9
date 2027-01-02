@@ -25,7 +25,7 @@ use uuid::Uuid;
 use crate::{
     App,
     access::Access,
-    activity,
+    activity, ai,
     auth::Caller,
     batches::Batch,
     counters,
@@ -137,6 +137,8 @@ enum ToApp {
     },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
+    /// The questions of a channel that wait for the AI, replacing what was sent before.
+    AiQuestions { server_id: Uuid, channel_id: Uuid, questions: Arc<Vec<ai::Waiting>> },
     /// Who picks next in a channel changed. An app that shows it loads it again.
     PicksChanged { server_id: Uuid, channel_id: Uuid },
     /// What the people who run this machine should know, replacing what was sent before.
@@ -324,6 +326,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
+    let mut questions = app.ai.line.news.subscribe();
     let mut warnings = app.health.warnings.subscribe();
     let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
@@ -437,6 +440,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 news = counters.recv() => match news {
                     Ok(news) => feed.show_counters(news).await?,
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
+                news = questions.recv() => match news {
+                    Ok(news) => feed.show_questions(news).await?,
                     Err(RecvError::Lagged(_)) => feed.resync_all().await?,
                     Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                 },
@@ -814,6 +822,14 @@ impl Feed {
         let counters::News { server_id, channel_id, counters } = news;
         if self.can_view_now(server_id, channel_id).await? {
             self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await?;
+        }
+        Ok(())
+    }
+
+    async fn show_questions(&mut self, news: ai::News) -> Result<(), End> {
+        let ai::News { server_id, channel_id, questions } = news;
+        if self.can_view_now(server_id, channel_id).await? {
+            self.wire.send(&ToApp::AiQuestions { server_id, channel_id, questions }).await?;
         }
         Ok(())
     }

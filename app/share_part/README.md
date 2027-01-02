@@ -16,6 +16,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/run.rs` | Does what the app says, and ends the program |
 | `src/share.rs` | The keys, the encryption and the connection to the media server |
 | `src/checks.rs` | What must be true before a picture may leave |
+| `src/cover.rs` | Draws the pause card, and marks which pictures show it |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
 | `src/capture/linux/` | The same under Wayland, encoded on the graphics card if it can |
@@ -88,10 +89,32 @@ The app's own tests of whole calls share with that program too. Name it when you
 export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 ```
 
+## The pause card
+
+The app can cover a share with a color, and a picture in the middle of it. It draws the words into that
+picture itself. Here it is called a cover, because "card" already means the graphics card.
+
+- **From the moment the command arrives, no picture of the screen goes on.** That comes before the
+  picture of the cover is read or drawn. `State::change_cover` in `src/share.rs` is the one place for it.
+- **Without a graphics card,** the share puts the cover in place of every picture that it gets.
+- **With one,** the cover goes into its encoder instead of the screen. Every frame has a mark that says
+  what it shows, and since which change. The share only lets frames with the right mark through. So an old
+  one can't slip out late. If the card can't draw the cover, the picture stops until the screen is shown
+  again.
+- **"Covered" is said** once no picture of the screen waits for the processor's encoder any more. That
+  takes about 0.2 seconds. If the media library does not confirm it, it is said after a second anyway.
+  With a graphics card it is said at once.
+- **It does not mean that viewers see the cover already.** Packets from before the command can still wait
+  to be sent on a slow connection, or be on their way. So the app must not promise an instant cut.
+- **The sound of the computer** is silence meanwhile, unless the person keeps it. The packets go on, so
+  they tell nobody whether there would be sound.
+- **The preview** shows the cover too, so that the person sees what viewers see.
+- It is encrypted like every other picture, and older apps show it. The media server can still guess from
+  the small packets that nothing moves.
+
 ## The test for covered shares
 
-`tests/covered.rs` was written before the [pause card](https://github.com/Sinoffate/null9/issues/632),
-which must not be built without it. It shares a made-up screen from `examples/made_up_screen.rs`,
+`tests/covered.rs` looks for leaks of the [pause card](#the-pause-card). It shares a made-up screen from `examples/made_up_screen.rs`,
 covers the share, and looks at every picture that viewers get until it is uncovered. Run it like the
 others, on Linux:
 
@@ -113,22 +136,16 @@ It does this with pictures that the processor encodes, and with those of a made-
 the meantime a viewer comes, the key, connection or size changes, or the card fails. A slow capture
 gives old pictures late. `finds_a_leak` uncovers the share without telling the test, which must notice.
 
-Until there is a card, the test takes the key out of use, and then nothing is sent. Whoever builds the
-card changes this:
-
-- `cover` sends the new command, and returns only when the share part has said "covered". `uncover`
-  takes the card away.
-- The test uses a card of one color, because a colorful one could look like a faint pattern.
-- It also checks that pictures of the card arrive. A share that just stops would pass otherwise.
-- `shows_nothing_with_a_new_key` uses the new key while the share is covered.
+Viewers must also get pictures of the pause card, because a share that just stops would pass
+otherwise. The pause card in the test has one color. A colorful one could look like a faint pattern.
 
 The test can't cover these, so each needs a check of its own:
 
 - Shares that the app captures itself, under X11 and on Windows without a graphics card encoder.
-- What a real capture and a real graphics card do, on Linux and Windows. The made-up card never draws a
-  card, so it only shows that its pictures of the screen are left out.
+- What a real capture and a real graphics card do, on Linux and Windows. The made-up one has a clip of the
+  pause card. `tests/windows.rs` covers a real window, with Windows' own encoder.
 - H.265 and AV1. The made-up card gives only H.264 here.
-- Sound, and streams from OBS, which have no pause card.
+- Sound, which `tests/sound.rs` checks, and streams from OBS, which have no pause card.
 
 `tests/covered/screen.h264` is what the made-up card gives. After a change to `pattern.rs`, make it
 again with FFmpeg:
@@ -138,6 +155,9 @@ target/debug/examples/made_up_screen draw 300 | ffmpeg -y -f rawvideo -pix_fmt y
   -s 640x360 -r 30 -i - -c:v libx264 -profile:v high -preset veryslow -crf 18 -g 300 \
   -keyint_min 300 -sc_threshold 0 -bf 0 -threads 1 tests/covered/screen.h264
 ```
+
+`tests/covered/cover.h264` is made in the same way, from this input: `-f lavfi -i
+color=c=0xC83C3C:s=640x360:r=30:d=1`. The color is `COLOR` in `tests/covered.rs`.
 
 ## Encoded on the graphics card
 

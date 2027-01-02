@@ -21,7 +21,8 @@ without the switch "Try what comes after 0.5.0", which
 - Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
   Arrow keys choose, and Enter goes there. On Android, the search button opens it.
   "Jump to a channel or person" on the search page opens it without the key.
-- Before you type, it lists where you were last and what is unread.
+- Choosing a person in it opens your private messages with them, or their profile if they can't be written to.
+- Before you type, it lists where you were last and what is unread, private messages too.
 - A voice channel first shows who is there and whether your microphone will be on. A second press
   joins.
 - To search messages, choose the last line of the box or press the search button at the top.
@@ -40,9 +41,9 @@ without the switch "Try what comes after 0.5.0", which
   H.264, and AV1 comes back by itself.
 - **Share your screen in H.265.** It looks better than H.264 at the same bitrate, and more graphics
   cards can make it than AV1. Choose it under "Format" in the share window. People can watch it on
-  Windows if their graphics card decodes it and they try what comes after 0.5.0, too. While someone watches who can't, such as on Linux or a
-  phone, everyone gets H.264, and H.265 comes back by itself. Whoever runs your server has to
-  update it first.
+  Windows if their graphics card decodes it and they try what comes after 0.5.0, too. While someone
+  watches who can't, such as on Linux or a phone, everyone gets H.264, and H.265 comes back by
+  itself. Whoever runs your server has to update it first.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
@@ -74,6 +75,14 @@ without the switch "Try what comes after 0.5.0", which
   people can lower any hand. The sound for it has its own volume, and can be turned off.
 - **Be right back.** One press mutes you and shows others a cup, with how long you have been gone. It
   ends when you unmute or press your talk key. "I'm back" ends it and leaves you muted.
+- **Knock on a channel.** Where you can't just join, because a temporary channel is full or because
+  you may not, "Knock" on the page of the channel asks the people inside, with a few words if you like. Anyone of
+  them can let you in for that one visit. You then get two minutes to join, with your microphone off.
+  If nobody does, you don't learn who saw it.
+- **Let people in.** Who knocks shows above the people in the call, in the panel of the call and in a
+  notification that you can answer from there. The sound has its own volume, and can be turned off. For a channel that not
+  everyone may join, someone who may change its permissions turns this on in the channel's settings. In
+  streamer mode, knocks are held back unless you ask to be told of them without a name.
 - **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show

@@ -34,7 +34,7 @@ void main() {
   });
 
   group('H.265', () {
-    tearDown(() => ShareFormat.isH265Played = false);
+    tearDown(() => ShareFormat.h265Played.value = false);
 
     Settings trying() => Settings(FakeSettingsStore())
       ..isTestVersion = true
@@ -50,12 +50,12 @@ void main() {
       }).follow(settings);
       await pumpEventQueue();
       expect(looks, 0);
-      expect(ShareFormat.isH265Played, isFalse);
+      expect(ShareFormat.h265Played.value, isFalse);
       settings.triesLater = true;
       await pumpEventQueue();
-      expect(ShareFormat.isH265Played, isTrue);
+      expect(ShareFormat.h265Played.value, isTrue);
       settings.triesLater = false;
-      expect(ShareFormat.isH265Played, isFalse);
+      expect(ShareFormat.h265Played.value, isFalse);
       // H.264 stays on the card all the time.
       expect(heard, [true]);
     });
@@ -85,7 +85,7 @@ void main() {
       CardDecoding.want(settings, false);
       answer.complete(true);
       await pumpEventQueue();
-      expect(ShareFormat.isH265Played, isFalse);
+      expect(ShareFormat.h265Played.value, isFalse);
     });
 
     test(
@@ -103,7 +103,7 @@ void main() {
         CardDecoding.want(settings, true);
         await pumpEventQueue();
         expect(looks, 1);
-        expect(ShareFormat.isH265Played, isFalse);
+        expect(ShareFormat.h265Played.value, isFalse);
       },
     );
   });

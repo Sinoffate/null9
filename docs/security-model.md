@@ -16,6 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Questions to [the host's own AI](#the-hosts-own-ai) and its answers (the server's part is built, the app's comes later) | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -47,6 +48,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory. A text file for OBS is written only on the device of whoever turns it on, and its name has only letters and numbers of the counter's name | Yes |
 | [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
+| Quotes that someone typed, and questions about them | Encrypted in transit, stored on your server. Until the person quoted says yes, only they get the words | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The games that someone shares to find one to play, if they turned that on | Encrypted in transit, stored on your server until they take them out. People who share a server with them, and share their own, see which games they have in common | Yes |
 | The [settings that all devices of a person share](#settings-on-all-devices), such as their look | Encrypted in transit, stored on your server. Only the person gets them | Yes |
@@ -293,6 +295,22 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Backgrounds of channels
+
+Whoever manages a text channel chooses what stands behind its messages, and everyone who opens it
+sees that.
+
+- **A drawing is a word from a fixed list,** and the app has the drawings.
+- **A picture is from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who can see the channel can load it, and a browser would save it and not open it.
+- Each change is in the server's log, with who made it.
+- A picture can show anything, also something that looks like a sign of the app. So the app has to
+  keep signs and warnings above it, on solid ground of their own, and text readable.
+- A picture is erased with the account of whoever chose it. The server never learns who turned
+  backgrounds off.
+
 ## Settings on all devices
 
 A person's look, themes, short commands, closed channel groups and similar choices go through the server to their other
@@ -417,7 +435,7 @@ The app reads the zip file with its own Dart code. Dart's own library unpacks th
 
 ## Lists of mods
 
-Only the reading is built, for Minecraft and Factorio. Nothing in the app uses it yet. Mods come from strangers, so the
+Only the reading is built, for Minecraft, Factorio and Terraria. Nothing in the app uses it yet. Mods come from strangers, so the
 app treats each one as a hostile file:
 
 - **It only reads,** and only small files with facts about a mod, and the game's list of those that are on. It never runs or writes anything.
@@ -427,7 +445,8 @@ app treats each one as a hostile file:
   file, and refuses a name that is there twice, passwords, and a file that is not where the
   list says. It never looks into a zip file inside of another.
 - **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
-  512 MB for everything that is read and unpacked. Over a limit, the list says that it is not complete.
+  512 MB for everything that is read and unpacked. In Steam's workshop, it looks into 10,000
+  folders, and never in circles. Over a limit, the list says that it is not complete.
 - **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
   that could not be read.
 - **A broken file is skipped** and named, and the others are still read.
@@ -660,9 +679,11 @@ The server's machine contacts GitHub only if its host turned on
 [updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
-It contacts one more place, and only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
+It contacts a second place only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
 asks it when someone signs in, and once an hour for each device of someone who signed in there. It follows no redirects to other places. In the app, only the
 person's browser opens a page there, and the service then sees their internet address and that they use Null9.
+
+It contacts Steam, at `api.steampowered.com`, only if the host turned on [news of games](#news-of-games).
 
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
@@ -674,6 +695,8 @@ they press "Sync now", and at most once a day if they turn that on. Steam then s
 address. The key stays in the system's key store, goes to Steam in a header and never in an address,
 and follows no redirect. Null9's servers get neither the key nor the Steam account. Without a key store,
 the app asks for the key each time.
+When they open "Games in common", the app also asks Steam's store which of their own Steam games are for
+several people, without the key. That address is not in Steam's documents. The app reads nothing else from the answer.
 
 If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
@@ -695,6 +718,49 @@ The Updates page also has a button for the list of planned features, a page on c
 app itself does not contact that website. The person's browser opens the page after the press,
 and claude.ai then sees their internet address. The address holds nothing about them or their
 server.
+
+If a server's host has connected [their own AI](own-ai.md), the app still contacts nobody else. The server
+passes the question and its thread to the host's model.
+
+If a server's host has turned on [news of games](#news-of-games), the app contacts nobody else either. The
+server asks Steam. A person's browser contacts Steam only when they press the link in a post.
+
+## The host's own AI
+
+A host can connect a model that answers questions in the channels where that is allowed. The server has
+this already. The app gets its part later. [Asking your own AI](own-ai.md) has the whole design.
+
+- **We take for granted that people can trick the model.** So it can only answer, and only where
+  everyone who reads the answer can read all that it was given: one thread of one channel.
+- It gets no names, ids or times, nothing from before it was allowed there, and never a private
+  message or anything from a call.
+- Only the host can say where it is, on the machine itself, and only at a private address. The server checks that
+  address again for each question and connects to exactly that one.
+- An answer is a message of a kind that nobody can make. The server keeps only letters, digits, signs and
+  spaces of it, and nothing that hides or turns text.
+- **What the program with the model does with the text is up to the host.** It could pass it on. The app has to say
+  that before anyone's first question.
+
+## News of games
+
+A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
+server has this already. The app gets its part later.
+
+- **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
+  Never anything about people, the server's name or its version. It asks about each game at most
+  every 30 minutes, and only about games that someone chose.
+- **Nobody can make the server ask anywhere else.** The address is fixed in the program. No setting changes
+  it, no redirect is followed, and only HTTPS with a certificate that counts everywhere is accepted. An
+  answer has a largest size and a longest time.
+- **What Steam answers was written by strangers.** The server uses the title, as plain text with a limited
+  length and without anything that hides or turns text. An answer that doesn't look as it should
+  changes nothing.
+- A link can only lead to the news at `store.steampowered.com` or `steamcommunity.com`, over HTTPS. Any
+  other link from Steam is dropped, and the server puts the address of the game's own news page in its place.
+- Games in channels that someone can't see are left out for them everywhere.
+- These rules are in one part of the server, `server/src/outside.rs`, for everything that fetches what
+  strangers published. A new site needs a security review.
 
 ## Updating a server from the app
 
@@ -773,12 +839,11 @@ passwords being typed can show in the picture, and the window for sharing says s
 
 An app that asks to watch says which picture formats it can play besides H.264 and VP8, H.265
 and AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device.
-H.265 says that this is a Windows computer whose graphics card decodes it, which most from the last
-ten years do, and that the person left "Decode streams on the graphics card" on and tries what
-comes after 0.5.0. The
-server passes it on to the app of the person who shares and to nobody else. It keeps it in
-memory only until that person's app has let the viewer in, and never writes it down. It passes
-on only names that it knows, and refuses a list of more than 8.
+H.265 says that this is a Windows computer whose graphics card decodes it, which most from the
+last ten years do, and that the person left "Decode streams on the graphics card" on and tries
+what comes after 0.5.0. The server passes it on to the app of the person who shares and to nobody
+else. It keeps it in memory only until that person's app has let the viewer in, and never writes
+it down. It passes on only names that it knows, and refuses a list of more than 8.
 
 ## Hearing oneself back
 
@@ -948,6 +1013,8 @@ for streaming with another program, or turn it off.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
   a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.
+- **Knocks on a call** are held back too, with their notification, their sound and their card. A
+  switch lets the app say that someone knocks. It names nobody, and only the page of the call says who it is.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.
