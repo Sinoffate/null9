@@ -148,14 +148,18 @@ class ReceivedShares implements ShareReceiver {
 
   /// Someone who can't play a newer format gets H.264 instead, with everyone else who
   /// watches.
-  void _unreadable(TrackPublication publication, String? codec) {
-    final format = ShareFormat.newer
-        .where((one) => codec?.toLowerCase() == 'video/${one.name}')
-        .firstOrNull;
+  void _unreadable(
+    TrackPublication publication,
+    String? codec, {
+    required bool hasPlayed,
+  }) {
+    final format = ShareFormat.ofCodec(codec);
     if (format == null) return;
     for (final MapEntry(key: (watch, _), value: received)
         in _open.entries.toList()) {
-      if (received.publication == publication) watch.cannotPlay(format);
+      if (received.publication == publication) {
+        watch.cannotPlay(format, hasPlayed: hasPlayed);
+      }
     }
   }
 

@@ -18,6 +18,7 @@ import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/ui/share_dialog.dart' show encodingInWords;
 import 'package:null9/updates/update_checks.dart';
 
 import '../fake_call_service.dart';
@@ -923,6 +924,19 @@ void main() {
           'cannot play H.265.',
         ),
         findsOneWidget,
+      );
+    });
+
+    test('says what the encoder makes, and when AV1 did not work', () {
+      String words(ShareFormat now) => encodingInWords(ShareEncoder.nvenc, (
+        now: now,
+        wish: ShareFormat.av1,
+        isForViewers: false,
+      ));
+      expect(words(ShareFormat.av1), 'Encoder: NVIDIA NVENC, AV1');
+      expect(
+        words(ShareFormat.h264),
+        'Encoder: NVIDIA NVENC. AV1 did not work, so it sends H.264.',
       );
     });
 
