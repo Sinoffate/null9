@@ -20,7 +20,7 @@ class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
   /// share. [_onChanged] runs when [isEncrypted], [height], [encoder],
-  /// [covering], [zooming] or [framing] may have changed,
+  /// [covering], [zooming], [framing] or [check] may have changed,
   /// [_onProblem] with what to change in OBS, and [_onNoSound] when the picture goes out
   /// without the sound that we asked for.
   SeparateShare({
@@ -126,7 +126,8 @@ class SeparateShare {
 
   /// Captures [source] and encodes it with [encoder]. Without a source, it lets the person
   /// choose. With [withSound], it records the sound too. With [pickPart], the person then
-  /// chooses what viewers see of it, and nothing goes out before that. False if there is nothing to share, or it was stopped meanwhile. It sends
+  /// chooses what viewers see of it, and nothing goes out before that. [apps] are as in
+  /// [coverFor]. False if there is nothing to share, or it was stopped meanwhile. It sends
   /// nothing before [use].
   Future<bool> start(
     PartLimits limits, {
@@ -134,7 +135,10 @@ class SeparateShare {
     EncoderChoice? encoder,
     bool withSound = false,
     PickPart? pickPart,
+    List<CoveringApp> apps = const [],
   }) async {
+    _mayCheck = source != null && !source.isWindow;
+    if (_mayCheck) _apps = apps;
     _mayHaveLight = encoder?.inTwoSizes ?? false;
     _isPicked = source != null;
     _mayZoom = encoder?.mayZoom ?? false;
@@ -148,6 +152,7 @@ class SeparateShare {
         encoder: encoder,
         withSound: withSound,
         isInPart: pickPart != null,
+        apps: _apps,
       ),
     );
     if (!hasBegun || pickPart == null) return hasBegun;
@@ -166,6 +171,31 @@ class SeparateShare {
     }
     _place(part);
     return true;
+  }
+
+  /// Whether it captures a whole screen of Windows, as far as it looks for apps there.
+  bool _mayCheck = false;
+  List<CoveringApp> _apps = const [];
+  ScreenCheck _check = ScreenCheck.clean;
+
+  /// Whether one of the [coverFor] apps is open on the screen.
+  ScreenCheck get check =>
+      !_mayCheck || _isStopping || _apps.isEmpty && _check == ScreenCheck.clean
+      ? ScreenCheck.none
+      : _check;
+
+  /// Lets nothing of the screen out while a window of one of [apps] is open on it. It has to
+  /// be a whole screen, also if viewers see only a part of it.
+  void coverFor(List<CoveringApp> apps) {
+    if (!_mayCheck || _isStopping || listEquals(apps, _apps)) return;
+    _apps = apps;
+    unawaited(_part.coverFor(apps));
+    _onChanged();
+  }
+
+  /// Goes on after a check that failed, once one works.
+  void checkAgain() {
+    if (check.isFailed) unawaited(_part.checkAgain());
   }
 
   /// Shows all of the screen to the person. Null unless viewers see only a part.
@@ -451,6 +481,15 @@ class SeparateShare {
         _covering = Covering.shown;
       case ShareReport.resized:
         _onResized();
+      case ShareReport.appOpen:
+        final app = _part.openApp;
+        _check = ScreenCheck.open(
+          app == null ? null : _apps.elementAtOrNull(app),
+        );
+      case ShareReport.appsGone:
+        _check = ScreenCheck.clean;
+      case ShareReport.unchecked:
+        _check = ScreenCheck.failed;
       case ShareReport.otherEncoder:
         break;
     }

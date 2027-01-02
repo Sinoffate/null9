@@ -9,6 +9,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
 import 'cover.dart';
+import 'covering_app.dart';
 import 'media_keys.dart';
 import 'picture_sizes.dart';
 import 'screen_part.dart';
@@ -106,6 +107,16 @@ enum ShareReport {
   /// The screen has another size than [ScreenPart.of]. Nothing of it goes out before there is
   /// another part. See [SharePart.screen].
   resized,
+
+  /// An app that covers the screen is open there. See [SharePart.openApp].
+  appOpen,
+
+  /// It is gone, and new pictures of the screen go out again.
+  appsGone,
+
+  /// The check for such apps did not work. Nothing of the screen goes out before
+  /// [SharePart.checkAgain].
+  unchecked,
 }
 
 /// Why the sound of a share does not go along.
@@ -335,7 +346,8 @@ class SharePart implements KeyHolder {
   /// share. Gives its width and height, or null if there is nothing to share.
   /// [name] is what the media server must call it. With [withSound], it also records what
   /// the source plays, or the whole computer, but never what this app plays. With [isInPart],
-  /// nothing of the source goes out before [place].
+  /// nothing of the source goes out before [place]. [apps] are as in [coverFor], and only for a
+  /// screen.
   Future<(int, int)?> choose(
     String name,
     PartLimits limits, {
@@ -343,6 +355,7 @@ class SharePart implements KeyHolder {
     EncoderChoice? encoder,
     bool withSound = false,
     bool isInPart = false,
+    List<CoveringApp> apps = const [],
   }) {
     _say({
       'start': {
@@ -359,6 +372,7 @@ class SharePart implements KeyHolder {
         },
         if (withSound) 'sound_without': pid,
         if (isInPart) 'in_part': true,
+        if (apps.isNotEmpty) 'apps': apps,
       },
     });
     return _chosen.future;
@@ -464,6 +478,18 @@ class SharePart implements KeyHolder {
   /// Lets only [part] of the screen out from now on. Needs [choose] with a part. If there was
   /// one before, the share has to be covered, or the program ends.
   Future<void> place(ScreenPart part) => _say({'area': part});
+
+  /// Lets nothing of the screen out while a window of one of [apps] is open on it. Only after
+  /// [choose] with a screen of Windows.
+  Future<void> coverFor(List<CoveringApp> apps) => _say({'apps': apps});
+
+  /// Goes on after [ShareReport.unchecked], once a check works.
+  Future<void> checkAgain() => _say('check_again');
+
+  /// The place of the app that is open in the newest list. Null if Windows does not say whose
+  /// window it is.
+  int? get openApp => _openApp;
+  int? _openApp;
 
   /// The size of the whole screen, as [ShareReport.resized] said last.
   (int, int)? get screen => _screen;
@@ -669,6 +695,13 @@ class SharePart implements KeyHolder {
           when width > 0 && height > 0:
         _screen = (width, height);
         _reports.add(ShareReport.resized);
+      case {'is': 'app_open', 'app': final int? app}:
+        _openApp = app;
+        _reports.add(ShareReport.appOpen);
+      case {'is': 'apps_gone'}:
+        _reports.add(ShareReport.appsGone);
+      case {'is': 'unchecked'}:
+        _reports.add(ShareReport.unchecked);
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:

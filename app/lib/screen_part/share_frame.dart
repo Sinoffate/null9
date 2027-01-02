@@ -19,7 +19,7 @@ class ShareFrame extends ChangeNotifier {
     required this._hasChannel,
   }) {
     _changes.addListener(_look);
-    _card.mustStay = () => _isMoving || framing == Framing.lost;
+    _card.stayWhile(() => _isMoving || framing == Framing.lost);
   }
 
   final CallService _calls;
@@ -47,26 +47,15 @@ class ShareFrame extends ChangeNotifier {
   var _isMoving = false;
   var _isOver = false;
 
-  /// Whether the card is there only because of the frame, and goes with the question.
-  bool get isCardOurs => _isCardOurs;
-  var _isCardOurs = false;
+  /// Whether the card goes once the person has chosen.
+  bool get isCardOurs => _card.isAutomatic;
 
   void _look() {
-    switch (framing) {
-      case Framing.whole:
-        _isCardOurs = false;
-      case Framing.part:
-        break;
-      case Framing.lost:
-        _cover();
-    }
+    if (framing == Framing.lost) _cover();
   }
 
   void _cover() {
-    final settings = _settings;
-    if (_card.covering.isOn || settings == null) return;
-    _isCardOurs = true;
-    unawaited(_card.cover(settings));
+    if (_settings case final settings?) _card.coverByItself(settings);
   }
 
   /// Has [ask] let the person choose another part, or none. Viewers see nothing of the screen
@@ -85,10 +74,7 @@ class ShareFrame extends ChangeNotifier {
       // It may have ended, and another one may have begun.
       if (_shared?.look == shared.look) {
         if (part != null) _shared!.place(part);
-        if (framing == Framing.part && _isCardOurs) {
-          _isCardOurs = false;
-          _card.uncover();
-        }
+        if (framing == Framing.part) _card.uncoverByItself();
       }
       // The person can have signed out meanwhile.
       if (!_isOver) notifyListeners();

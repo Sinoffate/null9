@@ -166,6 +166,7 @@ Future<void> pickShare(
       offersFormats: session.triesLater,
       mayHaveLight: session.triesLater,
       offersPart: session.triesLater,
+      coveringIn: session.triesLater ? settings : null,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,

@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use crate::apps::{self, CoveringApp};
 use crate::area::Area;
 use crate::previews::LONGEST;
 
@@ -87,6 +88,10 @@ pub enum Command {
     /// Make each preview of the whole screen, as it was captured, or of what viewers see again. The
     /// person draws the frame on it. Only for a share in part.
     Look(bool),
+    /// Let nothing of the screen out while a window of one of these apps is open on it. Only for a whole screen on Windows, also if only a part of it is shared.
+    Apps(Vec<CoveringApp>),
+    /// Go on after [`Report::Unchecked`], once a check works and nothing was open for a while.
+    CheckAgain,
     /// The app is still there.
     Alive,
     /// End the share.
@@ -100,6 +105,8 @@ impl Command {
                 !settings.name.is_empty()
                     && settings.limits.make_sense()
                     && (1..=5).contains(&settings.preset)
+                    && apps::make_sense(&settings.apps)
+                    && (settings.apps.is_empty() || settings.may_have_apps())
             }
             Command::Receive(stream) => !stream.name.is_empty() && stream.limits.make_sense(),
             Command::Open { port, password } => *port != 0 && password.0.len() >= 32,
@@ -113,6 +120,7 @@ impl Command {
             }
             Command::Preview(Some(size)) => size.makes_sense(),
             Command::Area(area) => area.makes_sense(),
+            Command::Apps(apps) => apps::make_sense(apps),
             Command::Cover(Some(Covering { picture: Some(size), .. })) => size.makes_sense(),
             Command::Encoders
             | Command::Cover(_)
@@ -122,6 +130,7 @@ impl Command {
             | Command::Look(_)
             | Command::Preview(None)
             | Command::Measure(_)
+            | Command::CheckAgain
             | Command::Alive
             | Command::Stop => true,
         }
@@ -158,6 +167,16 @@ pub struct Settings {
     /// [`Command::Area`] says which.
     #[serde(default)]
     pub in_part: bool,
+    /// As in [`Command::Apps`], from the first picture on.
+    #[serde(default)]
+    pub apps: Vec<CoveringApp>,
+}
+
+impl Settings {
+    /// Whether [`Command::Apps`] may come. Nowhere else can we know which windows are in the picture.
+    pub fn may_have_apps(&self) -> bool {
+        matches!(self.what, Some(What::Screen(_)))
+    }
 }
 
 fn best_preset() -> u8 {
@@ -367,6 +386,15 @@ pub enum Report {
     /// The screen of a share in part has another size now. Nothing of it goes out before there is a
     /// new [`Command::Area`].
     Resized { width: u32, height: u32 },
+    /// A window of one of the [`Command::Apps`] is open on the screen, and nothing of the screen goes out.
+    /// It counts by its place in that list. Without one, Windows does not say whose window it is. The
+    /// share part covers nothing by itself: viewers get no new picture until the app sends a cover.
+    AppOpen { app: Option<usize> },
+    /// Nothing is open any more, and new pictures of the screen go out, unless the share is covered.
+    AppsGone,
+    /// The check for these apps did not work, and nothing of the screen goes out before
+    /// [`Command::CheckAgain`].
+    Unchecked,
     /// The recorded sound does not go along. The picture still does. If the recording failed,
     /// this comes before `Chosen`, and otherwise after `Connected`.
     NoSound { why: WhyNoSound },
@@ -510,6 +538,7 @@ mod tests {
             sound_without: None,
             may_zoom: false,
             in_part: false,
+            apps: vec![],
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
         let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77,"may_zoom":true,"in_part":true"#;
@@ -617,6 +646,28 @@ mod tests {
         );
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
+    }
+
+    #[test]
+    fn reads_which_apps_cover_the_screen() {
+        let names = vec![CoveringApp { file: "olk.exe".into(), name: "Mail".into() }];
+        let list = r#"[{"file":"olk.exe","name":"Mail"}]"#;
+        assert_eq!(read(&format!(r#"{{"n":1,"do":{{"apps":{list}}}}}"#)), Ok(Command::Apps(names)));
+        assert_eq!(read(r#"{"n":1,"do":{"apps":[]}}"#), Ok(Command::Apps(vec![])));
+        assert_eq!(read(r#"{"n":1,"do":"check_again"}"#), Ok(Command::CheckAgain));
+        assert_eq!(
+            read(r#"{"n":1,"do":{"apps":[{"file":"C:\\olk.exe","name":"Mail"}]}}"#),
+            Err(Refused)
+        );
+        let [_, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
+        let with = |more: &str| {
+            let line = start.replace(r#""name""#, &format!(r#"{more}"apps":{list},"name""#));
+            read(&line).is_ok()
+        };
+        assert!(with(r#""what":{"screen":0},"#));
+        // Nobody can tell there what is in the picture.
+        assert!(!with(r#""what":{"window":7},"#));
+        assert!(!with(""));
     }
 
     #[test]
